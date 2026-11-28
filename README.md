@@ -1,26 +1,34 @@
-# ⚔️ AETHERIA CHRONICLES: HUYỀN THOẠI ĐẤU SĨ (v4.0)
+# ⚔️ AETHERIA CHRONICLES: BIÊN NIÊN SỬ 7 THÁNH VỰC (v5.0)
 
-Game **2D Action RPG thế giới mở** chạy trực tiếp trên trình duyệt (HTML5 Canvas + Web Audio API + Tailwind CSS), không cần cài đặt hay build!
+Game **2D Action RPG** chạy trực tiếp trên trình duyệt (HTML5 Canvas + Web Audio API + Tailwind CSS), không cần cài đặt hay build!
 
-## ✨ Tính Năng Nổi Bật (v4.0)
-- **12 Tướng Độc Lập** với tạo hình Chibi PNG trong suốt tích hợp sẵn & bộ kỹ năng `Q / E / R + Nội Tại` hoàn toàn riêng biệt:
-  - **Kael** (Hiệp Sĩ Thánh Quang) • **Vesper** (Sát Thủ Bóng Đêm) • **Lyra** (Pháp Sư Nguyên Tố) • **Sylvan** (Cung Thủ Rừng Xanh) • **Morwen** (Triệu Hồi Sư Tử Linh) • **Ragnar** (Cuồng Chiến Sĩ)
-  - **Mới:** **Freya** (Nữ Thần Băng Giá) • **Nova** (Kỹ Sư Cơ Khí — Triệu hồi Tháp Pháo Laser) • **Vlad** (Lãnh Chúa Huyết Tộc) • **Ryujin** (Long Quyền Sư) • **Vance** (Thợ Săn Cơ Khí) • **Nyx** (Sứ Giả Hư Không)
-- **6 Vùng Đất Thế Giới Mở (9.000 × 9.000)** & **Boss Khu Vực Sử Thi** (tích hợp đồ họa Boss **Cổ Thụ Ma Thần** và **Ma Vương Dung Nham**) + World Tier 1–10.
-- **Hệ Thống Trang Bị 6 Ô & 7 Phẩm Chất** (Thường → Nguyên Sơ), Kho đồ dùng chung 60 ô, Cường hóa `+0 → +20`, Tẩy dòng, Phân giải và Vũ khí Thần Thoại độc nhất **🔥 Hỏa Ngục Đại Kiếm**.
-- **Cửa Hàng & Lò Rèn**, **Hệ Thống Nhiệm Vụ Hành Trình**, **Combo Fever Mode**, **Hiệu Ứng Trạng Thái** (Đóng Băng, Thiêu Đốt, Trúng Độc, Chảy Máu, Choáng).
-- **Âm Thanh Web Audio API** (SFX + Nhạc nền Fantasy có thể bật/tắt) & **Hỗ Trợ Điện Thoại** với phím Joystick ảo cảm ứng.
+## ✨ Tính Năng Nổi Bật (v5.0)
+- **7 Vùng Đất Tách Biệt (Instanced Maps):**
+  - **Thánh Địa Aetheria (Hub An Toàn)**: Bàn Đá Dịch Chuyển, Đài Phun Nước và 3 NPC cốt lõi (*Học Giả Eldrin*, *Thợ Rèn Borin*, *Nữ Tu Sĩ Seraphina*).
+  - **6 Chương Chiến Đấu riêng biệt** với tường biên tự nhiên không thể đi xuyên, Cổng Cổ Ngữ khóa bằng xiềng xích (mở khi hạ Boss hoặc đủ cấp), chuyển cảnh Fade + Banner chương, thời tiết & nhạc nền Web Audio riêng:
+    1. *Chương I — Thảo Nguyên Bình Minh* (Lá bay)
+    2. *Chương II — Đầm Lầy Nấm Cổ* (Bào tử nấm • Boss PNG **Cổ Thụ Ma Thần**)
+    3. *Chương III — Sa Mạc Pharaoh* (Bão cát)
+    4. *Chương IV — Vùng Núi Hỏa Ngục* (Tro lửa • Boss PNG **Ma Vương Dung Nham**)
+    5. *Chương V — Đỉnh Tuyết Vĩnh Hằng* (Tuyết rơi • Boss **Băng Long Hoàng Đế**)
+    6. *Chương VI — Vực Hư Không* (Hạt hư không • Boss **Chúa Tể Hư Không**)
+- **12 Tướng Độc Lập & Hệ Thống Vũ Khí Trấn Phái (19 loại vũ khí):**
+  - Ràng buộc vũ khí theo lớp nhân vật, **lối đánh khác biệt theo từng loại vũ khí** (chém vòng cung, đâm thẳng, quét 240°, tia lăng kính, bắn chùm 3 tên, đập chấn động...), **hiệu ứng Trấn Phái độc quyền** và **Smart Loot (65% đúng hệ tướng / 35% hệ khác)**.
+- **5 NPC & Hội Thoại Typewriter (`[F] Nói chuyện`):**
+  - **Học Giả Eldrin**: Cốt truyện 6 chương + **Sổ Tay Quái Vật (Bestiary)** cộng chỉ số vĩnh viễn.
+  - **Thợ Rèn Borin**: Lò Rèn & Chế tạo vũ khí Huyền Thoại / **🔥 Hỏa Ngục Đại Kiếm** từ nguyên liệu Boss.
+  - **Nữ Tu Sĩ Seraphina**: Hồi đầy máu miễn phí, **3 Phước Lành Chuyến Đi (10 phút)** & Tẩy điểm Tiềm Năng.
+  - **Thương Nhân Bóng Đêm Shade**: Xuất hiện ngẫu nhiên trong các map chiến đấu bán Rương Bí Ẩn & Cổ Vật.
+  - **Kỵ Sĩ Lạc Lối**: Sự kiện giải cứu trong map — kể mảnh cốt truyện ẩn & tặng **Chìa Khóa Rương Vàng**.
+- **5 Sự Kiện Đặc Biệt có luật chơi riêng:**
+  1. **🩸 Huyết Nguyệt Giáng Lâm**: Sương mù đỏ thu hẹp tầm nhìn, gom 20 Huyết Ngọc triệu hồi Boss ẩn **Huyết Lang Ma Vương**.
+  2. **⛓️ Đấu Trường Phong Ấn**: Chạm Cột Đá Cổ khóa vòng 500px trong 45s, sống sót 3 đợt quái & né 2 tia Laser xoay tròn.
+  3. **☄️ Mưa Thiên Thạch Hư Không**: Thiên thạch nổ gây sát thương lên **cả quái lẫn người**; phá 3 Tinh Thể Vết Nứt để thắng.
+  4. **💰 Đoàn Quái Kho Báu & Bẫy Mimic**: Đuổi 3 Goblin rải vàng & mở Rương Khổng Lồ (50% kho báu / 50% Boss **Vua Rương Quái Vật**).
+  5. **😈 Giao Kèo Ác Quỷ**: Chọn 1 trong 3 lời nguyền đổi phần thưởng cực lớn trong 3 phút.
 
 ## 🎮 Phím Điều Khiển
-- `WASD` / Phím mũi tên / Joystick cảm ứng: Di chuyển
-- `Chuột trái` / `J` / `Tự Đánh`: Tấn công thường
-- `Space` / `Shift`: Lướt né (Bất tử tạm thời)
-- `Q` / `E` / `R`: Thi triển kỹ năng
-- `H`: Dùng Bình Máu
-- `I`: Kho Đồ & Trang Bị • `P`: Cửa Hàng • `L`: Nhiệm Vụ • `M`: Bản Đồ • `ESC`: Tạm dừng
-
-## 🚀 Cách Chơi & Public Lên GitHub Pages
-1. Mở trực tiếp `index.html` trên trình duyệt, hoặc chạy local server.
-2. Đẩy toàn bộ thư mục này lên một **Public Repository** trên GitHub.
-3. Vào **Settings → Pages → Source: Deploy from a branch → Branch: `main` / `/ (root)` → Save**.
-4. Chờ 1–2 phút và chơi trực tiếp qua link `https://<ten-github>.github.io/<ten-repo>/`!
+- `WASD` / Mũi tên / Joystick cảm ứng: Di chuyển
+- `F`: Tương tác NPC / Cổng Cổ Ngữ / Bàn Đá / Sự kiện
+- `Chuột trái` / `J`: Tấn công • `Space` / `Shift`: Lướt né • `Q / E / R`: Kỹ năng • `H`: Bình Máu
+- `I`: Kho Đồ • `K`: Sổ Quái Vật • `L`: Cốt Truyện • `M`: Bản Đồ 7 Vùng Đất • `ESC`: Tạm dừng

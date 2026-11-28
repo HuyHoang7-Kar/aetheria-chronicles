@@ -1,6 +1,6 @@
 :root {
   --ink: #14101f;
-  --panel: rgba(19, 15, 34, 0.94);
+  --panel: rgba(19, 15, 34, 0.95);
   --panel-soft: rgba(31, 25, 53, 0.92);
   --gold: #fbbf24;
   --border: #3d325e;
@@ -40,7 +40,7 @@ canvas#gameCanvas {
 .rpg-panel {
   background: var(--panel);
   border: 2.5px solid var(--border);
-  box-shadow: 0 6px 0 var(--ink), 0 12px 28px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  box-shadow: 0 6px 0 var(--ink), 0 12px 28px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   border-radius: 16px;
 }
 
@@ -101,7 +101,33 @@ canvas#gameCanvas {
 }
 
 .toast-item {
-  animation: toastSlide 3.4s ease forwards;
+  animation: toastSlide 3.6s ease forwards;
+}
+
+/* Map Transition Fade Overlay (0.4s) */
+#mapFadeOverlay {
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+}
+
+/* Chapter Banner Animation */
+@keyframes chapterFade {
+  0%   { opacity: 0; transform: translate(-50%, -44%) scale(0.92); }
+  14%  { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  80%  { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -56%) scale(1.03); }
+}
+.chapter-banner-anim {
+  animation: chapterFade 2.8s ease forwards;
+}
+
+/* Interactive Prompt Bobbing */
+@keyframes floatPrompt {
+  0%, 100% { transform: translate(-50%, 0); }
+  50%      { transform: translate(-50%, -5px); }
+}
+.prompt-bob {
+  animation: floatPrompt 1.3s ease-in-out infinite;
 }
 
 .cd-mask {
@@ -117,15 +143,6 @@ canvas#gameCanvas {
 .drop-active {
   border-color: #fbbf24 !important;
   background: rgba(251, 191, 36, 0.14) !important;
-}
-
-/* Combo Counter Badge */
-@keyframes comboPop {
-  0%   { transform: scale(1.26); }
-  100% { transform: scale(1); }
-}
-.combo-pop {
-  animation: comboPop 0.16s ease-out;
 }
 
 /* Touch Virtual Joystick */

@@ -1,13 +1,34 @@
 /* ============================================================================
-   ITEM GENERATOR, MYTHIC UNIQUES, COMBAT POWER & 12-HERO ACCOUNT STATE
+   ITEM GENERATOR (SMART LOOT 65/35), SIGNATURE WEAPONS & v5 ACCOUNT STATE
    ============================================================================ */
+const LEGACY_WEAPON_MAP = {
+  'Kiếm': 'Kiếm Đơn',
+  'Trượng': 'Trượng Phép',
+  'Cung': 'Cung Trường',
+  'Rìu': 'Rìu Chiến',
+  'Sách Phép': 'Sách Ma Thuật'
+};
+
 const LootSys = {
   uid: 1,
-  PREFIX: ['Thánh Quang', 'Bóng Đêm', 'Tinh Tú', 'Rừng Xanh', 'Tử Linh', 'Cuồng Nộ', 'Băng Giá', 'Hư Không', 'Long Tộc', 'Cơ Khí'],
+  PREFIX: ['Thánh Quang', 'Bóng Đêm', 'Tinh Tú', 'Rừng Xanh', 'Tử Linh', 'Cuồng Nộ', 'Băng Giá', 'Hư Không', 'Long Tộc', 'Pharaoh'],
 
-  generate(level, forcedSlot = null, minRar = 0, mf = 0, forcedWeaponType = null) {
-    const roll = Math.random() * 100 - mf * 0.08;
-    let r = roll < 0.9 ? 6 : roll < 3.4 ? 5 : roll < 10 ? 4 : roll < 23 ? 3 : roll < 46 ? 2 : roll < 73 ? 1 : 0;
+  /**
+   * Smart Loot Generator:
+   * When dropping a weapon without forcedWeaponType, 65% rolls from activeHero's allowedWeapons,
+   * 35% rolls from other weapon classes to encourage trying all 12 heroes!
+   */
+  generate(level, forcedSlot = null, minRar = 0, mf = 0, forcedWeaponType = null, activeHeroId = null) {
+    const devilMult = (Account.devilPact && Account.devilPact.id === 'glass_loot' && Account.devilPact.rem > 0) ? 3.0 : 1.0;
+    const blessMf = (Account.blessing && Account.blessing.id === 'fortune' && Account.blessing.rem > 0) ? 35 : 0;
+    const effMf = mf + blessMf;
+
+    const roll = Math.random() * 100 - effMf * 0.08;
+    const legThresh = 10 * devilMult;
+    const mythThresh = 3.4 * Math.min(2.2, devilMult);
+    const primThresh = 0.9 * Math.min(2.0, devilMult);
+
+    let r = roll < primThresh ? 6 : roll < mythThresh ? 5 : roll < legThresh ? 4 : roll < 24 ? 3 : roll < 47 ? 2 : roll < 73 ? 1 : 0;
     r = Math.max(r, minRar);
     const rar = RARITIES[r];
     const slotObj = forcedSlot ? EQUIP_SLOTS.find(s => s.key === forcedSlot) : EQUIP_SLOTS[randInt(0, EQUIP_SLOTS.length - 1)];
@@ -16,9 +37,22 @@ const LootSys = {
 
     let subType = null, name = '', mainStat = {};
     if (slot === 'weapon') {
-      const wt = forcedWeaponType
-        ? (WEAPON_SUBTYPES.find(w => w.name === forcedWeaponType) || WEAPON_SUBTYPES[0])
-        : WEAPON_SUBTYPES[randInt(0, WEAPON_SUBTYPES.length - 1)];
+      let wt = null;
+      if (forcedWeaponType) {
+        const mapped = LEGACY_WEAPON_MAP[forcedWeaponType] || forcedWeaponType;
+        wt = getWeaponMeta(mapped);
+      } else if (activeHeroId) {
+        const hDef = getHeroDef(activeHeroId);
+        if (Math.random() < 0.65) {
+          const pickName = hDef.allowedWeapons[randInt(0, hDef.allowedWeapons.length - 1)];
+          wt = getWeaponMeta(pickName);
+        } else {
+          const others = WEAPON_SUBTYPES.filter(w => !hDef.allowedWeapons.includes(w.name));
+          wt = others.length ? others[randInt(0, others.length - 1)] : WEAPON_SUBTYPES[0];
+        }
+      } else {
+        wt = WEAPON_SUBTYPES[randInt(0, WEAPON_SUBTYPES.length - 1)];
+      }
       subType = wt.name;
       name = `${wt.name} ${pre}`;
       mainStat = { key: 'atk', label: 'Công (ATK)', val: Math.round((16 + level * 3.8) * rar.mult * wt.atkMult * rand(0.92, 1.1)), sfx: '' };
@@ -56,8 +90,7 @@ const LootSys = {
     };
   },
 
-  /** Signature Mythic / Primal Unique Weapon using custom inferno_blade.png! */
-  createUnique(uniqueId, level = 15) {
+  createUnique(uniqueId, level = 20) {
     const isPrimal = uniqueId === 'inferno_blade_primal';
     const r = isPrimal ? 6 : 5;
     const rar = RARITIES[r];
@@ -70,7 +103,7 @@ const LootSys = {
       uniqueDesc: '🔥 Cổ Ngữ Hỏa Ngục: Đòn đánh luôn gây Thiêu Đốt và mỗi 3 đòn tung Sóng Lửa Dung Nham (200% ATK)!',
       name: isPrimal ? 'Hỏa Ngục Đại Kiếm [Nguyên Sơ]' : 'Hỏa Ngục Đại Kiếm',
       rarity: r,
-      level: Math.max(10, level),
+      level: Math.max(15, level),
       enhance: isPrimal ? 5 : 2,
       locked: true,
       mainStat: {
@@ -78,11 +111,11 @@ const LootSys = {
         val: Math.round((28 + level * 4.5) * rar.mult * 1.4), sfx: ''
       },
       substats: [
-        { key: 'crit',      label: 'Chí Mạng',    val: isPrimal ? 16 : 12, sfx: '%' },
-        { key: 'critDmg',   label: 'ST Chí Mạng', val: isPrimal ? 68 : 48, sfx: '%' },
-        { key: 'atkSpd',    label: 'Tốc Đánh',    val: isPrimal ? 22 : 16, sfx: '%' },
-        { key: 'lifesteal', label: 'Hút Máu',     val: isPrimal ? 8  : 5.5, sfx: '%' },
-        { key: 'hp',        label: 'Máu (HP)',    val: Math.round((160 + level * 18) * (isPrimal ? 1.4 : 1)), sfx: '' },
+        { key: 'crit',      label: 'Chí Mạng',       val: isPrimal ? 16 : 12, sfx: '%' },
+        { key: 'critDmg',   label: 'ST Chí Mạng',    val: isPrimal ? 68 : 48, sfx: '%' },
+        { key: 'atkSpd',    label: 'Tốc Đánh',       val: isPrimal ? 22 : 16, sfx: '%' },
+        { key: 'lifesteal', label: 'Hút Máu',        val: isPrimal ? 8  : 5.5, sfx: '%' },
+        { key: 'hp',        label: 'Máu (HP)',       val: Math.round((160 + level * 18) * (isPrimal ? 1.4 : 1)), sfx: '' },
         { key: 'cdr',       label: 'Giảm Hồi Chiêu', val: isPrimal ? 14 : 10, sfx: '%' }
       ]
     };
@@ -112,47 +145,66 @@ const LootSys = {
 };
 
 /* ============================================================================
-   ACCOUNT PERSISTENCE (12 HEROES + 60-SLOT SHARED BAG + QUESTS + STATS)
+   ACCOUNT PERSISTENCE v5 (7 MAPS + 12 HEROES + BESTIARY + STORY + BLESSINGS)
    ============================================================================ */
 const Account = {
-  KEY: 'aetheria_chronicles_v4_save',
-  LEGACY_KEY: 'aetheria_chronicles_v3_save',
+  KEY: 'aetheria_chronicles_v5_save',
+  LEGACY_KEYS: ['aetheria_chronicles_v4_save', 'aetheria_chronicles_v3_save'],
   activeHeroId: 'kael',
-  gold: 800,
-  essence: 160,
+  currentMapId: 0,
+  unlockedMaps: { 0: true, 1: true },
+  defeatedBossMaps: {},
+  gold: 900,
+  essence: 180,
   potions: 6,
+  goldenKeys: 0,
   worldTier: 1,
   maxWorldTier: 1,
   bag: [],
   heroes: {},
-  progress: { kills: 0, bossKills: 0, treantKills: 0, magmaKills: 0, enhances: 0, maxCombo: 0 },
-  claimedQuests: {},
+  bossMats: { mat_slime: 0, mat_treant: 0, mat_bone: 0, mat_magma: 0, mat_frost: 0, mat_void: 0 },
+  bestiary: { slime: 0, goblin: 0, bat: 0, skeleton: 0, golem: 0, voidknight: 0, bloodwolf: 0, mimic: 0 },
+  storyClaimed: {},
+  storyAccepted: { st_ch1: true },
+  rescuedLore: {},
+  blessing: null,  // { id, rem }
+  devilPact: null, // { id, rem }
+  progress: { kills: 0, bossKills: 0, enhances: 0, maxCombo: 0 },
 
   createHeroRecord(h) {
-    const startWep = LootSys.generate(1, 'weapon', 1, 0, h.weaponPref);
-    startWep.name = `${h.weaponPref} Khởi Nguyên`;
+    const startWep = LootSys.generate(1, 'weapon', 1, 0, h.signatureWeapon);
+    startWep.name = `${h.signatureWeapon} Khởi Nguyên`;
     const startArm = LootSys.generate(1, 'armor', 0, 0);
     startArm.name = `Giáp Tập Sự`;
     return {
       id: h.id, level: 1, exp: 0, expNext: 100, statPts: 3,
       alloc: { str: 0, agi: 0, int: 0, vit: 0 },
       hp: h.base.hp + 100,
-      x: 4500, y: 4500,
       equip: { weapon: startWep, armor: startArm, helmet: null, boots: null, ring: null, amulet: null }
     };
   },
 
   createFresh() {
     this.activeHeroId = 'kael';
-    this.gold = 800;
-    this.essence = 160;
+    this.currentMapId = 0;
+    this.unlockedMaps = { 0: true, 1: true };
+    this.defeatedBossMaps = {};
+    this.gold = 900;
+    this.essence = 180;
     this.potions = 6;
+    this.goldenKeys = 0;
     this.worldTier = 1;
     this.maxWorldTier = 1;
     this.bag = [];
     this.heroes = {};
-    this.progress = { kills: 0, bossKills: 0, treantKills: 0, magmaKills: 0, enhances: 0, maxCombo: 0 };
-    this.claimedQuests = {};
+    this.bossMats = { mat_slime: 0, mat_treant: 0, mat_bone: 0, mat_magma: 0, mat_frost: 0, mat_void: 0 };
+    this.bestiary = { slime: 0, goblin: 0, bat: 0, skeleton: 0, golem: 0, voidknight: 0, bloodwolf: 0, mimic: 0 };
+    this.storyClaimed = {};
+    this.storyAccepted = { st_ch1: true };
+    this.rescuedLore = {};
+    this.blessing = null;
+    this.devilPact = null;
+    this.progress = { kills: 0, bossKills: 0, enhances: 0, maxCombo: 0 };
 
     for (const h of HEROES) {
       this.heroes[h.id] = this.createHeroRecord(h);
@@ -160,19 +212,42 @@ const Account = {
       this.heroes[h.id].hp = this.heroes[h.id].stats.maxHp;
     }
 
-    // Starter Shared Bag items across all weapon classes & slots
+    // Starter Shared Bag showing Weapon Restrictions & Signature Weapons across classes!
     this.bag.push(
       LootSys.generate(2, 'helmet', 2, 0),
       LootSys.generate(2, 'boots', 2, 0),
       LootSys.generate(2, 'ring', 3, 0),
       LootSys.generate(2, 'amulet', 3, 0),
-      LootSys.generate(3, 'weapon', 3, 0, 'Kiếm'),
-      LootSys.generate(3, 'weapon', 4, 0, 'Trượng'),
-      LootSys.generate(3, 'weapon', 3, 0, 'Súng Lục'),
-      LootSys.generate(3, 'weapon', 3, 0, 'Súng Plasma'),
-      LootSys.generate(3, 'weapon', 3, 0, 'Quyền Thủ'),
+      LootSys.generate(3, 'weapon', 3, 0, 'Thương'),
+      LootSys.generate(3, 'weapon', 3, 0, 'Katana'),
+      LootSys.generate(3, 'weapon', 3, 0, 'Trượng Phép'),
+      LootSys.generate(3, 'weapon', 3, 0, 'Nỏ Liên Thanh'),
+      LootSys.generate(3, 'weapon', 3, 0, 'Chùy Khổng Lồ'),
       LootSys.generate(3, 'armor', 3, 0)
     );
+  },
+
+  isMapUnlocked(mapId) {
+    if (mapId <= 1 || this.unlockedMaps[mapId]) return true;
+    const prevId = mapId - 1;
+    if (this.defeatedBossMaps[prevId]) {
+      this.unlockedMaps[mapId] = true;
+      return true;
+    }
+    const mDef = getMapDef(mapId);
+    const activeLv = this.heroes[this.activeHeroId] ? this.heroes[this.activeHeroId].level : 1;
+    if (mDef && activeLv >= mDef.unlockLv) return true;
+    return false;
+  },
+
+  getBestiaryBonuses() {
+    const b = { hp: 0, atk: 0, def: 0, crit: 0, critDmg: 0, spd: 0, lifesteal: 0 };
+    for (const entry of BESTIARY_DEFS) {
+      if ((this.bestiary[entry.id] || 0) >= entry.target) {
+        b[entry.bonusKey] = (b[entry.bonusKey] || 0) + entry.bonusVal;
+      }
+    }
+    return b;
   },
 
   computeHeroStats(heroId) {
@@ -180,22 +255,26 @@ const Account = {
     const hd = this.heroes[heroId];
     if (!hd) return null;
 
-    let hp = def.base.hp + (hd.level - 1) * 26 + hd.alloc.vit * 32;
-    let atk = def.base.atk + (hd.level - 1) * 4.3 + hd.alloc.str * 4.6 + hd.alloc.int * 3.6;
-    let defVal = def.base.def + (hd.level - 1) * 1.45 + hd.alloc.vit * 1.6;
-    let crit = def.base.crit + hd.alloc.agi * 0.65 + (heroId === 'vesper' ? 10 : 0);
-    let critDmg = def.base.critDmg + hd.alloc.str * 1.5;
+    const best = this.getBestiaryBonuses();
+    let hp = def.base.hp + (hd.level - 1) * 26 + hd.alloc.vit * 32 + best.hp;
+    let atk = def.base.atk + (hd.level - 1) * 4.3 + hd.alloc.str * 4.6 + hd.alloc.int * 3.6 + best.atk;
+    let defVal = def.base.def + (hd.level - 1) * 1.45 + hd.alloc.vit * 1.6 + best.def;
+    let crit = def.base.crit + hd.alloc.agi * 0.65 + (heroId === 'vesper' ? 10 : 0) + best.crit;
+    let critDmg = def.base.critDmg + hd.alloc.str * 1.5 + best.critDmg;
     let atkSpdPct = hd.alloc.agi * 1.4 + (heroId === 'sylvan' ? 12 : 0);
-    let spd = def.base.spd + hd.alloc.agi * 1.3 + (heroId === 'sylvan' ? 22 : 0);
-    let lifesteal = heroId === 'vlad' ? 12 : 0;
+    let spd = def.base.spd + hd.alloc.agi * 1.3 + (heroId === 'sylvan' ? 22 : 0) + best.spd;
+    let lifesteal = (heroId === 'vlad' ? 12 : 0) + best.lifesteal;
     let cdr = hd.alloc.int * 0.9 + (heroId === 'lyra' ? 10 : 0) + (heroId === 'nova' ? 15 : 0);
 
-    let weaponMeta = WEAPON_SUBTYPES.find(w => w.name === def.weaponPref) || WEAPON_SUBTYPES[0];
+    let weaponMeta = getWeaponMeta(def.signatureWeapon);
+    let hasSignature = false;
+
     for (const sl of EQUIP_SLOTS) {
       const it = hd.equip[sl.key];
       if (!it) continue;
       if (sl.key === 'weapon' && it.subType) {
-        weaponMeta = WEAPON_SUBTYPES.find(w => w.name === it.subType) || weaponMeta;
+        weaponMeta = getWeaponMeta(it.subType);
+        if (it.subType === def.signatureWeapon) hasSignature = true;
       }
       const m = LootSys.itemStatsMap(it);
       hp += m.hp; atk += m.atk; defVal += m.def;
@@ -204,20 +283,41 @@ const Account = {
       lifesteal += m.lifesteal; cdr += m.cdr;
     }
 
+    // Signature Weapon Passive Stat Bonuses
+    if (hasSignature) {
+      if (heroId === 'vesper') atkSpdPct += 18;
+      if (heroId === 'vance') critDmg += 20;
+    }
+
+    // Seraphina 10-minute Blessing Bonuses
+    if (this.blessing && this.blessing.rem > 0) {
+      if (this.blessing.id === 'war') { atk *= 1.20; crit += 10; }
+      else if (this.blessing.id === 'aegis') { hp *= 1.25; defVal *= 1.15; }
+    }
+
+    // Devil's Bargain 3-minute Pact Modifiers
+    if (this.devilPact && this.devilPact.rem > 0) {
+      if (this.devilPact.id === 'glass_loot') hp *= 0.5;
+      else if (this.devilPact.id === 'no_dash_crit') critDmg += 150;
+      else if (this.devilPact.id === 'berserk_pact') { atk *= 1.65; cdr += 25; }
+    }
+
     const atkSpd = Math.round(def.base.atkSpd * weaponMeta.spd * (1 + atkSpdPct / 100) * 100) / 100;
     const stats = {
-      maxHp: Math.round(hp),
+      maxHp: Math.max(50, Math.round(hp)),
       atk: Math.round(atk),
       def: Math.round(defVal),
       crit: Math.min(100, Math.round(crit * 10) / 10),
       critDmg: Math.round(critDmg),
       atkSpd,
-      spd: Math.min(520, Math.round(spd)),
-      lifesteal: Math.min(55, Math.round(lifesteal * 10) / 10),
-      cdr: Math.min(62, Math.round(cdr * 10) / 10),
+      spd: Math.min(540, Math.round(spd)),
+      lifesteal: Math.min(60, Math.round(lifesteal * 10) / 10),
+      cdr: Math.min(68, Math.round(cdr * 10) / 10),
       range: weaponMeta.range,
       ranged: weaponMeta.ranged,
-      weaponType: weaponMeta.name
+      weaponType: weaponMeta.name,
+      weaponShape: weaponMeta.shape,
+      hasSignature
     };
     stats.cp = Math.round(stats.atk * 5 + stats.maxHp * 0.55 + stats.def * 6 + stats.crit * 14 + stats.critDmg * 2.5 + stats.atkSpd * 90 + stats.lifesteal * 18 + stats.cdr * 10);
     hd.stats = stats;
@@ -225,82 +325,136 @@ const Account = {
     return stats;
   },
 
-  hasClaimableQuest() {
-    return QUEST_DEFS.some(q => !this.claimedQuests[q.id] && (this.progress[q.statKey] || 0) >= q.target);
+  /* ==================== MAIN STORY QUEST HELPERS ==================== */
+  getCurrentStoryQuest() {
+    return STORY_QUESTS.find(q => !this.storyClaimed[q.id]) || null;
   },
 
-  getNextActiveQuest() {
-    return QUEST_DEFS.find(q => !this.claimedQuests[q.id]) || null;
+  isStoryQuestComplete(q) {
+    if (!q) return false;
+    return !!this.defeatedBossMaps[q.chapter];
   },
 
-  claimQuest(qid) {
-    const q = QUEST_DEFS.find(x => x.id === qid);
-    if (!q || this.claimedQuests[qid]) return false;
-    if ((this.progress[q.statKey] || 0) < q.target) return false;
-    if ((q.rewardItem || q.rewardUnique) && this.bag.length >= 60) {
+  hasClaimableStory() {
+    const q = this.getCurrentStoryQuest();
+    return q && this.isStoryQuestComplete(q);
+  },
+
+  claimStoryQuest(qid) {
+    const q = STORY_QUESTS.find(x => x.id === qid);
+    if (!q || this.storyClaimed[qid] || !this.isStoryQuestComplete(q)) return false;
+    if ((q.rewardItem || q.rewardUnique || q.rewardSignature) && this.bag.length >= 60) {
       UI.toast('Túi đồ đã đầy (60/60), hãy dọn bớt trước khi nhận thưởng!', 'text-rose-400');
       return false;
     }
-    this.claimedQuests[qid] = true;
+    this.storyClaimed[qid] = true;
+    const nextQ = STORY_QUESTS.find(x => x.chapter === q.chapter + 1);
+    if (nextQ) this.storyAccepted[nextQ.id] = true;
+
     this.gold += q.rewardGold || 0;
     this.essence += q.rewardEss || 0;
-
+    const hDef = getHeroDef(this.activeHeroId);
     const lv = this.heroes[this.activeHeroId] ? this.heroes[this.activeHeroId].level : 1;
+
     if (q.rewardUnique) {
-      const it = LootSys.createUnique(q.rewardUnique, Math.max(lv, 15));
+      const it = LootSys.createUnique(q.rewardUnique, Math.max(lv, 20));
       this.bag.push(it);
-      UI.toast(`🔥 Nhận Vũ Khí Thần Thoại: ${it.name}!`, 'text-amber-300');
+      UI.toast(`🔥 Nhận Vũ Khí Thần Thoại: ${it.name}!`, 'text-orange-300');
+    } else if (q.rewardSignature) {
+      const it = LootSys.generate(Math.max(lv, q.chapter * 12), 'weapon', q.rewardSignature, 80, hDef.signatureWeapon);
+      this.bag.push(it);
+      UI.toast(`⭐ Nhận Vũ Khí Trấn Phái: ${it.name}!`, 'text-amber-300');
     } else if (q.rewardItem) {
-      const it = LootSys.generate(Math.max(lv, 5), q.rewardItem.slot, q.rewardItem.minRar, 40);
+      const it = LootSys.generate(Math.max(lv, q.chapter * 12), q.rewardItem.slot, q.rewardItem.minRar, 60);
       this.bag.push(it);
-      UI.toast(`🎁 Nhận thưởng nhiệm vụ: ${it.name}!`, 'text-emerald-300');
+      UI.toast(`🎁 Nhận thưởng cốt truyện: ${it.name}!`, 'text-emerald-300');
     }
     SFX.play('lvl');
     this.save(false);
     return true;
   },
 
+  normalizeItem(it) {
+    if (!it) return null;
+    if (it.slot === 'weapon' && it.subType && LEGACY_WEAPON_MAP[it.subType]) {
+      it.subType = LEGACY_WEAPON_MAP[it.subType];
+    }
+    return it;
+  },
+
   save(notify = false) {
     try {
       const payload = {
         activeHeroId: this.activeHeroId,
-        gold: this.gold, essence: this.essence, potions: this.potions,
+        currentMapId: this.currentMapId,
+        unlockedMaps: this.unlockedMaps,
+        defeatedBossMaps: this.defeatedBossMaps,
+        gold: this.gold, essence: this.essence, potions: this.potions, goldenKeys: this.goldenKeys,
         worldTier: this.worldTier, maxWorldTier: this.maxWorldTier,
-        bag: this.bag,
+        bag: this.bag, bossMats: this.bossMats, bestiary: this.bestiary,
+        storyClaimed: this.storyClaimed, storyAccepted: this.storyAccepted,
+        rescuedLore: this.rescuedLore, blessing: this.blessing, devilPact: this.devilPact,
         progress: this.progress,
-        claimedQuests: this.claimedQuests,
         heroes: Object.fromEntries(HEROES.map(h => {
           const hd = this.heroes[h.id];
           return [h.id, {
             id: hd.id, level: hd.level, exp: hd.exp, expNext: hd.expNext,
-            statPts: hd.statPts, alloc: hd.alloc, hp: hd.hp, x: hd.x, y: hd.y, equip: hd.equip
+            statPts: hd.statPts, alloc: hd.alloc, hp: hd.hp, equip: hd.equip
           }];
         }))
       };
       localStorage.setItem(this.KEY, JSON.stringify(payload));
-      if (notify) UI.toast('💾 Đã lưu toàn bộ 12 tướng, nhiệm vụ & kho đồ!', 'text-emerald-300');
+      if (notify) UI.toast('💾 Đã lưu toàn bộ 12 tướng, 7 vùng đất, Sổ Quái Vật & kho đồ!', 'text-emerald-300');
     } catch (e) {}
   },
 
   load() {
     try {
-      const raw = localStorage.getItem(this.KEY) || localStorage.getItem(this.LEGACY_KEY);
+      let raw = localStorage.getItem(this.KEY);
+      if (!raw) {
+        for (const lk of this.LEGACY_KEYS) {
+          raw = localStorage.getItem(lk);
+          if (raw) break;
+        }
+      }
       if (!raw) { this.createFresh(); return false; }
       const d = JSON.parse(raw);
       this.createFresh();
       this.activeHeroId = d.activeHeroId && this.heroes[d.activeHeroId] ? d.activeHeroId : 'kael';
-      this.gold = d.gold ?? 800;
-      this.essence = d.essence ?? 160;
+      this.currentMapId = typeof d.currentMapId === 'number' && MAPS[d.currentMapId] ? d.currentMapId : 0;
+      if (d.unlockedMaps) this.unlockedMaps = { 0: true, 1: true, ...d.unlockedMaps };
+      if (d.defeatedBossMaps) this.defeatedBossMaps = { ...d.defeatedBossMaps };
+      this.gold = d.gold ?? 900;
+      this.essence = d.essence ?? 180;
       this.potions = d.potions ?? 6;
+      this.goldenKeys = d.goldenKeys ?? 0;
       this.worldTier = d.worldTier ?? 1;
       this.maxWorldTier = d.maxWorldTier ?? 1;
-      if (Array.isArray(d.bag)) this.bag = d.bag;
+      if (Array.isArray(d.bag)) this.bag = d.bag.map(it => this.normalizeItem(it)).filter(Boolean);
+      if (d.bossMats) this.bossMats = { ...this.bossMats, ...d.bossMats };
+      if (d.bestiary) this.bestiary = { ...this.bestiary, ...d.bestiary };
+      if (d.storyClaimed) this.storyClaimed = { ...d.storyClaimed };
+      if (d.storyAccepted) this.storyAccepted = { st_ch1: true, ...d.storyAccepted };
+      if (d.rescuedLore) this.rescuedLore = { ...d.rescuedLore };
+      if (d.blessing) this.blessing = d.blessing;
+      if (d.devilPact) this.devilPact = d.devilPact;
       if (d.progress) this.progress = { ...this.progress, ...d.progress };
-      if (d.claimedQuests) this.claimedQuests = { ...d.claimedQuests };
+
       if (d.heroes) {
         for (const h of HEROES) {
           if (d.heroes[h.id]) {
-            this.heroes[h.id] = { ...this.heroes[h.id], ...d.heroes[h.id] };
+            const merged = { ...this.heroes[h.id], ...d.heroes[h.id] };
+            for (const sl of EQUIP_SLOTS) {
+              if (merged.equip && merged.equip[sl.key]) {
+                merged.equip[sl.key] = this.normalizeItem(merged.equip[sl.key]);
+                // If migrated weapon is incompatible with hero, safely move to bag & give starter signature weapon
+                if (sl.key === 'weapon' && !canHeroEquip(h.id, merged.equip.weapon)) {
+                  if (this.bag.length < 60) this.bag.push(merged.equip.weapon);
+                  merged.equip.weapon = LootSys.generate(merged.level || 1, 'weapon', 1, 0, h.signatureWeapon);
+                }
+              }
+            }
+            this.heroes[h.id] = merged;
           }
           this.computeHeroStats(h.id);
         }

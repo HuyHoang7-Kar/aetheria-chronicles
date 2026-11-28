@@ -1,5 +1,5 @@
 /* ============================================================================
-   WEB AUDIO API SYNTHESIZED SFX + AMBIENT FANTASY BGM ENGINE
+   WEB AUDIO API SYNTHESIZED SFX + PER-MAP PROCEDURAL BGM ENGINE (7 BIOMES)
    ============================================================================ */
 const SFX = {
   ctx: null,
@@ -7,6 +7,18 @@ const SFX = {
   bgmOn: false,
   bgmTimer: null,
   bgmStep: 0,
+  currentTrackId: 0,
+
+  // Distinct musical scale, wave & tempo per Map (0=Hub, 1..6=Chapters)
+  TRACKS: {
+    0: { tempo: 460, wave: 'sine',     scale: [261.63, 329.63, 392.0, 523.25, 493.88, 392.0, 329.63, 293.66], bass: [130.81, 146.83, 164.81, 130.81] }, // Sanctuary Harp
+    1: { tempo: 380, wave: 'triangle', scale: [293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 440.0, 392.0],  bass: [146.83, 146.83, 196.0, 164.81] },  // Meadow Flute
+    2: { tempo: 420, wave: 'sine',     scale: [246.94, 293.66, 311.13, 369.99, 392.0, 311.13, 293.66, 246.94],bass: [123.47, 116.54, 130.81, 123.47] }, // Mystic Swamp
+    3: { tempo: 340, wave: 'triangle', scale: [293.66, 311.13, 369.99, 392.0, 440.0, 466.16, 369.99, 311.13], bass: [146.83, 155.56, 146.83, 130.81] }, // Desert Phrygian
+    4: { tempo: 270, wave: 'sawtooth', scale: [220.0, 233.08, 293.66, 329.63, 349.23, 293.66, 233.08, 220.0], bass: [110.0, 116.54, 98.0, 110.0] },      // Volcanic Drum
+    5: { tempo: 410, wave: 'sine',     scale: [523.25, 587.33, 659.25, 783.99, 698.46, 587.33, 523.25, 493.88],bass: [174.61, 164.81, 146.83, 130.81] }, // Frost Chimes
+    6: { tempo: 310, wave: 'sawtooth', scale: [196.0, 207.65, 246.94, 293.66, 311.13, 246.94, 207.65, 185.0], bass: [98.0, 92.5, 87.31, 98.0] }          // Void Abyss
+  },
 
   init() {
     if (!this.ctx) {
@@ -22,6 +34,11 @@ const SFX = {
     if (b) b.textContent = this.on ? '🔊' : '🔇';
   },
 
+  setTrack(mapId) {
+    this.currentTrackId = this.TRACKS[mapId] ? mapId : 0;
+    if (this.bgmOn) this.startBgmLoop();
+  },
+
   toggleBgm() {
     this.bgmOn = !this.bgmOn;
     const b = document.getElementById('btnBgm');
@@ -33,7 +50,7 @@ const SFX = {
     if (this.bgmOn) {
       this.init();
       this.startBgmLoop();
-      if (typeof UI !== 'undefined') UI.toast('🎵 Đã bật nhạc nền Fantasy!', 'text-amber-300');
+      if (typeof UI !== 'undefined') UI.toast('🎵 Đã bật nhạc nền riêng theo từng vùng đất!', 'text-amber-300');
     } else if (this.bgmTimer) {
       clearInterval(this.bgmTimer);
       this.bgmTimer = null;
@@ -42,34 +59,34 @@ const SFX = {
 
   startBgmLoop() {
     if (this.bgmTimer) clearInterval(this.bgmTimer);
-    // Atmospheric D-minor fantasy pentatonic progression
-    const scale = [293.66, 349.23, 392.0, 440.0, 523.25, 587.33, 659.25, 523.25];
-    const bass = [146.83, 146.83, 116.54, 130.81];
+    const tr = this.TRACKS[this.currentTrackId] || this.TRACKS[0];
+    this.bgmStep = 0;
     this.bgmTimer = setInterval(() => {
       if (!this.bgmOn || !this.ctx || this.ctx.state !== 'running') return;
       const t = this.ctx.currentTime;
-      const note = scale[this.bgmStep % scale.length];
+      const note = tr.scale[this.bgmStep % tr.scale.length];
       const o = this.ctx.createOscillator(), g = this.ctx.createGain();
-      o.type = 'triangle';
+      o.type = tr.wave;
       o.frequency.setValueAtTime(note, t);
+      const vol = tr.wave === 'sawtooth' ? 0.014 : 0.024;
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.025, t + 0.05);
-      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.42);
+      g.gain.linearRampToValueAtTime(vol, t + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + (tr.tempo / 1000) * 0.95);
       o.connect(g); g.connect(this.ctx.destination);
-      o.start(t); o.stop(t + 0.44);
+      o.start(t); o.stop(t + (tr.tempo / 1000));
 
       if (this.bgmStep % 4 === 0) {
         const bo = this.ctx.createOscillator(), bg = this.ctx.createGain();
         bo.type = 'sine';
-        bo.frequency.setValueAtTime(bass[(this.bgmStep / 4) % bass.length], t);
+        bo.frequency.setValueAtTime(tr.bass[(this.bgmStep / 4) % tr.bass.length], t);
         bg.gain.setValueAtTime(0.0001, t);
-        bg.gain.linearRampToValueAtTime(0.032, t + 0.08);
-        bg.gain.exponentialRampToValueAtTime(0.0008, t + 1.1);
+        bg.gain.linearRampToValueAtTime(0.03, t + 0.08);
+        bg.gain.exponentialRampToValueAtTime(0.0008, t + 1.0);
         bo.connect(bg); bg.connect(this.ctx.destination);
-        bo.start(t); bo.stop(t + 1.15);
+        bo.start(t); bo.stop(t + 1.05);
       }
       this.bgmStep++;
-    }, 380);
+    }, tr.tempo);
   },
 
   play(type, p = 0) {
@@ -106,6 +123,18 @@ const SFX = {
       o.type = 'sine'; o.frequency.setValueAtTime(380, t); o.frequency.exponentialRampToValueAtTime(120, t + 0.13);
       g.gain.setValueAtTime(0.08, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
       o.start(t); o.stop(t + 0.13);
+    } else if (type === 'portal') {
+      o.type = 'sine'; o.frequency.setValueAtTime(280, t); o.frequency.exponentialRampToValueAtTime(880, t + 0.35);
+      g.gain.setValueAtTime(0.09, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+      o.start(t); o.stop(t + 0.38);
+    } else if (type === 'blip') {
+      o.type = 'triangle'; o.frequency.setValueAtTime(520 + rand(-40, 40), t);
+      g.gain.setValueAtTime(0.025, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.035);
+      o.start(t); o.stop(t + 0.035);
+    } else if (type === 'curse') {
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(55, t + 0.38);
+      g.gain.setValueAtTime(0.11, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+      o.start(t); o.stop(t + 0.4);
     } else if (type === 'skill') {
       o.type = 'sawtooth'; o.frequency.setValueAtTime(240, t); o.frequency.exponentialRampToValueAtTime(580, t + 0.17);
       g.gain.setValueAtTime(0.06, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.17);

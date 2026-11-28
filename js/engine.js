@@ -1,18 +1,22 @@
 /* ============================================================================
-   MAIN GAME ENGINE — 12 HERO KITS, BOSS AI, TURRETS, COMBO FEVER & TOUCH JOYSTICK
+   MAIN GAME ENGINE v5 — 7 INSTANCED MAPS, 19 WEAPON STYLES, 5 NPCS & 5 SPECIAL EVENTS
    ============================================================================ */
 const Game = {
-  state: 'SELECT', // 'SELECT' | 'PLAYING' | 'MODAL' | 'DEAD'
+  state: 'SELECT', // 'SELECT' | 'PLAYING' | 'MODAL' | 'DIALOGUE' | 'DEAD'
   prevStateBeforeModal: 'SELECT',
   canvas: null, ctx: null, mini: null, mCtx: null, port: null, pCtx: null,
   autoAim: true, autoAtk: false,
-  lastTime: 0, time: 0, hitstop: 0, shake: 0, saveTimer: 0, eventTimer: 38,
-  camX: 4500, camY: 4500,
+  lastTime: 0, time: 0, hitstop: 0, shake: 0, saveTimer: 0, eventTimer: 32,
+  camX: 900, camY: 900, transitioning: false,
 
   p: null,
+  currentMap: MAPS[0],
   enemies: [], summons: [], projs: [], eProjs: [], telegraphs: [],
-  zones: [], loots: [], particles: [], floats: [], props: [], slashArcs: [], beams: [],
-  shrineCds: {}, activeEvent: null, activeBoss: null,
+  zones: [], loots: [], pickups: [], particles: [], floats: [], props: [],
+  slashArcs: [], beams: [], weatherPts: [],
+  mapNpcs: [], monolith: null, devilShrine: null, rescueState: null,
+  activeEvent: null, activeBoss: null,
+  nearbyInteract: null,
 
   async init() {
     this.canvas = document.getElementById('gameCanvas');
@@ -23,14 +27,13 @@ const Game = {
     this.pCtx = this.port.getContext('2d');
 
     this.resize();
-    buildBiomePatterns(this.ctx);
+    buildMapPatterns(this.ctx);
     window.addEventListener('resize', () => this.resize());
     this.bindInputs();
     this.bindDropZone();
     this.initTouchJoystick();
 
     Account.load();
-    this.generateProps();
     UI.renderCharSelect();
     await SpriteMgr.init();
 
@@ -50,18 +53,24 @@ const Game = {
       const k = e.key.toLowerCase();
       Input.keys[k] = true;
       if (k === 'escape') {
-        if (this.state === 'MODAL') UI.closeModal();
+        if (this.state === 'DIALOGUE') UI.closeDialogue();
+        else if (this.state === 'MODAL') UI.closeModal();
         else if (this.state === 'PLAYING') UI.openPause();
         return;
       }
+      if (this.state === 'DIALOGUE' && (k === ' ' || k === 'enter' || k === 'f')) {
+        UI.skipTypewriter();
+        return;
+      }
       if (this.state !== 'PLAYING') return;
-      if (k === ' ' || k === 'shift') { e.preventDefault(); this.tryDash(); }
+      if (k === 'f') this.triggerInteract();
+      else if (k === ' ' || k === 'shift') { e.preventDefault(); this.tryDash(); }
       else if (k === 'q') this.castSkill('Q');
       else if (k === 'e') this.castSkill('E');
       else if (k === 'r') this.castSkill('R');
       else if (k === 'h') this.usePotion();
       else if (k === 'i' || k === 'b' || k === 'c') UI.openInventory(Account.activeHeroId);
-      else if (k === 'p') UI.openShopModal();
+      else if (k === 'k') UI.openBestiaryModal();
       else if (k === 'l') UI.openQuestModal();
       else if (k === 'm') UI.openMapModal();
     });
@@ -79,32 +88,20 @@ const Game = {
     const knob = document.getElementById('touchJoystickKnob');
     if (!wrap || !base || !knob) return;
 
-    const showIfTouch = () => {
-      if ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 860) {
-        wrap.classList.remove('hidden');
-      }
-    };
-    showIfTouch();
+    if ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 860) wrap.classList.remove('hidden');
     window.addEventListener('touchstart', () => wrap.classList.remove('hidden'), { once: true });
 
     let activeTouchId = null;
     const maxR = 36;
-    const updateKnob = (clientX, clientY) => {
+    const updateKnob = (cx0, cy0) => {
       const rect = base.getBoundingClientRect();
-      const cx = rect.left + rect.width / 2;
-      const cy = rect.top + rect.height / 2;
-      let dx = clientX - cx, dy = clientY - cy;
+      let dx = cx0 - (rect.left + rect.width / 2), dy = cy0 - (rect.top + rect.height / 2);
       const d = Math.hypot(dx, dy);
       if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
       knob.style.transform = `translate(${dx}px, ${dy}px)`;
-      Input.joyX = d > 6 ? dx / maxR : 0;
-      Input.joyY = d > 6 ? dy / maxR : 0;
+      Input.joyX = d > 6 ? dx / maxR : 0; Input.joyY = d > 6 ? dy / maxR : 0;
     };
-    const resetKnob = () => {
-      activeTouchId = null;
-      knob.style.transform = 'translate(0px, 0px)';
-      Input.joyX = 0; Input.joyY = 0;
-    };
+    const resetKnob = () => { activeTouchId = null; knob.style.transform = 'translate(0px, 0px)'; Input.joyX = 0; Input.joyY = 0; };
 
     base.addEventListener('touchstart', e => {
       e.preventDefault();
@@ -115,15 +112,11 @@ const Game = {
     }, { passive: false });
     window.addEventListener('touchmove', e => {
       if (activeTouchId === null) return;
-      for (const t of e.changedTouches) {
-        if (t.identifier === activeTouchId) { updateKnob(t.clientX, t.clientY); break; }
-      }
+      for (const t of e.changedTouches) if (t.identifier === activeTouchId) { updateKnob(t.clientX, t.clientY); break; }
     }, { passive: true });
     window.addEventListener('touchend', e => {
       if (activeTouchId === null) return;
-      for (const t of e.changedTouches) {
-        if (t.identifier === activeTouchId) { resetKnob(); break; }
-      }
+      for (const t of e.changedTouches) if (t.identifier === activeTouchId) { resetKnob(); break; }
     });
     window.addEventListener('touchcancel', resetKnob);
   },
@@ -131,32 +124,158 @@ const Game = {
   bindDropZone() {
     const dz = document.getElementById('spriteDropZone');
     const scr = document.getElementById('charSelectScreen');
-    ['dragenter', 'dragover'].forEach(ev => {
-      scr.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('drop-active'); });
-    });
-    ['dragleave', 'drop'].forEach(ev => {
-      scr.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('drop-active'); });
-    });
-    scr.addEventListener('drop', e => {
-      if (e.dataTransfer && e.dataTransfer.files.length) SpriteMgr.handleFiles(e.dataTransfer.files, null);
-    });
+    ['dragenter', 'dragover'].forEach(ev => scr.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('drop-active'); }));
+    ['dragleave', 'drop'].forEach(ev => scr.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('drop-active'); }));
+    scr.addEventListener('drop', e => { if (e.dataTransfer && e.dataTransfer.files.length) SpriteMgr.handleFiles(e.dataTransfer.files, null); });
   },
 
-  generateProps() {
+  /* ==================== INSTANCED 7-MAP SYSTEM & FADE TRANSITION ==================== */
+  teleportToMap(mapId) {
+    if (this.transitioning) return;
+    if (!Account.isMapUnlocked(mapId)) {
+      const mDef = getMapDef(mapId);
+      const prev = getMapDef(mapId - 1);
+      UI.toast(`🔒 Cần hạ ${prev.bossName} hoặc đạt Lv.${mDef.unlockLv} để mở ${mDef.name}!`, 'text-rose-400');
+      return;
+    }
+    this.transitioning = true;
+    SFX.play('portal');
+    const fade = document.getElementById('mapFadeOverlay');
+    fade.style.opacity = '1';
+    setTimeout(() => {
+      this.loadMapInstance(mapId, true);
+      fade.style.opacity = '0';
+      setTimeout(() => { this.transitioning = false; }, 400);
+    }, 400);
+  },
+
+  loadMapInstance(mapId, showBanner = true) {
+    const m = getMapDef(mapId);
+    this.currentMap = m;
+    Account.currentMapId = m.id;
+    SFX.setTrack(m.id);
+
+    // Clear all previous map entities completely (zero bleed-over!)
+    this.enemies = []; this.summons = []; this.projs = []; this.eProjs = [];
+    this.telegraphs = []; this.zones = []; this.loots = []; this.pickups = [];
+    this.slashArcs = []; this.particles = []; this.beams = []; this.floats = [];
+    this.activeBoss = null; this.activeEvent = null;
+    this.monolith = null; this.devilShrine = null; this.rescueState = null;
+    this.eventTimer = 28;
+
+    if (this.p) {
+      this.p.x = m.spawn.x;
+      this.p.y = m.spawn.y;
+      this.camX = m.spawn.x;
+      this.camY = m.spawn.y;
+      this.p.iFrame = 1.0;
+    }
+
+    // Build Map-Specific Props & NPCs
     this.props = [];
-    for (const b of BIOMES) {
-      this.props.push({ x: b.wp.x, y: b.wp.y - 46, type: 'campfire' });
+    this.mapNpcs = [];
+    if (m.isHub) {
+      this.props.push({ x: 900, y: 1180, type: 'fountain' });
+      this.mapNpcs.push(
+        { ...NPCS.eldrin, x: NPCS.eldrin.x, y: NPCS.eldrin.y },
+        { ...NPCS.borin, x: NPCS.borin.x, y: NPCS.borin.y },
+        { ...NPCS.seraphina, x: NPCS.seraphina.x, y: NPCS.seraphina.y }
+      );
+      // Decorative sanctuary trees along edges
+      for (const [tx, ty] of [[320,380],[1480,380],[320,1420],[1480,1420]]) {
+        this.props.push({ x: tx, y: ty, type: 'tree' });
+      }
+    } else {
+      // Decorative biome props avoiding spawn, portals & boss arena
+      for (let i = 0; i < 64; i++) {
+        const px = rand(m.border + 90, m.w - m.border - 90);
+        const py = rand(m.border + 90, m.h - m.border - 90);
+        if (dist(px, py, m.spawn.x, m.spawn.y) < 320) continue;
+        if (m.bossPos && dist(px, py, m.bossPos.x, m.bossPos.y) < 340) continue;
+        if (m.nextPortal && dist(px, py, m.nextPortal.x, m.nextPortal.y) < 220) continue;
+        const type = m.id === 1 ? (i % 4 === 0 ? 'rock' : 'tree')
+          : m.id === 2 ? (i % 2 === 0 ? 'mushroom' : 'tree')
+          : m.id === 3 ? (i % 3 === 0 ? 'rock' : 'cactus')
+          : m.id === 5 ? (i % 3 === 0 ? 'rock' : 'pinetree')
+          : m.id === 6 ? 'crystal' : 'rock';
+        this.props.push({ x: px, y: py, type });
+      }
+
+      // Interactive Cursed Monolith (Event 2) in upper quadrant
+      this.monolith = { x: m.w * 0.44, y: m.h * 0.28, radius: 500, active: false, done: false, timer: 45, wave: 0, laserAngle: 0 };
+
+      // Interactive Devil's Bargain Shrine (Event 5) in lower quadrant
+      this.devilShrine = { x: m.w * 0.52, y: m.h * 0.74, used: false };
+
+      // Random Appearance of Black-Market Merchant Shade (75% chance on each combat map entry)
+      if (Math.random() < 0.75) {
+        this.mapNpcs.push({ ...NPCS.shade, x: rand(900, 1800), y: rand(m.border + 220, 720) });
+      }
+
+      // Lost Knight Rescue Ambush Encounter
+      const kx = rand(1200, 2100), ky = rand(m.h - 720, m.h - m.border - 220);
+      this.rescueState = { x: kx, y: ky, rescued: false, talked: false, ambushIds: [] };
+      this.mapNpcs.push({ ...NPCS.knight, x: kx, y: ky, isRescue: true });
+      const wtM = Math.pow(1.42, Account.worldTier - 1);
+      for (let i = 0; i < 4; i++) {
+        const a = (Math.PI * 2 / 4) * i;
+        const lv = m.lvMin + (Account.worldTier - 1) * 14;
+        const hp = Math.round((50 + lv * 18) * wtM);
+        const id = Math.random();
+        this.rescueState.ambushIds.push(id);
+        this.enemies.push({
+          id, mType: m.mobTypes[i % m.mobTypes.length], mapId: m.id,
+          x: kx + Math.cos(a) * 82, y: ky + Math.sin(a) * 82, r: 16, level: lv,
+          hp, maxHp: hp, atk: Math.round((8 + lv * 2.1) * wtM), def: Math.round(lv * 1.1),
+          spd: 92, isElite: false, isBoss: false, atkCd: 1.8, hitFlash: 0, stun: 0, freeze: 0, slow: 0
+        });
+      }
     }
-    for (let i = 0; i < 270; i++) {
-      const px = rand(250, WORLD_SIZE - 250), py = rand(250, WORLD_SIZE - 250);
-      if (BIOMES.some(b => dist(px, py, b.wp.x, b.wp.y) < 300 || dist(px, py, b.bossPos.x, b.bossPos.y) < 280)) continue;
-      const b = getBiomeAt(px, py);
-      const type = b.id === 0 ? (i % 4 === 0 ? 'rock' : 'tree')
-        : b.id === 1 ? (i % 2 === 0 ? 'tree' : 'mushroom')
-        : b.id === 2 ? (i % 3 === 0 ? 'rock' : 'cactus')
-        : b.id === 5 ? 'crystal' : 'rock';
-      this.props.push({ x: px, y: py, type });
+
+    // Initialize Ambient Weather Particles for this Biome
+    this.initWeatherParticles(m);
+
+    // Show Dramatic Chapter Banner!
+    if (showBanner) this.showChapterBanner(m);
+
+    const btnHub = document.getElementById('btnReturnHub');
+    if (btnHub) btnHub.classList.toggle('hidden', m.isHub);
+    Account.save(false);
+  },
+
+  initWeatherParticles(m) {
+    this.weatherPts = [];
+    const w = window.innerWidth, h = window.innerHeight;
+    const count = m.weather === 'snow' || m.weather === 'sand' ? 68 : 40;
+    const cols = {
+      goldmotes: '#fde047', leaves: '#86efac', spores: '#a3e635',
+      sand: '#fcd34d', embers: '#fb923c', snow: '#e0f2fe', void: '#c084fc'
+    };
+    const col = cols[m.weather] || '#fff';
+    for (let i = 0; i < count; i++) {
+      this.weatherPts.push({
+        x: rand(0, w), y: rand(0, h),
+        vx: m.weather === 'sand' ? -240 : m.weather === 'snow' ? -35 : m.weather === 'leaves' ? 35 : rand(-14, 14),
+        vy: m.weather === 'embers' || m.weather === 'void' || m.weather === 'goldmotes' ? -rand(22, 55)
+          : m.weather === 'spores' ? rand(-16, 16)
+          : m.weather === 'snow' ? rand(55, 110) : rand(24, 52),
+        size: rand(2.2, 5), alpha: rand(0.25, 0.72), rot: rand(0, 6.28), color: col
+      });
     }
+  },
+
+  showChapterBanner(m) {
+    const el = document.getElementById('chapterBanner');
+    if (!el) return;
+    document.getElementById('chapterNum').textContent = m.chapter;
+    document.getElementById('chapterName').textContent = m.name.toUpperCase();
+    document.getElementById('chapterSub').textContent = m.isHub
+      ? 'Khu Vực An Toàn • Gặp NPC Học Giả Eldrin, Thợ Rèn Borin & Nữ Tu Sĩ Seraphina'
+      : `Cấp khuyến nghị ${m.lvMin}–${m.lvMax} • Boss: ${m.bossName}`;
+    el.classList.remove('hidden', 'chapter-banner-anim');
+    void el.offsetWidth; // trigger CSS animation restart
+    el.classList.add('chapter-banner-anim');
+    setTimeout(() => el.classList.add('hidden'), 2850);
   },
 
   syncBackToAccount() {
@@ -164,8 +283,6 @@ const Game = {
     const hd = Account.heroes[this.p.id];
     if (!hd) return;
     hd.hp = Math.max(1, Math.round(this.p.hp));
-    hd.x = this.p.x;
-    hd.y = this.p.y;
     Account.save(false);
   },
 
@@ -178,32 +295,28 @@ const Game = {
     if (hd.hp <= 0) hd.hp = hd.stats.maxHp;
 
     Input.keys = {}; Input.atk = false; Input.joyX = 0; Input.joyY = 0;
-    this.enemies = []; this.summons = []; this.projs = []; this.eProjs = [];
-    this.telegraphs = []; this.zones = []; this.slashArcs = []; this.particles = []; this.beams = [];
-    this.activeBoss = null;
 
     this.p = {
-      id: heroId, x: hd.x || 4500, y: hd.y || 4500, r: 18,
+      id: heroId, x: 900, y: 1020, r: 18,
       facing: 1, aimAngle: 0, moving: false,
       hp: hd.hp, shield: 0,
       atkCd: 0, swing: 0, dashCd: 0, dashT: 0, potCd: 0, iFrame: 0, hitFlash: 0,
       atkCount: 0, qiStacks: 0, qiTimer: 0,
       combo: 0, comboTimer: 0,
       cd: { Q: 0, E: 0, R: 0 },
-      buffs: { atk: 0, crit: 0, ls: 0, spd: 0, whirl: 0, mist: 0, bulletTime: 0, bulletTick: 0, shrineAtk: 0, shrineSpd: 0 },
+      buffs: { atk: 0, crit: 0, ls: 0, spd: 0, whirl: 0, mist: 0, bulletTime: 0, bulletTick: 0, skelFrenzy: 0 },
       ghosts: []
     };
-    this.camX = this.p.x;
-    this.camY = this.p.y;
 
     document.getElementById('charSelectScreen').classList.add('hidden');
     document.getElementById('modalBackdrop').classList.add('hidden');
+    document.getElementById('dialogueOverlay').classList.add('hidden');
     document.getElementById('deathOverlay').classList.add('hidden');
     document.getElementById('combatHUD').classList.remove('hidden');
 
     this.state = 'PLAYING';
+    this.loadMapInstance(Account.currentMapId || 0, true);
     UI.syncHeroHUD();
-    Account.save(false);
   },
 
   returnToSelect() {
@@ -213,6 +326,7 @@ const Game = {
     this.telegraphs = []; this.zones = []; this.beams = []; this.activeBoss = null;
 
     document.getElementById('modalBackdrop').classList.add('hidden');
+    document.getElementById('dialogueOverlay').classList.add('hidden');
     document.getElementById('deathOverlay').classList.add('hidden');
     document.getElementById('combatHUD').classList.add('hidden');
     document.getElementById('charSelectScreen').classList.remove('hidden');
@@ -221,20 +335,17 @@ const Game = {
     UI.renderCharSelect();
   },
 
-  respawnAtCamp() {
+  respawnAtHub() {
     if (!this.p) return;
     const hd = Account.heroes[this.p.id];
     Account.computeHeroStats(this.p.id);
     this.p.hp = hd.stats.maxHp;
     this.p.shield = 0;
-    this.p.x = 4500; this.p.y = 4500;
-    this.camX = 4500; this.camY = 4500;
-    this.p.iFrame = 1.6;
     this.p.combo = 0;
-    this.enemies = []; this.eProjs = []; this.telegraphs = []; this.activeBoss = null;
     document.getElementById('deathOverlay').classList.add('hidden');
     this.state = 'PLAYING';
-    UI.toast('🔥 Đã hồi sinh tại Lửa Trại Bình Minh!', 'text-amber-300');
+    this.loadMapInstance(0, true);
+    UI.toast('🏛️ Nữ Tu Sĩ Seraphina đã hồi sinh bạn tại Thánh Địa!', 'text-pink-300');
   },
 
   toggleAutoAim() {
@@ -257,11 +368,19 @@ const Game = {
 
   getAim() {
     const p = this.p;
-    if (this.autoAim && this.enemies.length > 0) {
+    if (this.autoAim) {
+      // Aim at nearest enemy OR Void Meteor Rift Crystal!
       let best = null, bd = 620;
       for (const e of this.enemies) {
         const d = dist(p.x, p.y, e.x, e.y);
         if (d < bd) { bd = d; best = e; }
+      }
+      if (this.activeEvent && this.activeEvent.type === 'meteor_storm' && this.activeEvent.crystals) {
+        for (const cr of this.activeEvent.crystals) {
+          if (cr.hp <= 0) continue;
+          const d = dist(p.x, p.y, cr.x, cr.y);
+          if (d < bd) { bd = d; best = cr; }
+        }
       }
       if (best) return Math.atan2(best.y - p.y, best.x - p.x);
     }
@@ -270,6 +389,10 @@ const Game = {
 
   tryDash() {
     const p = this.p, st = Account.heroes[p.id].stats;
+    if (Account.devilPact && Account.devilPact.id === 'no_dash_crit' && Account.devilPact.rem > 0) {
+      UI.toast('⛓️ Khế Ước Bất Động đang khóa kỹ năng Lướt!', 'text-rose-400');
+      return;
+    }
     if (p.dashCd > 0) return;
     p.dashCd = 1.8 * (1 - st.cdr / 100);
     p.dashT = 0.19; p.iFrame = 0.36;
@@ -281,8 +404,7 @@ const Game = {
     if (p.potCd > 0 || Account.potions <= 0 || p.hp >= st.maxHp) return;
     Account.potions--;
     p.potCd = 4.8;
-    const heal = Math.round(st.maxHp * 0.48);
-    this.healPlayer(heal);
+    this.healPlayer(Math.round(st.maxHp * 0.48));
     SFX.play('equip');
   },
 
@@ -292,7 +414,6 @@ const Game = {
     const missing = Math.max(0, st.maxHp - p.hp);
     const actualHeal = Math.min(missing, amt);
     p.hp += actualHeal;
-    // Vlad Passive: Excess healing converts into Blood Shield!
     if (p.id === 'vlad' && amt > missing) {
       p.shield = Math.min(st.maxHp * 0.6, p.shield + (amt - missing) * 0.85);
     }
@@ -301,55 +422,243 @@ const Game = {
     }
   },
 
+  /* ==================== PROXIMITY INTERACTION ([F]) ==================== */
+  detectInteractable() {
+    const p = this.p, m = this.currentMap;
+    this.nearbyInteract = null;
+
+    // 1. Check NPCs within 95px
+    for (const npc of this.mapNpcs) {
+      if (dist(p.x, p.y, npc.x, npc.y) <= 95) {
+        if (npc.isRescue && this.rescueState && !this.rescueState.rescued) {
+          this.nearbyInteract = { kind: 'info', label: '⚔️ Hạ quái xung quanh để cứu Kỵ Sĩ Lạc Lối!' };
+        } else {
+          this.nearbyInteract = { kind: 'npc', npc, label: `Nói chuyện với ${npc.name}` };
+        }
+        return;
+      }
+    }
+
+    // 2. Hub Waystone
+    if (m.isHub && m.waystone && dist(p.x, p.y, m.waystone.x, m.waystone.y) <= 95) {
+      this.nearbyInteract = { kind: 'waystone', label: 'Mở Bàn Đá Dịch Chuyển (7 Vùng Đất)' };
+      return;
+    }
+
+    // 3. Portals
+    if (m.returnPortal && dist(p.x, p.y, m.returnPortal.x, m.returnPortal.y) <= 82) {
+      this.nearbyInteract = { kind: 'portal', target: 0, label: 'Quay về Thánh Địa Aetheria' };
+      return;
+    }
+    if (m.nextPortal && dist(p.x, p.y, m.nextPortal.x, m.nextPortal.y) <= 85) {
+      const unlocked = Account.isMapUnlocked(m.nextPortal.targetMapId);
+      const tMap = getMapDef(m.nextPortal.targetMapId);
+      this.nearbyInteract = {
+        kind: 'portal', target: m.nextPortal.targetMapId, unlocked,
+        label: unlocked ? `Bước qua ${m.nextPortal.label}` : `🔒 Khóa — Hạ ${m.bossName} hoặc đạt Lv.${tMap.unlockLv}`
+      };
+      return;
+    }
+
+    // 4. Cursed Monolith (Event 2)
+    if (this.monolith && !this.monolith.active && !this.monolith.done && dist(p.x, p.y, this.monolith.x, this.monolith.y) <= 92) {
+      this.nearbyInteract = { kind: 'monolith', label: 'Kích hoạt Đấu Trường Phong Ấn (45s)' };
+      return;
+    }
+
+    // 5. Devil's Bargain Shrine (Event 5)
+    if (this.devilShrine && !this.devilShrine.used && dist(p.x, p.y, this.devilShrine.x, this.devilShrine.y) <= 92) {
+      this.nearbyInteract = { kind: 'devil', label: 'Xem Giao Kèo Ác Quỷ (3 phút)' };
+      return;
+    }
+
+    // 6. Caravan Giant Chest (Event 4)
+    if (this.activeEvent && this.activeEvent.type === 'caravan' && this.activeEvent.chest && !this.activeEvent.chest.opened) {
+      if (dist(p.x, p.y, this.activeEvent.chest.x, this.activeEvent.chest.y) <= 95) {
+        this.nearbyInteract = { kind: 'caravan_chest', label: 'Mở Rương Khổng Lồ (50% Bẫy Mimic!)' };
+        return;
+      }
+    }
+  },
+
+  triggerInteract() {
+    if (!this.nearbyInteract) return;
+    const it = this.nearbyInteract;
+    if (it.kind === 'npc') {
+      UI.openDialogue(it.npc.id);
+    } else if (it.kind === 'waystone') {
+      UI.openMapModal();
+    } else if (it.kind === 'portal') {
+      this.teleportToMap(it.target);
+    } else if (it.kind === 'monolith') {
+      this.startMonolithEvent();
+    } else if (it.kind === 'devil') {
+      UI.openDevilPactModal();
+    } else if (it.kind === 'caravan_chest') {
+      this.openCaravanChest();
+    } else if (it.kind === 'info') {
+      UI.toast(it.label, 'text-amber-300');
+    }
+  },
+
+  /* ==================== 19 WEAPON SHAPES + SIGNATURE PERKS ATTACK ==================== */
   attack() {
     const p = this.p, hd = Account.heroes[p.id], st = hd.stats;
     const wep = hd.equip.weapon;
     const col = wep ? RARITIES[wep.rarity].color : getHeroDef(p.id).accent;
     const qiSpd = p.id === 'ryujin' ? (1 + p.qiStacks * 0.05) : 1;
 
-    p.atkCd = 1 / (st.atkSpd * qiSpd * (p.buffs.shrineSpd > 0 ? 1.25 : 1));
+    p.atkCd = 1 / (st.atkSpd * qiSpd);
     p.swing = 1.0;
     p.atkCount++;
     const aim = this.getAim();
     p.aimAngle = aim;
     p.facing = Math.cos(aim) >= 0 ? 1 : -1;
 
-    // Inferno Runeblade Unique Passive: Every 3rd attack fires a piercing Molten Fire Wave!
     const hasInferno = wep && wep.uniqueEffect === 'inferno_wave';
+    const isSig = st.hasSignature;
+
+    // Inferno Runeblade Unique: Every 3rd hit fires Molten Wave!
     if (hasInferno && p.atkCount % 3 === 0) {
       SFX.play('skill');
       this.projs.push({
         x: p.x + Math.cos(aim) * 24, y: p.y + Math.sin(aim) * 24,
         vx: Math.cos(aim) * 640, vy: Math.sin(aim) * 640,
-        r: 26, life: 0.65, mult: 2.0, pierce: 99, hits: new Set(),
-        color: '#f97316', status: 'burn'
+        r: 26, life: 0.65, mult: 2.0, pierce: 99, hits: new Set(), color: '#f97316', status: 'burn'
       });
     }
+
+    // Kael Signature (Kiếm Đơn): 3rd hit fires Holy Wave + 8% Shield!
+    if (p.id === 'kael' && isSig && p.atkCount % 3 === 0) {
+      p.shield = Math.min(st.maxHp, p.shield + st.maxHp * 0.08);
+      this.projs.push({
+        x: p.x + Math.cos(aim) * 22, y: p.y + Math.sin(aim) * 22,
+        vx: Math.cos(aim) * 620, vy: Math.sin(aim) * 620,
+        r: 20, life: 0.52, mult: 1.5, pierce: 99, hits: new Set(), color: '#60a5fa'
+      });
+    }
+    // Ryujin Signature (Quyền Thủ): 3rd hit bursts Flame Nova!
+    if (p.id === 'ryujin' && isSig && p.atkCount % 3 === 0) {
+      this.aoe(p.x, p.y, 130, 1.35, '#fb923c', 'burn');
+    }
+    // Nova Signature (Súng Plasma): Every 3rd shot reduces E (Turret) cooldown by 1s!
+    if (p.id === 'nova' && isSig && p.atkCount % 3 === 0) {
+      p.cd.E = Math.max(0, p.cd.E - 1.0);
+    }
+
+    const baseStatus = hasInferno ? 'burn' : p.id === 'freya' ? 'slow' : p.id === 'morwen' ? 'poison' : (p.id === 'vlad' && isSig) ? 'bleed' : null;
+    const shape = st.weaponShape || 'arc';
 
     if (st.ranged) {
       SFX.play('shoot');
       const vance4th = p.id === 'vance' && (p.atkCount % 4 === 0);
-      const status = hasInferno ? 'burn' : p.id === 'freya' ? 'slow' : p.id === 'morwen' ? 'poison' : null;
-      this.projs.push({
-        x: p.x + Math.cos(aim) * 20, y: p.y + Math.sin(aim) * 20,
-        vx: Math.cos(aim) * (vance4th ? 960 : 780), vy: Math.sin(aim) * (vance4th ? 960 : 780),
-        r: vance4th ? 13 : 9, life: st.range / 760,
-        mult: vance4th ? 1.35 : 1.0,
-        pierce: vance4th ? 99 : (p.id === 'sylvan' ? 2 : 1),
-        forceCrit: vance4th,
-        hits: new Set(), color: vance4th ? '#fde047' : col, status
-      });
+      if (shape === 'burst3') {
+        for (let i = -1; i <= 1; i++) {
+          const a = aim + i * 0.14;
+          this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*820, vy: Math.sin(a)*820, r: 7, life: st.range/820, mult: 0.65, pierce: 1, hits: new Set(), color: col, status: baseStatus });
+        }
+      } else if (shape === 'homing_pair') {
+        const cnt = (p.id === 'nyx' && isSig) ? 3 : 2;
+        for (let i = 0; i < cnt; i++) {
+          const a = aim + (i - (cnt - 1) / 2) * 0.34;
+          this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*540, vy: Math.sin(a)*540, r: 9, life: 1.15, mult: 0.78, pierce: 1, homing: true, hits: new Set(), color: col, status: baseStatus });
+        }
+      } else if (shape === 'beam') {
+        const bx = p.x + Math.cos(aim) * st.range, by = p.y + Math.sin(aim) * st.range;
+        this.beams.push({ x1: p.x, y1: p.y - 6, x2: bx, y2: by, life: 0.18, maxLife: 0.18, color: p.id === 'freya' ? '#38bdf8' : col });
+        this.hitLine(p.x, p.y, bx, by, 26, (p.id === 'freya' && isSig) ? 1.25 : 1.05, baseStatus);
+      } else if (shape === 'orb') {
+        const explodeR = (p.id === 'lyra' && isSig) ? 105 : 72;
+        this.projs.push({ x: p.x, y: p.y, vx: Math.cos(aim)*600, vy: Math.sin(aim)*600, r: 12, life: st.range/600, mult: 1.08, pierce: 1, explodeR, hits: new Set(), color: col, status: baseStatus });
+      } else if (shape === 'homing_skull') {
+        this.projs.push({ x: p.x, y: p.y, vx: Math.cos(aim)*520, vy: Math.sin(aim)*520, r: 11, life: 1.3, mult: 1.1, pierce: 1, homing: true, hits: new Set(), color: '#84cc16', status: 'poison' });
+      } else if (shape === 'shuriken') {
+        this.projs.push({ x: p.x, y: p.y, vx: Math.cos(aim)*860, vy: Math.sin(aim)*860, r: 9, life: st.range/860, mult: 0.98, pierce: 3, hits: new Set(), color: col, status: baseStatus });
+      } else { // arrow / pistol
+        const speed = (p.id === 'vance' && isSig) ? 980 : 800;
+        const pierce = vance4th ? 99 : ((p.id === 'sylvan' && isSig) ? 2 : 1);
+        this.projs.push({
+          x: p.x + Math.cos(aim)*18, y: p.y + Math.sin(aim)*18,
+          vx: Math.cos(aim)*speed, vy: Math.sin(aim)*speed,
+          r: vance4th ? 13 : 8.5, life: st.range/speed,
+          mult: vance4th ? 1.38 : 1.02, pierce, forceCrit: vance4th,
+          longRangeBonus: (p.id === 'sylvan' && isSig),
+          originX: p.x, originY: p.y,
+          hits: new Set(), color: vance4th ? '#fde047' : col, status: baseStatus
+        });
+      }
     } else {
       SFX.play('swing');
-      this.slashArcs.push({ x: p.x, y: p.y, angle: aim, r: st.range, life: 0.16, maxLife: 0.16, color: hasInferno ? '#fb923c' : col });
-      const status = hasInferno ? 'burn' : p.id === 'morwen' ? 'poison' : p.id === 'freya' ? 'slow' : null;
-      for (const e of [...this.enemies]) {
-        if (dist(p.x, p.y, e.x, e.y) <= st.range + e.r) {
-          const da = Math.abs(Math.atan2(Math.sin(Math.atan2(e.y - p.y, e.x - p.x) - aim), Math.cos(Math.atan2(e.y - p.y, e.x - p.x) - aim)));
-          if (da < 1.2) {
-            this.hitEnemy(e, 1.0, status);
-            if (p.id === 'kael') this.healPlayer(st.maxHp * 0.015);
-            if (p.id === 'ryujin') { p.qiStacks = Math.min(5, p.qiStacks + 1); p.qiTimer = 5.5; }
+      if (shape === 'thrust') {
+        const tx = p.x + Math.cos(aim) * st.range, ty = p.y + Math.sin(aim) * st.range;
+        this.beams.push({ x1: p.x, y1: p.y - 4, x2: tx, y2: ty, life: 0.14, maxLife: 0.14, color: col });
+        this.hitLine(p.x, p.y, tx, ty, 30, 1.15, baseStatus);
+      } else if (shape === 'aura_pulse' || shape === 'slam') {
+        const stEff = shape === 'slam' ? 'stun' : baseStatus;
+        this.aoe(p.x, p.y, st.range * 0.78, shape === 'slam' ? 1.25 : 1.02, col, stEff, shape === 'slam' ? 50 : 0);
+      } else {
+        const arcSpan = shape === 'reap' ? 2.15 : shape === 'wide_arc' ? 1.55 : 1.18;
+        const hitsCount = shape === 'double_arc' ? 2 : 1;
+        this.slashArcs.push({ x: p.x, y: p.y, angle: aim, r: st.range, span: arcSpan, life: 0.16, maxLife: 0.16, color: hasInferno ? '#fb923c' : col });
+        const knock = (shape === 'heavy_arc' || (p.id === 'ragnar' && isSig)) ? 75 : 0;
+
+        for (let h = 0; h < hitsCount; h++) {
+          const mult = hitsCount === 2 ? 0.56 : 1.0;
+          for (const e of [...this.enemies]) {
+            if (dist(p.x, p.y, e.x, e.y) <= st.range + e.r) {
+              const da = Math.abs(Math.atan2(Math.sin(Math.atan2(e.y - p.y, e.x - p.x) - aim), Math.cos(Math.atan2(e.y - p.y, e.x - p.x) - aim)));
+              if (da < arcSpan) {
+                this.hitEnemy(e, mult, baseStatus);
+                if (knock > 0 && !e.isBoss) {
+                  const ka = Math.atan2(e.y - p.y, e.x - p.x);
+                  e.x += Math.cos(ka) * knock; e.y += Math.sin(ka) * knock;
+                }
+                this.onMeleeHitPassives(st, isSig);
+              }
+            }
+          }
+          this.hitRiftCrystalsInRadius(p.x + Math.cos(aim) * st.range * 0.5, p.y + Math.sin(aim) * st.range * 0.5, st.range * 0.65, mult);
+        }
+      }
+    }
+  },
+
+  onMeleeHitPassives(st, isSig) {
+    const p = this.p;
+    if (p.id === 'kael') this.healPlayer(st.maxHp * 0.014);
+    if (p.id === 'vlad' && isSig) this.healPlayer(st.maxHp * 0.025);
+    if (p.id === 'ryujin') { p.qiStacks = Math.min(5, p.qiStacks + 1); p.qiTimer = 5.5; }
+    // Morwen Signature (Lưỡi Hái): Hitting enemies sends Skeleton Minions into FRENZY!
+    if (p.id === 'morwen' && isSig) {
+      p.buffs.skelFrenzy = 3.5;
+      for (const sm of this.summons) if (!sm.isTurret) sm.frenzy = 3.5;
+    }
+  },
+
+  hitLine(x1, y1, x2, y2, width, mult, status) {
+    const dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy || 1;
+    for (const e of [...this.enemies]) {
+      const t = clamp(((e.x - x1) * dx + (e.y - y1) * dy) / len2, 0, 1);
+      const px = x1 + t * dx, py = y1 + t * dy;
+      if (dist(px, py, e.x, e.y) <= width + e.r) this.hitEnemy(e, mult, status);
+    }
+    this.hitRiftCrystalsInRadius((x1 + x2) / 2, (y1 + y2) / 2, Math.hypot(dx, dy) / 2, mult);
+  },
+
+  hitRiftCrystalsInRadius(x, y, r, mult) {
+    const ev = this.activeEvent;
+    if (!ev || ev.type !== 'meteor_storm' || !ev.crystals) return;
+    const atk = Account.heroes[this.p.id].stats.atk;
+    for (const cr of ev.crystals) {
+      if (cr.hp > 0 && dist(x, y, cr.x, cr.y) <= r + 24) {
+        const dmg = Math.round(atk * mult);
+        cr.hp -= dmg;
+        this.floats.push({ x: cr.x, y: cr.y - 36, text: '-' + fmt(dmg), color: '#e879f9', size: 15, life: 0.6 });
+        if (cr.hp <= 0) {
+          SFX.play('lvl');
+          UI.toast('💎 Đã phá hủy 1 Tinh Thể Vết Nứt!', 'text-fuchsia-300');
+          if (ev.crystals.every(c => c.hp <= 0)) {
+            this.finishMeteorStorm();
           }
         }
       }
@@ -366,182 +675,81 @@ const Game = {
     this.shake = Math.max(this.shake, k === 'R' ? 9 : 4);
 
     if (p.id === 'kael') {
-      if (k === 'Q') {
-        this.projs.push({ x: p.x, y: p.y, vx: Math.cos(aim)*690, vy: Math.sin(aim)*690, r: 28, life: 0.62, mult: 2.6, pierce: 99, hits: new Set(), color: '#fbbf24' });
-      } else if (k === 'E') {
-        p.shield = Math.min(st.maxHp, p.shield + st.maxHp * 0.32);
-        this.healPlayer(st.maxHp * 0.2);
-        this.aoe(p.x, p.y, 175, 1.85, '#60a5fa', 'stun', 120);
-      } else {
-        const tx = p.x + Math.cos(aim) * 140, ty = p.y + Math.sin(aim) * 140;
-        for (let i = 0; i < 5; i++) this.zones.push({ type: 'meteor', x: tx + rand(-115, 115), y: ty + rand(-115, 115), r: 88, t: 0, delay: 0.2 + i * 0.14, mult: 1.55, color: '#fde047', status: 'stun' });
-      }
+      if (k === 'Q') this.projs.push({ x: p.x, y: p.y, vx: Math.cos(aim)*690, vy: Math.sin(aim)*690, r: 28, life: 0.62, mult: 2.6, pierce: 99, hits: new Set(), color: '#fbbf24' });
+      else if (k === 'E') { p.shield = Math.min(st.maxHp, p.shield + st.maxHp * 0.32); this.healPlayer(st.maxHp * 0.2); this.aoe(p.x, p.y, 175, 1.85, '#60a5fa', 'stun', 120); }
+      else { const tx = p.x + Math.cos(aim)*140, ty = p.y + Math.sin(aim)*140; for (let i = 0; i < 5; i++) this.zones.push({ type: 'meteor', x: tx + rand(-115,115), y: ty + rand(-115,115), r: 88, t: 0, delay: 0.2 + i*0.14, mult: 1.55, color: '#fde047', status: 'stun' }); }
     } else if (p.id === 'vesper') {
-      if (k === 'Q') {
-        for (let i = -2; i <= 2; i++) {
-          const a = aim + i * 0.15;
-          this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*820, vy: Math.sin(a)*820, r: 8, life: 0.55, mult: 1.65, pierce: 5, hits: new Set(), color: '#22d3ee' });
-        }
-      } else if (k === 'E') {
-        this.aoe(p.x, p.y, 148, 2.2, '#22d3ee');
-        p.x = clamp(p.x + Math.cos(aim) * 215, 100, WORLD_SIZE - 100);
-        p.y = clamp(p.y + Math.sin(aim) * 215, 100, WORLD_SIZE - 100);
-        p.iFrame = 1.0; p.buffs.crit = 4.0;
-      } else {
-        this.aoe(p.x, p.y, 235, 5.5, '#06b6d4');
-        for (let i = 0; i < 6; i++) this.slashArcs.push({ x: p.x + rand(-40, 40), y: p.y + rand(-40, 40), angle: rand(0, 6.28), r: 175, life: 0.26, maxLife: 0.26, color: '#22d3ee' });
-      }
+      if (k === 'Q') { for (let i = -2; i <= 2; i++) { const a = aim + i*0.15; this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*820, vy: Math.sin(a)*820, r: 8, life: 0.55, mult: 1.65, pierce: 5, hits: new Set(), color: '#22d3ee' }); } }
+      else if (k === 'E') { this.aoe(p.x, p.y, 148, 2.2, '#22d3ee'); this.moveHeroClamped(p.x + Math.cos(aim)*215, p.y + Math.sin(aim)*215); p.iFrame = 1.0; p.buffs.crit = 4.0; }
+      else { this.aoe(p.x, p.y, 235, 5.5, '#06b6d4'); for (let i = 0; i < 6; i++) this.slashArcs.push({ x: p.x + rand(-40,40), y: p.y + rand(-40,40), angle: rand(0,6.28), r: 175, span: 1.2, life: 0.26, maxLife: 0.26, color: '#22d3ee' }); }
     } else if (p.id === 'lyra') {
       const rs = 1.15;
-      if (k === 'Q') {
-        this.projs.push({ x: p.x, y: p.y, vx: Math.cos(aim)*490, vy: Math.sin(aim)*490, r: 15, life: 1.2, mult: 2.85, pierce: 1, hits: new Set(), color: '#c084fc', homing: true, explodeR: 135 * rs });
-      } else if (k === 'E') {
-        this.zones.push({ type: 'vortex', x: p.x + Math.cos(aim)*180, y: p.y + Math.sin(aim)*180, r: 175 * rs, life: 3.5, tick: 0, mult: 0.68, color: '#a855f7' });
-      } else {
-        const tx = p.x + Math.cos(aim) * 160, ty = p.y + Math.sin(aim) * 160;
-        for (let i = 0; i < 5; i++) this.zones.push({ type: 'meteor', x: tx + rand(-130, 130), y: ty + rand(-130, 130), r: 108 * rs, t: 0, delay: 0.22 + i * 0.16, mult: 1.85, color: '#f97316', status: 'burn' });
-      }
+      if (k === 'Q') this.projs.push({ x: p.x, y: p.y, vx: Math.cos(aim)*490, vy: Math.sin(aim)*490, r: 15, life: 1.2, mult: 2.85, pierce: 1, hits: new Set(), color: '#c084fc', homing: true, explodeR: 135 * rs });
+      else if (k === 'E') this.zones.push({ type: 'vortex', x: p.x + Math.cos(aim)*180, y: p.y + Math.sin(aim)*180, r: 175 * rs, life: 3.5, tick: 0, mult: 0.68, color: '#a855f7' });
+      else { const tx = p.x + Math.cos(aim)*160, ty = p.y + Math.sin(aim)*160; for (let i = 0; i < 5; i++) this.zones.push({ type: 'meteor', x: tx + rand(-130,130), y: ty + rand(-130,130), r: 108 * rs, t: 0, delay: 0.22 + i*0.16, mult: 1.85, color: '#f97316', status: 'burn' }); }
     } else if (p.id === 'sylvan') {
-      if (k === 'Q') {
-        this.projs.push({ x: p.x, y: p.y, vx: Math.cos(aim)*1060, vy: Math.sin(aim)*1060, r: 14, life: 0.85, mult: 2.95, pierce: 99, hits: new Set(), color: '#4ade80' });
-      } else if (k === 'E') {
-        this.aoe(p.x, p.y, 165, 2.25, '#22c55e', 'stun');
-        p.x = clamp(p.x - Math.cos(aim) * 180, 100, WORLD_SIZE - 100);
-        p.y = clamp(p.y - Math.sin(aim) * 180, 100, WORLD_SIZE - 100);
-        p.iFrame = 0.45;
-      } else {
-        this.zones.push({ type: 'rain', x: p.x + Math.cos(aim)*200, y: p.y + Math.sin(aim)*200, r: 190, life: 3.0, tick: 0, mult: 0.75, color: '#4ade80' });
-      }
+      if (k === 'Q') this.projs.push({ x: p.x, y: p.y, vx: Math.cos(aim)*1060, vy: Math.sin(aim)*1060, r: 14, life: 0.85, mult: 2.95, pierce: 99, hits: new Set(), color: '#4ade80' });
+      else if (k === 'E') { this.aoe(p.x, p.y, 165, 2.25, '#22c55e', 'stun'); this.moveHeroClamped(p.x - Math.cos(aim)*180, p.y - Math.sin(aim)*180); p.iFrame = 0.45; }
+      else this.zones.push({ type: 'rain', x: p.x + Math.cos(aim)*200, y: p.y + Math.sin(aim)*200, r: 190, life: 3.0, tick: 0, mult: 0.75, color: '#4ade80' });
     } else if (p.id === 'morwen') {
-      if (k === 'Q') {
-        for (let i = -1; i <= 1; i++) {
-          const a = aim + i * 0.35;
-          this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*470, vy: Math.sin(a)*470, r: 11, life: 1.5, mult: 1.55, pierce: 1, hits: new Set(), color: '#84cc16', homing: true, status: 'poison' });
-        }
-      } else if (k === 'E') {
+      if (k === 'Q') { for (let i = -1; i <= 1; i++) { const a = aim + i*0.35; this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*470, vy: Math.sin(a)*470, r: 11, life: 1.5, mult: 1.55, pierce: 1, hits: new Set(), color: '#84cc16', homing: true, status: 'poison' }); } }
+      else if (k === 'E') {
         const count = this.summons.filter(s => !s.isTurret).length < 3 ? 3 : 2;
         for (let i = 0; i < count; i++) {
           if (this.summons.length >= 6) this.summons.shift();
           const a = (Math.PI * 2 / count) * i;
-          this.summons.push({
-            id: Math.random(), mType: 'skeleton', isAlly: true,
-            x: p.x + Math.cos(a) * 55, y: p.y + Math.sin(a) * 55, r: 15,
-            hp: Math.round(st.maxHp * 0.52), maxHp: Math.round(st.maxHp * 0.52),
-            atk: Math.round(st.atk * 0.78), spd: 230, atkCd: 0, life: 20, hitFlash: 0
-          });
+          this.summons.push({ id: Math.random(), mType: 'skeleton', isAlly: true, x: p.x + Math.cos(a)*55, y: p.y + Math.sin(a)*55, r: 15, hp: Math.round(st.maxHp*0.52), maxHp: Math.round(st.maxHp*0.52), atk: Math.round(st.atk*0.78), spd: 230, atkCd: 0, life: 20, frenzy: 0, hitFlash: 0 });
         }
         UI.toast('🦴 Đã triệu hồi Đội Quân Xương đồng minh!', 'text-lime-300');
-      } else {
-        this.zones.push({ type: 'deathfield', x: p.x, y: p.y, r: 235, life: 4.5, tick: 0, mult: 0.78, color: '#84cc16' });
-      }
+      } else this.zones.push({ type: 'deathfield', x: p.x, y: p.y, r: 235, life: 4.5, tick: 0, mult: 0.78, color: '#84cc16' });
     } else if (p.id === 'ragnar') {
-      if (k === 'Q') {
-        this.slashArcs.push({ x: p.x, y: p.y, angle: aim, r: 190, life: 0.22, maxLife: 0.22, color: '#f97316' });
-        for (const e of [...this.enemies]) if (dist(p.x, p.y, e.x, e.y) <= 190 + e.r) this.hitEnemy(e, 2.75, 'bleed');
-      } else if (k === 'E') {
-        p.buffs.atk = 5.0; p.buffs.ls = 5.0;
-        this.aoe(p.x, p.y, 180, 1.85, '#f97316', 'stun');
-      } else {
-        p.buffs.whirl = 2.6;
-      }
-    }
-    /* ==================== 6 NEW HERO SKILL KITS ==================== */
-    else if (p.id === 'freya') {
-      if (k === 'Q') {
-        for (let i = -1; i <= 1; i++) {
-          const a = aim + i * 0.16;
-          this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*820, vy: Math.sin(a)*820, r: 12, life: 0.68, mult: 1.85, pierce: 6, hits: new Set(), color: '#38bdf8', status: 'slow' });
-        }
-      } else if (k === 'E') {
-        p.shield = Math.min(st.maxHp, p.shield + st.maxHp * 0.30);
-        this.aoe(p.x, p.y, 195, 2.1, '#7dd3fc', 'freeze');
-      } else {
-        this.zones.push({ type: 'blizzard', x: p.x + Math.cos(aim)*170, y: p.y + Math.sin(aim)*170, r: 215, life: 4.0, tick: 0, mult: 0.72, color: '#38bdf8' });
-      }
+      if (k === 'Q') { this.slashArcs.push({ x: p.x, y: p.y, angle: aim, r: 190, span: 1.4, life: 0.22, maxLife: 0.22, color: '#f97316' }); for (const e of [...this.enemies]) if (dist(p.x, p.y, e.x, e.y) <= 190 + e.r) this.hitEnemy(e, 2.75, 'bleed'); }
+      else if (k === 'E') { p.buffs.atk = 5.0; p.buffs.ls = 5.0; this.aoe(p.x, p.y, 180, 1.85, '#f97316', 'stun'); }
+      else p.buffs.whirl = 2.6;
+    } else if (p.id === 'freya') {
+      if (k === 'Q') { for (let i = -1; i <= 1; i++) { const a = aim + i*0.16; this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*820, vy: Math.sin(a)*820, r: 12, life: 0.68, mult: 1.85, pierce: 6, hits: new Set(), color: '#38bdf8', status: 'slow' }); } }
+      else if (k === 'E') { p.shield = Math.min(st.maxHp, p.shield + st.maxHp * 0.30); this.aoe(p.x, p.y, 195, 2.1, '#7dd3fc', 'freeze'); }
+      else this.zones.push({ type: 'blizzard', x: p.x + Math.cos(aim)*170, y: p.y + Math.sin(aim)*170, r: 215, life: 4.0, tick: 0, mult: 0.72, color: '#38bdf8' });
     } else if (p.id === 'nova') {
-      if (k === 'Q') {
-        for (let i = -1; i <= 1; i++) {
-          const a = aim + i * 0.32;
-          this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*540, vy: Math.sin(a)*540, r: 12, life: 1.35, mult: 1.75, pierce: 1, hits: new Set(), color: '#facc15', homing: true, explodeR: 105, status: 'burn' });
-        }
-      } else if (k === 'E') {
+      if (k === 'Q') { for (let i = -1; i <= 1; i++) { const a = aim + i*0.32; this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*540, vy: Math.sin(a)*540, r: 12, life: 1.35, mult: 1.75, pierce: 1, hits: new Set(), color: '#facc15', homing: true, explodeR: 105, status: 'burn' }); } }
+      else if (k === 'E') {
         const turrets = this.summons.filter(s => s.isTurret);
-        if (turrets.length >= 3) {
-          const oldIdx = this.summons.indexOf(turrets[0]);
-          if (oldIdx >= 0) this.summons.splice(oldIdx, 1);
-        }
-        this.summons.push({
-          id: Math.random(), isAlly: true, isTurret: true,
-          x: p.x + Math.cos(aim) * 58, y: p.y + Math.sin(aim) * 58, r: 16,
-          hp: Math.round(st.maxHp * 0.6), maxHp: Math.round(st.maxHp * 0.6),
-          atk: Math.round(st.atk * 0.85), atkCd: 0.1, life: 20, aim: aim
-        });
+        if (turrets.length >= 3) { const oi = this.summons.indexOf(turrets[0]); if (oi >= 0) this.summons.splice(oi, 1); }
+        this.summons.push({ id: Math.random(), isAlly: true, isTurret: true, x: p.x + Math.cos(aim)*58, y: p.y + Math.sin(aim)*58, r: 16, hp: Math.round(st.maxHp*0.6), maxHp: Math.round(st.maxHp*0.6), atk: Math.round(st.atk*0.85), atkCd: 0.1, life: 20, aim });
         UI.toast('🤖 Đã triển khai Tháp Pháo Laser tự động!', 'text-amber-300');
-      } else {
-        this.zones.push({ type: 'orbital', x: p.x + Math.cos(aim)*180, y: p.y + Math.sin(aim)*180, r: 185, life: 2.6, tick: 0, mult: 1.05, color: '#22d3ee' });
-      }
+      } else this.zones.push({ type: 'orbital', x: p.x + Math.cos(aim)*180, y: p.y + Math.sin(aim)*180, r: 185, life: 2.6, tick: 0, mult: 1.05, color: '#22d3ee' });
     } else if (p.id === 'vlad') {
-      if (k === 'Q') {
-        for (let i = 0; i < 4; i++) {
-          const a = aim + (i - 1.5) * 0.24;
-          this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*560, vy: Math.sin(a)*560, r: 11, life: 1.25, mult: 1.65, pierce: 2, hits: new Set(), color: '#f43f5e', homing: true, status: 'bleed', drainHeal: true });
-        }
-      } else if (k === 'E') {
-        p.buffs.mist = 1.4; p.iFrame = 1.45; p.buffs.spd = 1.6;
-      } else {
-        this.aoe(p.x, p.y, 260, 5.6, '#be123c', 'bleed');
-        this.healPlayer(st.maxHp * 0.38);
-      }
+      if (k === 'Q') { for (let i = 0; i < 4; i++) { const a = aim + (i - 1.5)*0.24; this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*560, vy: Math.sin(a)*560, r: 11, life: 1.25, mult: 1.65, pierce: 2, hits: new Set(), color: '#f43f5e', homing: true, status: 'bleed', drainHeal: true }); } }
+      else if (k === 'E') { p.buffs.mist = 1.4; p.iFrame = 1.45; p.buffs.spd = 1.6; }
+      else { this.aoe(p.x, p.y, 260, 5.6, '#be123c', 'bleed'); this.healPlayer(st.maxHp * 0.38); }
     } else if (p.id === 'ryujin') {
-      if (k === 'Q') {
-        p.qiStacks = Math.min(5, p.qiStacks + 1); p.qiTimer = 6;
-        this.projs.push({ x: p.x, y: p.y, vx: Math.cos(aim)*720, vy: Math.sin(aim)*720, r: 30, life: 0.56, mult: 2.7, pierce: 99, hits: new Set(), color: '#fb923c', status: 'burn' });
-      } else if (k === 'E') {
-        p.iFrame = 0.55;
-        const nx = clamp(p.x + Math.cos(aim) * 210, 100, WORLD_SIZE - 100);
-        const ny = clamp(p.y + Math.sin(aim) * 210, 100, WORLD_SIZE - 100);
-        p.ghosts.push({ x: p.x, y: p.y, facing: p.facing, life: 0.28 });
-        p.x = nx; p.y = ny;
-        this.aoe(p.x, p.y, 165, 2.5, '#f97316', 'stun');
-      } else {
-        p.qiStacks = 5; p.qiTimer = 8;
-        for (let i = 0; i < 3; i++) {
-          this.zones.push({ type: 'meteor', x: p.x, y: p.y, r: 150 + i * 55, t: 0, delay: 0.1 + i * 0.22, mult: 2.1, color: '#fb923c', status: 'burn' });
-        }
-      }
+      if (k === 'Q') { p.qiStacks = Math.min(5, p.qiStacks + 1); p.qiTimer = 6; this.projs.push({ x: p.x, y: p.y, vx: Math.cos(aim)*720, vy: Math.sin(aim)*720, r: 30, life: 0.56, mult: 2.7, pierce: 99, hits: new Set(), color: '#fb923c', status: 'burn' }); }
+      else if (k === 'E') { p.iFrame = 0.55; p.ghosts.push({ x: p.x, y: p.y, facing: p.facing, life: 0.28 }); this.moveHeroClamped(p.x + Math.cos(aim)*210, p.y + Math.sin(aim)*210); this.aoe(p.x, p.y, 165, 2.5, '#f97316', 'stun'); }
+      else { p.qiStacks = 5; p.qiTimer = 8; for (let i = 0; i < 3; i++) this.zones.push({ type: 'meteor', x: p.x, y: p.y, r: 150 + i*55, t: 0, delay: 0.1 + i*0.22, mult: 2.1, color: '#fb923c', status: 'burn' }); }
     } else if (p.id === 'vance') {
-      if (k === 'Q') {
-        SFX.play('shoot');
-        for (let i = 0; i < 6; i++) {
-          const a = aim + (i - 2.5) * 0.11;
-          this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*920, vy: Math.sin(a)*920, r: 7.5, life: 0.58, mult: 1.4, pierce: 2, hits: new Set(), color: '#fbbf24' });
-        }
-      } else if (k === 'E') {
-        const bx = p.x, by = p.y;
-        p.x = clamp(p.x - Math.cos(aim) * 175, 100, WORLD_SIZE - 100);
-        p.y = clamp(p.y - Math.sin(aim) * 175, 100, WORLD_SIZE - 100);
-        p.iFrame = 0.5;
-        this.zones.push({ type: 'meteor', x: bx + rand(-35, 35), y: by + rand(-35, 35), r: 120, t: 0, delay: 0.38, mult: 1.65, color: '#f59e0b', status: 'stun' });
-        this.zones.push({ type: 'meteor', x: bx + rand(-35, 35), y: by + rand(-35, 35), r: 120, t: 0, delay: 0.52, mult: 1.65, color: '#ef4444', status: 'burn' });
-      } else {
-        p.buffs.bulletTime = 2.4; p.buffs.bulletTick = 0;
-      }
+      if (k === 'Q') { SFX.play('shoot'); for (let i = 0; i < 6; i++) { const a = aim + (i - 2.5)*0.11; this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*920, vy: Math.sin(a)*920, r: 7.5, life: 0.58, mult: 1.4, pierce: 2, hits: new Set(), color: '#fbbf24' }); } }
+      else if (k === 'E') { const bx = p.x, by = p.y; this.moveHeroClamped(p.x - Math.cos(aim)*175, p.y - Math.sin(aim)*175); p.iFrame = 0.5; this.zones.push({ type: 'meteor', x: bx + rand(-35,35), y: by + rand(-35,35), r: 120, t: 0, delay: 0.38, mult: 1.65, color: '#f59e0b', status: 'stun' }); this.zones.push({ type: 'meteor', x: bx + rand(-35,35), y: by + rand(-35,35), r: 120, t: 0, delay: 0.52, mult: 1.65, color: '#ef4444', status: 'burn' }); }
+      else { p.buffs.bulletTime = 2.4; p.buffs.bulletTick = 0; }
     } else if (p.id === 'nyx') {
-      if (k === 'Q') {
-        for (let i = -1; i <= 1; i++) {
-          const a = aim + i * 0.3;
-          this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*540, vy: Math.sin(a)*540, r: 12, life: 1.35, mult: 1.85, pierce: 1, hits: new Set(), color: '#c084fc', homing: true });
-        }
-      } else if (k === 'E') {
-        this.aoe(p.x, p.y, 155, 2.5, '#a855f7');
-        p.x = clamp(p.x + Math.cos(aim) * 240, 100, WORLD_SIZE - 100);
-        p.y = clamp(p.y + Math.sin(aim) * 240, 100, WORLD_SIZE - 100);
-        p.iFrame = 0.55;
-        this.aoe(p.x, p.y, 155, 2.5, '#e879f9');
-      } else {
-        this.zones.push({ type: 'blackhole', x: p.x + Math.cos(aim)*180, y: p.y + Math.sin(aim)*180, r: 220, life: 3.2, tick: 0, mult: 0.55, color: '#9333ea' });
+      if (k === 'Q') { for (let i = -1; i <= 1; i++) { const a = aim + i*0.3; this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*540, vy: Math.sin(a)*540, r: 12, life: 1.35, mult: 1.85, pierce: 1, hits: new Set(), color: '#c084fc', homing: true }); } }
+      else if (k === 'E') { this.aoe(p.x, p.y, 155, 2.5, '#a855f7'); this.moveHeroClamped(p.x + Math.cos(aim)*240, p.y + Math.sin(aim)*240); p.iFrame = 0.55; this.aoe(p.x, p.y, 155, 2.5, '#e879f9'); }
+      else this.zones.push({ type: 'blackhole', x: p.x + Math.cos(aim)*180, y: p.y + Math.sin(aim)*180, r: 220, life: 3.2, tick: 0, mult: 0.55, color: '#9333ea' });
+    }
+  },
+
+  moveHeroClamped(nx, ny) {
+    const m = this.currentMap, pad = m.border + this.p.r;
+    let x = clamp(nx, pad, m.w - pad), y = clamp(ny, pad, m.h - pad);
+    // If Cursed Monolith arena is active, clamp player inside the 500px barrier!
+    if (this.monolith && this.monolith.active) {
+      const md = dist(x, y, this.monolith.x, this.monolith.y);
+      if (md > this.monolith.radius - 18) {
+        const a = Math.atan2(y - this.monolith.y, x - this.monolith.x);
+        x = this.monolith.x + Math.cos(a) * (this.monolith.radius - 18);
+        y = this.monolith.y + Math.sin(a) * (this.monolith.radius - 18);
       }
     }
+    this.p.x = x; this.p.y = y;
   },
 
   aoe(x, y, r, mult, color, status = null, knockback = 0) {
@@ -559,35 +767,32 @@ const Game = {
         }
       }
     }
+    this.hitRiftCrystalsInRadius(x, y, r, mult);
   },
 
-  hitEnemy(e, mult, status = null, flatAtk = null, forceCrit = false) {
+  hitEnemy(e, mult, status = null, flatAtk = null, forceCrit = false, extraMult = 1.0) {
     if (!e || e.hp <= 0) return;
     const p = this.p, st = Account.heroes[p.id].stats;
 
-    // Hero passives & Fever combo boost
     const ragnarMissing = p.id === 'ragnar' ? (1 - p.hp / st.maxHp) : 0;
     const ryujinBoost = p.id === 'ryujin' ? (p.qiStacks * 0.07) : 0;
     const feverBoost = p.combo >= 25 ? 0.15 : 0;
     const freyaFrozenBonus = (p.id === 'freya' && e.freeze > 0) ? 1.35 : 1.0;
 
-    let atk = (flatAtk ?? st.atk)
-      * (1 + ragnarMissing * 0.6 + ryujinBoost + feverBoost)
-      * (p.buffs.atk > 0 ? 1.35 : 1)
-      * (p.buffs.shrineAtk > 0 ? 1.3 : 1);
-
+    let atk = (flatAtk ?? st.atk) * (1 + ragnarMissing * 0.6 + ryujinBoost + feverBoost) * (p.buffs.atk > 0 ? 1.35 : 1);
     const critChance = st.crit + (p.buffs.crit > 0 ? 45 : 0);
     const isCrit = forceCrit || (Math.random() * 100 < critChance);
-    let dmg = atk * mult * freyaFrozenBonus * rand(0.92, 1.08);
+    let dmg = atk * mult * extraMult * freyaFrozenBonus * rand(0.92, 1.08);
     if (isCrit) { dmg *= (st.critDmg / 100); this.hitstop = 0.018; }
 
-    // Nyx Passive: 25% Armor Penetration
     const effDef = p.id === 'nyx' ? e.def * 0.75 : e.def;
     dmg = Math.max(1, Math.round(dmg * (100 / (100 + effDef))));
 
     e.hp -= dmg; e.hitFlash = 0.1;
 
-    // Status Effects
+    // Vesper Signature (Song Đao): Critical hits always inflict Bleed!
+    if (isCrit && p.id === 'vesper' && st.hasSignature) status = 'bleed';
+
     if (status === 'poison') { e.poison = 4.0; e.poisonDmg = Math.max(4, Math.round(st.atk * 0.35)); }
     else if (status === 'bleed') { e.bleed = 4.0; e.bleedDmg = Math.max(5, Math.round(st.atk * 0.42)); }
     else if (status === 'burn') { e.burn = 4.0; e.burnDmg = Math.max(6, Math.round(st.atk * 0.46)); }
@@ -595,9 +800,7 @@ const Game = {
     else if (status === 'freeze') { e.freeze = Math.max(e.freeze || 0, e.isBoss ? 1.1 : 2.4); }
     else if (status === 'slow') { e.slow = Math.max(e.slow || 0, 2.5); }
 
-    // Combo Counter + Quest tracker
-    p.combo++;
-    p.comboTimer = 3.2;
+    p.combo++; p.comboTimer = 3.2;
     if (p.combo > Account.progress.maxCombo) Account.progress.maxCombo = p.combo;
 
     SFX.play(isCrit ? 'crit' : 'hit');
@@ -608,7 +811,8 @@ const Game = {
       size: isCrit ? 19 : 14, life: 0.72
     });
 
-    const totalLs = st.lifesteal + (p.buffs.ls > 0 ? 18 : 0) + ragnarMissing * 22;
+    const ragnarSigLs = (p.id === 'ragnar' && st.hasSignature) ? ragnarMissing * 15 : 0;
+    const totalLs = st.lifesteal + (p.buffs.ls > 0 ? 18 : 0) + ragnarMissing * 22 + ragnarSigLs;
     if (totalLs > 0) this.healPlayer(dmg * (totalLs / 100));
 
     if (e.hp <= 0) this.killEnemy(e);
@@ -618,46 +822,97 @@ const Game = {
     const idx = this.enemies.indexOf(e);
     if (idx < 0) return;
     this.enemies.splice(idx, 1);
-    const p = this.p, hd = Account.heroes[p.id];
+    const p = this.p, hd = Account.heroes[p.id], m = this.currentMap;
     const wtM = 1 + (Account.worldTier - 1) * 0.42;
+    const fortuneMult = (Account.blessing && Account.blessing.id === 'fortune' && Account.blessing.rem > 0) ? 1.5 : 1.0;
 
     Account.progress.kills++;
     if (p.id === 'vesper') p.buffs.spd = 2.0;
 
-    Account.gold += Math.round((13 + e.level * 3.4) * (e.isBoss ? 20 : e.isElite ? 4 : 1) * wtM);
-    Account.essence += Math.round((2 + e.level * 0.48) * (e.isBoss ? 18 : e.isElite ? 3 : 1) * wtM);
+    // Bestiary Kill Tracking + Permanent Bonus Unlock Notification!
+    const bKey = e.mType === 'treant' || e.mType === 'magma' || e.mType === 'frostgolem' ? 'golem' : e.mType;
+    if (bKey in Account.bestiary) {
+      const prev = Account.bestiary[bKey] || 0;
+      Account.bestiary[bKey] = prev + 1;
+      const bDef = BESTIARY_DEFS.find(x => x.id === bKey);
+      if (bDef && prev < bDef.target && Account.bestiary[bKey] >= bDef.target) {
+        Account.computeHeroStats(p.id);
+        SFX.play('lvl');
+        UI.toast(`📖 Sổ Quái Vật [${bDef.name}] hoàn thành! Mở khóa: ${bDef.bonusLabel}`, 'text-emerald-300');
+      }
+    }
+
+    // Check Lost Knight Rescue Ambush!
+    if (this.rescueState && !this.rescueState.rescued && this.rescueState.ambushIds.includes(e.id)) {
+      this.rescueState.ambushIds = this.rescueState.ambushIds.filter(id => id !== e.id);
+      if (this.rescueState.ambushIds.length === 0) {
+        this.rescueState.rescued = true;
+        SFX.play('lvl');
+        UI.toast('🛡️ Đã giải cứu Kỵ Sĩ Lạc Lối! Lại gần nhấn [F] để nhận Chìa Khóa Vàng!', 'text-yellow-300');
+      }
+    }
+
+    // Event 1 Blood Moon: Drop Blood Gems!
+    if (this.activeEvent && this.activeEvent.type === 'bloodmoon' && !this.activeEvent.bossSpawned) {
+      const cnt = e.isElite ? 3 : 1;
+      for (let g = 0; g < cnt; g++) this.pickups.push({ x: e.x + rand(-22, 22), y: e.y + rand(-22, 22), kind: 'bloodgem', life: 45 });
+    }
+
+    Account.gold += Math.round((14 + e.level * 3.5) * (e.isBoss ? 22 : e.isElite ? 4 : 1) * wtM * fortuneMult);
+    Account.essence += Math.round((2 + e.level * 0.5) * (e.isBoss ? 18 : e.isElite ? 3 : 1) * wtM);
     if (Math.random() < (e.isBoss ? 1 : 0.08)) Account.potions = Math.min(20, Account.potions + 1);
 
-    this.gainExp(hd, Math.round((24 + e.level * 6.8) * (e.isBoss ? 18 : e.isElite ? 3.5 : 1) * wtM));
+    this.gainExp(hd, Math.round((25 + e.level * 6.8) * (e.isBoss ? 18 : e.isElite ? 3.5 : 1) * wtM * fortuneMult));
 
-    const evBoost = (this.activeEvent && this.activeEvent.type === 'bloodmoon') ? 2.5 : 1;
-    const drops = e.isBoss ? 3 : e.isGoblin ? 4 : 1;
+    // Smart Loot Drops (65% active hero weapon class / 35% other classes!)
+    const drops = e.isBoss ? 3 : e.isCaravan ? 2 : 1;
     for (let i = 0; i < drops; i++) {
-      if (Math.random() < (e.isBoss ? 1 : e.isElite ? 0.72 : e.isGoblin ? 1 : 0.24) * evBoost) {
-        const it = LootSys.generate(e.level, null, e.isBoss ? 3 : e.isElite ? 1 : 0, (Account.worldTier - 1) * 28);
+      if (Math.random() < (e.isBoss ? 1 : e.isCaravan ? 1 : e.isElite ? 0.75 : 0.25)) {
+        const it = LootSys.generate(e.level, null, e.isBoss ? 3 : e.isCaravan ? 2 : e.isElite ? 1 : 0, (Account.worldTier - 1) * 28, null, p.id);
         this.loots.push({ x: e.x + rand(-30, 30), y: e.y + rand(-30, 30), item: it, life: 75 });
         SFX.play('loot', it.rarity);
       }
     }
 
+    // Boss Defeated!
     if (e.isBoss) {
-      this.activeBoss = null;
+      if (this.activeBoss === e) this.activeBoss = null;
       Account.progress.bossKills++;
-      if (e.biomeId === 1) Account.progress.treantKills++;
-      if (e.biomeId === 4) {
-        Account.progress.magmaKills++;
-        // Signature Boss Drop: Hỏa Ngục Đại Kiếm!
-        if (Math.random() < 0.65) {
-          const blade = LootSys.createUnique('inferno_blade', e.level);
-          this.loots.push({ x: e.x, y: e.y, item: blade, life: 120 });
-          UI.toast('🔥 Ma Vương Dung Nham đánh rơi HỎA NGỤC ĐẠI KIẾM!', 'text-orange-400');
-        }
+
+      if (e.mType === 'bloodwolf') {
+        UI.toast('🐺 Đã hạ gục Boss ẩn HUYẾT LANG MA VƯƠNG! Rơi đồ Thần Thoại!', 'text-rose-400');
+        const bonusIt = LootSys.generate(e.level + 5, null, 5, 100, null, p.id);
+        this.loots.push({ x: e.x, y: e.y, item: bonusIt, life: 120 });
+        this.activeEvent = null;
+        return;
       }
-      UI.toast(`🏆 Đã tiêu diệt BOSS ${e.name}!`, 'text-amber-300');
-      if (e.biomeId === 5 && Account.worldTier === Account.maxWorldTier && Account.maxWorldTier < 10) {
+      if (e.mType === 'mimic') {
+        UI.toast('🧰 Đã tiêu diệt VUA RƯƠNG QUÁI VẬT! Kho báu khổng lồ bùng nổ!', 'text-amber-300');
+        Account.gold += 1800;
+        for (let i = 0; i < 2; i++) this.loots.push({ x: e.x + rand(-35, 35), y: e.y + rand(-35, 35), item: LootSys.generate(e.level + 4, null, 4, 80, null, p.id), life: 120 });
+        this.activeEvent = null;
+        return;
+      }
+
+      // Chapter Boss Defeated -> Drop Boss Material + Unlock Next Chapter Portal!
+      const wasFirst = !Account.defeatedBossMaps[m.id];
+      Account.defeatedBossMaps[m.id] = true;
+      if (m.bossMat) {
+        Account.bossMats[m.bossMat.id] = (Account.bossMats[m.bossMat.id] || 0) + 1;
+        UI.toast(`🏆 Hạ ${e.name}! Nhận nguyên liệu: ${m.bossMat.icon} ${m.bossMat.name}`, 'text-amber-300');
+      }
+      if (m.id === 4 && Math.random() < 0.65) {
+        this.loots.push({ x: e.x, y: e.y, item: LootSys.createUnique('inferno_blade', e.level), life: 120 });
+        UI.toast('🔥 Ma Vương Dung Nham đánh rơi HỎA NGỤC ĐẠI KIẾM!', 'text-orange-400');
+      }
+      if (m.nextPortal) {
+        Account.unlockedMaps[m.nextPortal.targetMapId] = true;
+        if (wasFirst) UI.toast(`🔓 Xiềng xích đã vỡ! Mở khóa ${m.nextPortal.label}!`, 'text-emerald-300');
+      } else if (m.id === 6 && Account.worldTier === Account.maxWorldTier && Account.maxWorldTier < 10) {
         Account.maxWorldTier++;
-        UI.toast(`🌌 MỞ KHÓA CẤP THẾ GIỚI ${Account.maxWorldTier}!`, 'text-fuchsia-300');
+        UI.toast(`🌌 ĐÃ CHINH PHỤC VỰC HƯ KHÔNG! MỞ KHÓA WORLD TIER ${Account.maxWorldTier}!`, 'text-fuchsia-300');
       }
+      Account.save(false);
     }
   },
 
@@ -676,75 +931,194 @@ const Game = {
   },
 
   hitPlayer(raw) {
+    if (this.currentMap.isHub) return;
     const p = this.p, st = Account.heroes[p.id].stats;
-    if (p.iFrame > 0 || BIOMES.some(b => dist(p.x, p.y, b.wp.x, b.wp.y) < 260)) return;
-    let dmg = Math.max(1, Math.round(raw * (100 / (100 + st.def * 1.45)) * (p.id === 'kael' ? 0.88 : 1)));
+    if (p.iFrame > 0) return;
+    const pactVuln = (Account.devilPact && Account.devilPact.id === 'berserk_pact' && Account.devilPact.rem > 0) ? 1.4 : 1.0;
+    let dmg = Math.max(1, Math.round(raw * pactVuln * (100 / (100 + st.def * 1.45)) * (p.id === 'kael' ? 0.88 : 1)));
     if (p.shield > 0) { const ab = Math.min(p.shield, dmg); p.shield -= ab; dmg -= ab; }
     if (dmg > 0) {
       p.hp -= dmg; p.hitFlash = 0.14; this.shake = Math.max(this.shake, 6);
       this.floats.push({ x: p.x, y: p.y - 30, text: '-' + fmt(dmg), color: '#f87171', size: 16, life: 0.72 });
     }
     if (p.hp <= 0) {
-      p.hp = 0;
-      Input.keys = {}; Input.atk = false;
+      p.hp = 0; Input.keys = {}; Input.atk = false;
       this.state = 'DEAD';
       document.getElementById('deathOverlay').classList.remove('hidden');
       Account.save(false);
     }
   },
 
-  spawnLoop() {
-    const p = this.p, b = getBiomeAt(p.x, p.y);
-    if (BIOMES.some(bm => dist(p.x, p.y, bm.wp.x, bm.wp.y) < 310)) return;
+  /* ==================== 5 SPECIAL EVENTS LOGIC ==================== */
+  startMonolithEvent() {
+    const ml = this.monolith; if (!ml || ml.active || ml.done) return;
+    ml.active = true; ml.timer = 45; ml.wave = 0; ml.laserAngle = 0;
+    SFX.play('boss');
+    UI.toast('⛓️ ĐẤU TRƯỜNG PHONG ẤN KÍCH HOẠT! Sống sót 45s & né 2 tia Laser xoay!', 'text-purple-300');
+    this.spawnMonolithWave();
+  },
 
-    if (!this.activeBoss && dist(p.x, p.y, b.bossPos.x, b.bossPos.y) < 520) {
-      if (!this.enemies.find(e => e.isBoss && e.biomeId === b.id)) {
-        const wtM = Math.pow(1.48, Account.worldTier - 1), lv = b.lvMax + (Account.worldTier - 1) * 18;
+  spawnMonolithWave() {
+    const ml = this.monolith, m = this.currentMap;
+    ml.wave++;
+    const wtM = Math.pow(1.42, Account.worldTier - 1);
+    const cnt = 4 + ml.wave * 2;
+    for (let i = 0; i < cnt; i++) {
+      const a = (Math.PI * 2 / cnt) * i;
+      const lv = randInt(m.lvMin, m.lvMax) + (Account.worldTier - 1) * 14;
+      const hp = Math.round((46 + lv * 17) * wtM);
+      this.enemies.push({
+        id: Math.random(), mType: m.mobTypes[i % m.mobTypes.length], mapId: m.id,
+        x: ml.x + Math.cos(a) * 330, y: ml.y + Math.sin(a) * 330, r: 17, level: lv,
+        hp, maxHp: hp, atk: Math.round((9 + lv * 2.1) * wtM), def: Math.round(lv * 1.1),
+        spd: 105, isElite: i === 0, isBoss: false, atkCd: 2.0, hitFlash: 0, stun: 0, freeze: 0, slow: 0
+      });
+    }
+    UI.toast(`⛓️ Đấu Trường Phong Ấn — Đợt quái ${ml.wave}/3!`, 'text-fuchsia-300');
+  },
+
+  triggerRandomEvent() {
+    if (this.currentMap.isHub || this.activeEvent || (this.monolith && this.monolith.active)) return;
+    const m = this.currentMap, p = this.p;
+    const pool = ['bloodmoon', 'meteor_storm', 'caravan'];
+    const type = pool[randInt(0, pool.length - 1)];
+
+    if (type === 'bloodmoon') {
+      const altarX = clamp(p.x + rand(-240, 240), m.border + 220, m.w - m.border - 220);
+      const altarY = clamp(p.y + rand(-240, 240), m.border + 220, m.h - m.border - 220);
+      this.activeEvent = {
+        type: 'bloodmoon', title: '🩸 HUYẾT NGUYỆT GIÁNG LÂM',
+        desc: 'Tầm nhìn thu hẹp! Gom 20 Huyết Ngọc về Bàn Thờ Máu triệu hồi Huyết Lang Ma Vương!',
+        timer: 65, altar: { x: altarX, y: altarY }, gems: 0, bossSpawned: false
+      };
+      SFX.play('curse');
+    } else if (type === 'meteor_storm') {
+      const crystals = [];
+      for (let i = 0; i < 3; i++) {
+        const a = (Math.PI * 2 / 3) * i + rand(-0.3, 0.3);
+        const cx = clamp(p.x + Math.cos(a) * 280, m.border + 120, m.w - m.border - 120);
+        const cy = clamp(p.y + Math.sin(a) * 280, m.border + 120, m.h - m.border - 120);
+        const maxHp = Math.round(280 + m.lvMin * 26);
+        crystals.push({ x: cx, y: cy, hp: maxHp, maxHp });
+      }
+      this.activeEvent = {
+        type: 'meteor_storm', title: '☄️ MƯA THIÊN THẠCH HƯ KHÔNG',
+        desc: 'Thiên thạch nổ gây ST lên CẢ QUÁI & NGƯỜI! Phá hủy 3 Tinh Thể Vết Nứt để kết thúc!',
+        timer: 50, meteorCd: 0.8, crystals
+      };
+      SFX.play('boss');
+    } else { // Treasure Caravan
+      const exitX = clamp(p.x + (p.x > m.w / 2 ? -950 : 950), m.border + 220, m.w - m.border - 220);
+      const exitY = clamp(p.y + rand(-300, 300), m.border + 220, m.h - m.border - 220);
+      const lv = Math.max(m.lvMin, Account.heroes[p.id].level);
+      const wtM = Math.pow(1.4, Account.worldTier - 1);
+      for (let i = 0; i < 3; i++) {
+        const hp = Math.round((150 + lv * 34) * wtM);
+        this.enemies.push({
+          id: Math.random(), mType: 'goblin', isCaravan: true, mapId: m.id,
+          x: p.x + rand(-140, 140), y: p.y + rand(-140, 140), r: 17, level: lv,
+          hp, maxHp: hp, atk: 5, def: 8, spd: 138, isElite: false, isBoss: false,
+          coinCd: 0.4, atkCd: 99, hitFlash: 0, stun: 0, freeze: 0, slow: 0
+        });
+      }
+      this.activeEvent = {
+        type: 'caravan', title: '💰 ĐOÀN QUÁI KHO BÁU & BẪY MIMIC',
+        desc: 'Hạ 3 Goblin Kho Báu trước khi chúng chui vào Cổng Thoát! Rương Khổng Lồ sẽ hiện ở cuối đường!',
+        timer: 42, exitPortal: { x: exitX, y: exitY }, chest: null
+      };
+      SFX.play('loot', 4);
+    }
+    UI.toast(`${this.activeEvent.title} — ${this.activeEvent.desc}`, 'text-fuchsia-300');
+  },
+
+  finishMeteorStorm() {
+    if (!this.activeEvent || this.activeEvent.type !== 'meteor_storm') return;
+    Account.essence += 160;
+    const it = LootSys.generate(Math.max(this.currentMap.lvMin, Account.heroes[this.p.id].level), null, 3, 60, null, this.p.id);
+    this.loots.push({ x: this.p.x, y: this.p.y - 30, item: it, life: 90 });
+    UI.toast('✨ Đã đóng Vết Nứt Hư Không! Nhận +160 Tinh Chất & Trang bị Sử Thi+!', 'text-fuchsia-300');
+    this.activeEvent = null;
+  },
+
+  openCaravanChest() {
+    const ev = this.activeEvent;
+    if (!ev || ev.type !== 'caravan' || !ev.chest || ev.chest.opened) return;
+    ev.chest.opened = true;
+    const cx = ev.chest.x, cy = ev.chest.y;
+    const lv = Math.max(this.currentMap.lvMin, Account.heroes[this.p.id].level);
+
+    if (Math.random() < 0.5) {
+      // 50% Jackpot Treasure!
+      SFX.play('lvl');
+      Account.gold += 1400;
+      for (let i = 0; i < 3; i++) {
+        this.loots.push({ x: cx + rand(-40, 40), y: cy + rand(-40, 40), item: LootSys.generate(lv + 3, null, 3, 90, null, this.p.id), life: 100 });
+      }
+      UI.toast('👑 KHO BÁU THẬT! Nhận +1.400 Vàng & 3 trang bị Sử Thi → Huyền Thoại!', 'text-amber-300');
+      this.activeEvent = null;
+    } else {
+      // 50% MIMIC KING TRAP!
+      SFX.play('boss');
+      const wtM = Math.pow(1.45, Account.worldTier - 1);
+      const hp = Math.round((1300 + lv * 145) * wtM);
+      const mimic = {
+        id: Math.random(), name: 'Vua Rương Quái Vật (Mimic King)', mType: 'mimic', mapId: this.currentMap.id,
+        x: cx, y: cy, r: 44, level: lv + 4, hp, maxHp: hp,
+        atk: Math.round((20 + lv * 3.1) * wtM), def: Math.round(lv * 1.8),
+        spd: 112, isBoss: true, phase: 1, atkCd: 1.5, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0
+      };
+      this.enemies.push(mimic); this.activeBoss = mimic;
+      ev.desc = 'BẪY MIMIC! Tiêu diệt Vua Rương Quái Vật để đoạt kho báu tối thượng!';
+      ev.timer = 60;
+      UI.toast('🧰 CẨN THẬN! Rương Khổng Lồ biến hình thành VUA RƯƠNG QUÁI VẬT!', 'text-rose-400');
+    }
+  },
+
+  spawnLoop() {
+    const m = this.currentMap, p = this.p;
+    if (m.isHub) return;
+
+    // Chapter Boss Arena Check
+    if (!this.activeBoss && m.bossPos && dist(p.x, p.y, m.bossPos.x, m.bossPos.y) < 480) {
+      if (!this.enemies.find(e => e.isBoss && e.name === m.bossName)) {
+        const wtM = Math.pow(1.48, Account.worldTier - 1), lv = m.lvMax + (Account.worldTier - 1) * 18;
         const hp = Math.round((1650 + lv * 185) * wtM);
         const boss = {
-          id: Math.random(), name: b.bossName, mType: b.bossType, bossSprite: b.bossSprite || null, biomeId: b.id,
-          x: b.bossPos.x, y: b.bossPos.y, r: 52, level: lv, hp, maxHp: hp,
+          id: Math.random(), name: m.bossName, mType: m.bossType, bossSprite: m.bossSprite || null, mapId: m.id,
+          x: m.bossPos.x, y: m.bossPos.y, r: 52, level: lv, hp, maxHp: hp,
           atk: Math.round((22 + lv * 3.5) * wtM), def: Math.round(lv * 2),
           spd: 92, isBoss: true, phase: 1, atkCd: 1.6, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0
         };
         this.enemies.push(boss); this.activeBoss = boss;
         SFX.play('boss');
-        UI.toast(`☠️ BOSS XUẤT HIỆN: ${boss.name} (Lv.${lv})!`, 'text-rose-400');
+        UI.toast(`☠️ BOSS CHƯƠNG XUẤT HIỆN: ${boss.name} (Lv.${lv})!`, 'text-rose-400');
       }
     }
 
-    if (this.enemies.length >= 22) return;
-    const a = rand(0, Math.PI * 2), d = rand(450, 740);
-    const ex = clamp(p.x + Math.cos(a)*d, 150, WORLD_SIZE - 150), ey = clamp(p.y + Math.sin(a)*d, 150, WORLD_SIZE - 150);
-    if (BIOMES.some(bm => dist(ex, ey, bm.wp.x, bm.wp.y) < 340)) return;
-    const eb = getBiomeAt(ex, ey), wtM = Math.pow(1.42, Account.worldTier - 1);
-    const lv = randInt(eb.lvMin, eb.lvMax) + (Account.worldTier - 1) * 15;
-    const isElite = Math.random() < (this.activeEvent && this.activeEvent.type === 'rift' ? 0.45 : 0.16);
-    const hp = Math.round((48 + lv * 18) * (isElite ? 3.3 : 1) * wtM);
+    if (this.enemies.length >= 20) return;
+    if (dist(p.x, p.y, m.spawn.x, m.spawn.y) < 280) return; // Safe entry zone near return portal
+
+    const a = rand(0, Math.PI * 2), d = rand(430, 680);
+    const ex = clamp(p.x + Math.cos(a)*d, m.border + 60, m.w - m.border - 60);
+    const ey = clamp(p.y + Math.sin(a)*d, m.border + 60, m.h - m.border - 60);
+    if (dist(ex, ey, m.spawn.x, m.spawn.y) < 300) return;
+
+    const wtM = Math.pow(1.42, Account.worldTier - 1);
+    const lv = randInt(m.lvMin, m.lvMax) + (Account.worldTier - 1) * 15;
+    const isElite = Math.random() < 0.17;
+    const isBM = this.activeEvent && this.activeEvent.type === 'bloodmoon';
+    const hp = Math.round((48 + lv * 18) * (isElite ? 3.2 : 1) * (isBM ? 1.25 : 1) * wtM);
     this.enemies.push({
-      id: Math.random(), mType: eb.mobTypes[randInt(0, eb.mobTypes.length - 1)],
-      biomeId: eb.id, x: ex, y: ey, r: isElite ? 22 : 16, level: lv, hp, maxHp: hp,
-      atk: Math.round((8 + lv * 2.1) * (isElite ? 1.5 : 1) * wtM), def: Math.round(lv * 1.1),
-      spd: rand(86, 122), isElite, isBoss: false, atkCd: rand(1.4, 2.5), hitFlash: 0, stun: 0, freeze: 0, slow: 0
+      id: Math.random(), mType: m.mobTypes[randInt(0, m.mobTypes.length - 1)], mapId: m.id,
+      x: ex, y: ey, r: isElite ? 22 : 16, level: lv, hp, maxHp: hp,
+      atk: Math.round((8 + lv * 2.1) * (isElite ? 1.5 : 1) * (isBM ? 1.25 : 1) * wtM),
+      def: Math.round(lv * 1.1),
+      spd: rand(86, 122) * (isBM ? 1.35 : 1), isElite, isBoss: false,
+      atkCd: rand(1.4, 2.5), hitFlash: 0, stun: 0, freeze: 0, slow: 0
     });
   },
 
-  triggerEvent() {
-    const p = this.p, types = ['bloodmoon', 'goblin', 'rift'];
-    const type = types[randInt(0, 2)];
-    if (type === 'bloodmoon') {
-      this.activeEvent = { type, title: '🩸 HUYẾT NGUYỆT TRỖI DẬY', desc: 'Tỉ lệ rơi trang bị hiếm x2.5!', timer: 32 };
-    } else if (type === 'goblin') {
-      const gx = clamp(p.x + rand(-280, 280), 200, WORLD_SIZE - 200), gy = clamp(p.y + rand(-280, 280), 200, WORLD_SIZE - 200);
-      const lv = Account.heroes[p.id].level;
-      this.enemies.push({ id: Math.random(), mType: 'voidknight', isGoblin: true, biomeId: 0, x: gx, y: gy, r: 17, level: lv, hp: 180 + lv * 45, maxHp: 180 + lv * 45, atk: 5, def: 5, spd: 200, atkCd: 99, hitFlash: 0, stun: 0, freeze: 0, slow: 0 });
-      this.activeEvent = { type, title: '💰 YÊU TINH KHO BÁU', desc: 'Bắt Yêu Tinh Vàng để nhận ngay 4 trang bị!', timer: 26 };
-    } else {
-      this.activeEvent = { type, title: '🌀 CỔNG HƯ KHÔNG', desc: 'Quái tinh anh xuất hiện dày đặc!', timer: 30 };
-    }
-    UI.toast(`${this.activeEvent.title} — ${this.activeEvent.desc}`, 'text-fuchsia-300');
-  },
-
+  /* ==================== MASTER LOOP ==================== */
   masterLoop(now) {
     const rawDt = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;
@@ -752,7 +1126,7 @@ const Game = {
 
     if (this.state === 'SELECT') {
       UI.animateSelectCanvases(this.time);
-    } else if (this.state === 'MODAL') {
+    } else if (this.state === 'MODAL' || this.state === 'DIALOGUE') {
       if (this.p && this.prevStateBeforeModal === 'PLAYING') this.renderWorld();
       UI.animateModalCanvases(this.time);
     } else if (this.state === 'PLAYING') {
@@ -762,18 +1136,94 @@ const Game = {
     } else if (this.state === 'DEAD') {
       this.renderWorld();
     }
-
     requestAnimationFrame(t => this.masterLoop(t));
   },
 
   updateCombat(dt) {
-    const p = this.p, hd = Account.heroes[p.id], st = hd.stats;
+    const p = this.p, hd = Account.heroes[p.id], st = hd.stats, m = this.currentMap;
     this.saveTimer += dt;
     if (this.saveTimer >= 15) { this.saveTimer = 0; this.syncBackToAccount(); }
 
-    if (this.activeEvent) { this.activeEvent.timer -= dt; if (this.activeEvent.timer <= 0) this.activeEvent = null; }
-    else { this.eventTimer -= dt; if (this.eventTimer <= 0) { this.eventTimer = 65; this.triggerEvent(); } }
+    // Update Seraphina Blessing & Devil's Bargain timers!
+    if (Account.blessing) {
+      Account.blessing.rem -= dt;
+      if (Account.blessing.rem <= 0) { Account.blessing = null; Account.computeHeroStats(p.id); UI.toast('✨ Phước Lành Chuyến Đi đã hết hiệu lực.', 'text-slate-300'); }
+    }
+    if (Account.devilPact) {
+      Account.devilPact.rem -= dt;
+      if (Account.devilPact.rem <= 0) { Account.devilPact = null; Account.computeHeroStats(p.id); UI.toast('😈 Khế Ước Ác Quỷ đã kết thúc!', 'text-rose-300'); }
+    }
 
+    // Hub gentle full-healing
+    if (m.isHub && p.hp < st.maxHp) p.hp = Math.min(st.maxHp, p.hp + st.maxHp * 0.35 * dt);
+
+    // Update Weather Particles
+    const vw = window.innerWidth, vh = window.innerHeight;
+    for (const wp of this.weatherPts) {
+      wp.x += wp.vx * dt; wp.y += wp.vy * dt; wp.rot += dt * 1.5;
+      if (wp.x < -20) wp.x = vw + 20; if (wp.x > vw + 20) wp.x = -20;
+      if (wp.y < -20) wp.y = vh + 20; if (wp.y > vh + 20) wp.y = -20;
+    }
+
+    // Update Cursed Monolith (Event 2)
+    if (this.monolith && this.monolith.active) {
+      const ml = this.monolith;
+      const prevT = ml.timer;
+      ml.timer -= dt;
+      ml.laserAngle += dt * 0.85;
+      if (prevT > 30 && ml.timer <= 30) this.spawnMonolithWave();
+      if (prevT > 15 && ml.timer <= 15) this.spawnMonolithWave();
+
+      // Check 2 rotating laser collisions with player
+      for (let i = 0; i < 2; i++) {
+        const la = ml.laserAngle + i * Math.PI;
+        const x1 = ml.x, y1 = ml.y - 20;
+        const x2 = ml.x + Math.cos(la) * ml.radius, y2 = ml.y + Math.sin(la) * ml.radius;
+        const dx = x2 - x1, dy = y2 - y1, len2 = dx*dx + dy*dy || 1;
+        const t = clamp(((p.x - x1)*dx + (p.y - y1)*dy) / len2, 0, 1);
+        if (dist(x1 + t*dx, y1 + t*dy, p.x, p.y) < 20) this.hitPlayer(st.maxHp * 0.35 * dt * 3);
+      }
+
+      if (ml.timer <= 0) {
+        ml.active = false; ml.done = true;
+        SFX.play('lvl');
+        Account.essence += 140;
+        const reward = LootSys.generate(Math.max(m.lvMin, hd.level), null, 3, 75, null, p.id);
+        this.loots.push({ x: ml.x, y: ml.y + 50, item: reward, life: 120 });
+        UI.toast('⛓️ PHÁ VỠ PHONG ẤN! Nhận chắc chắn trang bị Sử Thi+ & +140 Tinh Chất!', 'text-purple-300');
+      }
+    }
+
+    // Update Active Random Events (Blood Moon / Void Meteor Storm / Treasure Caravan)
+    if (!m.isHub) {
+      if (this.activeEvent) {
+        const ev = this.activeEvent;
+        ev.timer -= dt;
+        if (ev.type === 'meteor_storm') {
+          ev.meteorCd -= dt;
+          if (ev.meteorCd <= 0) {
+            ev.meteorCd = 1.05;
+            const tx = clamp(p.x + rand(-340, 340), m.border + 80, m.w - m.border - 80);
+            const ty = clamp(p.y + rand(-340, 340), m.border + 80, m.h - m.border - 80);
+            this.telegraphs.push({ x: tx, y: ty, r: 85, t: 0, dur: 1.5, dmg: Math.round(st.maxHp * 0.24), friendlyFire: true });
+          }
+        } else if (ev.type === 'caravan') {
+          const aliveGobs = this.enemies.filter(e => e.isCaravan);
+          if (aliveGobs.length === 0 && !ev.chest) {
+            ev.chest = { x: ev.exitPortal.x, y: ev.exitPortal.y, opened: false };
+            ev.desc = 'Rương Khổng Lồ đã xuất hiện tại Cổng Thoát! Lại gần bấm [F] để mở!';
+            ev.timer = Math.max(ev.timer, 35);
+            UI.toast('👑 Rương Khổng Lồ đã xuất hiện tại Cổng Thoát! (50% Kho báu / 50% Mimic)', 'text-amber-300');
+          }
+        }
+        if (ev.timer <= 0) this.activeEvent = null;
+      } else if (!(this.monolith && this.monolith.active)) {
+        this.eventTimer -= dt;
+        if (this.eventTimer <= 0) { this.eventTimer = 55; this.triggerRandomEvent(); }
+      }
+    }
+
+    // Cooldowns & Buffs
     p.atkCd = Math.max(0, p.atkCd - dt); p.swing = Math.max(0, p.swing - dt * 5);
     p.dashCd = Math.max(0, p.dashCd - dt); p.dashT = Math.max(0, p.dashT - dt);
     p.potCd = Math.max(0, p.potCd - dt); p.iFrame = Math.max(0, p.iFrame - dt);
@@ -783,20 +1233,10 @@ const Game = {
     for (const k of ['Q', 'E', 'R']) p.cd[k] = Math.max(0, p.cd[k] - dt);
     for (const bk in p.buffs) p.buffs[bk] = Math.max(0, p.buffs[bk] - dt);
 
-    // Ragnar Whirlwind tick
-    if (p.buffs.whirl > 0 && Math.floor(this.time * 12) !== Math.floor((this.time - dt) * 12)) {
-      this.aoe(p.x, p.y, 150, 0.74, '#f97316');
-    }
-    // Vlad Crimson Mist drain tick
+    if (p.buffs.whirl > 0 && Math.floor(this.time * 12) !== Math.floor((this.time - dt) * 12)) this.aoe(p.x, p.y, 150, 0.74, '#f97316');
     if (p.buffs.mist > 0 && Math.floor(this.time * 8) !== Math.floor((this.time - dt) * 8)) {
-      for (const e of [...this.enemies]) {
-        if (dist(p.x, p.y, e.x, e.y) <= 95 + e.r) {
-          this.hitEnemy(e, 0.65, 'bleed');
-          this.healPlayer(st.maxHp * 0.04);
-        }
-      }
+      for (const e of [...this.enemies]) if (dist(p.x, p.y, e.x, e.y) <= 95 + e.r) { this.hitEnemy(e, 0.65, 'bleed'); this.healPlayer(st.maxHp * 0.04); }
     }
-    // Vance Bullet-Time R barrage
     if (p.buffs.bulletTime > 0) {
       p.buffs.bulletTick -= dt;
       if (p.buffs.bulletTick <= 0) {
@@ -807,21 +1247,7 @@ const Game = {
       }
     }
 
-    // Camp Healing & Shrine Buffs
-    for (const b of BIOMES) {
-      if (dist(p.x, p.y, b.wp.x, b.wp.y) < 260 && p.hp < st.maxHp) {
-        p.hp = Math.min(st.maxHp, p.hp + st.maxHp * 0.3 * dt);
-      }
-      this.shrineCds[b.id] = Math.max(0, (this.shrineCds[b.id] || 0) - dt);
-      if (this.shrineCds[b.id] <= 0 && dist(p.x, p.y, b.shrine.x, b.shrine.y) < 42) {
-        this.shrineCds[b.id] = 45;
-        p.buffs.shrineAtk = 30; p.buffs.shrineSpd = 30;
-        SFX.play('lvl');
-        UI.toast('⛩️ Đền Thờ Ban Phước: +30% ATK & +25% Tốc Đánh (30s)!', 'text-amber-300');
-      }
-    }
-
-    // Movement (Keyboard + Virtual Touch Joystick!)
+    // Movement clamped to Natural Map Borders (+ Cursed Monolith barrier)
     let mx = Input.joyX, my = Input.joyY;
     if (Input.keys['w'] || Input.keys['arrowup']) my -= 1;
     if (Input.keys['s'] || Input.keys['arrowdown']) my += 1;
@@ -835,25 +1261,26 @@ const Game = {
       const feverSpd = p.combo >= 25 ? 1.1 : 1;
       const spd = st.spd * feverSpd * (p.dashT > 0 ? 3.1 : 1) * (p.buffs.spd > 0 ? 1.28 : 1);
       if (p.dashT > 0) p.ghosts.push({ x: p.x, y: p.y, facing: p.facing, life: 0.22 });
-      p.x = clamp(p.x + mx * spd * dt, 90, WORLD_SIZE - 90);
-      p.y = clamp(p.y + my * spd * dt, 90, WORLD_SIZE - 90);
-      if (Math.random() < dt * 9) this.particles.push({ x: p.x, y: p.y + 18, vx: rand(-20, 20), vy: rand(-12, 6), life: 0.24, maxLife: 0.24, color: '#e2e8f0', size: 3.5 });
+      this.moveHeroClamped(p.x + mx * spd * dt, p.y + my * spd * dt);
+      if (Math.random() < dt * 9) this.particles.push({ x: p.x, y: p.y + 18, vx: rand(-20,20), vy: rand(-12,6), life: 0.24, maxLife: 0.24, color: '#e2e8f0', size: 3.5 });
     }
     p.ghosts.forEach(g => g.life -= dt); p.ghosts = p.ghosts.filter(g => g.life > 0);
 
-    // Smooth camera lerp
     this.camX += (p.x - this.camX) * Math.min(1, dt * 10);
     this.camY += (p.y - this.camY) * Math.min(1, dt * 10);
     Input.wx = this.camX + (Input.mx - window.innerWidth / 2);
     Input.wy = this.camY + (Input.my - window.innerHeight / 2);
 
-    const hasTargetNearby = this.autoAtk && this.enemies.some(e => dist(p.x, p.y, e.x, e.y) < Math.max(st.range + 70, 500));
+    this.detectInteractable();
+
+    const hasTargetNearby = this.autoAtk && !m.isHub && this.enemies.some(e => dist(p.x, p.y, e.x, e.y) < Math.max(st.range + 70, 500));
     if ((Input.atk || Input.keys['j'] || hasTargetNearby) && p.atkCd <= 0) this.attack();
 
-    // Allied Summons (Morwen's Skeletons + Nova's Laser Auto-Turrets!)
+    // Allied Summons (Skeletons with Frenzy + Nova Turrets)
     for (let i = this.summons.length - 1; i >= 0; i--) {
       const sm = this.summons[i];
       sm.life -= dt; sm.atkCd = Math.max(0, sm.atkCd - dt);
+      if (sm.frenzy > 0) sm.frenzy -= dt;
       if (sm.life <= 0 || sm.hp <= 0) { this.summons.splice(i, 1); continue; }
       let tgt = null, bd = sm.isTurret ? 440 : 520;
       for (const e of this.enemies) { const d = dist(sm.x, sm.y, e.x, e.y); if (d < bd) { bd = d; tgt = e; } }
@@ -867,58 +1294,45 @@ const Game = {
           }
         }
       } else {
+        const frenMult = sm.frenzy > 0 ? 1.6 : 1.0;
+        const atkMult = sm.frenzy > 0 ? 1.25 : 1.0;
         if (tgt) {
           const a = Math.atan2(tgt.y - sm.y, tgt.x - sm.x);
-          if (bd > sm.r + tgt.r + 6) { sm.x += Math.cos(a) * sm.spd * dt; sm.y += Math.sin(a) * sm.spd * dt; }
+          if (bd > sm.r + tgt.r + 6) { sm.x += Math.cos(a)*sm.spd*frenMult*dt; sm.y += Math.sin(a)*sm.spd*frenMult*dt; }
           else if (sm.atkCd <= 0) {
-            sm.atkCd = 0.85;
-            this.hitEnemy(tgt, 1.0, 'poison', sm.atk);
-            this.slashArcs.push({ x: sm.x, y: sm.y, angle: a, r: 42, life: 0.14, maxLife: 0.14, color: '#84cc16' });
+            sm.atkCd = 0.85 / frenMult;
+            this.hitEnemy(tgt, atkMult, 'poison', sm.atk);
+            this.slashArcs.push({ x: sm.x, y: sm.y, angle: a, r: 42, span: 1.1, life: 0.14, maxLife: 0.14, color: sm.frenzy > 0 ? '#facc15' : '#84cc16' });
           }
         } else if (dist(sm.x, sm.y, p.x, p.y) > 95) {
           const a = Math.atan2(p.y - sm.y, p.x - sm.x);
-          sm.x += Math.cos(a) * sm.spd * dt; sm.y += Math.sin(a) * sm.spd * dt;
+          sm.x += Math.cos(a)*sm.spd*dt; sm.y += Math.sin(a)*sm.spd*dt;
         }
       }
     }
 
-    // Active Ground Zones
+    // Active Zones
     for (let i = this.zones.length - 1; i >= 0; i--) {
       const z = this.zones[i];
       if (z.type === 'meteor') {
         z.t += dt;
-        if (z.t >= z.delay) {
-          this.aoe(z.x, z.y, z.r, z.mult, z.color, z.status || 'stun');
-          this.shake = Math.max(this.shake, 7);
-          this.zones.splice(i, 1);
-        }
+        if (z.t >= z.delay) { this.aoe(z.x, z.y, z.r, z.mult, z.color, z.status || 'stun'); this.shake = Math.max(this.shake, 7); this.zones.splice(i, 1); }
       } else {
         z.life -= dt; z.tick -= dt;
         if (z.type === 'vortex' || z.type === 'blackhole') {
           for (const e of this.enemies) {
             const d = dist(e.x, e.y, z.x, z.y);
-            if (d < z.r && d > 12 && !e.isBoss) {
-              const a = Math.atan2(z.y - e.y, z.x - e.x);
-              const pull = z.type === 'blackhole' ? 215 : 170;
-              e.x += Math.cos(a) * pull * dt; e.y += Math.sin(a) * pull * dt;
-            }
+            if (d < z.r && d > 12 && !e.isBoss) { const a = Math.atan2(z.y - e.y, z.x - e.x); e.x += Math.cos(a)*(z.type==='blackhole'?215:170)*dt; e.y += Math.sin(a)*(z.type==='blackhole'?215:170)*dt; }
           }
         }
         if (z.tick <= 0) {
           z.tick = z.type === 'orbital' ? 0.34 : 0.42;
           const stType = z.type === 'deathfield' ? 'poison' : z.type === 'blizzard' ? 'freeze' : z.type === 'orbital' ? 'burn' : null;
-          for (const e of [...this.enemies]) {
-            if (dist(e.x, e.y, z.x, z.y) <= z.r + e.r) {
-              this.hitEnemy(e, z.mult, stType);
-              if (z.type === 'deathfield') this.healPlayer(st.maxHp * 0.015);
-            }
-          }
+          for (const e of [...this.enemies]) if (dist(e.x, e.y, z.x, z.y) <= z.r + e.r) { this.hitEnemy(e, z.mult, stType); if (z.type === 'deathfield') this.healPlayer(st.maxHp * 0.015); }
+          this.hitRiftCrystalsInRadius(z.x, z.y, z.r, z.mult);
         }
         if (z.life <= 0) {
-          if (z.type === 'blackhole') {
-            this.aoe(z.x, z.y, z.r * 1.15, 3.8, '#e879f9', 'stun');
-            this.shake = Math.max(this.shake, 11);
-          }
+          if (z.type === 'blackhole') { this.aoe(z.x, z.y, z.r * 1.15, 3.8, '#e879f9', 'stun'); this.shake = Math.max(this.shake, 11); }
           this.zones.splice(i, 1);
         }
       }
@@ -931,10 +1345,8 @@ const Game = {
         let best = null, bd = 460;
         for (const e of this.enemies) if (!pr.hits.has(e.id)) { const d = dist(pr.x, pr.y, e.x, e.y); if (d < bd) { bd = d; best = e; } }
         if (best) {
-          const sp = Math.hypot(pr.vx, pr.vy);
-          const a = Math.atan2(best.y - pr.y, best.x - pr.x);
-          pr.vx += (Math.cos(a) * sp - pr.vx) * 6.5 * dt;
-          pr.vy += (Math.sin(a) * sp - pr.vy) * 6.5 * dt;
+          const sp = Math.hypot(pr.vx, pr.vy), a = Math.atan2(best.y - pr.y, best.x - pr.x);
+          pr.vx += (Math.cos(a)*sp - pr.vx)*6.5*dt; pr.vy += (Math.sin(a)*sp - pr.vy)*6.5*dt;
         }
       }
       pr.x += pr.vx * dt; pr.y += pr.vy * dt; pr.life -= dt;
@@ -944,15 +1356,25 @@ const Game = {
           pr.hits.add(e.id);
           if (pr.explodeR) this.aoe(pr.x, pr.y, pr.explodeR, pr.mult, pr.color, pr.status || null);
           else {
-            this.hitEnemy(e, pr.mult, pr.status || null, null, !!pr.forceCrit);
+            const extraMult = (pr.longRangeBonus && dist(pr.originX, pr.originY, e.x, e.y) > 220) ? 1.28 : 1.0;
+            this.hitEnemy(e, pr.mult, pr.status || null, null, !!pr.forceCrit, extraMult);
             if (pr.drainHeal) this.healPlayer(st.maxHp * 0.045);
           }
           if (--pr.pierce <= 0) { pr.life = 0; break; }
         }
       }
+      // Also allow projectiles to damage Void Meteor Storm Rift Crystals!
+      if (pr.life > 0 && this.activeEvent && this.activeEvent.type === 'meteor_storm' && this.activeEvent.crystals) {
+        for (const cr of this.activeEvent.crystals) {
+          if (cr.hp > 0 && dist(pr.x, pr.y, cr.x, cr.y) < pr.r + 22) {
+            this.hitRiftCrystalsInRadius(cr.x, cr.y, 26, pr.mult);
+            if (--pr.pierce <= 0) { pr.life = 0; break; }
+          }
+        }
+      }
     }
 
-    // Enemy Projectiles & Telegraphs
+    // Enemy Projectiles & Telegraphs (including Void Meteor Friendly Fire!)
     for (let i = this.eProjs.length - 1; i >= 0; i--) {
       const ep = this.eProjs[i]; ep.x += ep.vx * dt; ep.y += ep.vy * dt; ep.life -= dt;
       if (ep.life <= 0) { this.eProjs.splice(i, 1); continue; }
@@ -962,37 +1384,60 @@ const Game = {
       const tg = this.telegraphs[i]; tg.t += dt;
       if (tg.t >= tg.dur) {
         if (dist(p.x, p.y, tg.x, tg.y) < tg.r + p.r) this.hitPlayer(tg.dmg);
+        if (tg.friendlyFire) {
+          // Void Meteor damages enemies massively too!
+          this.slashArcs.push({ x: tg.x, y: tg.y, angle: 0, r: tg.r, life: 0.25, maxLife: 0.25, color: '#e879f9', full: true });
+          this.shake = Math.max(this.shake, 5);
+          for (const e of [...this.enemies]) {
+            if (dist(e.x, e.y, tg.x, tg.y) <= tg.r + e.r) {
+              const mdmg = Math.round(e.isBoss ? e.maxHp * 0.08 : e.maxHp * 0.55);
+              e.hp -= mdmg; e.hitFlash = 0.14;
+              this.floats.push({ x: e.x, y: e.y - 26, text: `☄️-${fmt(mdmg)}`, color: '#e879f9', size: 17, life: 0.8 });
+              if (e.hp <= 0) this.killEnemy(e);
+            }
+          }
+        }
         this.telegraphs.splice(i, 1);
       }
     }
 
-    // Enemies AI + Status Effects
+    // Enemies AI
     this.spawnLoop();
     for (let i = this.enemies.length - 1; i >= 0; i--) {
-      const e = this.enemies[i];
-      if (!e) continue;
+      const e = this.enemies[i]; if (!e) continue;
       const d = dist(e.x, e.y, p.x, p.y);
-      if (!e.isBoss && d > 1350) { this.enemies.splice(i, 1); continue; }
-      e.hitFlash = Math.max(0, e.hitFlash - dt);
-      e.slow = Math.max(0, (e.slow || 0) - dt);
+      if (!e.isBoss && !e.isCaravan && !(this.rescueState && this.rescueState.ambushIds.includes(e.id)) && d > 1350) { this.enemies.splice(i, 1); continue; }
+      e.hitFlash = Math.max(0, e.hitFlash - dt); e.slow = Math.max(0, (e.slow || 0) - dt);
 
-      if (e.poison > 0) { e.poison -= dt; e.hp -= (e.poisonDmg || 4) * dt; if (e.hp <= 0) { this.killEnemy(e); continue; } }
-      if (e.bleed > 0)  { e.bleed -= dt;  e.hp -= (e.bleedDmg || 5) * dt;  if (e.hp <= 0) { this.killEnemy(e); continue; } }
-      if (e.burn > 0)   { e.burn -= dt;   e.hp -= (e.burnDmg || 6) * dt;   if (e.hp <= 0) { this.killEnemy(e); continue; } }
-
+      if (e.poison > 0) { e.poison -= dt; e.hp -= (e.poisonDmg || 4)*dt; if (e.hp <= 0) { this.killEnemy(e); continue; } }
+      if (e.bleed > 0)  { e.bleed -= dt;  e.hp -= (e.bleedDmg || 5)*dt;  if (e.hp <= 0) { this.killEnemy(e); continue; } }
+      if (e.burn > 0)   { e.burn -= dt;   e.hp -= (e.burnDmg || 6)*dt;   if (e.hp <= 0) { this.killEnemy(e); continue; } }
       if (e.freeze > 0) { e.freeze -= dt; continue; }
       if (e.stun > 0)   { e.stun -= dt;   continue; }
 
       const slowMult = e.slow > 0 ? 0.55 : 1.0;
-      const a = Math.atan2(p.y - e.y, p.x - e.x);
-      if (e.isGoblin) {
-        e.x = clamp(e.x - Math.cos(a)*e.spd*slowMult*dt, 100, WORLD_SIZE - 100);
-        e.y = clamp(e.y - Math.sin(a)*e.spd*slowMult*dt, 100, WORLD_SIZE - 100);
-      } else if (d > e.r + p.r + 4) {
-        e.x += Math.cos(a)*e.spd*slowMult*dt;
-        e.y += Math.sin(a)*e.spd*slowMult*dt;
+      if (e.isCaravan && this.activeEvent && this.activeEvent.exitPortal) {
+        // Treasure Caravan Goblin sprints toward Exit Portal & drops Gold Coins!
+        const ex = this.activeEvent.exitPortal.x, ey = this.activeEvent.exitPortal.y;
+        const ga = Math.atan2(ey - e.y, ex - e.x);
+        e.x += Math.cos(ga) * e.spd * slowMult * dt;
+        e.y += Math.sin(ga) * e.spd * slowMult * dt;
+        e.coinCd -= dt;
+        if (e.coinCd <= 0) { e.coinCd = 0.45; this.pickups.push({ x: e.x, y: e.y, kind: 'gold', life: 25 }); }
+        if (dist(e.x, e.y, ex, ey) < 42) {
+          this.enemies.splice(i, 1);
+          UI.toast('💨 Một Goblin Kho Báu đã tẩu thoát qua Cổng Vàng!', 'text-amber-300');
+          continue;
+        }
+        continue;
       }
-      if (d < e.r + p.r + 4 && !e.isGoblin) this.hitPlayer(e.atk * dt * 2.2);
+
+      const a = Math.atan2(p.y - e.y, p.x - e.x);
+      if (d > e.r + p.r + 4) {
+        e.x = clamp(e.x + Math.cos(a)*e.spd*slowMult*dt, m.border + e.r, m.w - m.border - e.r);
+        e.y = clamp(e.y + Math.sin(a)*e.spd*slowMult*dt, m.border + e.r, m.h - m.border - e.r);
+      }
+      if (d < e.r + p.r + 4) this.hitPlayer(e.atk * dt * 2.2);
 
       e.atkCd -= dt * slowMult;
       if (e.atkCd <= 0 && d < 660) {
@@ -1002,19 +1447,12 @@ const Game = {
           e.pat = (e.pat + 1) % 3;
           if (e.pat === 0) {
             const cnt = e.phase === 2 ? 14 : 9;
-            const bCol = e.bossSprite === 'treant' ? '#4ade80' : '#fb923c';
-            for (let k = 0; k < cnt; k++) {
-              const ba = (Math.PI * 2 / cnt) * k + this.time;
-              this.eProjs.push({ x: e.x, y: e.y, vx: Math.cos(ba)*235, vy: Math.sin(ba)*235, r: 8.5, life: 3, dmg: e.atk, color: bCol });
-            }
+            const bCol = e.bossSprite === 'treant' ? '#4ade80' : e.mType === 'frostgolem' ? '#38bdf8' : '#fb923c';
+            for (let k = 0; k < cnt; k++) { const ba = (Math.PI*2/cnt)*k + this.time; this.eProjs.push({ x: e.x, y: e.y, vx: Math.cos(ba)*235, vy: Math.sin(ba)*235, r: 8.5, life: 3, dmg: e.atk, color: bCol }); }
           } else if (e.pat === 1) {
-            for (let k = 0; k < e.phase + 2; k++) {
-              this.telegraphs.push({ x: p.x + rand(-110, 110), y: p.y + rand(-110, 110), r: 72, t: 0, dur: 1.0, dmg: e.atk * 1.5 });
-            }
+            for (let k = 0; k < e.phase + 2; k++) this.telegraphs.push({ x: p.x + rand(-110,110), y: p.y + rand(-110,110), r: 72, t: 0, dur: 1.0, dmg: e.atk * 1.5 });
           } else {
-            for (let k = -2; k <= 2; k++) {
-              this.eProjs.push({ x: e.x, y: e.y, vx: Math.cos(a + k*0.18)*310, vy: Math.sin(a + k*0.18)*310, r: 8, life: 2.4, dmg: e.atk, color: '#f43f5e' });
-            }
+            for (let k = -2; k <= 2; k++) this.eProjs.push({ x: e.x, y: e.y, vx: Math.cos(a + k*0.18)*310, vy: Math.sin(a + k*0.18)*310, r: 8, life: 2.4, dmg: e.atk, color: '#f43f5e' });
           }
         } else if (e.isElite || e.mType === 'bat') {
           e.atkCd = 2.4;
@@ -1024,16 +1462,34 @@ const Game = {
       }
     }
 
-    // Loot Magnet + Auto-Pickup
+    // Pickups (Blood Gems & Caravan Gold Coins)
+    for (let i = this.pickups.length - 1; i >= 0; i--) {
+      const pk = this.pickups[i]; pk.life -= dt;
+      if (pk.life <= 0) { this.pickups.splice(i, 1); continue; }
+      const pd = dist(p.x, p.y, pk.x, pk.y);
+      if (pd < 150) { const pa = Math.atan2(p.y - pk.y, p.x - pk.x); pk.x += Math.cos(pa)*340*dt; pk.y += Math.sin(pa)*340*dt; }
+      if (pd < 42) {
+        if (pk.kind === 'gold') {
+          Account.gold += 45;
+          this.floats.push({ x: p.x, y: p.y - 30, text: '+45🪙', color: '#fde047', size: 13, life: 0.6 });
+        } else if (pk.kind === 'bloodgem' && this.activeEvent && this.activeEvent.type === 'bloodmoon') {
+          this.activeEvent.gems++;
+          this.floats.push({ x: p.x, y: p.y - 30, text: `🩸 ${this.activeEvent.gems}/20`, color: '#f43f5e', size: 14, life: 0.7 });
+          if (this.activeEvent.gems >= 20 && !this.activeEvent.bossSpawned) {
+            this.summonBloodwolfBoss();
+          }
+        }
+        SFX.play('equip');
+        this.pickups.splice(i, 1);
+      }
+    }
+
+    // Loot Drops Magnet + Auto-Pickup
     for (let i = this.loots.length - 1; i >= 0; i--) {
       const l = this.loots[i]; l.life -= dt;
       if (l.life <= 0) { this.loots.splice(i, 1); continue; }
       const ld = dist(p.x, p.y, l.x, l.y);
-      if (ld < 145 && Account.bag.length < 60) {
-        const la = Math.atan2(p.y - l.y, p.x - l.x);
-        l.x += Math.cos(la) * 320 * dt;
-        l.y += Math.sin(la) * 320 * dt;
-      }
+      if (ld < 145 && Account.bag.length < 60) { const la = Math.atan2(p.y - l.y, p.x - l.x); l.x += Math.cos(la)*320*dt; l.y += Math.sin(la)*320*dt; }
       if (ld < 48 && Account.bag.length < 60) {
         Account.bag.push(l.item);
         this.floats.push({ x: p.x, y: p.y - 34, text: `+ ${l.item.name}`, color: RARITIES[l.item.rarity].color, size: 14, life: 0.95 });
@@ -1054,75 +1510,88 @@ const Game = {
     UI.updateHUD();
   },
 
+  summonBloodwolfBoss() {
+    const ev = this.activeEvent, m = this.currentMap;
+    ev.bossSpawned = true; ev.timer = 90;
+    const lv = Math.max(m.lvMax, Account.heroes[this.p.id].level + 2);
+    const wtM = Math.pow(1.48, Account.worldTier - 1);
+    const hp = Math.round((1900 + lv * 180) * wtM);
+    const wolf = {
+      id: Math.random(), name: 'Huyết Lang Ma Vương', mType: 'bloodwolf', mapId: m.id,
+      x: ev.altar.x, y: ev.altar.y, r: 46, level: lv, hp, maxHp: hp,
+      atk: Math.round((24 + lv * 3.5) * wtM), def: Math.round(lv * 1.9),
+      spd: 124, isBoss: true, phase: 1, atkCd: 1.4, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0
+    };
+    this.enemies.push(wolf); this.activeBoss = wolf;
+    SFX.play('boss');
+    UI.toast('🐺 ĐỦ 20 HUYẾT NGỌC! BOSS ẨN HUYẾT LANG MA VƯƠNG ĐÃ GIÁNG LÂM!', 'text-rose-400');
+  },
+
+  /* ==================== RENDER WORLD ==================== */
   renderWorld() {
-    const ctx = this.ctx, w = window.innerWidth, h = window.innerHeight, p = this.p;
+    const ctx = this.ctx, w = window.innerWidth, h = window.innerHeight, p = this.p, m = this.currentMap;
     if (!p) return;
-    const biome = getBiomeAt(p.x, p.y);
     const camX = this.camX - w / 2 + (Math.random() - 0.5) * this.shake;
     const camY = this.camY - h / 2 + (Math.random() - 0.5) * this.shake;
 
     ctx.save();
     ctx.translate(-camX, -camY);
 
-    ctx.fillStyle = BiomePatterns[biome.id] || biome.ground;
-    ctx.fillRect(camX - 50, camY - 50, w + 100, h + 100);
+    // Map Ground Tile Pattern
+    ctx.fillStyle = MapPatterns[m.id] || m.ground;
+    ctx.fillRect(0, 0, m.w, m.h);
 
-    // Waypoint Safe Zones, Boss Arenas & Shrines
-    for (const b of BIOMES) {
-      if (dist(p.x, p.y, b.wp.x, b.wp.y) < 1050) {
-        ctx.beginPath(); ctx.arc(b.wp.x, b.wp.y, 260, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(253, 224, 71, 0.08)'; ctx.fill();
-        ctx.strokeStyle = '#fde04788'; ctx.lineWidth = 2.5; ctx.setLineDash([10, 8]); ctx.stroke(); ctx.setLineDash([]);
-        ctx.fillStyle = '#38bdf844'; ctx.beginPath(); ctx.arc(b.wp.x, b.wp.y, 24, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 3; ctx.stroke();
-        ctx.fillStyle = '#fff'; ctx.font = 'bold 12px Nunito'; ctx.textAlign = 'center';
-        ctx.fillText(`🌀 Trại ${b.name}`, b.wp.x, b.wp.y - 32);
-      }
-      if (dist(p.x, p.y, b.bossPos.x, b.bossPos.y) < 950) {
-        ctx.beginPath(); ctx.arc(b.bossPos.x, b.bossPos.y, 230, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(239, 68, 68, 0.35)'; ctx.lineWidth = 3; ctx.setLineDash([12, 10]); ctx.stroke(); ctx.setLineDash([]);
-        ctx.fillStyle = '#fca5a5'; ctx.font = 'bold 12px Nunito'; ctx.textAlign = 'center';
-        ctx.fillText(`☠️ Sào Huyệt ${b.bossName}`, b.bossPos.x, b.bossPos.y - 238);
-      }
-      if (dist(p.x, p.y, b.shrine.x, b.shrine.y) < 900) {
-        const ready = (this.shrineCds[b.id] || 0) <= 0;
-        ctx.fillStyle = ready ? 'rgba(251,191,36,0.28)' : 'rgba(100,116,139,0.2)';
-        ctx.beginPath(); ctx.arc(b.shrine.x, b.shrine.y, 26, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = ready ? '#fbbf24' : '#64748b'; ctx.lineWidth = 2.5; ctx.stroke();
-        ctx.fillStyle = '#fff'; ctx.font = 'bold 11px Nunito'; ctx.textAlign = 'center';
-        ctx.fillText(ready ? '⛩️ Đền Phước Lành' : `⛩️ ${Math.ceil(this.shrineCds[b.id])}s`, b.shrine.x, b.shrine.y - 30);
-      }
+    // Impassable Natural Borders
+    drawMapBorders(ctx, m, this.time);
+
+    // Hub Waystone + Sanctuary Safe Aura
+    if (m.isHub && m.waystone) {
+      drawWaystone(ctx, m.waystone.x, m.waystone.y, this.time);
     }
+
+    // Portals (Return Portal & Chapter Next Portal with Lock Chains!)
+    if (m.returnPortal) {
+      drawPortal(ctx, m.returnPortal.x, m.returnPortal.y, '🏛️ Cổng Về Thánh Địa', true, '#38bdf8', this.time);
+    }
+    if (m.nextPortal) {
+      const unl = Account.isMapUnlocked(m.nextPortal.targetMapId);
+      const tMap = getMapDef(m.nextPortal.targetMapId);
+      const lockMsg = unl ? '' : `Hạ ${m.bossName} hoặc đạt Lv.${tMap.unlockLv}`;
+      drawPortal(ctx, m.nextPortal.x, m.nextPortal.y, m.nextPortal.label, unl, '#fbbf24', this.time, lockMsg);
+    }
+
+    // Boss Arena Marker on Combat Maps
+    if (!m.isHub && m.bossPos) {
+      ctx.beginPath(); ctx.arc(m.bossPos.x, m.bossPos.y, 235, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.38)'; ctx.lineWidth = 3; ctx.setLineDash([12, 10]); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = '#fca5a5'; ctx.font = '800 13px Nunito'; ctx.textAlign = 'center';
+      ctx.fillText(`☠️ Sào Huyệt ${m.bossName}`, m.bossPos.x, m.bossPos.y - 245);
+    }
+
+    // Special Event World Objects
+    drawSpecialEventObjects(ctx, this, this.time);
 
     // Active Ground Zones
     for (const z of this.zones) {
       ctx.save();
       ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2);
-      ctx.fillStyle = z.color + '28'; ctx.fill();
-      ctx.strokeStyle = z.color; ctx.lineWidth = 3; ctx.stroke();
-      if (z.type === 'meteor') {
-        ctx.beginPath(); ctx.arc(z.x, z.y, z.r * clamp(z.t / z.delay, 0, 1), 0, Math.PI * 2);
-        ctx.fillStyle = z.color + '55'; ctx.fill();
-      } else if (z.type === 'orbital') {
-        ctx.fillStyle = 'rgba(34, 211, 238, 0.35)';
-        ctx.fillRect(z.x - z.r * 0.35, z.y - 700, z.r * 0.7, 700);
-      } else if (z.type === 'blackhole') {
-        ctx.fillStyle = '#090514';
-        ctx.beginPath(); ctx.arc(z.x, z.y, 34 + Math.sin(this.time * 12) * 5, 0, Math.PI * 2); ctx.fill();
-      }
+      ctx.fillStyle = z.color + '28'; ctx.fill(); ctx.strokeStyle = z.color; ctx.lineWidth = 3; ctx.stroke();
+      if (z.type === 'meteor') { ctx.beginPath(); ctx.arc(z.x, z.y, z.r * clamp(z.t / z.delay, 0, 1), 0, Math.PI * 2); ctx.fillStyle = z.color + '55'; ctx.fill(); }
+      else if (z.type === 'orbital') { ctx.fillStyle = 'rgba(34,211,238,0.35)'; ctx.fillRect(z.x - z.r * 0.35, z.y - 700, z.r * 0.7, 700); }
+      else if (z.type === 'blackhole') { ctx.fillStyle = '#090514'; ctx.beginPath(); ctx.arc(z.x, z.y, 34 + Math.sin(this.time * 12) * 5, 0, Math.PI * 2); ctx.fill(); }
       ctx.restore();
     }
 
-    // Enemy Telegraphs
+    // Telegraphs
     for (const tg of this.telegraphs) {
       ctx.beginPath(); ctx.arc(tg.x, tg.y, tg.r, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(239,68,68,0.18)'; ctx.fill();
-      ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2.5; ctx.stroke();
+      ctx.fillStyle = tg.friendlyFire ? 'rgba(232,121,249,0.22)' : 'rgba(239,68,68,0.18)'; ctx.fill();
+      ctx.strokeStyle = tg.friendlyFire ? '#e879f9' : '#ef4444'; ctx.lineWidth = 2.5; ctx.stroke();
       ctx.beginPath(); ctx.arc(tg.x, tg.y, tg.r * (tg.t / tg.dur), 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(239,68,68,0.42)'; ctx.fill();
+      ctx.fillStyle = tg.friendlyFire ? 'rgba(239,68,68,0.42)' : 'rgba(239,68,68,0.4)'; ctx.fill();
     }
 
-    // Loot Drops with Rarity Beams
+    // Loot Drops
     for (const l of this.loots) {
       const col = RARITIES[l.item.rarity].color;
       if (l.item.rarity >= 2) {
@@ -1135,11 +1604,23 @@ const Game = {
       ctx.beginPath(); ctx.arc(l.x, l.y + Math.sin(this.time * 5) * 4, l.item.uniqueEffect ? 12 : 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
 
-    // Y-Sorted Entities
-    const hd = Account.heroes[p.id];
-    const wep = hd.equip.weapon;
+    // Y-Sorted Render List (Props + NPCs + Summons + Enemies + Hero)
+    const hd = Account.heroes[p.id], wep = hd.equip.weapon;
     const renderList = [];
-    for (const pr of this.props) if (dist(p.x, p.y, pr.x, pr.y) < 920) renderList.push({ y: pr.y, fn: () => drawProp(ctx, pr, this.time) });
+    for (const pr of this.props) if (dist(p.x, p.y, pr.x, pr.y) < 1050) renderList.push({ y: pr.y, fn: () => drawProp(ctx, pr, this.time) });
+    for (const npc of this.mapNpcs) {
+      let marker = null;
+      if (npc.id === 'eldrin') marker = Account.hasClaimableStory() ? '?' : (Account.getCurrentStoryQuest() ? '!' : null);
+      else if (npc.id === 'knight') marker = (this.rescueState && this.rescueState.rescued && !this.rescueState.talked) ? '?' : '!';
+      else if (npc.id === 'shade') marker = '!';
+      renderList.push({
+        y: npc.y, fn: () => {
+          drawNPCVisual(ctx, npc.id, npc.x, npc.y, this.time, 1, marker);
+          ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
+          ctx.strokeText(npc.name, npc.x, npc.y + 36); ctx.fillStyle = npc.color; ctx.fillText(npc.name, npc.x, npc.y + 36);
+        }
+      });
+    }
     for (const sm of this.summons) renderList.push({ y: sm.y, fn: () => drawMonster(ctx, sm, this.time) });
     for (const e of this.enemies) renderList.push({ y: e.y, fn: () => drawMonster(ctx, e, this.time) });
     renderList.push({
@@ -1162,77 +1643,71 @@ const Game = {
     renderList.sort((a, b) => a.y - b.y);
     for (const r of renderList) r.fn();
 
-    // Boss Compass Arrow around Player
-    const bossDist = dist(p.x, p.y, biome.bossPos.x, biome.bossPos.y);
-    if (bossDist > 260 && bossDist < 1850) {
-      const ba = Math.atan2(biome.bossPos.y - p.y, biome.bossPos.x - p.x);
-      ctx.save();
-      ctx.translate(p.x + Math.cos(ba) * 66, p.y + Math.sin(ba) * 66);
-      ctx.rotate(ba);
+    // Boss Compass Arrow on Combat Maps
+    if (!m.isHub && m.bossPos && dist(p.x, p.y, m.bossPos.x, m.bossPos.y) > 260) {
+      const ba = Math.atan2(m.bossPos.y - p.y, m.bossPos.x - p.x);
+      ctx.save(); ctx.translate(p.x + Math.cos(ba) * 66, p.y + Math.sin(ba) * 66); ctx.rotate(ba);
       ctx.fillStyle = '#ef4444'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-6, -6); ctx.lineTo(-3, 0); ctx.lineTo(-6, 6); ctx.closePath();
-      ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-6, -6); ctx.lineTo(-3, 0); ctx.lineTo(-6, 6); ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.restore();
     }
 
-    // Laser Beams (Nova Turrets)
+    // Beams & Slash Arcs
     for (const bm of this.beams) {
-      ctx.save();
-      ctx.globalAlpha = bm.life / bm.maxLife;
-      ctx.strokeStyle = bm.color; ctx.lineWidth = 4;
-      ctx.beginPath(); ctx.moveTo(bm.x1, bm.y1); ctx.lineTo(bm.x2, bm.y2); ctx.stroke();
-      ctx.restore();
+      ctx.save(); ctx.globalAlpha = bm.life / bm.maxLife;
+      ctx.strokeStyle = bm.color; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.moveTo(bm.x1, bm.y1); ctx.lineTo(bm.x2, bm.y2); ctx.stroke(); ctx.restore();
     }
-
-    // Slash Arcs
     for (const sa of this.slashArcs) {
       ctx.save(); ctx.globalAlpha = sa.life / sa.maxLife;
       ctx.strokeStyle = sa.color; ctx.lineWidth = sa.full ? 8 : 14;
       ctx.beginPath();
+      const sp = sa.span || 1.15;
       if (sa.full) ctx.arc(sa.x, sa.y, sa.r, 0, Math.PI * 2);
-      else ctx.arc(sa.x, sa.y, sa.r * 0.78, sa.angle - 1.15, sa.angle + 1.15);
+      else ctx.arc(sa.x, sa.y, sa.r * 0.78, sa.angle - sp, sa.angle + sp);
       ctx.stroke(); ctx.restore();
     }
 
-    // Projectiles
-    for (const pr of this.projs) {
-      ctx.fillStyle = pr.color; ctx.strokeStyle = INK; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(pr.x, pr.y, pr.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    }
-    for (const ep of this.eProjs) {
-      ctx.fillStyle = ep.color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(ep.x, ep.y, ep.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    }
-
-    // Particles & Floating Numbers
-    for (const pt of this.particles) {
-      ctx.globalAlpha = pt.life / pt.maxLife; ctx.fillStyle = pt.color;
-      ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill();
-    }
+    // Projectiles, Particles & Floats
+    for (const pr of this.projs) { ctx.fillStyle = pr.color; ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(pr.x, pr.y, pr.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    for (const ep of this.eProjs) { ctx.fillStyle = ep.color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(ep.x, ep.y, ep.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    for (const pt of this.particles) { ctx.globalAlpha = pt.life / pt.maxLife; ctx.fillStyle = pt.color; ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill(); }
     ctx.globalAlpha = 1; ctx.textAlign = 'center';
     for (const fl of this.floats) {
-      ctx.globalAlpha = Math.min(1, fl.life * 1.8);
-      ctx.font = `900 ${fl.size}px "Baloo 2", sans-serif`;
-      ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.strokeText(fl.text, fl.x, fl.y);
-      ctx.fillStyle = fl.color; ctx.fillText(fl.text, fl.x, fl.y);
+      ctx.globalAlpha = Math.min(1, fl.life * 1.8); ctx.font = `900 ${fl.size}px "Baloo 2", sans-serif`;
+      ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.strokeText(fl.text, fl.x, fl.y); ctx.fillStyle = fl.color; ctx.fillText(fl.text, fl.x, fl.y);
     }
     ctx.globalAlpha = 1;
     ctx.restore();
 
+    // Screen-Space Biome Weather & Lighting Tint
+    drawWeatherScreen(ctx, m, this.weatherPts, w, h);
+
+    // Event 1: Blood Moon Fog-of-War Crimson Darkness Circle around Player!
     if (this.activeEvent && this.activeEvent.type === 'bloodmoon') {
-      ctx.fillStyle = 'rgba(159, 18, 57, 0.14)'; ctx.fillRect(0, 0, w, h);
+      const px = p.x - camX, py = p.y - camY;
+      const fog = ctx.createRadialGradient(px, py, 165, px, py, 360);
+      fog.addColorStop(0, 'rgba(127, 29, 29, 0.04)');
+      fog.addColorStop(0.65, 'rgba(69, 10, 10, 0.65)');
+      fog.addColorStop(1, 'rgba(18, 4, 12, 0.94)');
+      ctx.fillStyle = fog;
+      ctx.fillRect(0, 0, w, h);
     }
+
     this.renderMinimap();
   },
 
   renderMinimap() {
-    const mc = this.mCtx, s = 144 / WORLD_SIZE;
-    mc.fillStyle = '#100d1b'; mc.fillRect(0, 0, 144, 144);
-    for (const b of BIOMES) {
-      mc.fillStyle = b.ground; mc.beginPath(); mc.arc(b.wp.x * s, b.wp.y * s, 21, 0, Math.PI * 2); mc.fill();
-      mc.fillStyle = '#ef4444'; mc.fillRect(b.bossPos.x * s - 2.5, b.bossPos.y * s - 2.5, 5, 5);
-      mc.fillStyle = '#38bdf8'; mc.fillRect(b.wp.x * s - 2, b.wp.y * s - 2, 4, 4);
-    }
-    mc.fillStyle = '#fde047'; mc.beginPath(); mc.arc(this.p.x * s, this.p.y * s, 3.5, 0, Math.PI * 2); mc.fill();
+    const mc = this.mCtx, m = this.currentMap;
+    const sx = 144 / m.w, sy = 144 / m.h;
+    mc.fillStyle = '#0d0a17'; mc.fillRect(0, 0, 144, 144);
+    mc.fillStyle = m.ground; mc.fillRect(m.border * sx, m.border * sy, (m.w - m.border * 2) * sx, (m.h - m.border * 2) * sy);
+    if (m.returnPortal) { mc.fillStyle = '#38bdf8'; mc.fillRect(m.returnPortal.x * sx - 3, m.returnPortal.y * sy - 3, 6, 6); }
+    if (m.nextPortal) { mc.fillStyle = Account.isMapUnlocked(m.nextPortal.targetMapId) ? '#fbbf24' : '#ef4444'; mc.fillRect(m.nextPortal.x * sx - 3.5, m.nextPortal.y * sy - 3.5, 7, 7); }
+    if (m.bossPos) { mc.fillStyle = '#ef4444'; mc.beginPath(); mc.arc(m.bossPos.x * sx, m.bossPos.y * sy, 4, 0, Math.PI * 2); mc.fill(); }
+    if (this.monolith && !this.monolith.done) { mc.fillStyle = '#c084fc'; mc.fillRect(this.monolith.x * sx - 2.5, this.monolith.y * sy - 2.5, 5, 5); }
+    if (this.devilShrine && !this.devilShrine.used) { mc.fillStyle = '#f43f5e'; mc.fillRect(this.devilShrine.x * sx - 2.5, this.devilShrine.y * sy - 2.5, 5, 5); }
+    for (const npc of this.mapNpcs) { mc.fillStyle = npc.color; mc.fillRect(npc.x * sx - 2.5, npc.y * sy - 2.5, 5, 5); }
+    mc.fillStyle = '#fde047'; mc.beginPath(); mc.arc(this.p.x * sx, this.p.y * sy, 3.5, 0, Math.PI * 2); mc.fill();
   }
 };
