@@ -106,7 +106,77 @@ const MAPS = [
     lore: 'Tâm điểm của mọi tai ương — không gian vỡ vụn trôi nổi giữa tinh vân. Đánh bại Chúa Tể Hư Không sẽ thanh tẩy lục địa và mở World Tier mới!',
     rescueLore: 'Ngươi đã đi tới tận cùng thế giới! Chúa Tể Hư Không không thể bị tiêu diệt hoàn toàn, nhưng mỗi lần hạ hắn sẽ mở ra Cấp Thế Giới cao hơn!',
     mobTypes: ['skeleton', 'voidknight', 'golem']
+  },
+  {
+    id: 7, isHub: false, isRift: true, chapter: 'HẦM NGỤC VÔ TẬN', name: 'Vết Nứt Vô Cực (Endless Rift)', icon: '🌀',
+    w: 2400, h: 2400, border: 130, borderType: 'void',
+    ground: '#160f28', accent: '#38bdf8', tint: 'rgba(56, 189, 248, 0.08)',
+    weather: 'void', lvMin: 15, lvMax: 999, unlockLv: 1,
+    spawn: { x: 1200, y: 1200 },
+    returnPortal: { x: 1200, y: 2120 },
+    bossPos: { x: 1200, y: 760 },
+    nextPortal: null,
+    bossName: 'Hộ Vệ Vết Nứt', bossType: 'voidknight', bossSprite: null,
+    bossMat: { id: 'mat_void', name: 'Mảnh Hư Không Tối Thượng', icon: '🌌' },
+    lore: 'Đấu trường vô tận vượt ngoài thời gian. Mỗi tầng tăng mạnh sức mạnh quái vật, đổi lại rớt Ngọc Khảm, Đồ Bộ và Tinh Chất dồi dào!',
+    mobTypes: ['slime', 'goblin', 'bat', 'skeleton', 'golem', 'voidknight']
   }
+];
+
+/* ==================== EQUIPMENT SET BONUSES (2 / 4 / 6 PIECES) ==================== */
+const ITEM_SETS = {
+  set_holy: {
+    id: 'set_holy', name: 'Bộ Thánh Quang', color: '#fde047',
+    b2: '+15% Máu Tối Đa & +12% Thủ',
+    b4: 'Mỗi 6 giây tự tạo Khiên Thánh 15% HP',
+    b6: '+30% Công (ATK) & 20% gây Vỡ Giáp (-35% DEF địch)'
+  },
+  set_blood: {
+    id: 'set_blood', name: 'Bộ Huyết Nguyệt', color: '#f43f5e',
+    b2: '+10% Chí Mạng & +5% Hút Máu',
+    b4: '+45% Sát Thương Chí Mạng',
+    b6: 'Hạ quái hồi ngay 12% HP & +25% Tốc Đánh (4s)'
+  },
+  set_storm: {
+    id: 'set_storm', name: 'Bộ Bão Tố', color: '#38bdf8',
+    b2: '+18% Tốc Đánh & +28 Tốc Chạy',
+    b4: '+18% Giảm Hồi Chiêu',
+    b6: 'Mỗi 4 đòn đánh phóng Sét Dây Chuyền (180% ATK lan 3 mục tiêu)'
+  },
+  set_void: {
+    id: 'set_void', name: 'Bộ Hư Không', color: '#c084fc',
+    b2: '+22% Công (ATK)',
+    b4: 'Đòn đánh xuyên 20% Giáp mọi kẻ địch',
+    b6: '+45% Sát Thương kỹ năng Q/E/R & gây Vỡ Giáp'
+  }
+};
+const SET_IDS = Object.keys(ITEM_SETS);
+
+/* ==================== SOCKETABLE GEMS (5 TYPES x 3 TIERS) ==================== */
+const GEM_TYPES = [
+  { id: 'ruby',     name: 'Hồng Ngọc',  icon: '🔴', statKey: 'atk',    baseVal: 22,  sfx: '',  label: 'Công' },
+  { id: 'emerald',  name: 'Lục Ngọc',   icon: '🟢', statKey: 'hp',     baseVal: 115, sfx: '',  label: 'Máu' },
+  { id: 'sapphire', name: 'Lam Ngọc',   icon: '🔵', statKey: 'def',    baseVal: 13,  sfx: '',  label: 'Thủ' },
+  { id: 'topaz',    name: 'Hoàng Ngọc', icon: '🟡', statKey: 'crit',   baseVal: 4.5, sfx: '%', label: 'Chí Mạng' },
+  { id: 'amethyst', name: 'Tử Ngọc',    icon: '🟣', statKey: 'atkSpd', baseVal: 8,   sfx: '%', label: 'Tốc Đánh' }
+];
+const getGemDef = id => GEM_TYPES.find(g => g.id === id) || GEM_TYPES[0];
+const getGemVal = (gemObj) => {
+  const g = getGemDef(gemObj.type);
+  const mult = gemObj.tier === 3 ? 2.4 : gemObj.tier === 2 ? 1.6 : 1.0;
+  return g.sfx === '%' ? Math.round(g.baseVal * mult * 10) / 10 : Math.round(g.baseVal * mult);
+};
+
+/* ==================== ACHIEVEMENTS (PERMANENT ACCOUNT STATS) ==================== */
+const ACHIEVEMENTS = [
+  { id: 'ach_kill50',  name: 'Thợ Săn Quái Vật',    icon: '⚔️', desc: 'Tiêu diệt 50 quái vật',               check: a => a.progress.kills >= 50,      bonusKey: 'atk',     bonusVal: 12,  bonusLabel: '+12 ATK vĩnh viễn' },
+  { id: 'ach_kill200', name: 'Đồ Tể Hư Không',      icon: '💀', desc: 'Tiêu diệt 200 quái vật',              check: a => a.progress.kills >= 200,     bonusKey: 'hp',      bonusVal: 120, bonusLabel: '+120 HP vĩnh viễn' },
+  { id: 'ach_combo40', name: 'Bậc Thầy Liên Kích',  icon: '🔥', desc: 'Đạt chuỗi 40x Combo',                 check: a => a.progress.maxCombo >= 40,   bonusKey: 'crit',    bonusVal: 5,   bonusLabel: '+5% Chí Mạng vĩnh viễn' },
+  { id: 'ach_boss3',   name: 'Kẻ Diệt Trùm',        icon: '👑', desc: 'Hạ gục 3 Boss bất kỳ',                check: a => a.progress.bossKills >= 3,   bonusKey: 'critDmg', bonusVal: 25,  bonusLabel: '+25% ST Chí Mạng vĩnh viễn' },
+  { id: 'ach_enh5',    name: 'Nghệ Nhân Lò Rèn',    icon: '🔨', desc: 'Cường hóa trang bị 5 lần',            check: a => a.progress.enhances >= 5,    bonusKey: 'def',     bonusVal: 12,  bonusLabel: '+12 Thủ vĩnh viễn' },
+  { id: 'ach_rift3',   name: 'Nhà Thám Hiểm Vô Cực',icon: '🌀', desc: 'Chinh phục Tầng 3 Hầm Ngục Vô Tận',   check: a => (a.maxRiftFloor || 0) >= 3,  bonusKey: 'spd',     bonusVal: 18,  bonusLabel: '+18 Tốc Chạy vĩnh viễn' },
+  { id: 'ach_rift10',  name: 'Huyền Thoại Vô Cực',  icon: '🌌', desc: 'Chinh phục Tầng 10 Hầm Ngục Vô Tận',  check: a => (a.maxRiftFloor || 0) >= 10, bonusKey: 'atk',     bonusVal: 40,  bonusLabel: '+40 ATK vĩnh viễn' },
+  { id: 'ach_coop',    name: 'Chiến Hữu Đồng Hành', icon: '🌐', desc: 'Tham gia 1 trận Co-op Online',        check: a => (a.progress.coopGames || 0) >= 1, bonusKey: 'lifesteal', bonusVal: 3, bonusLabel: '+3% Hút Máu vĩnh viễn' }
 ];
 
 /* ==================== 19 WEAPON SUBTYPES (DISTINCT ATTACK SHAPES & FEEL) ==================== */

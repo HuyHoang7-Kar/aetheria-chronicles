@@ -12,9 +12,9 @@ const Game = {
   p: null,
   currentMap: MAPS[0],
   enemies: [], summons: [], projs: [], eProjs: [], telegraphs: [],
-  zones: [], loots: [], pickups: [], particles: [], floats: [], props: [],
+  zones: [], loots: [], pickups: [], props: [],
   slashArcs: [], beams: [], weatherPts: [],
-  mapNpcs: [], monolith: null, devilShrine: null, rescueState: null,
+  mapNpcs: [], monolith: null, devilShrine: null, rescueState: null, riftState: null,
   activeEvent: null, activeBoss: null,
   nearbyInteract: null,
 
@@ -158,10 +158,19 @@ const Game = {
     // Clear all previous map entities completely (zero bleed-over!)
     this.enemies = []; this.summons = []; this.projs = []; this.eProjs = [];
     this.telegraphs = []; this.zones = []; this.loots = []; this.pickups = [];
-    this.slashArcs = []; this.particles = []; this.beams = []; this.floats = [];
+    this.slashArcs = []; this.beams = [];
+    Pools.clear();
     this.activeBoss = null; this.activeEvent = null;
     this.monolith = null; this.devilShrine = null; this.rescueState = null;
     this.eventTimer = 28;
+
+    // Endless Rift initialization (Map 7)
+    if (m.isRift) {
+      const nextFloor = (this.riftState && this.riftState.advanceTo) ? this.riftState.advanceTo : Math.max(1, (Account.maxRiftFloor || 0) + 1);
+      this.riftState = { floor: nextFloor, kills: 0, target: 12 + Math.min(20, nextFloor * 2), timer: 90, guardianSpawned: false, nextPortalOpen: false, advanceTo: null };
+    } else {
+      this.riftState = null;
+    }
 
     if (this.p) {
       this.p.x = m.spawn.x;
@@ -201,34 +210,30 @@ const Game = {
         this.props.push({ x: px, y: py, type });
       }
 
-      // Interactive Cursed Monolith (Event 2) in upper quadrant
-      this.monolith = { x: m.w * 0.44, y: m.h * 0.28, radius: 500, active: false, done: false, timer: 45, wave: 0, laserAngle: 0 };
-
-      // Interactive Devil's Bargain Shrine (Event 5) in lower quadrant
-      this.devilShrine = { x: m.w * 0.52, y: m.h * 0.74, used: false };
-
-      // Random Appearance of Black-Market Merchant Shade (75% chance on each combat map entry)
-      if (Math.random() < 0.75) {
-        this.mapNpcs.push({ ...NPCS.shade, x: rand(900, 1800), y: rand(m.border + 220, 720) });
-      }
-
-      // Lost Knight Rescue Ambush Encounter
-      const kx = rand(1200, 2100), ky = rand(m.h - 720, m.h - m.border - 220);
-      this.rescueState = { x: kx, y: ky, rescued: false, talked: false, ambushIds: [] };
-      this.mapNpcs.push({ ...NPCS.knight, x: kx, y: ky, isRescue: true });
-      const wtM = Math.pow(1.42, Account.worldTier - 1);
-      for (let i = 0; i < 4; i++) {
-        const a = (Math.PI * 2 / 4) * i;
-        const lv = m.lvMin + (Account.worldTier - 1) * 14;
-        const hp = Math.round((50 + lv * 18) * wtM);
-        const id = Math.random();
-        this.rescueState.ambushIds.push(id);
-        this.enemies.push({
-          id, mType: m.mobTypes[i % m.mobTypes.length], mapId: m.id,
-          x: kx + Math.cos(a) * 82, y: ky + Math.sin(a) * 82, r: 16, level: lv,
-          hp, maxHp: hp, atk: Math.round((8 + lv * 2.1) * wtM), def: Math.round(lv * 1.1),
-          spd: 92, isElite: false, isBoss: false, atkCd: 1.8, hitFlash: 0, stun: 0, freeze: 0, slow: 0
-        });
+      // Interactive Cursed Monolith & Devil Shrine only on Campaign Maps 1..6 (not Endless Rift)
+      if (!m.isRift) {
+        this.monolith = { x: m.w * 0.44, y: m.h * 0.28, radius: 500, active: false, done: false, timer: 45, wave: 0, laserAngle: 0 };
+        this.devilShrine = { x: m.w * 0.52, y: m.h * 0.74, used: false };
+        if (Math.random() < 0.75) {
+          this.mapNpcs.push({ ...NPCS.shade, x: rand(900, 1800), y: rand(m.border + 220, 720) });
+        }
+        const kx = rand(1200, 2100), ky = rand(m.h - 720, m.h - m.border - 220);
+        this.rescueState = { x: kx, y: ky, rescued: false, talked: false, ambushIds: [] };
+        this.mapNpcs.push({ ...NPCS.knight, x: kx, y: ky, isRescue: true });
+        const wtM = Math.pow(1.42, Account.worldTier - 1);
+        for (let i = 0; i < 4; i++) {
+          const a = (Math.PI * 2 / 4) * i;
+          const lv = m.lvMin + (Account.worldTier - 1) * 14;
+          const hp = Math.round((50 + lv * 18) * wtM);
+          const id = Math.random();
+          this.rescueState.ambushIds.push(id);
+          this.enemies.push({
+            id, mType: m.mobTypes[i % m.mobTypes.length], mapId: m.id,
+            x: kx + Math.cos(a) * 82, y: ky + Math.sin(a) * 82, r: 16, level: lv,
+            hp, maxHp: hp, atk: Math.round((8 + lv * 2.1) * wtM), def: Math.round(lv * 1.1),
+            spd: 92, isElite: false, isBoss: false, atkCd: 1.8, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
+          });
+        }
       }
     }
 
@@ -267,13 +272,19 @@ const Game = {
   showChapterBanner(m) {
     const el = document.getElementById('chapterBanner');
     if (!el) return;
-    document.getElementById('chapterNum').textContent = m.chapter;
-    document.getElementById('chapterName').textContent = m.name.toUpperCase();
-    document.getElementById('chapterSub').textContent = m.isHub
-      ? 'Khu Vực An Toàn • Gặp NPC Học Giả Eldrin, Thợ Rèn Borin & Nữ Tu Sĩ Seraphina'
-      : `Cấp khuyến nghị ${m.lvMin}–${m.lvMax} • Boss: ${m.bossName}`;
+    if (m.isRift && this.riftState) {
+      document.getElementById('chapterNum').textContent = `HẦM NGỤC VÔ TẬN — TẦNG ${this.riftState.floor}`;
+      document.getElementById('chapterName').textContent = 'VẾT NỨT VÔ CỰC';
+      document.getElementById('chapterSub').textContent = `Tiêu diệt ${this.riftState.target} quái trong 90s để gọi Hộ Vệ Tầng • Thưởng Ngọc Khảm & Đồ Bộ`;
+    } else {
+      document.getElementById('chapterNum').textContent = m.chapter;
+      document.getElementById('chapterName').textContent = m.name.toUpperCase();
+      document.getElementById('chapterSub').textContent = m.isHub
+        ? 'Khu Vực An Toàn • Gặp NPC Học Giả Eldrin, Thợ Rèn Borin & Nữ Tu Sĩ Seraphina'
+        : `Cấp khuyến nghị ${m.lvMin}–${m.lvMax} • Boss: ${m.bossName}`;
+    }
     el.classList.remove('hidden', 'chapter-banner-anim');
-    void el.offsetWidth; // trigger CSS animation restart
+    void el.offsetWidth;
     el.classList.add('chapter-banner-anim');
     setTimeout(() => el.classList.add('hidden'), 2850);
   },
@@ -302,9 +313,9 @@ const Game = {
       hp: hd.hp, shield: 0,
       atkCd: 0, swing: 0, dashCd: 0, dashT: 0, potCd: 0, iFrame: 0, hitFlash: 0,
       atkCount: 0, qiStacks: 0, qiTimer: 0,
-      combo: 0, comboTimer: 0,
+      combo: 0, comboTimer: 0, holyShieldCd: 6,
       cd: { Q: 0, E: 0, R: 0 },
-      buffs: { atk: 0, crit: 0, ls: 0, spd: 0, whirl: 0, mist: 0, bulletTime: 0, bulletTick: 0, skelFrenzy: 0 },
+      buffs: { atk: 0, crit: 0, ls: 0, spd: 0, whirl: 0, mist: 0, bulletTime: 0, bulletTick: 0, skelFrenzy: 0, bloodRush: 0 },
       ghosts: []
     };
 
@@ -418,7 +429,7 @@ const Game = {
       p.shield = Math.min(st.maxHp * 0.6, p.shield + (amt - missing) * 0.85);
     }
     if (actualHeal >= 4) {
-      this.floats.push({ x: p.x, y: p.y - 36, text: `+${fmt(actualHeal)} HP`, color: '#4ade80', size: 15, life: 0.78 });
+      Pools.spawnFloat(p.x, p.y - 36, `+${fmt(actualHeal)} HP`, '#4ade80', 15, 0.78, false);
     }
   },
 
@@ -479,6 +490,12 @@ const Game = {
         return;
       }
     }
+
+    // 7. Endless Rift Next Floor Portal
+    if (this.riftState && this.riftState.nextPortalOpen && dist(p.x, p.y, 1200, 1200) <= 95) {
+      this.nearbyInteract = { kind: 'rift_next', label: `Bước vào Tầng ${this.riftState.floor + 1} (Vết Nứt Vô Cực)` };
+      return;
+    }
   },
 
   triggerInteract() {
@@ -496,6 +513,9 @@ const Game = {
       UI.openDevilPactModal();
     } else if (it.kind === 'caravan_chest') {
       this.openCaravanChest();
+    } else if (it.kind === 'rift_next') {
+      this.riftState.advanceTo = this.riftState.floor + 1;
+      this.teleportToMap(7);
     } else if (it.kind === 'info') {
       UI.toast(it.label, 'text-amber-300');
     }
@@ -507,13 +527,27 @@ const Game = {
     const wep = hd.equip.weapon;
     const col = wep ? RARITIES[wep.rarity].color : getHeroDef(p.id).accent;
     const qiSpd = p.id === 'ryujin' ? (1 + p.qiStacks * 0.05) : 1;
+    const bloodSpd = p.buffs.bloodRush > 0 ? 1.25 : 1;
 
-    p.atkCd = 1 / (st.atkSpd * qiSpd);
+    p.atkCd = 1 / (st.atkSpd * qiSpd * bloodSpd);
     p.swing = 1.0;
     p.atkCount++;
     const aim = this.getAim();
     p.aimAngle = aim;
     p.facing = Math.cos(aim) >= 0 ? 1 : -1;
+
+    // Storm 6-Piece Set Bonus: Every 4th attack fires Chain Lightning across up to 3 enemies!
+    if (st.sets && st.sets.storm6 && p.atkCount % 4 === 0 && this.enemies.length > 0) {
+      const targets = [...this.enemies].sort((a, b) => dist(p.x, p.y, a.x, a.y) - dist(p.x, p.y, b.x, b.y)).slice(0, 3);
+      let prevX = p.x, prevY = p.y;
+      for (const te of targets) {
+        if (dist(prevX, prevY, te.x, te.y) <= 460) {
+          this.beams.push({ x1: prevX, y1: prevY - 8, x2: te.x, y2: te.y - 8, life: 0.22, maxLife: 0.22, color: '#38bdf8' });
+          this.hitEnemy(te, 1.8, 'stun');
+          prevX = te.x; prevY = te.y;
+        }
+      }
+    }
 
     const hasInferno = wep && wep.uniqueEffect === 'inferno_wave';
     const isSig = st.hasSignature;
@@ -653,7 +687,7 @@ const Game = {
       if (cr.hp > 0 && dist(x, y, cr.x, cr.y) <= r + 24) {
         const dmg = Math.round(atk * mult);
         cr.hp -= dmg;
-        this.floats.push({ x: cr.x, y: cr.y - 36, text: '-' + fmt(dmg), color: '#e879f9', size: 15, life: 0.6 });
+        Pools.spawnFloat(cr.x, cr.y - 36, '-' + fmt(dmg), '#e879f9', 15, 0.6, false);
         if (cr.hp <= 0) {
           SFX.play('lvl');
           UI.toast('💎 Đã phá hủy 1 Tinh Thể Vết Nứt!', 'text-fuchsia-300');
@@ -752,15 +786,18 @@ const Game = {
     this.p.x = x; this.p.y = y;
   },
 
-  aoe(x, y, r, mult, color, status = null, knockback = 0) {
+  aoe(x, y, r, mult, color, status = null, knockback = 0, isSkill = true) {
     this.slashArcs.push({ x, y, angle: 0, r, life: 0.28, maxLife: 0.28, color, full: true });
     for (let i = 0; i < 16; i++) {
       const a = rand(0, Math.PI * 2), sp = rand(70, r * 2);
-      this.particles.push({ x, y, vx: Math.cos(a)*sp, vy: Math.sin(a)*sp, life: 0.36, maxLife: 0.36, color, size: rand(4, 7) });
+      Pools.spawnParticle(x, y, Math.cos(a) * sp, Math.sin(a) * sp, 0.36, color, rand(4, 7));
     }
+    const st = Account.heroes[this.p.id].stats;
+    const skillBonus = (isSkill && st.sets && st.sets.void6) ? 1.45 : 1.0;
     for (const e of [...this.enemies]) {
       if (dist(x, y, e.x, e.y) <= r + e.r) {
-        this.hitEnemy(e, mult, status);
+        if (isSkill && st.sets && st.sets.void6) e.armorBreak = 4.0;
+        this.hitEnemy(e, mult * skillBonus, status);
         if (knockback > 0 && !e.isBoss) {
           const ka = Math.atan2(e.y - y, e.x - x);
           e.x += Math.cos(ka) * knockback; e.y += Math.sin(ka) * knockback;
@@ -783,14 +820,21 @@ const Game = {
     const critChance = st.crit + (p.buffs.crit > 0 ? 45 : 0);
     const isCrit = forceCrit || (Math.random() * 100 < critChance);
     let dmg = atk * mult * extraMult * freyaFrozenBonus * rand(0.92, 1.08);
-    if (isCrit) { dmg *= (st.critDmg / 100); this.hitstop = 0.018; }
+    if (isCrit) { dmg *= (st.critDmg / 100); this.hitstop = 0.022; this.shake = Math.max(this.shake, 3); }
 
-    const effDef = p.id === 'nyx' ? e.def * 0.75 : e.def;
+    // Set Holy (6) 20% Armor Break trigger
+    if (st.sets && st.sets.holy6 && Math.random() < 0.2) e.armorBreak = 4.0;
+
+    // Armor Penetration (Nyx Passive 25% + Void Set 4pc 20% + Armor Break 35%)
+    let defMult = 1.0;
+    if (p.id === 'nyx') defMult -= 0.25;
+    if (st.sets && st.sets.void4) defMult -= 0.20;
+    if (e.armorBreak > 0) defMult -= 0.35;
+    const effDef = Math.max(0, e.def * Math.max(0.15, defMult));
     dmg = Math.max(1, Math.round(dmg * (100 / (100 + effDef))));
 
     e.hp -= dmg; e.hitFlash = 0.1;
 
-    // Vesper Signature (Song Đao): Critical hits always inflict Bleed!
     if (isCrit && p.id === 'vesper' && st.hasSignature) status = 'bleed';
 
     if (status === 'poison') { e.poison = 4.0; e.poisonDmg = Math.max(4, Math.round(st.atk * 0.35)); }
@@ -801,15 +845,21 @@ const Game = {
     else if (status === 'slow') { e.slow = Math.max(e.slow || 0, 2.5); }
 
     p.combo++; p.comboTimer = 3.2;
-    if (p.combo > Account.progress.maxCombo) Account.progress.maxCombo = p.combo;
+    if (p.combo > Account.progress.maxCombo) { Account.progress.maxCombo = p.combo; Account.checkAchievements(); }
 
     SFX.play(isCrit ? 'crit' : 'hit');
-    this.floats.push({
-      x: e.x + rand(-12, 12), y: e.y - 26,
-      text: fmt(dmg) + (isCrit ? '!' : ''),
-      color: isCrit ? '#fde047' : (status === 'burn' ? '#fb923c' : status === 'freeze' ? '#7dd3fc' : '#ffffff'),
-      size: isCrit ? 19 : 14, life: 0.72
-    });
+    Pools.spawnFloat(
+      e.x + rand(-12, 12), e.y - 26,
+      fmt(dmg) + (isCrit ? '!' : ''),
+      isCrit ? '#fde047' : (status === 'burn' ? '#fb923c' : status === 'freeze' ? '#7dd3fc' : '#ffffff'),
+      isCrit ? 20 : 14, 0.76, isCrit
+    );
+    // Impact spark particles via Pool
+    const pCol = isCrit ? '#fde047' : status === 'freeze' ? '#7dd3fc' : status === 'burn' ? '#fb923c' : '#e2e8f0';
+    for (let k = 0; k < (isCrit ? 6 : 3); k++) {
+      const pa = rand(0, 6.28), ps = rand(40, 140);
+      Pools.spawnParticle(e.x, e.y - 8, Math.cos(pa) * ps, Math.sin(pa) * ps, 0.25, pCol, isCrit ? 4.5 : 3);
+    }
 
     const ragnarSigLs = (p.id === 'ragnar' && st.hasSignature) ? ragnarMissing * 15 : 0;
     const totalLs = st.lifesteal + (p.buffs.ls > 0 ? 18 : 0) + ragnarMissing * 22 + ragnarSigLs;
@@ -828,6 +878,41 @@ const Game = {
 
     Account.progress.kills++;
     if (p.id === 'vesper') p.buffs.spd = 2.0;
+    // Set Blood (6) Bonus: On kill heal 12% HP + 25% AtkSpd!
+    if (hd.stats.sets && hd.stats.sets.blood6) {
+      this.healPlayer(hd.stats.maxHp * 0.12);
+      p.buffs.bloodRush = 4.0;
+    }
+
+    // Endless Rift Floor Progress & Guardian Spawn!
+    if (m.isRift && this.riftState && !this.riftState.guardianSpawned && !e.isBoss) {
+      this.riftState.kills++;
+      if (this.riftState.kills >= this.riftState.target) {
+        this.riftState.guardianSpawned = true;
+        const fl = this.riftState.floor;
+        const lv = 18 + fl * 9;
+        const wtM = Math.pow(1.22, fl) * Math.pow(1.35, Account.worldTier - 1);
+        const gHp = Math.round((1800 + lv * 170) * wtM);
+        const guard = {
+          id: Math.random(), name: `Hộ Vệ Vết Nứt [Tầng ${fl}]`, mType: fl % 2 === 0 ? 'magma' : 'voidknight',
+          bossSprite: fl % 2 === 0 ? 'magma' : null, mapId: 7, isRiftGuardian: true,
+          x: 1200, y: 780, r: 52, level: lv, hp: gHp, maxHp: gHp,
+          atk: Math.round((20 + lv * 3.2) * wtM), def: Math.round(lv * 1.9),
+          spd: 102, isBoss: true, phase: 1, atkCd: 1.5, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
+        };
+        this.enemies.push(guard); this.activeBoss = guard;
+        SFX.play('boss');
+        UI.toast(`🌀 HỘ VỆ VẾT NỨT TẦNG ${fl} ĐÃ XUẤT HIỆN!`, 'text-sky-300');
+      }
+    }
+
+    // Gem Drop Chance (Elites 28%, Bosses 100%)
+    if ((e.isBoss || (e.isElite && Math.random() < 0.28)) && Account.gems.length < 40) {
+      const gt = GEM_TYPES[randInt(0, GEM_TYPES.length - 1)];
+      const tier = e.isBoss ? (e.level >= 90 ? 3 : e.level >= 35 ? 2 : 1) : 1;
+      Account.gems.push({ uid: 'gem_' + Date.now() + '_' + randInt(1, 9999), type: gt.id, tier });
+      Pools.spawnFloat(e.x, e.y - 44, `+${gt.icon} ${gt.name} Lv.${tier}`, '#38bdf8', 14, 1.0, false);
+    }
 
     // Bestiary Kill Tracking + Permanent Bonus Unlock Notification!
     const bKey = e.mType === 'treant' || e.mType === 'magma' || e.mType === 'frostgolem' ? 'golem' : e.mType;
@@ -894,6 +979,18 @@ const Game = {
         return;
       }
 
+      if (e.isRiftGuardian && this.riftState) {
+        const fl = this.riftState.floor;
+        if (fl > (Account.maxRiftFloor || 0)) Account.maxRiftFloor = fl;
+        this.riftState.nextPortalOpen = true;
+        Account.essence += 100 + fl * 35;
+        this.loots.push({ x: e.x, y: e.y, item: LootSys.generate(e.level + 2, null, 4, 100 + fl * 15, null, p.id), life: 120 });
+        UI.toast(`🌀 HOÀN THÀNH TẦNG ${fl}! Cổng sang Tầng ${fl + 1} đã mở tại trung tâm!`, 'text-sky-300');
+        Account.checkAchievements();
+        Account.save(false);
+        return;
+      }
+
       // Chapter Boss Defeated -> Drop Boss Material + Unlock Next Chapter Portal!
       const wasFirst = !Account.defeatedBossMaps[m.id];
       Account.defeatedBossMaps[m.id] = true;
@@ -912,8 +1009,10 @@ const Game = {
         Account.maxWorldTier++;
         UI.toast(`🌌 ĐÃ CHINH PHỤC VỰC HƯ KHÔNG! MỞ KHÓA WORLD TIER ${Account.maxWorldTier}!`, 'text-fuchsia-300');
       }
+      Account.checkAchievements();
       Account.save(false);
     }
+    Account.checkAchievements();
   },
 
   gainExp(hd, amt) {
@@ -926,7 +1025,7 @@ const Game = {
       Account.computeHeroStats(hd.id);
       this.p.hp = hd.stats.maxHp;
       SFX.play('lvl');
-      this.floats.push({ x: this.p.x, y: this.p.y - 42, text: `LÊN CẤP ${hd.level}!`, color: '#fde047', size: 22, life: 1.15 });
+      Pools.spawnFloat(this.p.x, this.p.y - 42, `LÊN CẤP ${hd.level}!`, '#fde047', 22, 1.15, true);
     }
   },
 
@@ -939,7 +1038,7 @@ const Game = {
     if (p.shield > 0) { const ab = Math.min(p.shield, dmg); p.shield -= ab; dmg -= ab; }
     if (dmg > 0) {
       p.hp -= dmg; p.hitFlash = 0.14; this.shake = Math.max(this.shake, 6);
-      this.floats.push({ x: p.x, y: p.y - 30, text: '-' + fmt(dmg), color: '#f87171', size: 16, life: 0.72 });
+      Pools.spawnFloat(p.x, p.y - 30, '-' + fmt(dmg), '#f87171', 16, 0.72, false);
     }
     if (p.hp <= 0) {
       p.hp = 0; Input.keys = {}; Input.atk = false;
@@ -1078,6 +1177,26 @@ const Game = {
     const m = this.currentMap, p = this.p;
     if (m.isHub) return;
 
+    // Endless Rift Spawner (Map 7)
+    if (m.isRift && this.riftState) {
+      if (this.riftState.nextPortalOpen || this.enemies.length >= 18) return;
+      const fl = this.riftState.floor;
+      const a = rand(0, Math.PI * 2), d = rand(380, 640);
+      const ex = clamp(p.x + Math.cos(a) * d, m.border + 60, m.w - m.border - 60);
+      const ey = clamp(p.y + Math.sin(a) * d, m.border + 60, m.h - m.border - 60);
+      const wtM = Math.pow(1.22, fl) * Math.pow(1.35, Account.worldTier - 1);
+      const lv = 14 + fl * 8;
+      const isElite = Math.random() < 0.28;
+      const hp = Math.round((56 + lv * 19) * (isElite ? 3.1 : 1) * wtM);
+      this.enemies.push({
+        id: Math.random(), mType: m.mobTypes[randInt(0, m.mobTypes.length - 1)], mapId: 7,
+        x: ex, y: ey, r: isElite ? 22 : 16, level: lv, hp, maxHp: hp,
+        atk: Math.round((9 + lv * 2.2) * (isElite ? 1.45 : 1) * wtM), def: Math.round(lv * 1.15),
+        spd: rand(94, 130), isElite, isBoss: false, atkCd: rand(1.3, 2.2), hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
+      });
+      return;
+    }
+
     // Chapter Boss Arena Check
     if (!this.activeBoss && m.bossPos && dist(p.x, p.y, m.bossPos.x, m.bossPos.y) < 480) {
       if (!this.enemies.find(e => e.isBoss && e.name === m.bossName)) {
@@ -1156,6 +1275,25 @@ const Game = {
 
     // Hub gentle full-healing
     if (m.isHub && p.hp < st.maxHp) p.hp = Math.min(st.maxHp, p.hp + st.maxHp * 0.35 * dt);
+
+    // Holy 4-Piece Set Bonus: Every 6s auto-generate 15% MaxHP Shield!
+    if (st.sets && st.sets.holy4) {
+      p.holyShieldCd = (p.holyShieldCd || 6) - dt;
+      if (p.holyShieldCd <= 0) {
+        p.holyShieldCd = 6.0;
+        p.shield = Math.min(st.maxHp, p.shield + st.maxHp * 0.15);
+      }
+    }
+
+    // Endless Rift Timer Countdown
+    if (m.isRift && this.riftState && !this.riftState.nextPortalOpen) {
+      this.riftState.timer -= dt;
+      if (this.riftState.timer <= 0) {
+        UI.toast(`⌛ Hết giờ tại Vết Nứt Tầng ${this.riftState.floor}! Đưa về Thánh Địa!`, 'text-rose-400');
+        this.teleportToMap(0);
+        return;
+      }
+    }
 
     // Update Weather Particles
     const vw = window.innerWidth, vh = window.innerHeight;
@@ -1262,7 +1400,7 @@ const Game = {
       const spd = st.spd * feverSpd * (p.dashT > 0 ? 3.1 : 1) * (p.buffs.spd > 0 ? 1.28 : 1);
       if (p.dashT > 0) p.ghosts.push({ x: p.x, y: p.y, facing: p.facing, life: 0.22 });
       this.moveHeroClamped(p.x + mx * spd * dt, p.y + my * spd * dt);
-      if (Math.random() < dt * 9) this.particles.push({ x: p.x, y: p.y + 18, vx: rand(-20,20), vy: rand(-12,6), life: 0.24, maxLife: 0.24, color: '#e2e8f0', size: 3.5 });
+      if (Math.random() < dt * 9) Pools.spawnParticle(p.x, p.y + 18, rand(-20, 20), rand(-12, 6), 0.24, '#e2e8f0', 3.5);
     }
     p.ghosts.forEach(g => g.life -= dt); p.ghosts = p.ghosts.filter(g => g.life > 0);
 
@@ -1392,7 +1530,7 @@ const Game = {
             if (dist(e.x, e.y, tg.x, tg.y) <= tg.r + e.r) {
               const mdmg = Math.round(e.isBoss ? e.maxHp * 0.08 : e.maxHp * 0.55);
               e.hp -= mdmg; e.hitFlash = 0.14;
-              this.floats.push({ x: e.x, y: e.y - 26, text: `☄️-${fmt(mdmg)}`, color: '#e879f9', size: 17, life: 0.8 });
+              Pools.spawnFloat(e.x, e.y - 26, `☄️-${fmt(mdmg)}`, '#e879f9', 17, 0.8, true);
               if (e.hp <= 0) this.killEnemy(e);
             }
           }
@@ -1408,6 +1546,7 @@ const Game = {
       const d = dist(e.x, e.y, p.x, p.y);
       if (!e.isBoss && !e.isCaravan && !(this.rescueState && this.rescueState.ambushIds.includes(e.id)) && d > 1350) { this.enemies.splice(i, 1); continue; }
       e.hitFlash = Math.max(0, e.hitFlash - dt); e.slow = Math.max(0, (e.slow || 0) - dt);
+      e.armorBreak = Math.max(0, (e.armorBreak || 0) - dt);
 
       if (e.poison > 0) { e.poison -= dt; e.hp -= (e.poisonDmg || 4)*dt; if (e.hp <= 0) { this.killEnemy(e); continue; } }
       if (e.bleed > 0)  { e.bleed -= dt;  e.hp -= (e.bleedDmg || 5)*dt;  if (e.hp <= 0) { this.killEnemy(e); continue; } }
@@ -1442,17 +1581,30 @@ const Game = {
       e.atkCd -= dt * slowMult;
       if (e.atkCd <= 0 && d < 660) {
         if (e.isBoss) {
-          e.phase = e.hp / e.maxHp < 0.5 ? 2 : 1;
-          e.atkCd = e.phase === 2 ? 1.25 : 1.75;
-          e.pat = (e.pat + 1) % 3;
+          const hpPct = e.hp / e.maxHp;
+          const prevPhase = e.phase || 1;
+          e.phase = hpPct < 0.25 ? 3 : hpPct < 0.55 ? 2 : 1;
+          if (e.phase > prevPhase) {
+            SFX.play('boss');
+            this.shake = Math.max(this.shake, 10);
+            UI.toast(`🔥 ${e.name} bước vào GIAI ĐOẠN ${e.phase}/3${e.phase === 3 ? ' (CUỒNG NỘ)!' : '!'}`, 'text-rose-400');
+          }
+          e.atkCd = e.phase === 3 ? 0.98 : e.phase === 2 ? 1.28 : 1.75;
+          e.pat = (e.pat + 1) % (e.phase === 3 ? 4 : 3);
           if (e.pat === 0) {
-            const cnt = e.phase === 2 ? 14 : 9;
+            const cnt = e.phase === 3 ? 18 : e.phase === 2 ? 14 : 9;
             const bCol = e.bossSprite === 'treant' ? '#4ade80' : e.mType === 'frostgolem' ? '#38bdf8' : '#fb923c';
-            for (let k = 0; k < cnt; k++) { const ba = (Math.PI*2/cnt)*k + this.time; this.eProjs.push({ x: e.x, y: e.y, vx: Math.cos(ba)*235, vy: Math.sin(ba)*235, r: 8.5, life: 3, dmg: e.atk, color: bCol }); }
+            for (let k = 0; k < cnt; k++) { const ba = (Math.PI*2/cnt)*k + this.time; this.eProjs.push({ x: e.x, y: e.y, vx: Math.cos(ba)*240, vy: Math.sin(ba)*240, r: 8.5, life: 3, dmg: e.atk, color: bCol }); }
           } else if (e.pat === 1) {
-            for (let k = 0; k < e.phase + 2; k++) this.telegraphs.push({ x: p.x + rand(-110,110), y: p.y + rand(-110,110), r: 72, t: 0, dur: 1.0, dmg: e.atk * 1.5 });
+            for (let k = 0; k < e.phase + 2; k++) this.telegraphs.push({ x: p.x + rand(-120,120), y: p.y + rand(-120,120), r: 74, t: 0, dur: 1.05, dmg: e.atk * 1.5 });
+          } else if (e.pat === 3) {
+            // Phase 3 Enraged Ring Telegraph around Boss + Spiral!
+            for (let k = 0; k < 6; k++) {
+              const ra = (Math.PI * 2 / 6) * k + this.time;
+              this.telegraphs.push({ x: e.x + Math.cos(ra) * 165, y: e.y + Math.sin(ra) * 165, r: 72, t: 0, dur: 1.1, dmg: e.atk * 1.65 });
+            }
           } else {
-            for (let k = -2; k <= 2; k++) this.eProjs.push({ x: e.x, y: e.y, vx: Math.cos(a + k*0.18)*310, vy: Math.sin(a + k*0.18)*310, r: 8, life: 2.4, dmg: e.atk, color: '#f43f5e' });
+            for (let k = -2; k <= 2; k++) this.eProjs.push({ x: e.x, y: e.y, vx: Math.cos(a + k*0.18)*315, vy: Math.sin(a + k*0.18)*315, r: 8, life: 2.4, dmg: e.atk, color: '#f43f5e' });
           }
         } else if (e.isElite || e.mType === 'bat') {
           e.atkCd = 2.4;
@@ -1471,10 +1623,10 @@ const Game = {
       if (pd < 42) {
         if (pk.kind === 'gold') {
           Account.gold += 45;
-          this.floats.push({ x: p.x, y: p.y - 30, text: '+45🪙', color: '#fde047', size: 13, life: 0.6 });
+          Pools.spawnFloat(p.x, p.y - 30, '+45🪙', '#fde047', 13, 0.6, false);
         } else if (pk.kind === 'bloodgem' && this.activeEvent && this.activeEvent.type === 'bloodmoon') {
           this.activeEvent.gems++;
-          this.floats.push({ x: p.x, y: p.y - 30, text: `🩸 ${this.activeEvent.gems}/20`, color: '#f43f5e', size: 14, life: 0.7 });
+          Pools.spawnFloat(p.x, p.y - 30, `🩸 ${this.activeEvent.gems}/20`, '#f43f5e', 14, 0.7, false);
           if (this.activeEvent.gems >= 20 && !this.activeEvent.bossSpawned) {
             this.summonBloodwolfBoss();
           }
@@ -1492,15 +1644,12 @@ const Game = {
       if (ld < 145 && Account.bag.length < 60) { const la = Math.atan2(p.y - l.y, p.x - l.x); l.x += Math.cos(la)*320*dt; l.y += Math.sin(la)*320*dt; }
       if (ld < 48 && Account.bag.length < 60) {
         Account.bag.push(l.item);
-        this.floats.push({ x: p.x, y: p.y - 34, text: `+ ${l.item.name}`, color: RARITIES[l.item.rarity].color, size: 14, life: 0.95 });
+        Pools.spawnFloat(p.x, p.y - 34, `+ ${l.item.name}`, RARITIES[l.item.rarity].color, 14, 0.95, false);
         this.loots.splice(i, 1);
       }
     }
 
-    this.particles.forEach(pt => { pt.x += pt.vx*dt; pt.y += pt.vy*dt; pt.life -= dt; });
-    this.particles = this.particles.filter(pt => pt.life > 0);
-    this.floats.forEach(fl => { fl.y -= 42*dt; fl.life -= dt; });
-    this.floats = this.floats.filter(fl => fl.life > 0);
+    Pools.update(dt);
     this.slashArcs.forEach(sa => sa.life -= dt);
     this.slashArcs = this.slashArcs.filter(sa => sa.life > 0);
     this.beams.forEach(bm => bm.life -= dt);
@@ -1668,13 +1817,21 @@ const Game = {
       ctx.stroke(); ctx.restore();
     }
 
-    // Projectiles, Particles & Floats
+    // Endless Rift Next Floor Portal
+    if (this.riftState && this.riftState.nextPortalOpen) {
+      drawPortal(ctx, 1200, 1200, `🌀 Sang Tầng ${this.riftState.floor + 1} [F]`, true, '#38bdf8', this.time);
+    }
+
+    // Projectiles, Pooled Particles & Bouncy Floating Numbers
     for (const pr of this.projs) { ctx.fillStyle = pr.color; ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(pr.x, pr.y, pr.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
     for (const ep of this.eProjs) { ctx.fillStyle = ep.color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(ep.x, ep.y, ep.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
-    for (const pt of this.particles) { ctx.globalAlpha = pt.life / pt.maxLife; ctx.fillStyle = pt.color; ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill(); }
+    for (const pt of Pools.particles) { ctx.globalAlpha = clamp(pt.life / pt.maxLife, 0, 1); ctx.fillStyle = pt.color; ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill(); }
     ctx.globalAlpha = 1; ctx.textAlign = 'center';
-    for (const fl of this.floats) {
-      ctx.globalAlpha = Math.min(1, fl.life * 1.8); ctx.font = `900 ${fl.size}px "Baloo 2", sans-serif`;
+    for (const fl of Pools.floats) {
+      const ratio = clamp(fl.life / fl.maxLife, 0, 1);
+      const popScale = fl.isCrit && ratio > 0.78 ? 1.28 : 1.0;
+      ctx.globalAlpha = Math.min(1, fl.life * 2.0);
+      ctx.font = `900 ${Math.round(fl.size * popScale)}px "Baloo 2", sans-serif`;
       ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.strokeText(fl.text, fl.x, fl.y); ctx.fillStyle = fl.color; ctx.fillText(fl.text, fl.x, fl.y);
     }
     ctx.globalAlpha = 1;

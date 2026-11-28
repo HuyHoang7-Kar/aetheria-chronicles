@@ -27,12 +27,12 @@
 - [x] Đền Thờ Giao Kèo Ác Quỷ (3 lời nguyền đổi thưởng cực đại trong 3 phút).
 
 ## Giai đoạn 6: Endgame 300 Giờ, Game Feel (Juice), Boss AI Đa Pha & Tối Ưu 60 FPS
-- [ ] **Object Pooling (`js/pool.js`)**: Tái sử dụng mảng/đối tượng cho đạn (`projs`), hạt (`particles`) và số sát thương (`floats`) giữ vững 60 FPS khi đông quái.
-- [ ] **Bộ Trang Bị (Set Bonus 2/4/6 món)**: 4 Bộ Thánh Vực (*Thánh Quang*, *Huyết Nguyệt*, *Bão Tố*, *Hư Không*) tự gắn vào trang bị Sử Thi trở lên, kích hoạt mốc 2/4/6 cộng chỉ số + hiệu ứng chiến đấu đặc biệt.
-- [ ] **Hệ Thống Khảm Ngọc (Socket & Gems)**: Trang bị Tinh Anh trở lên có 1–3 lỗ khảm ngọc; quái/Boss/Rift rơi 5 loại Ngọc (Hồng Ngọc Công, Lục Ngọc Máu, Lam Ngọc Thủ, Hoàng Ngọc Chí Mạng, Tử Ngọc Tốc Đánh); khảm/tháo trực tiếp tại Kho Đồ.
-- [ ] **Hầm Ngục Vô Tận (Endless Rift)**: Truy cập qua Bàn Đá Thánh Địa — leo tầng vô hạn (`Tầng 1, 2, 3...`), giới hạn thời gian tiêu diệt Hộ Vệ Tầng, thưởng Ngọc Khảm + Đồ Bộ + Tinh Chất tăng theo tầng.
-- [ ] **Thành Tựu (Achievements)**: Bảng thành tựu thưởng chỉ số vĩnh viễn toàn tài khoản & danh hiệu.
-- [ ] **Game Feel (Juice) & Boss Phase 2/3**: Hiệu ứng Vỡ Giáp (`Armor Break`), số sát thương nảy vật lý theo lực đánh, hitstop chí mạng, Boss có thêm Giai đoạn 3 Cuồng Nộ (dưới 25% HP) với đòn vòng lửa/tia quét có telegraph rõ ràng.
+- [x] **Object Pooling (`js/pool.js`)**: Tái sử dụng mảng/đối tượng cho đạn (`projs`), hạt (`particles`) và số sát thương (`floats`) giữ vững 60 FPS khi đông quái.
+- [x] **Bộ Trang Bị (Set Bonus 2/4/6 món)**: 4 Bộ Thánh Vực (*Thánh Quang*, *Huyết Nguyệt*, *Bão Tố*, *Hư Không*) tự gắn vào trang bị Sử Thi trở lên, kích hoạt mốc 2/4/6 cộng chỉ số + hiệu ứng chiến đấu đặc biệt.
+- [x] **Hệ Thống Khảm Ngọc (Socket & Gems)**: Trang bị Tinh Anh trở lên có 1–3 lỗ khảm ngọc; quái/Boss/Rift rơi 5 loại Ngọc (Hồng Ngọc Công, Lục Ngọc Máu, Lam Ngọc Thủ, Hoàng Ngọc Chí Mạng, Tử Ngọc Tốc Đánh); khảm/tháo trực tiếp tại Kho Đồ.
+- [x] **Hầm Ngục Vô Tận (Endless Rift)**: Truy cập qua Bàn Đá Thánh Địa — leo tầng vô hạn (`Tầng 1, 2, 3...`), giới hạn thời gian tiêu diệt Hộ Vệ Tầng, thưởng Ngọc Khảm + Đồ Bộ + Tinh Chất tăng theo tầng.
+- [x] **Thành Tựu (Achievements)**: Bảng thành tựu thưởng chỉ số vĩnh viễn toàn tài khoản & danh hiệu.
+- [x] **Game Feel (Juice) & Boss Phase 2/3**: Hiệu ứng Vỡ Giáp (`Armor Break`), số sát thương nảy vật lý theo lực đánh, hitstop chí mạng, Boss có thêm Giai đoạn 3 Cuồng Nộ (dưới 25% HP) với đòn vòng lửa/tia quét có telegraph rõ ràng.
 
 ## Giai đoạn 7: Co-op Online (2–4 Người Chơi — PeerJS WebRTC Không Cần Server)
 - [ ] **Module mạng độc lập `net/`**: `net/syncProtocol.js` (nén gói `{x,y,a,hp,st}` tọa độ nguyên), `net/interpolator.js` (Client-Side Prediction + Entity Interpolation Lerp 60 FPS), `net/networkManager.js` (PeerJS WebRTC DataChannel + Google STUN, tải lười khi vào Co-op, giữ Solo 100% offline).

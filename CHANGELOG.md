@@ -1,5 +1,11 @@
 # 📜 CHANGELOG — AETHERIA CHRONICLES
 
+## [v5.2] — Endgame 300 Giờ, Set Bonus, Khảm Ngọc, Endless Rift & Object Pooling (Giai đoạn 6)
+- Thêm `js/pool.js` (Object Pooling cho hạt & số sát thương nảy vật lý theo lực chí mạng).
+- Thêm 4 Bộ Trang Bị (mốc 2/4/6 món: Thánh Quang, Huyết Nguyệt, Bão Tố Sét Dây Chuyền, Hư Không Vỡ Giáp).
+- Thêm Hệ thống Khảm Ngọc (5 loại Ngọc × 3 cấp, 1–3 lỗ khảm, khảm/tháo ngay trong Kho Đồ).
+- Thêm Hầm Ngục Vô Tận (`Map 7 — Endless Rift`) leo tầng vô hạn với Hộ Vệ Tầng 3 giai đoạn và bảng Thành Tựu thưởng chỉ số vĩnh viễn.
+
 ## [v5.1] — Bảo Mật Save & Cấu Hình Vite Obfuscator (Giai đoạn 1)
 - Tạo `vite.config.js` (`sourcemap: false`, tích hợp `rollup-plugin-obfuscator` mức trung bình tối ưu 60 FPS Canvas) và `package.json`.
 - Tạo module `js/security.js` vô hiệu hóa chuột phải / phím DevTools (`F12`, `Ctrl+Shift+I/J/C`, `Ctrl+U`) và mã hóa `secureSave`/`secureLoad` bằng Base64 + XOR + checksum FNV-1a kép.

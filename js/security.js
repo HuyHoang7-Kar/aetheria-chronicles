@@ -144,7 +144,7 @@ const Security = (() => {
 
   /** Disable Right-Click & DevTools shortcuts cleanly in browser */
   function installGuards() {
-    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    if (typeof window === 'undefined' || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
     document.addEventListener('contextmenu', e => {
       // Allow context menu inside editable save/chat boxes for copy-paste UX
       const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';

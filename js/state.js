@@ -83,9 +83,13 @@ const LootSys = {
       substats.push({ key: a.key, label: a.label, val: v, sfx: a.sfx });
     }
 
+    const sockets = r >= 5 ? 3 : r >= 4 ? 2 : r >= 2 ? 1 : 0;
+    const setId = r >= 3 ? SET_IDS[randInt(0, SET_IDS.length - 1)] : null;
+
     return {
       uid: 'it_' + Date.now() + '_' + (this.uid++),
       slot, subType, name, rarity: r, level, enhance: 0, locked: false,
+      setId, sockets, gems: [],
       mainStat, substats
     };
   },
@@ -106,6 +110,9 @@ const LootSys = {
       level: Math.max(15, level),
       enhance: isPrimal ? 5 : 2,
       locked: true,
+      setId: 'set_void',
+      sockets: 3,
+      gems: [],
       mainStat: {
         key: 'atk', label: 'Công (ATK)',
         val: Math.round((28 + level * 4.5) * rar.mult * 1.4), sfx: ''
@@ -133,6 +140,13 @@ const LootSys = {
     if (!item) return m;
     m[item.mainStat.key] = (m[item.mainStat.key] || 0) + this.effMain(item);
     for (const s of item.substats) m[s.key] = (m[s.key] || 0) + s.val;
+    if (Array.isArray(item.gems)) {
+      for (const gm of item.gems) {
+        if (!gm) continue;
+        const gd = getGemDef(gm.type);
+        m[gd.statKey] = (m[gd.statKey] || 0) + getGemVal(gm);
+      }
+    }
     return m;
   },
 
@@ -169,7 +183,10 @@ const Account = {
   rescuedLore: {},
   blessing: null,  // { id, rem }
   devilPact: null, // { id, rem }
-  progress: { kills: 0, bossKills: 0, enhances: 0, maxCombo: 0 },
+  gems: [],        // { uid, type, tier }
+  maxRiftFloor: 0,
+  achievements: {},
+  progress: { kills: 0, bossKills: 0, enhances: 0, maxCombo: 0, coopGames: 0 },
 
   createHeroRecord(h) {
     const startWep = LootSys.generate(1, 'weapon', 1, 0, h.signatureWeapon);
@@ -204,7 +221,14 @@ const Account = {
     this.rescuedLore = {};
     this.blessing = null;
     this.devilPact = null;
-    this.progress = { kills: 0, bossKills: 0, enhances: 0, maxCombo: 0 };
+    this.gems = [
+      { uid: 'g_init_1', type: 'ruby', tier: 1 },
+      { uid: 'g_init_2', type: 'emerald', tier: 1 },
+      { uid: 'g_init_3', type: 'topaz', tier: 1 }
+    ];
+    this.maxRiftFloor = 0;
+    this.achievements = {};
+    this.progress = { kills: 0, bossKills: 0, enhances: 0, maxCombo: 0, coopGames: 0 };
 
     for (const h of HEROES) {
       this.heroes[h.id] = this.createHeroRecord(h);
@@ -228,7 +252,7 @@ const Account = {
   },
 
   isMapUnlocked(mapId) {
-    if (mapId <= 1 || this.unlockedMaps[mapId]) return true;
+    if (mapId === 7 || mapId <= 1 || this.unlockedMaps[mapId]) return true;
     const prevId = mapId - 1;
     if (this.defeatedBossMaps[prevId]) {
       this.unlockedMaps[mapId] = true;
@@ -250,20 +274,59 @@ const Account = {
     return b;
   },
 
+  getAchievementBonuses() {
+    const b = { hp: 0, atk: 0, def: 0, crit: 0, critDmg: 0, spd: 0, lifesteal: 0 };
+    for (const ach of ACHIEVEMENTS) {
+      if (this.achievements[ach.id]) {
+        b[ach.bonusKey] = (b[ach.bonusKey] || 0) + ach.bonusVal;
+      }
+    }
+    return b;
+  },
+
+  checkAchievements() {
+    let unlockedAny = false;
+    for (const ach of ACHIEVEMENTS) {
+      if (!this.achievements[ach.id] && ach.check(this)) {
+        this.achievements[ach.id] = true;
+        unlockedAny = true;
+        if (typeof SFX !== 'undefined') SFX.play('lvl');
+        if (typeof UI !== 'undefined' && UI.toast) {
+          UI.toast(`🏆 Mở khóa Thành Tựu [${ach.name}]! ${ach.bonusLabel}`, 'text-amber-300');
+        }
+      }
+    }
+    if (unlockedAny && this.activeHeroId) this.computeHeroStats(this.activeHeroId);
+  },
+
+  getHeroSetCounts(heroId) {
+    const counts = {};
+    const hd = this.heroes[heroId];
+    if (!hd) return counts;
+    for (const sl of EQUIP_SLOTS) {
+      const it = hd.equip[sl.key];
+      if (it && it.setId) counts[it.setId] = (counts[it.setId] || 0) + 1;
+    }
+    return counts;
+  },
+
   computeHeroStats(heroId) {
     const def = getHeroDef(heroId);
     const hd = this.heroes[heroId];
     if (!hd) return null;
 
     const best = this.getBestiaryBonuses();
-    let hp = def.base.hp + (hd.level - 1) * 26 + hd.alloc.vit * 32 + best.hp;
-    let atk = def.base.atk + (hd.level - 1) * 4.3 + hd.alloc.str * 4.6 + hd.alloc.int * 3.6 + best.atk;
-    let defVal = def.base.def + (hd.level - 1) * 1.45 + hd.alloc.vit * 1.6 + best.def;
-    let crit = def.base.crit + hd.alloc.agi * 0.65 + (heroId === 'vesper' ? 10 : 0) + best.crit;
-    let critDmg = def.base.critDmg + hd.alloc.str * 1.5 + best.critDmg;
+    const ach = this.getAchievementBonuses();
+    const setCounts = this.getHeroSetCounts(heroId);
+
+    let hp = def.base.hp + (hd.level - 1) * 26 + hd.alloc.vit * 32 + best.hp + ach.hp;
+    let atk = def.base.atk + (hd.level - 1) * 4.3 + hd.alloc.str * 4.6 + hd.alloc.int * 3.6 + best.atk + ach.atk;
+    let defVal = def.base.def + (hd.level - 1) * 1.45 + hd.alloc.vit * 1.6 + best.def + ach.def;
+    let crit = def.base.crit + hd.alloc.agi * 0.65 + (heroId === 'vesper' ? 10 : 0) + best.crit + ach.crit;
+    let critDmg = def.base.critDmg + hd.alloc.str * 1.5 + best.critDmg + ach.critDmg;
     let atkSpdPct = hd.alloc.agi * 1.4 + (heroId === 'sylvan' ? 12 : 0);
-    let spd = def.base.spd + hd.alloc.agi * 1.3 + (heroId === 'sylvan' ? 22 : 0) + best.spd;
-    let lifesteal = (heroId === 'vlad' ? 12 : 0) + best.lifesteal;
+    let spd = def.base.spd + hd.alloc.agi * 1.3 + (heroId === 'sylvan' ? 22 : 0) + best.spd + ach.spd;
+    let lifesteal = (heroId === 'vlad' ? 12 : 0) + best.lifesteal + ach.lifesteal;
     let cdr = hd.alloc.int * 0.9 + (heroId === 'lyra' ? 10 : 0) + (heroId === 'nova' ? 15 : 0);
 
     let weaponMeta = getWeaponMeta(def.signatureWeapon);
@@ -282,6 +345,21 @@ const Account = {
       atkSpdPct += m.atkSpd; spd += m.spd;
       lifesteal += m.lifesteal; cdr += m.cdr;
     }
+
+    // Set Bonuses (2 / 4 / 6 Pieces!)
+    const sets = {
+      holy2: (setCounts.set_holy || 0) >= 2, holy4: (setCounts.set_holy || 0) >= 4, holy6: (setCounts.set_holy || 0) >= 6,
+      blood2: (setCounts.set_blood || 0) >= 2, blood4: (setCounts.set_blood || 0) >= 4, blood6: (setCounts.set_blood || 0) >= 6,
+      storm2: (setCounts.set_storm || 0) >= 2, storm4: (setCounts.set_storm || 0) >= 4, storm6: (setCounts.set_storm || 0) >= 6,
+      void2: (setCounts.set_void || 0) >= 2, void4: (setCounts.set_void || 0) >= 4, void6: (setCounts.set_void || 0) >= 6
+    };
+    if (sets.holy2) { hp *= 1.15; defVal *= 1.12; }
+    if (sets.holy6) { atk *= 1.30; }
+    if (sets.blood2) { crit += 10; lifesteal += 5; }
+    if (sets.blood4) { critDmg += 45; }
+    if (sets.storm2) { atkSpdPct += 18; spd += 28; }
+    if (sets.storm4) { cdr += 18; }
+    if (sets.void2) { atk *= 1.22; }
 
     // Signature Weapon Passive Stat Bonuses
     if (hasSignature) {
@@ -310,14 +388,16 @@ const Account = {
       crit: Math.min(100, Math.round(crit * 10) / 10),
       critDmg: Math.round(critDmg),
       atkSpd,
-      spd: Math.min(540, Math.round(spd)),
-      lifesteal: Math.min(60, Math.round(lifesteal * 10) / 10),
-      cdr: Math.min(68, Math.round(cdr * 10) / 10),
+      spd: Math.min(560, Math.round(spd)),
+      lifesteal: Math.min(65, Math.round(lifesteal * 10) / 10),
+      cdr: Math.min(70, Math.round(cdr * 10) / 10),
       range: weaponMeta.range,
       ranged: weaponMeta.ranged,
       weaponType: weaponMeta.name,
       weaponShape: weaponMeta.shape,
-      hasSignature
+      hasSignature,
+      setCounts,
+      sets
     };
     stats.cp = Math.round(stats.atk * 5 + stats.maxHp * 0.55 + stats.def * 6 + stats.crit * 14 + stats.critDmg * 2.5 + stats.atkSpd * 90 + stats.lifesteal * 18 + stats.cdr * 10);
     hd.stats = stats;
@@ -379,6 +459,9 @@ const Account = {
     if (it.slot === 'weapon' && it.subType && LEGACY_WEAPON_MAP[it.subType]) {
       it.subType = LEGACY_WEAPON_MAP[it.subType];
     }
+    if (typeof it.sockets !== 'number') it.sockets = it.rarity >= 5 ? 3 : it.rarity >= 4 ? 2 : it.rarity >= 2 ? 1 : 0;
+    if (!Array.isArray(it.gems)) it.gems = [];
+    if (it.rarity >= 3 && !it.setId) it.setId = SET_IDS[it.uid.length % SET_IDS.length];
     return it;
   },
 
@@ -394,6 +477,7 @@ const Account = {
         bag: this.bag, bossMats: this.bossMats, bestiary: this.bestiary,
         storyClaimed: this.storyClaimed, storyAccepted: this.storyAccepted,
         rescuedLore: this.rescuedLore, blessing: this.blessing, devilPact: this.devilPact,
+        gems: this.gems, maxRiftFloor: this.maxRiftFloor, achievements: this.achievements,
         progress: this.progress,
         heroes: Object.fromEntries(HEROES.map(h => {
           const hd = this.heroes[h.id];
@@ -457,6 +541,9 @@ const Account = {
       if (d.rescuedLore) this.rescuedLore = { ...d.rescuedLore };
       if (d.blessing) this.blessing = d.blessing;
       if (d.devilPact) this.devilPact = d.devilPact;
+      if (Array.isArray(d.gems)) this.gems = d.gems;
+      if (typeof d.maxRiftFloor === 'number') this.maxRiftFloor = d.maxRiftFloor;
+      if (d.achievements) this.achievements = { ...d.achievements };
       if (d.progress) this.progress = { ...this.progress, ...d.progress };
 
       if (d.heroes) {

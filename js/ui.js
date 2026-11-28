@@ -227,9 +227,18 @@ const UI = {
     if (p.buffs.skelFrenzy > 0) buffs.push('🦴 Đệ Xương Cuồng Nộ!');
     document.getElementById('hudBuffs').innerHTML = buffs.map(t => `<span class="px-2 py-0.5 rounded-lg bg-slate-900/90 border border-amber-400/50 text-[10px] font-extrabold text-amber-200">${t}</span>`).join('');
 
-    // Event Banner (Monolith OR Random Event)
+    // Event Banner (Endless Rift / Monolith / Random Event)
     const evEl = document.getElementById('hudEvent');
-    if (Game.monolith && Game.monolith.active) {
+    if (m.isRift && Game.riftState) {
+      const rs = Game.riftState;
+      evEl.classList.remove('hidden');
+      document.getElementById('hudEventTitle').textContent = `🌀 VẾT NỨT VÔ CỰC — TẦNG ${rs.floor} (Kỷ lục: Tầng ${Account.maxRiftFloor})`;
+      document.getElementById('hudEventDesc').textContent = rs.nextPortalOpen
+        ? `✓ Đã hạ Hộ Vệ! Vào Cổng trung tâm [F] để lên Tầng ${rs.floor + 1}!`
+        : rs.guardianSpawned ? '☠️ HỘ VỆ TẦNG ĐÃ XUẤT HIỆN! Hạ gục trước khi hết giờ!'
+        : `Tiến độ gọi Hộ Vệ Tầng: ${rs.kills}/${rs.target} quái (${Math.min(100, Math.round(rs.kills / rs.target * 100))}%)`;
+      document.getElementById('hudEventTimer').textContent = rs.nextPortalOpen ? '✓' : Math.ceil(rs.timer) + 's';
+    } else if (Game.monolith && Game.monolith.active) {
       evEl.classList.remove('hidden');
       document.getElementById('hudEventTitle').textContent = `⛓️ ĐẤU TRƯỜNG PHONG ẤN (Đợt ${Game.monolith.wave}/3)`;
       document.getElementById('hudEventDesc').textContent = 'Sống sót trong vòng năng lượng & né 2 tia Laser xoay tròn!';
@@ -248,7 +257,7 @@ const UI = {
     if (Game.activeBoss && Game.activeBoss.hp > 0) {
       bb.classList.remove('hidden');
       document.getElementById('hudBossName').textContent = `☠️ ${Game.activeBoss.name} (Lv.${Game.activeBoss.level})`;
-      document.getElementById('hudBossPhase').textContent = `Giai đoạn ${Game.activeBoss.phase}/2`;
+      document.getElementById('hudBossPhase').textContent = `Giai đoạn ${Game.activeBoss.phase}/3${Game.activeBoss.phase === 3 ? ' 🔥 CUỒNG NỘ' : ''}`;
       document.getElementById('hudBossBar').style.width = clamp(Game.activeBoss.hp / Game.activeBoss.maxHp * 100, 0, 100) + '%';
       document.getElementById('hudBossHp').textContent = `${fmt(Game.activeBoss.hp)} / ${fmt(Game.activeBoss.maxHp)}`;
     } else bb.classList.add('hidden');
@@ -506,6 +515,22 @@ const UI = {
                   <button onclick="UI.allocStat('${k}')" ${hd.statPts <= 0 ? 'disabled' : ''} class="rpg-btn px-2 py-0.2 rounded bg-emerald-500 text-slate-950 font-black">+</button>
                 </div>`).join('')}
             </div>
+
+            <!-- Active Equipment Set Bonuses (2/4/6 Pieces) -->
+            <div class="mt-2 pt-2 border-t border-slate-800 text-[10px] space-y-1">
+              <div class="font-extrabold text-amber-300">🛡️ KÍCH HOẠT BỘ TRANG BỊ (2 / 4 / 6 MÓN)</div>
+              ${Object.entries(st.setCounts || {}).length === 0
+                ? `<div class="text-slate-400">Chưa mặc trang bị Bộ (Sử Thi trở lên có Bộ Thánh Vực).</div>`
+                : Object.entries(st.setCounts).map(([sid, cnt]) => {
+                    const sd = ITEM_SETS[sid]; if (!sd) return '';
+                    return `<div class="bg-slate-950/80 p-1.5 rounded-lg border border-slate-800">
+                      <div class="font-extrabold" style="color:${sd.color}">${sd.name} (${cnt}/6 món)</div>
+                      <div class="${cnt >= 2 ? 'text-emerald-300 font-bold' : 'text-slate-500'}">(2) ${sd.b2}</div>
+                      <div class="${cnt >= 4 ? 'text-emerald-300 font-bold' : 'text-slate-500'}">(4) ${sd.b4}</div>
+                      <div class="${cnt >= 6 ? 'text-amber-300 font-bold' : 'text-slate-500'}">(6) ${sd.b6}</div>
+                    </div>`;
+                  }).join('')}
+            </div>
           </div>
         </div>
 
@@ -605,6 +630,30 @@ const UI = {
 
           <div class="mt-2 text-sm font-extrabold text-amber-300">★ ${item.mainStat.label}: +${LootSys.effMain(item)}${item.mainStat.sfx}</div>
           <div class="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs text-slate-200">${item.substats.map(s => `<div>• +${s.val}${s.sfx} ${s.label}</div>`).join('')}</div>
+          ${item.setId && ITEM_SETS[item.setId] ? `<div class="mt-1.5 text-[11px] font-extrabold" style="color:${ITEM_SETS[item.setId].color}">✦ Thuộc ${ITEM_SETS[item.setId].name} (Mốc 2/4/6 món)</div>` : ''}
+          ${(item.sockets || 0) > 0 ? `
+            <div class="mt-2 p-2 rounded-lg bg-slate-950/90 border border-slate-800 text-[11px]">
+              <div class="font-extrabold text-sky-300 mb-1">💎 Lỗ Khảm Ngọc (${(item.gems || []).length}/${item.sockets}) — Túi Ngọc: ${Account.gems.length} viên</div>
+              <div class="flex flex-wrap gap-1.5 items-center">
+                ${Array.from({ length: item.sockets }, (_, si) => {
+                  const gm = (item.gems || [])[si];
+                  if (gm) {
+                    const gd = getGemDef(gm.type);
+                    return `<button onclick="UI.unsocketGem(${si})" class="rpg-btn px-2 py-0.5 rounded-lg bg-indigo-900 text-white text-[10px] font-extrabold" title="Click để tháo ngọc về túi">
+                      ${gd.icon} ${gd.name} Lv.${gm.tier} (+${getGemVal(gm)}${gd.sfx}) ✕
+                    </button>`;
+                  }
+                  return `<span class="px-2 py-0.5 rounded-lg border border-dashed border-slate-600 text-slate-400 text-[10px]">○ Lỗ Trống</span>`;
+                }).join('')}
+              </div>
+              ${(item.gems || []).length < item.sockets && Account.gems.length > 0 ? `
+                <div class="flex flex-wrap gap-1 mt-1.5">
+                  ${Account.gems.slice(0, 6).map(g => {
+                    const gd = getGemDef(g.type);
+                    return `<button onclick="UI.socketGem('${g.uid}')" class="rpg-btn px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-extrabold">+ Khảm ${gd.icon}Lv.${g.tier}</button>`;
+                  }).join('')}
+                </div>` : ''}
+            </div>` : ''}
           ${compHTML}
         </div>
 
@@ -707,6 +756,52 @@ const UI = {
   },
 
   toggleLockSelected() { const it = this.getSelectedItemObj(); if (!it) return; it.locked = !it.locked; this.renderInventoryModal(); },
+
+  socketGem(gemUid) {
+    const it = this.getSelectedItemObj(); if (!it) return;
+    it.gems = it.gems || [];
+    if (it.gems.length >= (it.sockets || 0)) return this.toast('Đã kín tất cả lỗ khảm ngọc!', 'text-rose-400');
+    const gi = Account.gems.findIndex(g => g.uid === gemUid); if (gi < 0) return;
+    const gm = Account.gems.splice(gi, 1)[0];
+    it.gems.push(gm);
+    Account.computeHeroStats(this.invHeroId);
+    SFX.play('lvl');
+    this.toast(`💎 Đã khảm ${getGemDef(gm.type).name} Lv.${gm.tier} vào ${it.name}!`, 'text-sky-300');
+    this.renderInventoryModal();
+  },
+
+  unsocketGem(slotIdx) {
+    const it = this.getSelectedItemObj(); if (!it || !it.gems || !it.gems[slotIdx]) return;
+    const gm = it.gems.splice(slotIdx, 1)[0];
+    Account.gems.push(gm);
+    Account.computeHeroStats(this.invHeroId);
+    SFX.play('equip');
+    this.renderInventoryModal();
+  },
+
+  openAchievementsModal() {
+    this.openModalShell('ach', '🏆 THÀNH TỰU HÀNH TRÌNH (THƯỞNG CHỈ SỐ VĨNH VIỄN)', 'max-w-4xl');
+    Account.checkAchievements();
+    const b = Account.getAchievementBonuses();
+    document.getElementById('modalBody').innerHTML = `
+      <div class="rpg-card p-3 mb-3 text-xs flex flex-wrap justify-between gap-2 bg-amber-950/40 border-amber-400/50">
+        <span class="font-extrabold text-amber-300">🏅 Tổng thưởng Thành Tựu cho cả 12 Tướng:</span>
+        <span class="font-extrabold text-emerald-300">+${b.atk} ATK • +${b.hp} HP • +${b.def} DEF • +${b.crit}% CM • +${b.critDmg}% STCM • +${b.spd} TChạy • +${b.lifesteal}% HMáu</span>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+        ${ACHIEVEMENTS.map(a => {
+          const ok = !!Account.achievements[a.id];
+          return `<div class="rpg-card p-3 flex items-center justify-between gap-3 ${ok ? 'border-amber-400 bg-amber-950/25' : 'opacity-70'}">
+            <div>
+              <div class="font-cartoon text-base font-extrabold ${ok ? 'text-amber-300' : 'text-slate-300'}">${a.icon} ${a.name}</div>
+              <div class="text-slate-300">${a.desc}</div>
+              <div class="font-extrabold text-emerald-300 mt-1">✨ ${a.bonusLabel}</div>
+            </div>
+            <span class="px-2.5 py-1 rounded-lg font-extrabold shrink-0 ${ok ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-400'}">${ok ? '✓ Đạt' : 'Chưa'}</span>
+          </div>`;
+        }).join('')}
+      </div>`;
+  },
 
   salvageSelected() {
     const it = this.getSelectedItemObj(); if (!it || it.locked) return;
@@ -996,7 +1091,7 @@ const UI = {
                       ${m.chapter} — ${m.name} ${cur ? '(ĐANG Ở ĐÂY)' : ''}
                     </div>
                     <div class="text-[11px] text-slate-400 truncate">
-                      ${m.isHub ? 'An toàn • 3 NPC (Eldrin, Borin, Seraphina) & Bàn Đá Dịch Chuyển' : `Lv ${m.lvMin}–${m.lvMax} • Boss: ${m.bossName} ${Account.defeatedBossMaps[m.id] ? '✓' : ''}`}
+                      ${m.isHub ? 'An toàn • 3 NPC (Eldrin, Borin, Seraphina) & Bàn Đá Dịch Chuyển' : m.isRift ? `Leo tầng vô hạn • Kỷ lục hiện tại: Tầng ${Account.maxRiftFloor || 0} • Rơi Ngọc Khảm & Đồ Bộ` : `Lv ${m.lvMin}–${m.lvMax} • Boss: ${m.bossName} ${Account.defeatedBossMaps[m.id] ? '✓' : ''}`}
                     </div>
                     ${!unl && prev ? `<div class="text-[10px] text-rose-400 font-bold">🔒 Hạ ${prev.bossName} hoặc đạt Lv.${m.unlockLv}</div>` : ''}
                   </div>

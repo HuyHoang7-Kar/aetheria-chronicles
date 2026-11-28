@@ -592,8 +592,9 @@ function drawStatusOverlays(ctx, e, time, s) {
     }
     ctx.restore();
   }
-  if (e.burn > 0 || e.poison > 0 || e.bleed > 0) {
+  if (e.burn > 0 || e.poison > 0 || e.bleed > 0 || e.armorBreak > 0) {
     let tags = '';
+    if (e.armorBreak > 0) tags += '🛡️💥';
     if (e.burn > 0) tags += '🔥';
     if (e.poison > 0) tags += '☠️';
     if (e.bleed > 0) tags += '🩸';
