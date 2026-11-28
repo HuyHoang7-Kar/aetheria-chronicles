@@ -770,3 +770,68 @@ function drawWeatherScreen(ctx, mapDef, particles, w, h) {
     ctx.restore();
   }
 }
+
+/* ==================== CO-OP TEAMMATE, DOWNED/REVIVE RING, CHAT BUBBLE & ARROWS ==================== */
+function drawCoopHeroOverlay(ctx, x, y, name, hp, maxHp, downed, downedTimer, reviveProg, chatBubble, time) {
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Downed 25s bleedout circle & 2.5s Revive progress ring
+  if (downed) {
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.35)'; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.arc(0, 0, 32, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.arc(0, 0, 32, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(downedTimer / 25, 0, 1)); ctx.stroke();
+
+    if (reviveProg > 0) {
+      ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.arc(0, 0, 40, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(reviveProg, 0, 1)); ctx.stroke();
+    }
+
+    ctx.textAlign = 'center'; ctx.font = '900 12px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
+    const lbl = reviveProg > 0 ? `💚 Đang cứu ${Math.round(reviveProg * 100)}%` : `🩸 Trọng thương (${Math.ceil(downedTimer)}s) [Giữ F]`;
+    ctx.strokeText(lbl, 0, -48); ctx.fillStyle = reviveProg > 0 ? '#86efac' : '#fda4af'; ctx.fillText(lbl, 0, -48);
+  } else {
+    // Teammate nameplate & HP bar
+    const bw = 44;
+    ctx.fillStyle = INK; ctx.fillRect(-bw / 2 - 1, -50, bw + 2, 7);
+    ctx.fillStyle = '#38bdf8'; ctx.fillRect(-bw / 2, -49, bw * clamp(hp / (maxHp || 1), 0, 1), 5);
+    ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
+    ctx.strokeText(name, 0, -56); ctx.fillStyle = '#bae6fd'; ctx.fillText(name, 0, -56);
+  }
+
+  // 4-second Floating Chat / Tactical Ping Speech Bubble
+  if (chatBubble && chatBubble.timer > 0) {
+    const txt = chatBubble.text;
+    ctx.font = '800 12px Nunito';
+    const tw = Math.min(200, ctx.measureText(txt).width + 20);
+    const by = downed ? -84 : -86;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.94)'; ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(-tw / 2, by, tw, 24, 10); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fef08a'; ctx.textAlign = 'center';
+    ctx.fillText(txt, 0, by + 16);
+  }
+  ctx.restore();
+}
+
+function drawOffscreenDownedArrows(ctx, camX, camY, w, h, downedList, time) {
+  for (const d of downedList) {
+    const sx = d.x - camX, sy = d.y - camY;
+    if (sx > 30 && sx < w - 30 && sy > 30 && sy < h - 30) continue;
+    const a = Math.atan2(sy - h / 2, sx - w / 2);
+    const ax = clamp(w / 2 + Math.cos(a) * (w / 2 - 42), 36, w - 36);
+    const ay = clamp(h / 2 + Math.sin(a) * (h / 2 - 42), 36, h - 36);
+    ctx.save();
+    ctx.translate(ax, ay);
+    const pulse = 1 + Math.sin(time * 10) * 0.14;
+    ctx.scale(pulse, pulse);
+    ctx.rotate(a);
+    ctx.fillStyle = '#ef4444'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-10, -10); ctx.lineTo(-5, 0); ctx.lineTo(-10, 10); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.rotate(-a);
+    ctx.font = '900 11px Nunito'; ctx.textAlign = 'center'; ctx.fillStyle = '#fecaca';
+    ctx.fillText(`🩸 ${d.name} (${Math.ceil(d.downedTimer)}s)`, 0, 22);
+    ctx.restore();
+  }
+}

@@ -1,5 +1,11 @@
 # 📜 CHANGELOG — AETHERIA CHRONICLES
 
+## [v6.0] — Chế Độ Co-op Online 2–4 Người Chơi (PeerJS WebRTC — Giai đoạn 7)
+- Tách toàn bộ logic mạng vào thư mục `net/` (`syncProtocol.js`, `interpolator.js`, `networkManager.js`), nạp lười PeerJS từ CDN + Google STUN để chế độ Solo chạy 100% offline.
+- Thêm Phòng Chờ Co-op (`🌐 Chơi Co-op`) với mã phòng 6 ký tự (`AETH-XXXX`), link mời `?room=AETH-XXXX` tự mở phòng, đồng bộ ảnh tùy chỉnh 128×128 WebP.
+- Triển khai Host-Authoritative ~22Hz (`45ms`), Client-Side Prediction + Entity Interpolation Lerp 60 FPS, Dynamic Difficulty Scaling (`+65% HP`, `+15% ATK`, `+30% quái`, `+25% MF` mỗi người thêm), Personal Smart Loot rơi đồ riêng từng máy.
+- Thêm cơ chế Trọng Thương 25s + Mũi tên chỉ hướng mép màn hình + Giữ `[F]` 2.5s hồi sinh đồng đội, đếm ngược 5s kéo cả đội qua Cổng Cổ Ngữ, Party HUD + Ping (ms), Chat nhanh (`Enter`) & Vòng Lệnh chiến thuật (`T`), xử lý rớt Host tự lưu đồ về Thánh Địa an toàn.
+
 ## [v5.2] — Endgame 300 Giờ, Set Bonus, Khảm Ngọc, Endless Rift & Object Pooling (Giai đoạn 6)
 - Thêm `js/pool.js` (Object Pooling cho hạt & số sát thương nảy vật lý theo lực chí mạng).
 - Thêm 4 Bộ Trang Bị (mốc 2/4/6 món: Thánh Quang, Huyết Nguyệt, Bão Tố Sét Dây Chuyền, Hư Không Vỡ Giáp).

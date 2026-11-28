@@ -227,9 +227,18 @@ const UI = {
     if (p.buffs.skelFrenzy > 0) buffs.push('🦴 Đệ Xương Cuồng Nộ!');
     document.getElementById('hudBuffs').innerHTML = buffs.map(t => `<span class="px-2 py-0.5 rounded-lg bg-slate-900/90 border border-amber-400/50 text-[10px] font-extrabold text-amber-200">${t}</span>`).join('');
 
-    // Event Banner (Endless Rift / Monolith / Random Event)
+    // Event Banner (Portal Ready Vote / Endless Rift / Monolith / Random Event)
     const evEl = document.getElementById('hudEvent');
-    if (m.isRift && Game.riftState) {
+    const cSnap = NetMgr.isClient() ? NetInterpolator.getLastSnapshot() : null;
+    const pVote = NetMgr.isClient() ? (cSnap && cSnap.pv ? { count: cSnap.pv.c, total: cSnap.pv.tot, countdown: cSnap.pv.cd, targetMapId: cSnap.pv.tm } : null) : Game.portalVote;
+
+    if (pVote) {
+      const tm = getMapDef(pVote.targetMapId);
+      evEl.classList.remove('hidden');
+      document.getElementById('hudEventTitle').textContent = `🌀 ĐỘI ĐANG VÀO CỔNG: ${tm.name}`;
+      document.getElementById('hudEventDesc').textContent = `${pVote.count}/${pVote.total} người tại cổng — Cả đội sẽ tự chuyển map đồng thời!`;
+      document.getElementById('hudEventTimer').textContent = Math.ceil(pVote.countdown) + 's';
+    } else if (m.isRift && Game.riftState) {
       const rs = Game.riftState;
       evEl.classList.remove('hidden');
       document.getElementById('hudEventTitle').textContent = `🌀 VẾT NỨT VÔ CỰC — TẦNG ${rs.floor} (Kỷ lục: Tầng ${Account.maxRiftFloor})`;
@@ -261,6 +270,190 @@ const UI = {
       document.getElementById('hudBossBar').style.width = clamp(Game.activeBoss.hp / Game.activeBoss.maxHp * 100, 0, 100) + '%';
       document.getElementById('hudBossHp').textContent = `${fmt(Game.activeBoss.hp)} / ${fmt(Game.activeBoss.maxHp)}`;
     } else bb.classList.add('hidden');
+
+    this.updatePartyHUD();
+  },
+
+  /* ==================== CO-OP PARTY HUD, QUICK CHAT, PING WHEEL & LOBBY MODAL ==================== */
+  updatePartyHUD() {
+    const box = document.getElementById('partyHUD');
+    if (!box) return;
+    if (!NetMgr.isCoop()) { box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
+
+    const mates = NetMgr.isHost()
+      ? [...Game.coopPlayers.values()]
+      : [...NetInterpolator.getRemotePlayers().values()].filter(rp => rp.id !== NetMgr.getLocalId());
+    const ping = NetMgr.isHost() ? 'HOST' : `${NetMgr.getPing()} ms`;
+    const scale = Game.getCoopScaling();
+
+    box.innerHTML = `
+      <div class="rpg-card px-2.5 py-1.5 border-cyan-400/60 text-[10px]">
+        <div class="flex items-center justify-between font-extrabold text-cyan-300 mb-1">
+          <span>🌐 Phòng ${NetMgr.getRoomCode()} (${mates.length + 1}/4)</span>
+          <span class="px-1.5 py-0.2 rounded bg-slate-900 text-emerald-300">📶 ${ping}</span>
+        </div>
+        ${mates.length === 0
+          ? `<div class="text-slate-400">Đang chờ đồng đội... (Enter: Chat • T: Ping nhanh)</div>`
+          : mates.map(tm => `
+            <div class="flex items-center justify-between gap-2 py-0.5 border-t border-slate-800">
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center justify-between">
+                  <span class="font-extrabold text-slate-100 truncate">${tm.name} <span class="text-amber-300">(${getHeroDef(tm.heroId).name})</span></span>
+                  <span class="${tm.downed ? 'text-rose-400 animate-pulse font-black' : 'text-emerald-300 font-bold'}">${tm.downed ? `🩸 ${Math.ceil(tm.downedTimer)}s` : '⚔️'}</span>
+                </div>
+                <div class="w-full h-1.5 bg-slate-950 rounded-full overflow-hidden mt-0.5">
+                  <div class="h-full ${tm.downed ? 'bg-rose-500' : 'bg-sky-400'}" style="width:${clamp((tm.hp / (tm.maxHp || 1)) * 100, 0, 100)}%"></div>
+                </div>
+              </div>
+            </div>`).join('')}
+        ${mates.length > 0 ? `<div class="text-[9px] text-amber-200 mt-1 opacity-85">⚖️ Co-op Scaling: Quái HP x${scale.hpMult.toFixed(2)} • May Mắn +${scale.mfBonus}%</div>` : ''}
+      </div>`;
+  },
+
+  toggleChatBar(forceState = null) {
+    const bar = document.getElementById('chatBar'), inp = document.getElementById('chatInput');
+    if (!bar || !inp) return;
+    const shouldShow = forceState !== null ? forceState : bar.classList.contains('hidden');
+    bar.classList.toggle('hidden', !shouldShow);
+    if (shouldShow) { inp.value = ''; setTimeout(() => inp.focus(), 20); }
+    else inp.blur();
+  },
+
+  submitChat() {
+    const inp = document.getElementById('chatInput');
+    if (!inp) return;
+    if (inp.value.trim()) NetMgr.sendChat(inp.value.trim());
+    this.toggleChatBar(false);
+  },
+
+  togglePingWheel() {
+    const pw = document.getElementById('pingWheel');
+    if (pw) pw.classList.toggle('hidden');
+  },
+
+  sendQuickPing(text) {
+    NetMgr.sendChat(text);
+    const pw = document.getElementById('pingWheel');
+    if (pw) pw.classList.add('hidden');
+  },
+
+  openCoopModal(prefillCode = '') {
+    this.coopPrefill = prefillCode || this.coopPrefill || '';
+    this.openModalShell('coop', '🌐 PHÒNG CHỜ CO-OP ONLINE (2–4 NGƯỜI — PEERJS WEBRTC)', 'max-w-3xl');
+    this.renderCoopModal();
+  },
+
+  renderCoopModal() {
+    const role = NetMgr.getRole();
+    const roster = NetMgr.getLobbyRoster();
+    const code = NetMgr.getRoomCode();
+    const hDef = getHeroDef(Account.activeHeroId);
+    const body = document.getElementById('modalBody');
+
+    if (role === 'solo') {
+      body.innerHTML = `
+        <div class="space-y-4 text-xs">
+          <div class="rpg-card p-3 bg-cyan-950/35 border-cyan-400/50 text-cyan-100">
+            ✨ <b>Co-op PeerJS không cần server:</b> Chơi tối đa <b>4 người/phòng</b>, tự cân bằng độ khó theo số người sống, <b>Personal Smart Loot</b> rơi đồ riêng từng máy, có cơ chế <b>Trọng Thương & Giữ [F] cứu đồng đội</b>, Chat (<b>Enter</b>) & Ping nhanh (<b>T</b>)!
+          </div>
+          <div class="rpg-card p-3">
+            <label class="font-extrabold text-amber-300 block mb-1">Tên hiển thị của bạn (Tướng đang chọn: ${hDef.name})</label>
+            <input id="coopNameInput" type="text" maxlength="16" value="${NetMgr.getLocalName() !== 'Đấu Sĩ' ? NetMgr.getLocalName() : hDef.name}"
+                   class="w-full bg-slate-950 border-2 border-[#372d52] rounded-xl px-3 py-2 text-sm text-white font-bold">
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div class="rpg-card p-4 flex flex-col justify-between gap-3 border-emerald-400/60">
+              <div>
+                <div class="font-cartoon text-xl font-extrabold text-emerald-300">🏠 Tạo Phòng Mới (Host)</div>
+                <p class="text-slate-300 mt-1">Tạo mã phòng 6 ký tự (<code>AETH-XXXX</code>) và Link mời gửi cho tối đa 3 người bạn.</p>
+              </div>
+              <button onclick="UI.coopCreate()" class="rpg-btn py-2.5 rounded-xl bg-gradient-to-b from-emerald-400 to-teal-600 text-slate-950 font-cartoon font-extrabold text-base">
+                🚀 Tạo Phòng Co-op
+              </button>
+            </div>
+            <div class="rpg-card p-4 flex flex-col justify-between gap-3 border-sky-400/60">
+              <div>
+                <div class="font-cartoon text-xl font-extrabold text-sky-300">🔗 Vào Phòng Bạn Bè (Client)</div>
+                <p class="text-slate-300 mt-1">Nhập mã phòng 6 ký tự (ví dụ <code>AETH-7K2M</code>) để tham gia ngay.</p>
+                <input id="coopCodeInput" type="text" maxlength="12" value="${this.coopPrefill || ''}" placeholder="Nhập mã AETH-XXXX..."
+                       class="w-full mt-2 bg-slate-950 border-2 border-sky-500/60 rounded-xl px-3 py-2 text-sm text-amber-300 font-black uppercase">
+              </div>
+              <button onclick="UI.coopJoin()" class="rpg-btn py-2.5 rounded-xl bg-gradient-to-b from-sky-400 to-blue-600 text-slate-950 font-cartoon font-extrabold text-base">
+                ⚡ Tham Gia Phòng
+              </button>
+            </div>
+          </div>
+        </div>`;
+    } else {
+      const invite = NetMgr.getInviteLink();
+      body.innerHTML = `
+        <div class="space-y-3 text-xs">
+          <div class="rpg-card p-3.5 border-amber-400/80 flex flex-col sm:flex-row items-center justify-between gap-3 bg-indigo-950/60">
+            <div>
+              <div class="text-slate-300 font-bold">MÃ PHÒNG CO-OP (${role === 'host' ? 'BẠN LÀ CHỦ PHÒNG' : 'ĐÃ KẾT NỐI'})</div>
+              <div class="font-cartoon text-3xl font-extrabold text-amber-300 tracking-widest">${code}</div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="UI.copyInviteLink()" class="rpg-btn px-3.5 py-2 rounded-xl bg-cyan-400 text-slate-950 font-extrabold">📋 Sao Chép Link Mời</button>
+              <button onclick="NetMgr.disconnect(); UI.renderCoopModal();" class="rpg-btn px-3 py-2 rounded-xl bg-rose-600 text-white font-extrabold">🔌 Rời Phòng</button>
+            </div>
+          </div>
+
+          <div class="rpg-card p-3">
+            <div class="font-cartoon text-base font-extrabold text-sky-300 mb-2">👥 Thành Viên Trong Phòng (${roster.length}/4)</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              ${roster.map(p => `
+                <div class="bg-slate-950/85 p-2.5 rounded-xl border ${p.r ? 'border-emerald-400' : 'border-slate-700'} flex items-center justify-between gap-2">
+                  <div>
+                    <div class="font-extrabold text-amber-300">${p.host ? '👑 ' : ''}${p.n}</div>
+                    <div class="text-[11px] text-slate-300">${getHeroDef(p.h).name} — Lv.${p.lv}</div>
+                  </div>
+                  <span class="px-2 py-0.5 rounded-lg text-[10px] font-black ${p.r ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-slate-300'}">
+                    ${p.host ? 'CHỦ PHÒNG' : p.r ? 'SẴN SÀNG ✓' : 'ĐANG CHỜ'}
+                  </span>
+                </div>`).join('')}
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-end gap-2">
+            ${role === 'host'
+              ? `<button onclick="NetMgr.hostStartGame()" class="rpg-btn px-6 py-2.5 rounded-xl bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 font-cartoon font-extrabold text-lg">⚔️ BẮT ĐẦU PHIÊU LƯU CO-OP!</button>`
+              : `<button onclick="UI.coopToggleReady()" class="rpg-btn px-5 py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-cartoon font-extrabold text-base">✅ Sẵn Sàng Chiến Đấu!</button>`}
+          </div>
+          <div class="text-[10px] text-slate-400 break-all">🔗 Link mời trực tiếp: ${invite}</div>
+        </div>`;
+    }
+  },
+
+  async coopCreate() {
+    const nm = document.getElementById('coopNameInput') ? document.getElementById('coopNameInput').value : '';
+    this.toast('⏳ Đang khởi tạo kết nối PeerJS WebRTC...', 'text-cyan-300');
+    try { await NetMgr.createRoom(nm); } catch (e) {}
+  },
+
+  async coopJoin() {
+    const nm = document.getElementById('coopNameInput') ? document.getElementById('coopNameInput').value : '';
+    const code = document.getElementById('coopCodeInput') ? document.getElementById('coopCodeInput').value : '';
+    if (!code.trim()) return this.toast('Hãy nhập mã phòng AETH-XXXX!', 'text-rose-400');
+    this.toast(`⏳ Đang kết nối tới phòng ${code.toUpperCase()}...`, 'text-cyan-300');
+    try { await NetMgr.joinRoom(code, nm); } catch (e) {}
+  },
+
+  coopToggleReady() {
+    this._coopReady = !this._coopReady;
+    NetMgr.clientSetReady(this._coopReady);
+    this.toast(this._coopReady ? '✅ Đã báo Sẵn Sàng!' : '⏳ Đã hủy trạng thái Sẵn Sàng.', 'text-emerald-300');
+  },
+
+  copyInviteLink() {
+    const link = NetMgr.getInviteLink();
+    if (!link) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(link).then(() => this.toast('📋 Đã chép Link mời vào bộ nhớ tạm!', 'text-cyan-300')).catch(() => {});
+    } else {
+      this.toast('Link mời: ' + link, 'text-cyan-300');
+    }
   },
 
   /* ==================== RPG BOTTOM DIALOGUE WITH TYPEWRITER EFFECT ==================== */

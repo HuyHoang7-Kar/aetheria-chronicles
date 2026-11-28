@@ -1,8 +1,20 @@
-# ⚔️ AETHERIA CHRONICLES: BIÊN NIÊN SỬ 7 THÁNH VỰC (v5.0)
+# ⚔️ AETHERIA CHRONICLES: BIÊN NIÊN SỬ 7 THÁNH VỰC (v6.0)
 
-Game **2D Action RPG** chạy trực tiếp trên trình duyệt (HTML5 Canvas + Web Audio API + Tailwind CSS), không cần cài đặt hay build!
+Game **2D Action RPG (Solo & Co-op Online 2–4 người)** chạy trực tiếp trên trình duyệt (HTML5 Canvas + Web Audio API + PeerJS WebRTC + Tailwind CSS), sẵn sàng deploy GitHub Pages không cần server riêng!
 
-## ✨ Tính Năng Nổi Bật (v5.0)
+## ✨ Tính Năng Nổi Bật (v6.0)
+- **🌐 Chế Độ Co-op Online (2–4 người — PeerJS WebRTC):**
+  - Không cần backend riêng, chế độ Solo vẫn chạy **100% offline**.
+  - Mã phòng 6 ký tự (`AETH-XXXX`), **Sao chép Link mời (`?room=AETH-XXXX`)**, đồng bộ ảnh PNG tùy chỉnh (nén 128×128 WebP).
+  - Mô hình **Host-Authoritative (~22Hz)** + **Client-Side Prediction** + **Entity Interpolation (Lerp 60 FPS)**.
+  - **Dynamic Difficulty Scaling** theo số người sống (`+65% HP`, `+15% ATK`, `+30% số quái`, `+25% May Mắn` mỗi người thêm) & **Personal Smart Loot** rơi đồ riêng từng máy.
+  - **Trọng Thương & Cứu Đồng Đội:** 0 HP → bò chậm đếm ngược 25s + mũi tên chỉ hướng ngoài mép màn hình; đồng đội giữ `[F]` trong `2.5s` để cứu (50% HP + 2s bất tử).
+  - Đồng bộ Cổng Cổ Ngữ (đếm ngược 5s kéo cả đội), Party HUD + Ping (ms), **Chat nhanh (`Enter`)** & **Vòng lệnh chiến thuật (`T`)**, bảo toàn 100% đồ nếu Host rớt mạng.
+- **🛡️ Bảo Mật & Tối Ưu Build:**
+  - `js/security.js`: Chặn chuột phải / DevTools (`F12`, `Ctrl+Shift+I/J/C`, `Ctrl+U`) và mã hóa Save (`secureSave`/`secureLoad` XOR + Base64 + FNV-1a checksum chống sửa `localStorage`).
+  - `vite.config.js`: Tắt hoàn toàn sourcemap (`sourcemap: false`) và tích hợp `rollup-plugin-obfuscator` mức trung bình bảo toàn 60 FPS Canvas.
+  - `js/pool.js`: Object Pooling cho hạt & số sát thương nảy vật lý.
+- **🌀 Endgame 300 Giờ:** **Hầm Ngục Vô Tận (Endless Rift)** leo tầng vô hạn, **4 Bộ Trang Bị (Set Bonus 2/4/6 món)**, **Hệ Thống Khảm Ngọc (5 loại × 3 cấp)**, **Thành Tựu** thưởng chỉ số vĩnh viễn và **Boss AI 3 Giai Đoạn**.
 - **7 Vùng Đất Tách Biệt (Instanced Maps):**
   - **Thánh Địa Aetheria (Hub An Toàn)**: Bàn Đá Dịch Chuyển, Đài Phun Nước và 3 NPC cốt lõi (*Học Giả Eldrin*, *Thợ Rèn Borin*, *Nữ Tu Sĩ Seraphina*).
   - **6 Chương Chiến Đấu riêng biệt** với tường biên tự nhiên không thể đi xuyên, Cổng Cổ Ngữ khóa bằng xiềng xích (mở khi hạ Boss hoặc đủ cấp), chuyển cảnh Fade + Banner chương, thời tiết & nhạc nền Web Audio riêng:
