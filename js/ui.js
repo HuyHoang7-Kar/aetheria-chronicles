@@ -1061,18 +1061,34 @@ const UI = {
     if (Game.p) Game.syncBackToAccount(); else Account.save(false);
     const raw = localStorage.getItem(Account.KEY) || '';
     const box = document.getElementById('saveTextBox');
-    if (box && raw) { box.value = btoa(unescape(encodeURIComponent(raw))); box.select(); try { document.execCommand('copy'); } catch (e) {} this.toast('📤 Đã sao chép mã Save!', 'text-amber-300'); }
+    if (box && raw) {
+      box.value = raw.startsWith('AETH_SEC_V1:') ? raw : btoa(unescape(encodeURIComponent(raw)));
+      box.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      this.toast('📤 Đã sao chép mã Save có mã hóa & checksum!', 'text-amber-300');
+    }
   },
 
   importSave() {
     const box = document.getElementById('saveTextBox'); if (!box || !box.value.trim()) return;
     try {
-      const json = decodeURIComponent(escape(atob(box.value.trim())));
-      JSON.parse(json); localStorage.setItem(Account.KEY, json); Account.load();
+      const val = box.value.trim();
+      let parsed = null;
+      if (val.startsWith('AETH_SEC_V1:') && typeof Security !== 'undefined') {
+        parsed = Security.decodePayload(Account.KEY, val);
+        if (!parsed) throw new Error('Tampered save');
+        Security.secureSave(Account.KEY, parsed);
+      } else {
+        const json = decodeURIComponent(escape(atob(val)));
+        parsed = JSON.parse(json);
+        if (typeof Security !== 'undefined') Security.secureSave(Account.KEY, parsed);
+        else localStorage.setItem(Account.KEY, json);
+      }
+      Account.load();
       this.closeModal();
       if (Game.state === 'SELECT') this.renderCharSelect(); else Game.enterBattle(Account.activeHeroId);
       this.toast('📥 Nhập mã Save thành công!', 'text-emerald-300');
-    } catch (e) { this.toast('❌ Mã Save không hợp lệ!', 'text-rose-400'); }
+    } catch (e) { this.toast('❌ Mã Save không hợp lệ hoặc đã bị chỉnh sửa!', 'text-rose-400'); }
   },
 
   resetSaveConfirm() {

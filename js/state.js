@@ -403,22 +403,41 @@ const Account = {
           }];
         }))
       };
-      localStorage.setItem(this.KEY, JSON.stringify(payload));
-      if (notify) UI.toast('💾 Đã lưu toàn bộ 12 tướng, 7 vùng đất, Sổ Quái Vật & kho đồ!', 'text-emerald-300');
+      if (typeof Security !== 'undefined') {
+        Security.secureSave(this.KEY, payload);
+      } else {
+        localStorage.setItem(this.KEY, JSON.stringify(payload));
+      }
+      if (notify) UI.toast('💾 Đã lưu bảo mật toàn bộ 12 tướng, 7 vùng đất, Sổ Quái Vật & kho đồ!', 'text-emerald-300');
     } catch (e) {}
   },
 
   load() {
     try {
-      let raw = localStorage.getItem(this.KEY);
-      if (!raw) {
-        for (const lk of this.LEGACY_KEYS) {
-          raw = localStorage.getItem(lk);
-          if (raw) break;
+      let d = null;
+      if (typeof Security !== 'undefined') {
+        d = Security.secureLoad(this.KEY);
+        if (!d && Security.wasTampered()) {
+          if (typeof UI !== 'undefined' && UI.toast) {
+            setTimeout(() => UI.toast('🛡️ Phát hiện dữ liệu Save bị chỉnh sửa trái phép! Đã khôi phục trạng thái an toàn.', 'text-rose-400'), 400);
+          }
+          this.createFresh();
+          return false;
         }
+        if (!d) {
+          for (const lk of this.LEGACY_KEYS) {
+            d = Security.secureLoad(lk);
+            if (d) break;
+          }
+        }
+      } else {
+        let raw = localStorage.getItem(this.KEY);
+        if (!raw) {
+          for (const lk of this.LEGACY_KEYS) { raw = localStorage.getItem(lk); if (raw) break; }
+        }
+        if (raw) d = JSON.parse(raw);
       }
-      if (!raw) { this.createFresh(); return false; }
-      const d = JSON.parse(raw);
+      if (!d) { this.createFresh(); return false; }
       this.createFresh();
       this.activeHeroId = d.activeHeroId && this.heroes[d.activeHeroId] ? d.activeHeroId : 'kael';
       this.currentMapId = typeof d.currentMapId === 'number' && MAPS[d.currentMapId] ? d.currentMapId : 0;

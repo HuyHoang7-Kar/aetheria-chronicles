@@ -1,0 +1,19 @@
+{
+  "name": "aetheria-chronicles",
+  "version": "6.0.0",
+  "private": true,
+  "description": "Aetheria Chronicles: 2D Action RPG — 7 Instanced Maps, 12 Heroes, Endgame Rift, Set Bonuses, Gems & PeerJS Co-op Online",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "peerjs": "^1.5.4"
+  },
+  "devDependencies": {
+    "javascript-obfuscator": "^4.1.1",
+    "rollup-plugin-obfuscator": "^1.1.0",
+    "vite": "^6.0.0"
+  }
+}
