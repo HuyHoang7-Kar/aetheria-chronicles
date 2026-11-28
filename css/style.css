@@ -1,0 +1,154 @@
+:root {
+  --ink: #14101f;
+  --panel: rgba(19, 15, 34, 0.94);
+  --panel-soft: rgba(31, 25, 53, 0.92);
+  --gold: #fbbf24;
+  --border: #3d325e;
+}
+
+* {
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0d0a17;
+  font-family: 'Nunito', sans-serif;
+  color: #f8fafc;
+}
+
+.font-cartoon {
+  font-family: 'Baloo 2', cursive;
+}
+
+canvas#gameCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+/* Cartoon Dark Fantasy UI Tokens */
+.rpg-panel {
+  background: var(--panel);
+  border: 2.5px solid var(--border);
+  box-shadow: 0 6px 0 var(--ink), 0 12px 28px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
+}
+
+.rpg-card {
+  background: var(--panel-soft);
+  border: 2px solid #392e57;
+  box-shadow: 0 4px 0 var(--ink), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+}
+
+.rpg-btn {
+  border: 2px solid var(--ink);
+  box-shadow: 0 3px 0 var(--ink);
+  transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.12s;
+  cursor: pointer;
+}
+
+.rpg-btn:hover:not(:disabled) {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 0 var(--ink);
+}
+
+.rpg-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--ink);
+}
+
+.rpg-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+/* 7 Rarity Styles */
+.rar-0 { border-color: #94a3b8 !important; color: #e2e8f0; }
+.rar-1 { border-color: #22c55e !important; color: #4ade80; }
+.rar-2 { border-color: #3b82f6 !important; color: #60a5fa; }
+.rar-3 { border-color: #a855f7 !important; color: #c084fc; box-shadow: 0 0 10px rgba(168, 85, 247, 0.35); }
+.rar-4 { border-color: #f59e0b !important; color: #fbbf24; box-shadow: 0 0 12px rgba(245, 158, 11, 0.48); }
+.rar-5 { border-color: #ef4444 !important; color: #f87171; box-shadow: 0 0 14px rgba(239, 68, 68, 0.58); }
+.rar-6 {
+  border-color: #e879f9 !important;
+  color: #f5d0fe;
+  animation: primalGlow 2.2s infinite linear;
+}
+
+@keyframes primalGlow {
+  0%   { box-shadow: 0 0 14px #e879f9, inset 0 0 8px rgba(232, 121, 249, 0.25); border-color: #e879f9; }
+  50%  { box-shadow: 0 0 20px #38bdf8, inset 0 0 12px rgba(56, 189, 248, 0.3);  border-color: #38bdf8; }
+  100% { box-shadow: 0 0 14px #e879f9, inset 0 0 8px rgba(232, 121, 249, 0.25); border-color: #e879f9; }
+}
+
+@keyframes toastSlide {
+  0%   { opacity: 0; transform: translateY(-10px) scale(0.95); }
+  12%  { opacity: 1; transform: translateY(0) scale(1); }
+  85%  { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(-8px) scale(0.97); }
+}
+
+.toast-item {
+  animation: toastSlide 3.4s ease forwards;
+}
+
+.cd-mask {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(12, 9, 22, 0.82);
+  transition: height 0.05s linear;
+  pointer-events: none;
+}
+
+.drop-active {
+  border-color: #fbbf24 !important;
+  background: rgba(251, 191, 36, 0.14) !important;
+}
+
+/* Combo Counter Badge */
+@keyframes comboPop {
+  0%   { transform: scale(1.26); }
+  100% { transform: scale(1); }
+}
+.combo-pop {
+  animation: comboPop 0.16s ease-out;
+}
+
+/* Touch Virtual Joystick */
+#touchJoystickBase {
+  width: 112px;
+  height: 112px;
+  border-radius: 999px;
+  background: rgba(20, 16, 36, 0.55);
+  border: 2.5px solid rgba(251, 191, 36, 0.55);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  touch-action: none;
+}
+#touchJoystickKnob {
+  width: 46px;
+  height: 46px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 35% 30%, #fde68a, #f59e0b);
+  border: 2.5px solid #14101f;
+  box-shadow: 0 3px 0 #14101f;
+  pointer-events: none;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.32); border-radius: 6px; }
+::-webkit-scrollbar-thumb { background: #f59e0b; border-radius: 6px; border: 1px solid #14101f; }

@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="description" content="Aetheria Chronicles: Huyền Thoại Đấu Sĩ — Game 2D Action RPG thế giới mở với 12 tướng độc lập, 6 vùng đất, trang bị 7 phẩm chất và Boss sử thi.">
+  <title>AETHERIA CHRONICLES: HUYỀN THOẠI ĐẤU SĨ</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- ==================== MAIN GAME CANVAS ==================== -->
+<canvas id="gameCanvas"></canvas>
+
+<!-- ==================== HIDDEN FILE INPUTS FOR CUSTOM SKINS ==================== -->
+<input id="bulkSpriteInput" type="file" accept="image/png,image/webp,image/jpeg" multiple class="hidden" onchange="SpriteMgr.handleFiles(this.files, null); this.value='';">
+<input id="singleSpriteInput" type="file" accept="image/png,image/webp,image/jpeg" class="hidden" onchange="SpriteMgr.handleSingleInput(this.files); this.value='';">
+
+<!-- ==================== TOAST NOTIFICATIONS ==================== -->
+<div id="toastBox" class="fixed top-20 left-1/2 -translate-x-1/2 z-[70] flex flex-col items-center gap-2 pointer-events-none w-full max-w-lg px-3"></div>
+
+<!-- ==================== CHARACTER SELECTION SCREEN ==================== -->
+<div id="charSelectScreen" class="fixed inset-0 z-40 flex flex-col items-center justify-between p-2.5 md:p-4 overflow-y-auto"
+     style="background: radial-gradient(circle at 50% 8%, #31215e 0%, #141024 62%, #090612 100%);">
+  <!-- Header -->
+  <div class="w-full max-w-7xl flex flex-col lg:flex-row items-center justify-between gap-2">
+    <div class="text-center lg:text-left">
+      <div class="inline-flex items-center gap-2 px-3 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/45 text-amber-300 text-[11px] font-extrabold tracking-wider uppercase">
+        ⚔️ 2D Action RPG v4.0 • 12 Tướng Độc Lập • Boss Cổ Thụ & Dung Nham • Vũ Khí Thần Thoại
+      </div>
+      <h1 class="font-cartoon text-2xl md:text-4xl font-extrabold tracking-wide text-amber-300 drop-shadow-[0_3px_0_#14101f]">
+        AETHERIA CHRONICLES: HUYỀN THOẠI ĐẤU SĨ
+      </h1>
+    </div>
+
+    <!-- Custom Skin Dropzone & Quick Info -->
+    <div id="spriteDropZone" class="rpg-card px-3 py-1.5 flex flex-wrap items-center justify-center gap-2 border-dashed border-amber-400/55 transition">
+      <button onclick="document.getElementById('bulkSpriteInput').click()"
+              class="rpg-btn px-3 py-1.5 rounded-xl bg-gradient-to-b from-cyan-400 to-sky-600 text-slate-950 font-extrabold text-xs">
+        🎨 Đổi Skin PNG Tùy Chỉnh
+      </button>
+      <button onclick="SpriteMgr.resetAll()"
+              class="rpg-btn px-2.5 py-1.5 rounded-xl bg-slate-700 text-slate-200 font-bold text-xs" title="Khôi phục bộ ảnh gốc của game">
+        🔄 Ảnh Gốc
+      </button>
+      <span class="text-[11px] text-emerald-300 font-extrabold hidden xl:inline">✓ Đã tích hợp sẵn 12 Tướng + 2 Boss + Hỏa Ngục Đại Kiếm</span>
+    </div>
+  </div>
+
+  <!-- Role Filter Bar -->
+  <div id="heroRoleFilters" class="w-full max-w-7xl flex flex-wrap items-center justify-between gap-2 mt-2">
+    <div id="roleFilterBtns" class="flex flex-wrap items-center gap-1.5"></div>
+    <div class="text-xs font-extrabold text-slate-300 flex items-center gap-3">
+      <span class="text-amber-400">🪙 <span id="selGold">0</span></span>
+      <span class="text-cyan-300">✨ <span id="selEss">0</span></span>
+      <span class="text-purple-300">🎒 <span id="selBag">0/60</span></span>
+      <span class="text-emerald-300">🌌 World Tier <span id="selWT">1</span></span>
+    </div>
+  </div>
+
+  <!-- 12 Playable Heroes Grid -->
+  <div id="heroGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 w-full max-w-7xl my-2.5"></div>
+
+  <!-- Selected Hero Skill Details & Action Bar -->
+  <div class="w-full max-w-7xl rpg-panel p-3 md:p-3.5 flex flex-col xl:flex-row items-center justify-between gap-3">
+    <div id="heroDetailBar" class="flex-1 w-full"></div>
+    <div class="flex flex-wrap items-center justify-center gap-2 shrink-0">
+      <button onclick="UI.openInventory(Account.activeHeroId)"
+              class="rpg-btn px-3.5 py-2.5 rounded-xl bg-gradient-to-b from-purple-500 to-indigo-700 text-white font-cartoon font-extrabold text-sm md:text-base">
+        🎒 Kho Đồ
+      </button>
+      <button onclick="UI.openShopModal()"
+              class="rpg-btn px-3.5 py-2.5 rounded-xl bg-gradient-to-b from-emerald-400 to-teal-600 text-slate-950 font-cartoon font-extrabold text-sm md:text-base">
+        🏪 Cửa Hàng
+      </button>
+      <button onclick="UI.openQuestModal()"
+              class="rpg-btn relative px-3.5 py-2.5 rounded-xl bg-gradient-to-b from-sky-400 to-blue-600 text-slate-950 font-cartoon font-extrabold text-sm md:text-base">
+        📜 Nhiệm Vụ
+        <span id="selQuestDot" class="hidden absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center border border-[#14101f]">!</span>
+      </button>
+      <button onclick="UI.openSaveModal()"
+              class="rpg-btn px-3 py-2.5 rounded-xl bg-slate-700 text-slate-100 font-extrabold text-xs">
+        💾 Save
+      </button>
+      <button onclick="Game.enterBattle(Account.activeHeroId)"
+              class="rpg-btn px-6 py-2.5 rounded-xl bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 font-cartoon font-extrabold text-lg md:text-xl tracking-wide">
+        ⚔️ VÀO CHIẾN ĐẤU!
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== COMBAT HUD ==================== -->
+<div id="combatHUD" class="hidden fixed inset-0 pointer-events-none z-20">
+  <!-- Top-Left: Active Hero Portrait, HP, XP, Resources & Quest Mini-Tracker -->
+  <div class="absolute top-3 left-3 pointer-events-auto flex flex-col gap-1.5">
+    <div class="rpg-panel p-2.5 flex items-center gap-3 min-w-[260px] md:min-w-[310px]">
+      <div class="relative shrink-0">
+        <canvas id="hudPortrait" width="58" height="58" class="rounded-xl bg-slate-900 border-2 border-amber-400/75"></canvas>
+        <span id="hudLvBadge" class="absolute -bottom-1 -right-1 px-1.5 py-0.2 rounded-md bg-amber-400 text-slate-950 text-[10px] font-black border border-[#14101f]">Lv.1</span>
+      </div>
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center justify-between gap-1">
+          <span id="hudName" class="font-cartoon font-extrabold text-base text-amber-300 truncate">Kael</span>
+          <div class="flex items-center gap-1">
+            <span id="hudCP" class="text-[10px] px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-400/40 font-extrabold">⚔️0</span>
+            <span id="hudWT" class="text-[10px] px-1.5 py-0.5 rounded-md bg-purple-600 border border-[#14101f] font-extrabold">WT 1</span>
+          </div>
+        </div>
+        <!-- HP + Shield Bar -->
+        <div class="relative w-full h-4 bg-slate-950 rounded-full overflow-hidden border-2 border-[#14101f] mt-1">
+          <div id="hudHpBar" class="h-full bg-gradient-to-r from-red-600 to-rose-400 transition-all duration-75" style="width:100%"></div>
+          <div id="hudShieldBar" class="absolute top-0 left-0 h-full bg-sky-400/65" style="width:0%"></div>
+          <span id="hudHpText" class="absolute inset-0 text-[10px] font-extrabold flex items-center justify-center text-white drop-shadow-[0_1px_1px_#000]">100/100</span>
+        </div>
+        <!-- EXP Bar -->
+        <div class="relative w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-[#14101f] mt-1">
+          <div id="hudExpBar" class="h-full bg-gradient-to-r from-amber-400 to-yellow-200 transition-all duration-100" style="width:0%"></div>
+        </div>
+        <!-- Gold / Essence / Points -->
+        <div class="flex items-center justify-between text-[11px] font-extrabold mt-1">
+          <span class="flex items-center gap-2">
+            <span class="text-amber-400">🪙<span id="hudGold">0</span></span>
+            <span class="text-cyan-300">✨<span id="hudEss">0</span></span>
+          </span>
+          <span id="hudPtsDot" class="hidden text-emerald-400 animate-pulse cursor-pointer" onclick="UI.openInventory(Account.activeHeroId)">+Điểm Tiềm Năng!</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Active Buffs Strip -->
+    <div id="hudBuffs" class="flex flex-wrap gap-1 max-w-[310px]"></div>
+
+    <!-- Compact Active Quest Tracker -->
+    <div id="hudQuestMini" onclick="UI.openQuestModal()" class="hidden rpg-card px-2.5 py-1.5 max-w-[270px] cursor-pointer hover:brightness-110 transition border-sky-400/50">
+      <div class="flex items-center justify-between text-[10px] font-extrabold text-sky-300">
+        <span id="hudQuestTitle">📜 Nhiệm Vụ</span>
+        <span id="hudQuestProg" class="text-amber-300">0/10</span>
+      </div>
+      <div id="hudQuestDesc" class="text-[10px] text-slate-200 truncate"></div>
+    </div>
+  </div>
+
+  <!-- Top-Center: Quick Action Bar, Biome, Event & Boss Bar -->
+  <div class="absolute top-3 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 w-full max-w-xl px-3">
+    <div class="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5">
+      <div id="hudBiome" class="rpg-panel px-3 py-1 text-xs font-extrabold text-amber-200">
+        🌿 Đồng Cỏ Bình Minh (Lv 1–20)
+      </div>
+      <button onclick="Game.returnToSelect()" class="rpg-btn px-2.5 py-1 rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 text-xs font-extrabold">
+        👥 Đổi Tướng
+      </button>
+      <button onclick="UI.openInventory(Account.activeHeroId)" class="rpg-btn px-2.5 py-1 rounded-xl bg-gradient-to-b from-purple-400 to-purple-600 text-white text-xs font-extrabold">
+        🎒 Túi (I)
+      </button>
+      <button onclick="UI.openShopModal()" class="rpg-btn px-2.5 py-1 rounded-xl bg-gradient-to-b from-emerald-400 to-teal-600 text-slate-950 text-xs font-extrabold">
+        🏪 Shop (P)
+      </button>
+      <button onclick="UI.openQuestModal()" class="rpg-btn relative px-2.5 py-1 rounded-xl bg-gradient-to-b from-sky-400 to-blue-600 text-slate-950 text-xs font-extrabold">
+        📜 NV (L)
+        <span id="hudQuestDot" class="hidden absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center border border-[#14101f]">!</span>
+      </button>
+    </div>
+
+    <div id="hudEvent" class="hidden rpg-panel px-4 py-1.5 w-full bg-fuchsia-950/95 border-fuchsia-400">
+      <div class="flex items-center justify-between text-xs font-extrabold text-fuchsia-200">
+        <span id="hudEventTitle">⚡ SỰ KIỆN</span>
+        <span id="hudEventTimer" class="text-amber-300">30s</span>
+      </div>
+      <div id="hudEventDesc" class="text-[11px] text-fuchsia-100"></div>
+    </div>
+
+    <div id="hudBoss" class="hidden rpg-panel p-2.5 w-full bg-red-950/95 border-red-500">
+      <div class="flex items-center justify-between text-xs font-cartoon font-extrabold mb-1">
+        <span id="hudBossName" class="text-amber-300">☠️ BOSS</span>
+        <span id="hudBossPhase" class="text-rose-300">Giai đoạn 1/2</span>
+      </div>
+      <div class="relative w-full h-4 bg-slate-950 rounded-full overflow-hidden border-2 border-[#14101f]">
+        <div id="hudBossBar" class="h-full bg-gradient-to-r from-red-700 via-orange-500 to-amber-400 transition-all duration-75" style="width:100%"></div>
+        <span id="hudBossHp" class="absolute inset-0 text-[10px] font-extrabold flex items-center justify-center text-white drop-shadow"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top-Right: Minimap, Combo Meter & Utility Buttons -->
+  <div class="absolute top-3 right-3 pointer-events-auto flex flex-col items-end gap-1.5">
+    <div class="rpg-panel p-1.5">
+      <canvas id="minimap" width="144" height="144" class="rounded-lg block cursor-pointer border-2 border-[#14101f]" title="Click mở Bản Đồ Thế Giới (M)"></canvas>
+      <div id="hudCoords" class="text-[10px] text-center font-bold text-slate-300 mt-0.5">4500, 4500</div>
+    </div>
+    <div class="flex flex-wrap justify-end gap-1.5 max-w-[164px]">
+      <button onclick="UI.openMapModal()" class="rpg-btn px-2 py-1 rounded-xl bg-sky-500 text-slate-950 text-xs font-extrabold" title="Bản Đồ (M)">🗺️ M</button>
+      <button onclick="UI.openSaveModal()" class="rpg-btn px-2 py-1 rounded-xl bg-emerald-500 text-slate-950 text-xs font-extrabold" title="Lưu / Xuất Save">💾</button>
+      <button id="btnSfx" onclick="SFX.toggle()" class="rpg-btn px-2 py-1 rounded-xl bg-slate-700 text-white text-xs font-extrabold" title="Bật/Tắt Hiệu Ứng Âm Thanh">🔊</button>
+      <button id="btnBgm" onclick="SFX.toggleBgm()" class="rpg-btn px-2 py-1 rounded-xl bg-slate-700 text-slate-300 text-xs font-extrabold" title="Bật/Tắt Nhạc Nền Fantasy">🎵</button>
+      <button onclick="UI.openPause()" class="rpg-btn px-2 py-1 rounded-xl bg-slate-700 text-white text-xs font-extrabold" title="Tạm Dừng (ESC)">⏸️</button>
+    </div>
+
+    <!-- Combo Counter Badge -->
+    <div id="hudCombo" class="hidden rpg-panel px-3 py-1.5 text-right border-amber-400 bg-gradient-to-br from-amber-950/90 to-slate-950/95">
+      <div class="font-cartoon text-2xl font-extrabold leading-none text-amber-300"><span id="hudComboNum">0</span>x</div>
+      <div id="hudComboLabel" class="text-[10px] font-extrabold text-orange-300 uppercase tracking-wider">LIÊN KÍCH!</div>
+    </div>
+  </div>
+
+  <!-- Bottom-Left: Touch Virtual Joystick (Auto-visible on touch / toggleable) -->
+  <div id="touchJoystickWrap" class="hidden absolute bottom-6 left-6 pointer-events-auto">
+    <div id="touchJoystickBase" class="relative flex items-center justify-center">
+      <div id="touchJoystickKnob"></div>
+    </div>
+  </div>
+
+  <!-- Bottom-Center: Combat Action Bar -->
+  <div class="absolute bottom-3 left-1/2 -translate-x-1/2 pointer-events-auto flex flex-col items-center gap-1">
+    <div class="rpg-panel px-2.5 md:px-3 py-2 flex items-center gap-1.5 md:gap-2">
+      <!-- Basic Attack -->
+      <button onmousedown="Input.atk=true" onmouseup="Input.atk=false" onmouseleave="Input.atk=false"
+              ontouchstart="event.preventDefault(); Input.atk=true" ontouchend="event.preventDefault(); Input.atk=false"
+              class="rpg-btn relative w-11 h-11 md:w-12 md:h-12 rounded-xl bg-slate-800 flex flex-col items-center justify-center">
+        <span class="text-lg">⚔️</span>
+        <span class="text-[8px] md:text-[9px] font-extrabold text-amber-300">J/LMB</span>
+      </button>
+      <!-- Dash -->
+      <button onclick="Game.tryDash()" class="rpg-btn relative w-11 h-11 md:w-12 md:h-12 rounded-xl bg-sky-900 flex flex-col items-center justify-center overflow-hidden">
+        <span class="text-lg">💨</span>
+        <span class="text-[8px] md:text-[9px] font-extrabold text-sky-200">SPACE</span>
+        <div id="cdDash" class="cd-mask" style="height:0%"></div>
+      </button>
+      <!-- Potion -->
+      <button onclick="Game.usePotion()" class="rpg-btn relative w-11 h-11 md:w-12 md:h-12 rounded-xl bg-rose-950 flex flex-col items-center justify-center overflow-hidden">
+        <span class="text-lg">🧪</span>
+        <span class="text-[8px] md:text-[9px] font-extrabold text-rose-200">H (<span id="hudPot">6</span>)</span>
+        <div id="cdPot" class="cd-mask" style="height:0%"></div>
+      </button>
+      <div class="w-0.5 h-8 bg-slate-700"></div>
+      <!-- Q / E / R Skills -->
+      <button onclick="Game.castSkill('Q')" class="rpg-btn relative w-11 h-11 md:w-12 md:h-12 rounded-xl bg-amber-900/90 flex flex-col items-center justify-center overflow-hidden" id="btnSkillQ">
+        <span id="icQ" class="text-lg">⚔️</span>
+        <span class="text-[9px] font-extrabold text-amber-200">Q</span>
+        <div id="cdQ" class="cd-mask" style="height:0%"></div>
+        <span id="txtQ" class="absolute inset-0 flex items-center justify-center text-xs font-extrabold text-white drop-shadow"></span>
+      </button>
+      <button onclick="Game.castSkill('E')" class="rpg-btn relative w-11 h-11 md:w-12 md:h-12 rounded-xl bg-emerald-900/90 flex flex-col items-center justify-center overflow-hidden" id="btnSkillE">
+        <span id="icE" class="text-lg">🛡️</span>
+        <span class="text-[9px] font-extrabold text-emerald-200">E</span>
+        <div id="cdE" class="cd-mask" style="height:0%"></div>
+        <span id="txtE" class="absolute inset-0 flex items-center justify-center text-xs font-extrabold text-white drop-shadow"></span>
+      </button>
+      <button onclick="Game.castSkill('R')" class="rpg-btn relative w-11 h-11 md:w-12 md:h-12 rounded-xl bg-rose-900/90 flex flex-col items-center justify-center overflow-hidden" id="btnSkillR">
+        <span id="icR" class="text-lg">☄️</span>
+        <span class="text-[9px] font-extrabold text-rose-200">R</span>
+        <div id="cdR" class="cd-mask" style="height:0%"></div>
+        <span id="txtR" class="absolute inset-0 flex items-center justify-center text-xs font-extrabold text-white drop-shadow"></span>
+      </button>
+      <div class="w-0.5 h-8 bg-slate-700"></div>
+      <!-- Auto-Aim & Auto-Attack Toggles -->
+      <button id="btnAutoAim" onclick="Game.toggleAutoAim()" class="rpg-btn px-2 py-1.5 rounded-xl bg-emerald-500 text-slate-950 text-[10px] font-extrabold leading-tight">
+        AUTO<br>AIM: BẬT
+      </button>
+      <button id="btnAutoAtk" onclick="Game.toggleAutoAtk()" class="rpg-btn px-2 py-1.5 rounded-xl bg-slate-700 text-slate-200 text-[10px] font-extrabold leading-tight">
+        TỰ ĐÁNH<br>TẮT
+      </button>
+    </div>
+    <div class="text-[10px] font-bold text-slate-200 bg-black/65 px-3 py-0.5 rounded-full hidden md:block">
+      WASD: Di chuyển • Space/Shift: Lướt Né • J/Chuột Trái: Đánh • Q/E/R: Kỹ năng • H: Máu • I: Túi • P: Shop • L: Nhiệm Vụ • M: Bản Đồ
+    </div>
+  </div>
+</div>
+
+<!-- ==================== UNIFIED MODAL BACKDROP ==================== -->
+<div id="modalBackdrop" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 md:p-4">
+  <div id="modalContainer" class="rpg-panel w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden">
+    <div class="flex items-center justify-between px-4 py-2.5 border-b-2 border-[#372d52] bg-slate-950/90 shrink-0">
+      <h2 id="modalTitle" class="font-cartoon text-lg md:text-xl font-extrabold text-amber-300">Menu</h2>
+      <button onclick="UI.closeModal()" class="rpg-btn w-8 h-8 rounded-lg bg-rose-500 text-white font-extrabold">✕</button>
+    </div>
+    <div id="modalBody" class="p-3 md:p-4 overflow-y-auto flex-1"></div>
+  </div>
+</div>
+
+<!-- ==================== DEATH OVERLAY ==================== -->
+<div id="deathOverlay" class="hidden fixed inset-0 z-50 bg-red-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+  <div class="rpg-panel p-6 w-full max-w-sm text-center flex flex-col gap-3 border-rose-500">
+    <div class="text-5xl">💀</div>
+    <h2 class="font-cartoon text-3xl font-extrabold text-rose-400">BẠN ĐÃ GỤC NGÃ!</h2>
+    <p class="text-xs text-slate-300 font-bold">Toàn bộ trang bị, vàng, nhiệm vụ và cấp độ vẫn được bảo toàn nguyên vẹn.</p>
+    <button onclick="Game.respawnAtCamp()" class="rpg-btn py-2.5 rounded-xl bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 font-cartoon font-extrabold text-lg">
+      🔥 Hồi Sinh Tại Trại Bình Minh
+    </button>
+    <button onclick="Game.returnToSelect()" class="rpg-btn py-2.5 rounded-xl bg-gradient-to-b from-purple-500 to-indigo-700 text-white font-extrabold text-sm">
+      👥 Đổi Tướng Khác / Vào Kho Đồ
+    </button>
+  </div>
+</div>
+
+<!-- ==================== MODULAR GAME SCRIPTS (Works on file:// AND GitHub Pages!) ==================== -->
+<script src="js/data.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/sprites.js"></script>
+<script src="js/state.js"></script>
+<script src="js/renderer.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>

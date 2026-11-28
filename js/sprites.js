@@ -1,0 +1,253 @@
+/* ============================================================================
+   SPRITE MANAGER — PRE-CUT BUILT-IN PNG ASSETS + CUSTOM SKIN UPLOADER
+   Automatically loads all 12 heroes, 2 epic bosses, and Mythic Inferno Blade!
+   ============================================================================ */
+const SpriteMgr = {
+  DB_NAME: 'AetheriaSpritesDB_v4',
+  STORE: 'sprites',
+  db: null,
+  sprites: {},      // heroId -> HTMLImageElement
+  customFlags: {},  // heroId -> true if user uploaded custom skin
+  bossSprites: {},  // 'treant' | 'magma' -> HTMLImageElement
+  weaponSprites: {},// 'inferno_blade' -> HTMLImageElement
+  targetHeroId: null,
+
+  async init() {
+    try {
+      this.db = await new Promise((res, rej) => {
+        const req = indexedDB.open(this.DB_NAME, 1);
+        req.onupgradeneeded = e => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains(this.STORE)) db.createObjectStore(this.STORE);
+        };
+        req.onsuccess = () => res(req.result);
+        req.onerror = () => rej(req.error);
+      });
+    } catch (e) {
+      this.db = null;
+    }
+
+    // Load built-in Boss & Mythic Weapon transparent PNGs in parallel
+    this.preloadImage('assets/bosses/treant.png', img => { this.bossSprites.treant = img; });
+    this.preloadImage('assets/bosses/magma.png', img => { this.bossSprites.magma = img; });
+    this.preloadImage('assets/weapons/inferno_blade.png', img => { this.weaponSprites.inferno_blade = img; });
+
+    // Load all 12 Heroes (Custom skin from IndexedDB takes priority, else built-in transparent PNG)
+    const loaders = HEROES.map(async h => {
+      const savedDataUrl = await this.getDB(h.id);
+      if (savedDataUrl) {
+        this.customFlags[h.id] = true;
+        await this.loadIntoMap(h.id, savedDataUrl, false);
+      } else {
+        await this.loadIntoMap(h.id, h.asset, false);
+      }
+    });
+
+    await Promise.all(loaders);
+    UI.renderCharSelect();
+  },
+
+  preloadImage(src, onOk) {
+    const img = new Image();
+    img.onload = () => onOk(img);
+    img.onerror = () => {};
+    img.src = src;
+  },
+
+  getDB(key) {
+    if (!this.db) return Promise.resolve(null);
+    return new Promise(res => {
+      try {
+        const tx = this.db.transaction(this.STORE, 'readonly');
+        const req = tx.objectStore(this.STORE).get(key);
+        req.onsuccess = () => res(req.result || null);
+        req.onerror = () => res(null);
+      } catch (e) { res(null); }
+    });
+  },
+
+  setDB(key, val) {
+    if (!this.db) return Promise.resolve();
+    return new Promise(res => {
+      try {
+        const tx = this.db.transaction(this.STORE, 'readwrite');
+        tx.objectStore(this.STORE).put(val, key);
+        tx.oncomplete = () => res();
+        tx.onerror = () => res();
+      } catch (e) { res(); }
+    });
+  },
+
+  clearDB(key) {
+    if (!this.db) return Promise.resolve();
+    return new Promise(res => {
+      try {
+        const tx = this.db.transaction(this.STORE, 'readwrite');
+        if (key) tx.objectStore(this.STORE).delete(key);
+        else tx.objectStore(this.STORE).clear();
+        tx.oncomplete = () => res();
+        tx.onerror = () => res();
+      } catch (e) { res(); }
+    });
+  },
+
+  loadIntoMap(heroId, src, saveToDB = true) {
+    return new Promise(res => {
+      const img = new Image();
+      img.onload = async () => {
+        this.sprites[heroId] = img;
+        if (saveToDB) {
+          this.customFlags[heroId] = true;
+          await this.setDB(heroId, src);
+        }
+        UI.refreshSpriteBadges();
+        res(true);
+      };
+      img.onerror = () => res(false);
+      img.src = src;
+    });
+  },
+
+  /**
+   * Edge-Connected BFS Flood-Fill White Background Remover + Soft Feather + Tight Trim
+   * Used when players upload their own custom character skins.
+   */
+  removeWhiteBgBFS(img) {
+    const maxDim = 420;
+    const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+    const w = Math.max(1, Math.round(img.width * scale));
+    const h = Math.max(1, Math.round(img.height * scale));
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, w, h);
+
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const d = imgData.data;
+    const visited = new Uint8Array(w * h);
+    const cleared = new Uint8Array(w * h);
+    const queue = new Int32Array(w * h);
+    let head = 0, tail = 0;
+
+    const isOuterWhite = idx => {
+      const p = idx * 4;
+      const a = d[p + 3];
+      if (a < 20) return true;
+      const r = d[p], g = d[p + 1], b = d[p + 2];
+      return r > 226 && g > 226 && b > 226 && (Math.max(r, g, b) - Math.min(r, g, b)) < 32;
+    };
+
+    const pushIf = (x, y) => {
+      const idx = y * w + x;
+      if (!visited[idx] && isOuterWhite(idx)) {
+        visited[idx] = 1;
+        queue[tail++] = idx;
+      }
+    };
+
+    for (let x = 0; x < w; x++) { pushIf(x, 0); pushIf(x, h - 1); }
+    for (let y = 0; y < h; y++) { pushIf(0, y); pushIf(w - 1, y); }
+
+    while (head < tail) {
+      const idx = queue[head++];
+      cleared[idx] = 1;
+      d[idx * 4 + 3] = 0;
+      const x = idx % w, y = (idx - x) / w;
+      if (x > 0) pushIf(x - 1, y);
+      if (x < w - 1) pushIf(x + 1, y);
+      if (y > 0) pushIf(x, y - 1);
+      if (y < h - 1) pushIf(x, y + 1);
+    }
+
+    // Soft feather on immediate edge pixels
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const idx = y * w + x;
+        if (cleared[idx]) continue;
+        if (cleared[idx - 1] || cleared[idx + 1] || cleared[idx - w] || cleared[idx + w]) {
+          const p = idx * 4;
+          const r = d[p], g = d[p + 1], b = d[p + 2];
+          const luma = (r + g + b) / 3;
+          const sat = Math.max(r, g, b) - Math.min(r, g, b);
+          if (luma > 200 && sat < 40) {
+            d[p + 3] = Math.round(d[p + 3] * clamp((242 - luma) / 45, 0, 0.72));
+          }
+        }
+      }
+    }
+    ctx.putImageData(imgData, 0, 0);
+
+    let minX = w, minY = h, maxX = 0, maxY = 0, found = false;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (d[(y * w + x) * 4 + 3] > 20) {
+          if (x < minX) minX = x; if (x > maxX) maxX = x;
+          if (y < minY) minY = y; if (y > maxY) maxY = y;
+          found = true;
+        }
+      }
+    }
+    if (!found) return c.toDataURL('image/png');
+
+    const pad = 4;
+    const bw = maxX - minX + 1, bh = maxY - minY + 1;
+    const out = document.createElement('canvas');
+    out.width = bw + pad * 2;
+    out.height = bh + pad * 2;
+    out.getContext('2d').drawImage(c, minX, minY, bw, bh, pad, pad, bw, bh);
+    return out.toDataURL('image/png');
+  },
+
+  openSinglePicker(heroId) {
+    this.targetHeroId = heroId;
+    document.getElementById('singleSpriteInput').click();
+  },
+
+  handleSingleInput(files) {
+    if (files && files.length > 0 && this.targetHeroId) {
+      this.handleFiles([files[0]], this.targetHeroId);
+    }
+  },
+
+  matchHeroFromFilename(filename) {
+    const low = filename.toLowerCase();
+    for (const h of HEROES) {
+      if (h.matchKeywords.some(kw => low.includes(kw))) return h.id;
+    }
+    return Account.activeHeroId || HEROES[0].id;
+  },
+
+  async handleFiles(fileList, forcedHeroId = null) {
+    const files = Array.from(fileList || []).filter(f => f.type.startsWith('image/'));
+    if (!files.length) return;
+    let count = 0;
+    for (const file of files) {
+      const heroId = forcedHeroId || this.matchHeroFromFilename(file.name);
+      const url = URL.createObjectURL(file);
+      await new Promise(res => {
+        const img = new Image();
+        img.onload = async () => {
+          const cleaned = this.removeWhiteBgBFS(img);
+          URL.revokeObjectURL(url);
+          await this.loadIntoMap(heroId, cleaned, true);
+          count++;
+          res();
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); res(); };
+        img.src = url;
+      });
+    }
+    SFX.play('loot', 4);
+    UI.toast(`✨ Đã nạp & tách nền thành công ${count} skin tùy chỉnh!`, 'text-cyan-300');
+    UI.renderCharSelect();
+    if (Game.state === 'MODAL' && UI.currentModal === 'inv') UI.renderInventoryModal();
+  },
+
+  async resetAll() {
+    this.customFlags = {};
+    await this.clearDB(null);
+    await Promise.all(HEROES.map(h => this.loadIntoMap(h.id, h.asset, false)));
+    UI.toast('🔄 Đã khôi phục toàn bộ bộ ảnh gốc của 12 tướng.', 'text-amber-300');
+    UI.renderCharSelect();
+  }
+};
