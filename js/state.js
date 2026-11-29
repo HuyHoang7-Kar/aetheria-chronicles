@@ -188,6 +188,9 @@ const Account = {
   maxRiftFloor: 0,
   achievements: {},
   progress: { kills: 0, bossKills: 0, enhances: 0, maxCombo: 0, coopGames: 0 },
+  hasExistingSave: false,
+  onboardingDismissed: false,
+  settings: { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true },
 
   createHeroRecord(h) {
     const startWep = LootSys.generate(1, 'weapon', 1, 0, h.signatureWeapon);
@@ -224,6 +227,8 @@ const Account = {
     this.rescuedLore = {};
     this.blessing = null;
     this.devilPact = null;
+    this.onboardingDismissed = false;
+    this.settings = { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true };
     this.gems = [
       { uid: 'g_init_1', type: 'ruby', tier: 1 },
       { uid: 'g_init_2', type: 'emerald', tier: 1 },
@@ -493,6 +498,8 @@ const Account = {
         rescuedLore: this.rescuedLore, blessing: this.blessing, devilPact: this.devilPact,
         gems: this.gems, maxRiftFloor: this.maxRiftFloor, achievements: this.achievements,
         progress: this.progress,
+        onboardingDismissed: !!this.onboardingDismissed,
+        settings: this.settings,
         heroes: Object.fromEntries(HEROES.map(h => {
           const hd = this.heroes[h.id];
           return [h.id, {
@@ -506,6 +513,7 @@ const Account = {
       } else {
         localStorage.setItem(this.KEY, JSON.stringify(payload));
       }
+      this.hasExistingSave = true;
       if (notify) UI.toast('💾 Đã lưu bảo mật toàn bộ 12 tướng, 7 vùng đất, Sổ Quái Vật & kho đồ!', 'text-emerald-300');
     } catch (e) {}
   },
@@ -535,8 +543,17 @@ const Account = {
         }
         if (raw) d = JSON.parse(raw);
       }
-      if (!d) { this.createFresh(); return false; }
+      if (!d) { this.createFresh(); this.hasExistingSave = false; return false; }
       this.createFresh();
+      this.hasExistingSave = true;
+      this.onboardingDismissed = !!d.onboardingDismissed;
+      if (d.settings) {
+        this.settings = { ...this.settings, ...d.settings };
+        if (typeof SFX !== 'undefined') {
+          if (SFX.setSfxVol) SFX.setSfxVol(this.settings.sfxVol);
+          if (SFX.setBgmVol) SFX.setBgmVol(this.settings.bgmVol);
+        }
+      }
       this.activeHeroId = d.activeHeroId && this.heroes[d.activeHeroId] ? d.activeHeroId : 'kael';
       this.currentMapId = typeof d.currentMapId === 'number' && MAPS[d.currentMapId] ? d.currentMapId : 0;
       if (d.unlockedMaps) this.unlockedMaps = { 0: true, 1: true, ...d.unlockedMaps };

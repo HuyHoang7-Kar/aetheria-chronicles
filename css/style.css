@@ -169,3 +169,25 @@ canvas#gameCanvas {
 ::-webkit-scrollbar { width: 7px; height: 7px; }
 ::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.32); border-radius: 6px; }
 ::-webkit-scrollbar-thumb { background: #f59e0b; border-radius: 6px; border: 1px solid #14101f; }
+
+/* ==================== v7.0 TITLE SCREEN, KEYCAPS & NETWORK DIAGNOSTICS ==================== */
+.title-glow {
+  text-shadow: 0 4px 0 #14101f, 0 0 26px rgba(251, 191, 36, 0.55), 0 0 48px rgba(168, 85, 247, 0.45);
+}
+
+.keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #332a4f 0%, #1d1733 100%);
+  border: 2px solid #5b4c85;
+  box-shadow: 0 3px 0 #0e0a1a, inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  color: #fde047;
+  font-weight: 900;
+  font-size: 11px;
+  letter-spacing: 0.03em;
+}

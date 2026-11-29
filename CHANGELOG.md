@@ -1,5 +1,23 @@
 # 📜 CHANGELOG — AETHERIA CHRONICLES
 
+## [v7.0] — Đại Tu Netcode Co-op 20Hz Chống Lag & Thiết Kế Lại Màn Hình Mở Đầu, Chọn Tướng 3 Cột, Sảnh Co-op 4 Ô
+### 1. Kiến trúc Mạng Co-op Chống Giật Lag & Chống Desync
+- **Tách bạch tuyệt đối Host / Client & cấp `netId` số nguyên (`nextNetId++`):** Client tắt 100% spawner, AI quái/Boss, tính sát thương, đạn quái và bộ đếm sự kiện; chỉ đối chiếu thực thể theo đúng `netId` và xóa ngay thực thể không còn trong snapshot.
+- **Tách 2 luồng gói tin & nén mảng tối giản (`net/syncProtocol.js`):**
+  - **State Snapshot đúng 20Hz (`50ms`)** dưới dạng mảng phẳng toàn số nguyên (`[peerId, x, y, vx, vy, aim, hp, maxHp, shield, flags, heroIdx, weaponCode]`, `[netId, typeIdx, x, y, vx, vy, hp, maxHp, flags]`, `[netId, ownerType, x, y, vx, vy, styleIdx]`) kèm **Interest Management bán kính 1400px** (không gửi particles, số dame hay base64 trong snapshot).
+  - **Reliable Instant Events (`t: 'E'`)** gửi tức thì: `CHANGE_MAP`, `BOSS_SPAWN`, `SKILL_CAST`, `VFX_HIT`, `VFX_AOE`, `LOOT`, `TEAM_BUFF`, `DOWNED`, `REVIVED`, `CHAT`.
+- **Chống giật hình bằng Prediction 3 mức + Smooth Interpolation (`net/interpolator.js`):**
+  - Client tự di chuyển 60 FPS, hiệu chỉnh 3 mức (`< 12px` bỏ qua, `12–180px` kéo mượt, `> 180px` đặt thẳng).
+  - Đồng đội, Quái, Boss & Đạn nội suy mượt theo thời gian thực `alpha = 1 - Math.exp(-14 * dt)` kết hợp vận tốc `(vx, vy)`.
+- **Bắt tay chuyển map `CHANGE_MAP (mapId + seed)` ↔ `MAP_READY`:** Sinh vật thể bản đồ bằng PRNG theo `seed` đồng bộ 100%, ảnh đại diện PNG tùy chỉnh chỉ nén `<= 96×96 WebP @ 0.7` gửi 1 lần duy nhất lúc vào phòng và lưu cache theo `peerId`.
+- **Ổn định kết nối & Chẩn đoán mạng trực tiếp:** Tích hợp bảng đa STUN (Google STUN 0–4 + Cloudflare STUN) cùng kênh WSS MQTT/BroadcastChannel, **Heartbeat mỗi 1.5 giây**, **dọn Client/về Solo an toàn sau 8 giây mất tín hiệu**, và huy hiệu HUD hiện **Ping (ms) • FPS • KB/s** kèm chấm màu (`🟢 <60ms`, `🟡 60–150ms`, `🔴 >150ms`). Chế độ **Solo 100% không gọi hàm mạng**.
+
+### 2. Luồng Mở Đầu & Giao Diện Trực Quan 100% Tiếng Việt
+- **Màn Hình Chính (`#titleScreen`):** Nền Canvas Thánh Địa động có nhân vật Chibi & hạt sáng, thẻ Tướng đang chọn, 4 nút hành động rõ cấp độ (`⚔️ VÀO CHƠI NGAY (SOLO)` có phụ đề tiếp tục/mới, `🌐 CHƠI CO-OP`, `🧙 CHỌN NHÂN VẬT & KHO ĐỒ`, `📖 HƯỚNG DẪN & CÀI ĐẶT`), và bảng **Vào Phòng Ngay 1 chạm** khi mở link `?room=XXXX`.
+- **Màn Hình Chọn Nhân Vật 3 Cột (`#charSelectScreen`):** Lưới 12 tướng có biểu tượng hệ (trái) • Sân khấu nhân vật động + 4 thanh chỉ số trực quan Sát Thương / Chống Chịu / Tốc Độ / Tầm Đánh (giữa) • Tab Bộ 4 Kỹ Năng & Trang Bị 6 Ô (phải) • Thanh chân trang cố định không cần cuộn.
+- **Sảnh Chờ Co-op dễ hiểu trong 5 giây:** 2 thẻ lớn Tạo Phòng / Vào Phòng, trạng thái kết nối 3 bước, **4 ô thành viên (Slot 1–4)** hiện ảnh tướng/trạng thái/Ping và nút **`🔄 Đổi Tướng`** ngay trong sảnh không bị thoát phòng.
+- **Hướng Dẫn Tân Thủ & Menu ESC hoàn chỉnh:** Bảng phím dạng keycap trực quan, thanh chỉnh âm lượng SFX/BGM & tùy chọn FPS/Rung màn hình, hộp gợi ý 3 bước tân thủ tại Thánh Địa (tự ẩn sau Chương I), và nút **`🏠 Về Menu Chính`** trong ESC tự lưu Save & ngắt Co-op sạch sẽ.
+
 ## [v6.5] — Sửa Toàn Diện Lỗi Người Chơi Thứ 2 (Co-op Client), Auto-Start, Nhắm Quái, Chiến Đấu & Giữ Host Chạy Nền
 - **Sửa triệt để tình trạng "Người thứ 2 vào phòng được nhưng chỉ Chủ phòng chơi được":**
   - **Tự động vào trận không bao giờ bị kẹt ở Phòng Chờ:** Khi Chủ phòng tạo phòng ngay trong game hoặc bấm **VÀO THÁNH ĐỊA!**, Co-op tự động kích hoạt (`started = true`); Client nhận bất kỳ gói nào (`W`, `L`, `S`, `M`, `N`) báo trận đang diễn ra sẽ tự vào trận cùng đúng bản đồ của Chủ phòng, đồng thời bổ sung nút **⚔️ VÀO CHIẾN ĐẤU CÙNG ĐỘI!** rõ ràng.

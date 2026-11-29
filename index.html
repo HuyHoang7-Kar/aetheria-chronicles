@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <meta name="description" content="Aetheria Chronicles v6.5: Co-op 2–4 Người Chơi Mượt 60 FPS (WSS Xuyên NAT/4G + 2 Tab Tức Thì), Thanh Mana, Boss 3 phút/lần, Kho Đồ 200 ô & Hầm Ngục Vô Tận.">
-  <title>AETHERIA CHRONICLES: BIÊN NIÊN SỬ 7 THÁNH VỰC (v6.5)</title>
+  <meta name="description" content="Aetheria Chronicles v7.0: Action RPG 2D • 12 Tướng • Co-op 4 Người 20Hz Không Giật Lag • Thanh Mana • Boss 3 Phút • Hầm Ngục Vô Tận.">
+  <title>AETHERIA CHRONICLES: BIÊN NIÊN SỬ 7 THÁNH VỰC (v7.0)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=6.5">
+  <link rel="stylesheet" href="css/style.css?v=7.0">
 </head>
 <body>
 
@@ -29,83 +29,182 @@
 <!-- ==================== TOAST NOTIFICATIONS ==================== -->
 <div id="toastBox" class="fixed top-20 left-1/2 -translate-x-1/2 z-[70] flex flex-col items-center gap-2 pointer-events-none w-full max-w-lg px-3"></div>
 
-<!-- ==================== CHARACTER SELECTION SCREEN ==================== -->
-<div id="charSelectScreen" class="fixed inset-0 z-40 flex flex-col items-center justify-between p-2.5 md:p-4 overflow-y-auto"
-     style="background: radial-gradient(circle at 50% 8%, #31215e 0%, #141024 62%, #090612 100%);">
-  <!-- Header -->
-  <div class="w-full max-w-7xl flex flex-col lg:flex-row items-center justify-between gap-2">
-    <div class="text-center lg:text-left">
-      <div class="inline-flex items-center gap-2 px-3 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/45 text-amber-300 text-[11px] font-extrabold tracking-wider uppercase">
-        ⚔️ v6.5 • Co-op 2–4 Người Mượt 60 FPS (WSS/2 Tab) • Thanh Mana • Boss 3 Phút • Kho Đồ 200 Ô • Săn Boss Rơi Đồ (0.01%)
+<!-- ==================== MAIN MENU / TITLE SCREEN (v7.0) ==================== -->
+<div id="titleScreen" class="fixed inset-0 z-40 flex flex-col items-center justify-center p-4 overflow-y-auto pointer-events-auto">
+  <div class="w-full max-w-3xl flex flex-col items-center gap-4 md:gap-5">
+    <!-- Glowing Game Title -->
+    <div class="text-center">
+      <div class="inline-flex items-center gap-2 px-3.5 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/55 text-amber-200 text-[11px] font-extrabold tracking-wider uppercase mb-2">
+        ✨ v7.0 • Co-op 20Hz Mượt 60 FPS • 7 Vùng Đất • 12 Tướng • Săn Boss
       </div>
-      <h1 class="font-cartoon text-2xl md:text-4xl font-extrabold tracking-wide text-amber-300 drop-shadow-[0_3px_0_#14101f]">
-        AETHERIA CHRONICLES: BIÊN NIÊN SỬ 7 THÁNH VỰC
+      <h1 class="font-cartoon text-4xl sm:text-5xl md:text-6xl font-extrabold tracking-wide bg-gradient-to-b from-amber-200 via-amber-400 to-purple-400 bg-clip-text text-transparent title-glow leading-tight">
+        AETHERIA CHRONICLES
       </h1>
+      <p class="text-xs sm:text-sm md:text-base font-extrabold text-amber-100/90 mt-1 tracking-wide drop-shadow">
+        Action RPG 2D • 12 Tướng • Co-op 4 Người
+      </p>
     </div>
 
-    <!-- Custom Skin Dropzone -->
-    <div id="spriteDropZone" class="rpg-card px-3 py-1.5 flex flex-wrap items-center justify-center gap-2 border-dashed border-amber-400/55 transition">
-      <button onclick="document.getElementById('bulkSpriteInput').click()"
-              class="rpg-btn px-3 py-1.5 rounded-xl bg-gradient-to-b from-cyan-400 to-sky-600 text-slate-950 font-extrabold text-xs">
-        🎨 Đổi Skin PNG Tùy Chỉnh
-      </button>
-      <button onclick="SpriteMgr.resetAll()"
-              class="rpg-btn px-2.5 py-1.5 rounded-xl bg-slate-700 text-slate-200 font-bold text-xs" title="Khôi phục ảnh gốc">
-        🔄 Ảnh Gốc
-      </button>
-      <span class="text-[11px] text-emerald-300 font-extrabold hidden xl:inline">✓ 32 Ảnh PNG (12 Tướng + 6/6 Boss + Quái + NPC + Cổng + Nền Map)</span>
+    <!-- Centerpiece: Selected Hero Card + 4 Primary Action Buttons -->
+    <div class="w-full grid grid-cols-1 md:grid-cols-12 gap-3.5 items-stretch">
+      <!-- Current Hero Preview Card -->
+      <div id="titleHeroCard" class="md:col-span-5 rpg-panel p-4 flex flex-col items-center justify-between gap-2.5 border-amber-400/60 bg-slate-950/88">
+        <div class="w-full flex items-center justify-between text-[11px] font-extrabold">
+          <span class="text-amber-300">🧙 TƯỚNG ĐANG CHỌN</span>
+          <span id="titleHeroLv" class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black">Lv.1</span>
+        </div>
+        <canvas id="titleHeroCanvas" width="116" height="122" class="rounded-2xl bg-slate-900/90 border-2 border-[#3d325e]"></canvas>
+        <div class="text-center w-full">
+          <div id="titleHeroName" class="font-cartoon text-2xl font-extrabold text-amber-300 leading-tight">Kael</div>
+          <div id="titleHeroRole" class="text-xs font-extrabold text-sky-300">Kỵ Sĩ Thánh Quang</div>
+          <div id="titleHeroWep" class="text-[11px] text-slate-200 font-bold mt-1 truncate">⚔️ Kiếm Đơn Khởi Nguyên</div>
+          <div id="titleHeroMeta" class="text-[11px] text-amber-200/90 font-extrabold mt-0.5">⚔️ Lực chiến: 0 • 🪙 900</div>
+        </div>
+        <button onclick="Game.openHeroSelect()" class="rpg-btn w-full py-1.5 rounded-xl bg-slate-800 text-amber-200 text-xs font-extrabold">
+          🔄 Đổi Tướng / Xem Trang Bị
+        </button>
+      </div>
+
+      <!-- 4 Main Action Buttons -->
+      <div class="md:col-span-7 flex flex-col justify-between gap-2.5">
+        <button onclick="Game.enterBattle(Account.activeHeroId)"
+                class="rpg-btn w-full px-5 py-4 rounded-2xl bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 text-slate-950 text-left flex items-center justify-between gap-3">
+          <div>
+            <div class="font-cartoon text-xl md:text-2xl font-extrabold leading-tight">⚔️ VÀO CHƠI NGAY (SOLO)</div>
+            <div id="titleSoloSub" class="text-xs font-extrabold text-slate-900/85 mt-0.5">Bắt đầu hành trình mới</div>
+          </div>
+          <span class="text-2xl font-black shrink-0">▶</span>
+        </button>
+
+        <button onclick="UI.openCoopModal()"
+                class="rpg-btn w-full px-5 py-3.5 rounded-2xl bg-gradient-to-b from-emerald-400 to-cyan-500 text-slate-950 text-left flex items-center justify-between gap-3">
+          <div>
+            <div class="font-cartoon text-lg md:text-xl font-extrabold leading-tight">🌐 CHƠI CO-OP (2–4 NGƯỜI)</div>
+            <div class="text-[11px] font-extrabold text-slate-900/85">Tạo phòng 6 ký tự hoặc vào phòng bạn bè ngay</div>
+          </div>
+          <span class="text-xl font-black shrink-0">👥</span>
+        </button>
+
+        <button onclick="Game.openHeroSelect()"
+                class="rpg-btn w-full px-5 py-3 rounded-2xl bg-gradient-to-b from-purple-500 to-indigo-700 text-white text-left flex items-center justify-between gap-3">
+          <div>
+            <div class="font-cartoon text-lg font-extrabold leading-tight">🧙 CHỌN NHÂN VẬT &amp; KHO ĐỒ</div>
+            <div class="text-[11px] font-bold text-purple-100/90">12 Anh Hùng • 6 Ô Trang Bị • Kho Đồ 200 Ô • Nạp Ảnh Tướng</div>
+          </div>
+          <span class="text-xl shrink-0">🎒</span>
+        </button>
+
+        <button onclick="UI.openGuideSettingsModal()"
+                class="rpg-btn w-full px-5 py-2.5 rounded-2xl bg-gradient-to-b from-slate-700 to-slate-800 text-slate-100 text-left flex items-center justify-between gap-3">
+          <div>
+            <div class="font-cartoon text-base font-extrabold leading-tight">📖 HƯỚNG DẪN &amp; CÀI ĐẶT</div>
+            <div class="text-[11px] font-bold text-slate-300">Phím điều khiển • Âm lượng Nhạc/SFX • FPS • Xuất/Nhập Save</div>
+          </div>
+          <span class="text-lg shrink-0">⚙️</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Subtle bottom quick-badges -->
+    <div class="flex flex-wrap items-center justify-center gap-2 text-[11px] font-extrabold text-slate-300/90">
+      <button onclick="UI.openQuestModal()" class="px-3 py-1 rounded-full bg-slate-900/80 border border-slate-700 hover:border-amber-400 transition">📜 Cốt Truyện 6 Chương</button>
+      <button onclick="UI.openBestiaryModal()" class="px-3 py-1 rounded-full bg-slate-900/80 border border-slate-700 hover:border-emerald-400 transition">📖 Sổ Quái Vật</button>
+      <button onclick="UI.openAchievementsModal()" class="px-3 py-1 rounded-full bg-slate-900/80 border border-slate-700 hover:border-yellow-400 transition">🏆 Thành Tựu</button>
+      <button onclick="UI.openSaveModal()" class="px-3 py-1 rounded-full bg-slate-900/80 border border-slate-700 hover:border-sky-400 transition">💾 Quản Lý Save</button>
     </div>
   </div>
+</div>
 
-  <!-- Role Filter Bar -->
-  <div id="heroRoleFilters" class="w-full max-w-7xl flex flex-wrap items-center justify-between gap-2 mt-2">
-    <div id="roleFilterBtns" class="flex flex-wrap items-center gap-1.5"></div>
-    <div class="text-xs font-extrabold text-slate-300 flex flex-wrap items-center gap-3">
+<!-- ==================== 3-COLUMN CHARACTER SELECT & EQUIPMENT SCREEN ==================== -->
+<div id="charSelectScreen" class="hidden fixed inset-0 z-40 flex flex-col justify-between p-2.5 md:p-3.5 overflow-hidden"
+     style="background: radial-gradient(circle at 50% 8%, rgba(49,33,94,0.92) 0%, rgba(16,12,30,0.96) 62%, rgba(9,6,18,0.98) 100%);">
+  <!-- Top Bar: Title, Role Filters & Resources -->
+  <div class="w-full max-w-7xl mx-auto flex flex-col lg:flex-row items-center justify-between gap-2 pb-2 border-b border-[#372d52] shrink-0">
+    <div class="flex flex-wrap items-center justify-center lg:justify-start gap-2">
+      <h2 class="font-cartoon text-xl md:text-2xl font-extrabold text-amber-300 drop-shadow-[0_2px_0_#14101f]">
+        🧙 CHỌN NHÂN VẬT &amp; TRANG BỊ
+      </h2>
+      <div id="roleFilterBtns" class="flex flex-wrap items-center gap-1"></div>
+    </div>
+
+    <div class="flex flex-wrap items-center justify-center gap-2.5 text-xs font-extrabold text-slate-200">
       <span class="text-amber-400">🪙 <span id="selGold">0</span></span>
       <span class="text-cyan-300">✨ <span id="selEss">0</span></span>
       <span class="text-yellow-300">🗝️ <span id="selKeys">0</span></span>
       <span class="text-purple-300">🎒 <span id="selBag">0/200</span></span>
       <span class="text-emerald-300">🌌 WT <span id="selWT">1</span></span>
+      <button onclick="UI.openQuestModal()" class="rpg-btn relative px-2.5 py-1 rounded-lg bg-sky-500 text-slate-950 text-[11px] font-extrabold">
+        📜 NV
+        <span id="selQuestDot" class="hidden absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center border border-[#14101f]">!</span>
+      </button>
+      <button onclick="UI.openBestiaryModal()" class="rpg-btn px-2.5 py-1 rounded-lg bg-emerald-400 text-slate-950 text-[11px] font-extrabold">📖 Sổ</button>
     </div>
   </div>
 
-  <!-- 12 Playable Heroes Grid -->
-  <div id="heroGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 w-full max-w-7xl my-2.5"></div>
+  <!-- 3-Column Interactive Workspace -->
+  <div class="w-full max-w-7xl mx-auto flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 py-2.5 overflow-y-auto lg:overflow-hidden">
+    <!-- Column 1 (Left): 12 Playable Heroes Grid -->
+    <div class="lg:col-span-4 flex flex-col min-h-0">
+      <div id="heroGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-2 overflow-y-auto pr-1 flex-1"></div>
+    </div>
 
-  <!-- Selected Hero Skill & Weapon Compatibility Bar -->
-  <div class="w-full max-w-7xl rpg-panel p-3 md:p-3.5 flex flex-col xl:flex-row items-center justify-between gap-3">
-    <div id="heroDetailBar" class="flex-1 w-full"></div>
-    <div class="flex flex-wrap items-center justify-center gap-2 shrink-0">
-      <button onclick="UI.openInventory(Account.activeHeroId)"
-              class="rpg-btn px-3.5 py-2.5 rounded-xl bg-gradient-to-b from-purple-500 to-indigo-700 text-white font-cartoon font-extrabold text-sm md:text-base">
-        🎒 Kho Đồ
+    <!-- Column 2 (Center): Live Animated Hero Stage + 4 Visual Stat Bars -->
+    <div id="heroStageCard" class="lg:col-span-4 rpg-panel p-3.5 flex flex-col items-center justify-between gap-2.5 border-amber-400/55 overflow-y-auto">
+      <div class="w-full flex items-center justify-between text-xs font-extrabold">
+        <span id="stageRoleBadge" class="px-2.5 py-0.5 rounded-full bg-indigo-900 border border-indigo-400/50 text-sky-200">⚔️ Cận chiến</span>
+        <span id="stageLvBadge" class="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black">Lv.1 • ⚔️ 0</span>
+      </div>
+      <div class="relative flex items-center justify-center">
+        <canvas id="selStageCanvas" width="180" height="176" class="rounded-2xl bg-slate-950/85 border-2 border-[#3d325e]"></canvas>
+        <button onclick="SpriteMgr.openSinglePicker(Account.activeHeroId)"
+                class="rpg-btn absolute -top-2 -right-2 px-2 py-1 rounded-lg bg-sky-400 text-slate-950 text-[10px] font-extrabold"
+                title="Đổi ảnh PNG cho tướng này">📷 Skin</button>
+      </div>
+      <div class="text-center w-full">
+        <div id="stageHeroName" class="font-cartoon text-2xl md:text-3xl font-extrabold text-amber-300 leading-tight">Kael</div>
+        <div id="stageHeroTitle" class="text-xs font-extrabold text-amber-100/90">Kỵ Sĩ Thánh Quang</div>
+        <div id="stageSigWeapon" class="text-[11px] font-extrabold text-yellow-300 mt-1">★ Vũ Khí Trấn Phái: Kiếm Đơn</div>
+      </div>
+      <!-- 4 Visual Stat Bars: Damage / Defense / Speed / Range -->
+      <div id="stageStatBars" class="w-full space-y-1.5 text-[11px] bg-slate-950/75 p-2.5 rounded-xl border border-slate-800"></div>
+    </div>
+
+    <!-- Column 3 (Right): Skills (Passive, Q, E, R) & Equipped Gear (6 Slots) Tabs -->
+    <div class="lg:col-span-4 rpg-panel p-3 flex flex-col min-h-0 border-purple-400/50">
+      <div class="grid grid-cols-2 gap-1.5 mb-2.5 shrink-0">
+        <button id="selTabSkills" onclick="UI.setSelectRightTab('skills')"
+                class="rpg-btn py-1.5 rounded-xl bg-amber-400 text-slate-950 text-xs font-extrabold">
+          ⚡ Bộ 4 Kỹ Năng
+        </button>
+        <button id="selTabEquip" onclick="UI.setSelectRightTab('equip')"
+                class="rpg-btn py-1.5 rounded-xl bg-slate-800 text-slate-200 text-xs font-extrabold">
+          🛡️ Trang Bị (6 Ô)
+        </button>
+      </div>
+      <div id="heroDetailBar" class="flex-1 overflow-y-auto pr-1 space-y-2"></div>
+    </div>
+  </div>
+
+  <!-- Fixed Bottom Footer Bar (Always visible without scrolling!) -->
+  <div id="spriteDropZone" class="w-full max-w-7xl mx-auto rpg-panel px-3 py-2 flex flex-wrap items-center justify-between gap-2 border-amber-400/50 shrink-0 transition">
+    <div class="flex flex-wrap items-center gap-2">
+      <button onclick="Game.returnToTitle()" class="rpg-btn px-3.5 py-2 rounded-xl bg-slate-700 text-slate-100 text-xs md:text-sm font-extrabold">
+        ◀ Về Menu Chính
       </button>
-      <button onclick="UI.openBestiaryModal()"
-              class="rpg-btn px-3.5 py-2.5 rounded-xl bg-gradient-to-b from-emerald-400 to-teal-600 text-slate-950 font-cartoon font-extrabold text-sm md:text-base">
-        📖 Sổ Quái Vật
+      <button onclick="UI.openInventory(Account.activeHeroId)" class="rpg-btn px-3.5 py-2 rounded-xl bg-gradient-to-b from-purple-500 to-indigo-700 text-white text-xs md:text-sm font-extrabold">
+        🎒 Mở Kho Đồ Chung
       </button>
-      <button onclick="UI.openQuestModal()"
-              class="rpg-btn relative px-3.5 py-2.5 rounded-xl bg-gradient-to-b from-sky-400 to-blue-600 text-slate-950 font-cartoon font-extrabold text-sm md:text-base">
-        📜 Cốt Truyện
-        <span id="selQuestDot" class="hidden absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center border border-[#14101f]">!</span>
+      <button onclick="document.getElementById('bulkSpriteInput').click()" class="rpg-btn px-3.5 py-2 rounded-xl bg-gradient-to-b from-cyan-400 to-sky-600 text-slate-950 text-xs md:text-sm font-extrabold">
+        📂 Nạp Ảnh Tướng
       </button>
-      <button onclick="UI.openAchievementsModal()"
-              class="rpg-btn px-3 py-2.5 rounded-xl bg-gradient-to-b from-yellow-300 to-amber-500 text-slate-950 font-cartoon font-extrabold text-sm md:text-base">
-        🏆 Thành Tựu
-      </button>
-      <button onclick="UI.openCoopModal()"
-              class="rpg-btn px-3.5 py-2.5 rounded-xl bg-gradient-to-b from-cyan-400 to-blue-600 text-slate-950 font-cartoon font-extrabold text-sm md:text-base">
-        🌐 Chơi Co-op
-      </button>
-      <button onclick="UI.openSaveModal()"
-              class="rpg-btn px-3 py-2.5 rounded-xl bg-slate-700 text-slate-100 font-extrabold text-xs">
-        💾 Save
-      </button>
-      <button onclick="Game.enterBattle(Account.activeHeroId)"
-              class="rpg-btn px-6 py-2.5 rounded-xl bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 font-cartoon font-extrabold text-lg md:text-xl tracking-wide">
-        ⚔️ VÀO THÁNH ĐỊA!
+      <button onclick="SpriteMgr.resetAll()" class="rpg-btn px-2.5 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold" title="Khôi phục ảnh gốc">
+        🔄
       </button>
     </div>
+    <button id="btnSelectEnterGame" onclick="Game.enterBattle(Account.activeHeroId)"
+            class="rpg-btn px-5 md:px-6 py-2.5 rounded-xl bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 font-cartoon font-extrabold text-base md:text-lg tracking-wide">
+      ⚔️ CHỌN TƯỚNG NÀY &amp; VÀO GAME
+    </button>
   </div>
 </div>
 
@@ -233,6 +332,25 @@
     <div id="hudCombo" class="hidden rpg-panel px-3 py-1.5 text-right border-amber-400 bg-gradient-to-br from-amber-950/90 to-slate-950/95">
       <div class="font-cartoon text-2xl font-extrabold leading-none text-amber-300"><span id="hudComboNum">0</span>x</div>
       <div id="hudComboLabel" class="text-[10px] font-extrabold text-orange-300 uppercase tracking-wider">LIÊN KÍCH!</div>
+    </div>
+
+    <!-- Live Network Diagnostics (Ping/FPS/Status Dot) -->
+    <div id="netDiagBadge" class="hidden rpg-card px-2.5 py-1 text-[10px] font-extrabold flex items-center gap-1.5 border-slate-700/80">
+      <span id="netDiagDot" class="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block"></span>
+      <span id="netDiagText" class="text-slate-100">60 FPS</span>
+    </div>
+
+    <!-- First-Time Sanctuary Onboarding Guide (3 Steps, auto-hides after Chapter I!) -->
+    <div id="onboardingGuide" class="hidden rpg-panel p-2.5 w-[235px] border-amber-400/75 bg-slate-950/92 text-[11px] space-y-1.5">
+      <div class="flex items-center justify-between gap-1">
+        <span class="font-cartoon text-xs font-extrabold text-amber-300">🧭 HƯỚNG DẪN TÂN THỦ</span>
+        <button onclick="UI.dismissOnboarding()" class="text-[10px] font-extrabold text-slate-400 hover:text-white px-1.5 py-0.5 rounded bg-slate-800">Ẩn hướng dẫn</button>
+      </div>
+      <div class="space-y-1 text-slate-200 leading-snug">
+        <div><b class="text-amber-300">1.</b> Chạy tới <b>Học Giả Eldrin</b> bấm <span class="px-1 rounded bg-amber-400 text-slate-950 font-black">F</span> nhận nhiệm vụ.</div>
+        <div><b class="text-sky-300">2.</b> Ra <b>Bàn Đá Dịch Chuyển</b> chọn <b>Chương I</b>.</div>
+        <div><b class="text-rose-300">3.</b> Hạ <b>Boss Vua Slime</b> mở Cổng sang <b>Chương II</b>.</div>
+      </div>
     </div>
   </div>
 
@@ -369,18 +487,18 @@
   </div>
 </div>
 
-<!-- ==================== MODULAR GAME SCRIPTS (CACHE-BUSTED v6.5) ==================== -->
-<script src="js/security.js?v=6.5"></script>
-<script src="js/data.js?v=6.5"></script>
-<script src="js/audio.js?v=6.5"></script>
-<script src="js/pool.js?v=6.5"></script>
-<script src="js/sprites.js?v=6.5"></script>
-<script src="js/state.js?v=6.5"></script>
-<script src="net/syncProtocol.js?v=6.5"></script>
-<script src="net/interpolator.js?v=6.5"></script>
-<script src="net/networkManager.js?v=6.5"></script>
-<script src="js/renderer.js?v=6.5"></script>
-<script src="js/engine.js?v=6.5"></script>
-<script src="js/ui.js?v=6.5"></script>
+<!-- ==================== MODULAR GAME SCRIPTS (CACHE-BUSTED v7.0) ==================== -->
+<script src="js/security.js?v=7.0"></script>
+<script src="js/data.js?v=7.0"></script>
+<script src="js/audio.js?v=7.0"></script>
+<script src="js/pool.js?v=7.0"></script>
+<script src="js/sprites.js?v=7.0"></script>
+<script src="js/state.js?v=7.0"></script>
+<script src="net/syncProtocol.js?v=7.0"></script>
+<script src="net/interpolator.js?v=7.0"></script>
+<script src="net/networkManager.js?v=7.0"></script>
+<script src="js/renderer.js?v=7.0"></script>
+<script src="js/engine.js?v=7.0"></script>
+<script src="js/ui.js?v=7.0"></script>
 </body>
 </html>

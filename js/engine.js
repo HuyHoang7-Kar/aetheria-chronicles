@@ -1,13 +1,21 @@
 /* ============================================================================
-   MAIN GAME ENGINE v5 — 7 INSTANCED MAPS, 19 WEAPON STYLES, 5 NPCS & 5 SPECIAL EVENTS
+   MAIN GAME ENGINE v7.0 — ANIMATED TITLE BACKDROP, INTEGER NET-IDS, SEEDED MAPS,
+   STRICT HOST/CLIENT SEPARATION & 7 INSTANCED MAPS
    ============================================================================ */
 const Game = {
-  state: 'SELECT', // 'SELECT' | 'PLAYING' | 'MODAL' | 'DIALOGUE' | 'DEAD'
-  prevStateBeforeModal: 'SELECT',
+  state: 'TITLE', // 'TITLE' | 'SELECT' | 'PLAYING' | 'MODAL' | 'DIALOGUE' | 'DEAD'
+  prevStateBeforeModal: 'TITLE',
   canvas: null, ctx: null, mini: null, mCtx: null, port: null, pCtx: null,
   autoAim: true, autoAtk: false,
   lastTime: 0, time: 0, hitstop: 0, shake: 0, saveTimer: 0, eventTimer: 32,
   camX: 900, camY: 900, transitioning: false,
+  fps: 60, _fpsFrames: 0, _fpsWinStart: 0,
+
+  // Host monotonic integer netId generator & deterministic terrain seed
+  nextNetId: 1,
+  mapSeed: 1,
+  pendingMapSeed: null,
+  titleMotes: [],
 
   p: null,
   currentMap: MAPS[0],
@@ -21,12 +29,92 @@ const Game = {
   bossReadyAutoSpawn: {}, // mapId -> true when 3-minute timer just completed
   nearbyInteract: null,
 
+  allocNetId() {
+    return this.nextNetId++;
+  },
+
+  seededRng(seed) {
+    let s = (seed >>> 0) || 1;
+    return () => {
+      s = (s + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  },
+
+  ensureEntityNetIds() {
+    for (const e of this.enemies) if (!e.netId) e.netId = this.allocNetId();
+    for (const s of this.summons) if (!s.netId) s.netId = this.allocNetId();
+    for (const pr of this.projs) if (!pr.netId) pr.netId = this.allocNetId();
+    for (const ep of this.eProjs) if (!ep.netId) ep.netId = this.allocNetId();
+    for (const l of this.loots) if (!l.netId) l.netId = this.allocNetId();
+  },
+
   getBossCooldownSec(mapId) {
     const until = (Account.bossRespawnAt && Account.bossRespawnAt[mapId]) || 0;
     return Math.max(0, (until - Date.now()) / 1000);
   },
   coopPlayers: new Map(), // Host authoritative remote client hero entities
   portalVote: null,       // { targetMapId, count, total, countdown }
+
+  initTitleMotes() {
+    this.titleMotes = [];
+    const w = window.innerWidth || 1280, h = window.innerHeight || 720;
+    for (let i = 0; i < 42; i++) {
+      this.titleMotes.push({
+        x: rand(0, w), y: rand(0, h),
+        vx: rand(-14, 14), vy: -rand(16, 44),
+        r: rand(2, 4.5), a: rand(0.25, 0.78),
+        c: i % 3 === 0 ? '#fde047' : i % 3 === 1 ? '#c084fc' : '#38bdf8'
+      });
+    }
+  },
+
+  renderTitleBackdrop(t) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const w = window.innerWidth || 1280, h = window.innerHeight || 720;
+    ctx.save();
+    // Sanctuary courtyard tile background
+    ctx.fillStyle = MapPatterns[0] || '#2c2342';
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle animated sanctuary courtyard centerpiece (Waystone + 3 Chibi heroes gently breathing)
+    const cx = w * 0.5, cy = h * 0.56;
+    drawWaystone(ctx, cx, cy - 35, t);
+    const activeId = Account.activeHeroId || 'kael';
+    const companions = ['lyra', 'vesper', 'sylvan'].filter(id => id !== activeId).slice(0, 2);
+    const hd = Account.heroes[activeId];
+    const wep = hd && hd.equip ? hd.equip.weapon : null;
+    drawHeroVisual(ctx, companions[0], { x: cx - 175, y: cy + 55, time: t + 0.7, moving: false, facing: 1, showWeapon: true, scale: 1.05 });
+    drawHeroVisual(ctx, companions[1], { x: cx + 175, y: cy + 55, time: t + 1.4, moving: false, facing: -1, showWeapon: true, scale: 1.05 });
+    drawHeroVisual(ctx, activeId, {
+      x: cx, y: cy + 78, time: t, moving: true, facing: 1, showWeapon: true,
+      weaponType: hd && hd.stats ? hd.stats.weaponType : getHeroDef(activeId).signatureWeapon,
+      weaponRarity: wep ? wep.rarity : 1, weaponSprite: wep ? wep.customSprite : null, scale: 1.28
+    });
+
+    // Floating mystical light motes
+    for (const mt of this.titleMotes) {
+      mt.x += mt.vx * 0.016; mt.y += mt.vy * 0.016;
+      if (mt.y < -15) { mt.y = h + 15; mt.x = rand(0, w); }
+      if (mt.x < -15) mt.x = w + 15; if (mt.x > w + 15) mt.x = -15;
+      ctx.globalAlpha = mt.a * (0.65 + Math.sin(t * 3 + mt.x * 0.02) * 0.35);
+      ctx.fillStyle = mt.c;
+      ctx.beginPath(); ctx.arc(mt.x, mt.y, mt.r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Soft dark vignette for crisp title & button contrast
+    const vig = ctx.createRadialGradient(cx, h * 0.45, Math.min(w, h) * 0.14, cx, h * 0.5, Math.max(w, h) * 0.72);
+    vig.addColorStop(0, 'rgba(14, 10, 28, 0.48)');
+    vig.addColorStop(0.65, 'rgba(12, 8, 24, 0.78)');
+    vig.addColorStop(1, 'rgba(7, 5, 16, 0.94)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  },
 
   async init() {
     this.canvas = document.getElementById('gameCanvas');
@@ -38,22 +126,26 @@ const Game = {
 
     this.resize();
     buildMapPatterns(this.ctx);
+    this.initTitleMotes();
     window.addEventListener('resize', () => this.resize());
     this.bindInputs();
     this.bindDropZone();
     this.initTouchJoystick();
 
     Account.load();
+    UI.renderTitleScreen();
     UI.renderCharSelect();
     await SpriteMgr.init();
+    UI.renderTitleScreen();
 
-    // Auto-detect ?room=AETH-XXXX Co-op invite link!
+    // Auto-detect ?room=AETH-XXXX Co-op invite link -> 1-click Quick-Join Popup!
     const urlRoom = NetMgr.getAutoJoinRoomFromURL();
     if (urlRoom) {
-      setTimeout(() => UI.openCoopModal(urlRoom), 250);
+      setTimeout(() => UI.openInviteQuickJoin(urlRoom), 220);
     }
 
     this.lastTime = performance.now();
+    this._fpsWinStart = this.lastTime;
     requestAnimationFrame(t => this.masterLoop(t));
   },
 
@@ -79,6 +171,7 @@ const Game = {
         if (pw && !pw.classList.contains('hidden')) { pw.classList.add('hidden'); return; }
         if (this.state === 'DIALOGUE') UI.closeDialogue();
         else if (this.state === 'MODAL') UI.closeModal();
+        else if (this.state === 'SELECT') this.returnToTitle();
         else if (this.state === 'PLAYING') UI.openPause();
         return;
       }
@@ -89,7 +182,7 @@ const Game = {
       if (this.state !== 'PLAYING') return;
       if (k === 'enter') { e.preventDefault(); UI.toggleChatBar(); return; }
       if (k === 't') { e.preventDefault(); UI.togglePingWheel(); return; }
-      if (k === 'f') { NetMgr.queueClientAction('f'); this.triggerInteract(); }
+      if (k === 'f') { if (NetMgr.isClient()) NetMgr.queueClientAction('f'); this.triggerInteract(); }
       else if (k === ' ' || k === 'shift') { e.preventDefault(); this.tryDash(); }
       else if (k === 'q') { this.castSkill('Q'); }
       else if (k === 'e') { this.castSkill('E'); }
@@ -156,7 +249,7 @@ const Game = {
   },
 
   /* ==================== INSTANCED 7-MAP SYSTEM & FADE TRANSITION ==================== */
-  teleportToMap(mapId, fromHostSync = false) {
+  teleportToMap(mapId, fromHostSync = false, forcedSeed = null) {
     if (this.transitioning) return;
     if (!fromHostSync && !Account.isMapUnlocked(mapId)) {
       const mDef = getMapDef(mapId);
@@ -170,8 +263,9 @@ const Game = {
       UI.toast(`🗺️ Đã gửi yêu cầu chuyển tới ${mDef.name} cho Chủ phòng! (Chủ phòng bấm [M] hoặc đi qua Cổng để đưa cả đội đi)`, 'text-sky-300');
       return;
     }
+    const nextSeed = forcedSeed || (((Date.now() & 0xfffff) ^ (mapId * 7919)) >>> 0) || 1;
     if (NetMgr.isHost()) {
-      NetMgr.emitMapChange(mapId);
+      NetMgr.emitChangeMap(mapId, nextSeed);
       this.portalVote = null;
     }
     this.transitioning = true;
@@ -179,15 +273,19 @@ const Game = {
     const fade = document.getElementById('mapFadeOverlay');
     fade.style.opacity = '1';
     setTimeout(() => {
-      this.loadMapInstance(mapId, true);
+      this.loadMapInstance(mapId, true, nextSeed);
       fade.style.opacity = '0';
       setTimeout(() => { this.transitioning = false; }, 400);
     }, 400);
   },
 
-  loadMapInstance(mapId, showBanner = true) {
+  loadMapInstance(mapId, showBanner = true, forcedSeed = null) {
     const m = getMapDef(mapId);
     this.currentMap = m;
+    this.mapSeed = forcedSeed || this.pendingMapSeed || (((Date.now() & 0xfffff) ^ (m.id * 7919)) >>> 0) || 1;
+    this.pendingMapSeed = null;
+    const rng = this.seededRng(this.mapSeed);
+    const sRand = (a, b) => a + rng() * (b - a);
     Account.currentMapId = m.id;
     SFX.setTrack(m.id);
 
@@ -204,7 +302,7 @@ const Game = {
     this.eventTimer = 28;
 
     // Endless Rift initialization (Map 7): Full-Clear All Monsters + Mandatory Surprise Event + Guardian!
-    if (m.isRift) {
+    if (m.isRift && !NetMgr.isClient()) {
       const nextFloor = (this.riftState && this.riftState.advanceTo) ? this.riftState.advanceTo : Math.max(1, (Account.maxRiftFloor || 0) + 1);
       const coopScale = this.getCoopScaling();
       const totalMobs = Math.round((16 + Math.min(28, nextFloor * 3)) * coopScale.mobCountMult);
@@ -238,6 +336,7 @@ const Game = {
     if (this.p) {
       this.p.x = m.spawn.x;
       this.p.y = m.spawn.y;
+      this.p.vx = 0; this.p.vy = 0;
       this.p.downed = false; this.p.downedTimer = 0; this.p.reviveProg = 0;
       this.camX = m.spawn.x;
       this.camY = m.spawn.y;
@@ -247,11 +346,12 @@ const Game = {
     for (const cp of this.coopPlayers.values()) {
       cp.x = m.spawn.x + rand(-48, 48);
       cp.y = m.spawn.y + rand(-48, 48);
+      cp.vx = 0; cp.vy = 0;
       cp.downed = false; cp.downedTimer = 0; cp.reviveProg = 0;
       if (m.isHub) cp.hp = cp.maxHp;
     }
 
-    // Build Map-Specific Props & NPCs
+    // Build Map-Specific Props & NPCs (deterministic seeded props so Host & Clients match 100%!)
     this.props = [];
     this.mapNpcs = [];
     if (m.isHub) {
@@ -261,15 +361,13 @@ const Game = {
         { ...NPCS.borin, x: NPCS.borin.x, y: NPCS.borin.y },
         { ...NPCS.seraphina, x: NPCS.seraphina.x, y: NPCS.seraphina.y }
       );
-      // Decorative sanctuary trees along edges
       for (const [tx, ty] of [[320,380],[1480,380],[320,1420],[1480,1420]]) {
         this.props.push({ x: tx, y: ty, type: 'tree' });
       }
     } else {
-      // Decorative biome props avoiding spawn, portals & boss arena
       for (let i = 0; i < 64; i++) {
-        const px = rand(m.border + 90, m.w - m.border - 90);
-        const py = rand(m.border + 90, m.h - m.border - 90);
+        const px = sRand(m.border + 90, m.w - m.border - 90);
+        const py = sRand(m.border + 90, m.h - m.border - 90);
         if (dist(px, py, m.spawn.x, m.spawn.y) < 320) continue;
         if (m.bossPos && dist(px, py, m.bossPos.x, m.bossPos.y) < 340) continue;
         if (m.nextPortal && dist(px, py, m.nextPortal.x, m.nextPortal.y) < 220) continue;
@@ -281,27 +379,27 @@ const Game = {
         this.props.push({ x: px, y: py, type });
       }
 
-      // Interactive Cursed Monolith & Devil Shrine only on Campaign Maps 1..6 (not Endless Rift)
       if (!m.isRift) {
         this.monolith = { x: m.w * 0.44, y: m.h * 0.28, radius: 500, active: false, done: false, timer: 45, wave: 0, laserAngle: 0 };
         this.devilShrine = { x: m.w * 0.52, y: m.h * 0.74, used: false };
-        if (Math.random() < 0.75) {
-          this.mapNpcs.push({ ...NPCS.shade, x: rand(900, 1800), y: rand(m.border + 220, 720) });
+        if (rng() < 0.75) {
+          this.mapNpcs.push({ ...NPCS.shade, x: sRand(900, 1800), y: sRand(m.border + 220, 720) });
         }
-        const kx = rand(1200, 2100), ky = rand(m.h - 720, m.h - m.border - 220);
+        const kx = sRand(1200, 2100), ky = sRand(m.h - 720, m.h - m.border - 220);
         this.rescueState = { x: kx, y: ky, rescued: false, talked: false, ambushIds: [] };
         this.mapNpcs.push({ ...NPCS.knight, x: kx, y: ky, isRescue: true });
+        // Client NEVER spawns local enemies (100% Host-authoritative!)
         if (!NetMgr.isClient()) {
           const wtM = Math.pow(1.42, Account.worldTier - 1);
           for (let i = 0; i < 4; i++) {
             const a = (Math.PI * 2 / 4) * i;
             const lv = m.lvMin + (Account.worldTier - 1) * 14;
             const hp = Math.round((50 + lv * 18) * wtM);
-            const id = Math.random();
-            this.rescueState.ambushIds.push(id);
+            const netId = this.allocNetId();
+            this.rescueState.ambushIds.push(netId);
             this.enemies.push({
-              id, mType: m.mobTypes[i % m.mobTypes.length], mapId: m.id,
-              x: kx + Math.cos(a) * 82, y: ky + Math.sin(a) * 82, r: 16, level: lv,
+              id: netId, netId, mType: m.mobTypes[i % m.mobTypes.length], mapId: m.id,
+              x: kx + Math.cos(a) * 82, y: ky + Math.sin(a) * 82, vx: 0, vy: 0, r: 16, level: lv,
               hp, maxHp: hp, atk: Math.round((8 + lv * 2.1) * wtM), def: Math.round(lv * 1.1),
               spd: 92, isElite: false, isBoss: false, atkCd: 1.8, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
             });
@@ -310,14 +408,13 @@ const Game = {
       }
     }
 
-    // Initialize Ambient Weather Particles for this Biome
     this.initWeatherParticles(m);
-
-    // Show Dramatic Chapter Banner!
     if (showBanner) this.showChapterBanner(m);
 
     const btnHub = document.getElementById('btnReturnHub');
     if (btnHub) btnHub.classList.toggle('hidden', m.isHub);
+    if (NetMgr.isClient() && NetMgr.notifyMapReady) NetMgr.notifyMapReady(m.id);
+    if (typeof UI !== 'undefined' && UI.updateOnboardingGuide) UI.updateOnboardingGuide();
     Account.save(false);
   },
 
@@ -391,7 +488,7 @@ const Game = {
     Input.keys = {}; Input.atk = false; Input.joyX = 0; Input.joyY = 0;
 
     this.p = {
-      id: heroId, x: 900, y: 1020, r: 18,
+      id: heroId, x: 900, y: 1020, vx: 0, vy: 0, r: 18,
       facing: 1, aimAngle: 0, moving: false,
       hp: hd.hp, mp: Math.min(hd.stats.maxMp, hd.mp), shield: 0, downed: false, downedTimer: 0, reviveProg: 0,
       atkCd: 0, swing: 0, dashCd: 0, dashT: 0, potCd: 0, iFrame: 0, hitFlash: 0, noMpCd: 0,
@@ -402,6 +499,8 @@ const Game = {
       ghosts: []
     };
 
+    const ts = document.getElementById('titleScreen');
+    if (ts) ts.classList.add('hidden');
     document.getElementById('charSelectScreen').classList.add('hidden');
     document.getElementById('modalBackdrop').classList.add('hidden');
     document.getElementById('dialogueOverlay').classList.add('hidden');
@@ -420,20 +519,61 @@ const Game = {
     }
   },
 
-  returnToSelect() {
+  openHeroSelect() {
     Input.keys = {}; Input.atk = false; Input.joyX = 0; Input.joyY = 0;
-    if (this.p) this.syncBackToAccount();
-    this.enemies = []; this.summons = []; this.projs = []; this.eProjs = [];
-    this.telegraphs = []; this.zones = []; this.beams = []; this.activeBoss = null;
-
+    if (this.p && this.state === 'PLAYING') this.syncBackToAccount();
+    const ts = document.getElementById('titleScreen');
+    if (ts) ts.classList.add('hidden');
     document.getElementById('modalBackdrop').classList.add('hidden');
     document.getElementById('dialogueOverlay').classList.add('hidden');
     document.getElementById('deathOverlay').classList.add('hidden');
     document.getElementById('combatHUD').classList.add('hidden');
     document.getElementById('charSelectScreen').classList.remove('hidden');
-
+    UI.currentModal = null;
     this.state = 'SELECT';
     UI.renderCharSelect();
+  },
+
+  returnToSelect() {
+    Input.keys = {}; Input.atk = false; Input.joyX = 0; Input.joyY = 0;
+    if (this.p) this.syncBackToAccount();
+    if (!NetMgr.isCoop()) {
+      this.enemies = []; this.summons = []; this.projs = []; this.eProjs = [];
+      this.telegraphs = []; this.zones = []; this.beams = []; this.activeBoss = null;
+    }
+    const ts = document.getElementById('titleScreen');
+    if (ts) ts.classList.add('hidden');
+    document.getElementById('modalBackdrop').classList.add('hidden');
+    document.getElementById('dialogueOverlay').classList.add('hidden');
+    document.getElementById('deathOverlay').classList.add('hidden');
+    document.getElementById('combatHUD').classList.add('hidden');
+    document.getElementById('charSelectScreen').classList.remove('hidden');
+    UI.currentModal = null;
+    this.state = 'SELECT';
+    UI.renderCharSelect();
+  },
+
+  returnToTitle() {
+    Input.keys = {}; Input.atk = false; Input.joyX = 0; Input.joyY = 0;
+    if (this.p) this.syncBackToAccount();
+    else Account.save(false);
+    if (NetMgr.isCoop()) NetMgr.disconnect(true);
+    this.enemies = []; this.summons = []; this.projs = []; this.eProjs = [];
+    this.telegraphs = []; this.zones = []; this.beams = []; this.slashArcs = [];
+    this.loots = []; this.pickups = []; this.activeBoss = null; this.activeEvent = null;
+    this.portalVote = null; this.transitioning = false;
+    Pools.clear();
+
+    document.getElementById('modalBackdrop').classList.add('hidden');
+    document.getElementById('dialogueOverlay').classList.add('hidden');
+    document.getElementById('deathOverlay').classList.add('hidden');
+    document.getElementById('combatHUD').classList.add('hidden');
+    document.getElementById('charSelectScreen').classList.add('hidden');
+    const ts = document.getElementById('titleScreen');
+    if (ts) ts.classList.remove('hidden');
+    UI.currentModal = null;
+    this.state = 'TITLE';
+    UI.renderTitleScreen();
   },
 
   respawnAtHub() {
@@ -482,8 +622,9 @@ const Game = {
         const d = dist(p.x, p.y, e.x, e.y);
         if (d < bd) { bd = d; best = e; }
       }
-      const crystals = (NetMgr.isClient() && NetInterpolator.getLastSnapshot() && NetInterpolator.getLastSnapshot().ev && NetInterpolator.getLastSnapshot().ev.k === 'meteor_storm')
-        ? (NetInterpolator.getLastSnapshot().ev.cr || [])
+      const cEv = NetMgr.isClient() && NetInterpolator.getEventView ? NetInterpolator.getEventView() : null;
+      const crystals = (cEv && cEv.k === 'meteor_storm')
+        ? (cEv.cr || [])
         : (this.activeEvent && this.activeEvent.type === 'meteor_storm' ? (this.activeEvent.crystals || []) : []);
       for (const cr of crystals) {
         if (cr.hp <= 0) continue;
@@ -513,7 +654,7 @@ const Game = {
       return;
     }
     if (p.dashCd > 0) return;
-    NetMgr.queueClientAction('d');
+    if (NetMgr.isClient()) NetMgr.queueClientAction('d');
     p.dashCd = 1.8 * (1 - st.cdr / 100);
     p.dashT = 0.19; p.iFrame = 0.36;
     SFX.play('dash');
@@ -608,9 +749,9 @@ const Game = {
     }
 
     // 7. Endless Rift Next Floor Portal
-    const cSnap = NetMgr.isClient() ? NetInterpolator.getLastSnapshot() : null;
-    if (NetMgr.isClient() && cSnap && cSnap.rs && cSnap.rs.op && dist(p.x, p.y, 1200, 1200) <= 95) {
-      this.nearbyInteract = { kind: 'info', label: `🌀 Chờ Chủ phòng bước vào Cổng lên Tầng ${cSnap.rs.fl + 1}!` };
+    const cRift = NetMgr.isClient() && NetInterpolator.getRiftView ? NetInterpolator.getRiftView() : null;
+    if (NetMgr.isClient() && cRift && cRift.nextPortalOpen && dist(p.x, p.y, 1200, 1200) <= 95) {
+      this.nearbyInteract = { kind: 'info', label: `🌀 Chờ Chủ phòng bước vào Cổng lên Tầng ${cRift.floor + 1}!` };
       return;
     }
     if (this.riftState && this.riftState.nextPortalOpen && dist(p.x, p.y, 1200, 1200) <= 95) {
@@ -872,6 +1013,7 @@ const Game = {
       }
       return;
     }
+    if (NetMgr.isHost()) NetMgr.emitSkillCast(NetMgr.getLocalId(), p.id, k, p.x, p.y, aim);
 
     if (p.id === 'kael') {
       if (k === 'Q') this.projs.push({ x: p.x, y: p.y, vx: Math.cos(aim)*690, vy: Math.sin(aim)*690, r: 28, life: 0.62, mult: 2.6, pierce: 99, hits: new Set(), color: '#fbbf24' });
@@ -967,6 +1109,7 @@ const Game = {
 
   aoe(x, y, r, mult, color, status = null, knockback = 0, isSkill = true, flatAtk = null) {
     this.slashArcs.push({ x, y, angle: 0, r, life: 0.28, maxLife: 0.28, color, full: true });
+    if (NetMgr.isHost()) NetMgr.emitVfxAoe(x, y, r, color);
     for (let i = 0; i < 16; i++) {
       const a = rand(0, Math.PI * 2), sp = rand(70, r * 2);
       Pools.spawnParticle(x, y, Math.cos(a) * sp, Math.sin(a) * sp, 0.36, color, rand(4, 7));
@@ -1027,12 +1170,14 @@ const Game = {
     if (p.combo > Account.progress.maxCombo) { Account.progress.maxCombo = p.combo; Account.checkAchievements(); }
 
     SFX.play(isCrit ? 'crit' : 'hit');
+    const floatCol = isCrit ? '#fde047' : (status === 'burn' ? '#fb923c' : status === 'freeze' ? '#7dd3fc' : '#ffffff');
     Pools.spawnFloat(
       e.x + rand(-12, 12), e.y - 26,
       fmt(dmg) + (isCrit ? '!' : ''),
-      isCrit ? '#fde047' : (status === 'burn' ? '#fb923c' : status === 'freeze' ? '#7dd3fc' : '#ffffff'),
+      floatCol,
       isCrit ? 20 : 14, 0.76, isCrit
     );
+    if (NetMgr.isHost()) NetMgr.emitVfxHit(e.x, e.y, dmg, isCrit, floatCol);
     // Impact spark particles via Pool
     const pCol = isCrit ? '#fde047' : status === 'freeze' ? '#7dd3fc' : status === 'burn' ? '#fb923c' : '#e2e8f0';
     for (let k = 0; k < (isCrit ? 6 : 3); k++) {
@@ -1472,14 +1617,17 @@ const Game = {
     if (cp.hp <= 0) {
       cp.hp = 0; cp.downed = true; cp.downedTimer = 25; cp.reviveProg = 0;
       UI.toast(`🩸 Đồng đội ${cp.name} bị TRỌNG THƯƠNG! Lại gần giữ [F] cứu (25s)!`, 'text-rose-400');
+      if (NetMgr.isHost()) NetMgr.emitDowned(cp.id, cp.name);
     }
   },
 
   collectHostPlayersForSnap() {
+    this.ensureEntityNetIds();
     const hd = Account.heroes[this.p.id], wep = hd.equip.weapon;
     const list = [{
       id: NetMgr.getLocalId(), name: NetMgr.getLocalName() || getHeroDef(this.p.id).name, heroId: this.p.id,
-      x: this.p.x, y: this.p.y, facing: this.p.facing, aimAngle: this.p.aimAngle, moving: this.p.moving,
+      x: this.p.x, y: this.p.y, vx: this.p.vx || 0, vy: this.p.vy || 0,
+      facing: this.p.facing, aimAngle: this.p.aimAngle, moving: this.p.moving,
       hp: this.p.hp, maxHp: hd.stats.maxHp, shield: this.p.shield,
       downed: this.p.downed, downedTimer: this.p.downedTimer, reviveProg: this.p.reviveProg,
       swing: this.p.swing, weaponType: hd.stats.weaponType, weaponRarity: wep ? wep.rarity : 0,
@@ -1512,6 +1660,7 @@ const Game = {
         inp.d = false;
       }
       cp.moving = (Math.abs(inp.mx || 0) > 0.05 || Math.abs(inp.my || 0) > 0.05);
+      const prevCpX = cp.x, prevCpY = cp.y;
 
       // Smoothly track validated Client predicted coordinates (zero rubberbanding while enforcing map & Monolith walls!)
       if (inp.hasPos && inp.cx >= m.border && inp.cx <= m.w - m.border && inp.cy >= m.border && inp.cy <= m.h - m.border) {
@@ -1535,6 +1684,8 @@ const Game = {
       }
       cp.x = clamp(cp.x, pad, m.w - pad);
       cp.y = clamp(cp.y, pad, m.h - pad);
+      cp.vx = dt > 0.001 ? (cp.x - prevCpX) / dt : 0;
+      cp.vy = dt > 0.001 ? (cp.y - prevCpY) / dt : 0;
       if (this.monolith && this.monolith.active) {
         const md = dist(cp.x, cp.y, this.monolith.x, this.monolith.y);
         if (md > this.monolith.radius - 18) {
@@ -1601,6 +1752,7 @@ const Game = {
             this.aoe(cp.x + Math.cos(a) * 110, cp.y + Math.sin(a) * 110, 210, 3.85, hCol, cp.heroId === 'freya' ? 'freeze' : 'burn', 90, true, cp.atk);
             if (cp.heroId === 'vlad') cp.hp = Math.min(cp.maxHp, cp.hp + cp.maxHp * 0.35);
           }
+          NetMgr.emitSkillCast(cp.id, cp.heroId, inp.r ? 'R' : inp.e ? 'E' : 'Q', cp.x, cp.y, a);
           inp.q = inp.e = inp.r = false;
         }
         // Enemy contact damage to Client hero
@@ -1636,6 +1788,7 @@ const Game = {
             h.ref.iFrame = 2.0;
             SFX.play('lvl');
             UI.toast(`💚 ${helper.name} đã hồi sinh ${h.name} (50% HP + 2s bất tử)!`, 'text-emerald-300');
+            if (NetMgr.isHost()) NetMgr.emitRevived(h.id, h.name, helper.name);
           }
         }
       }
@@ -1876,6 +2029,7 @@ const Game = {
         };
         this.enemies.push(boss); this.activeBoss = boss;
         SFX.play('boss');
+        if (NetMgr.isHost()) NetMgr.emitBossSpawn(boss.name, lv, m.id);
         UI.toast(wasTimerRespawn
           ? `☠️ ĐÃ ĐỦ 3 PHÚT! BOSS CHƯƠNG ${boss.name} (Lv.${lv}) ĐÃ TÁI XUẤT TẠI SÀO HUYỆT!`
           : `☠️ BOSS CHƯƠNG XUẤT HIỆN: ${boss.name} (Lv.${lv})!`, 'text-rose-400');
@@ -1912,10 +2066,24 @@ const Game = {
     this.lastTime = now;
     this.time += rawDt;
 
-    if (this.state === 'SELECT') {
+    // Rolling FPS counter (+ Co-op diagnostics only when in Co-op!)
+    this._fpsFrames++;
+    if (now - this._fpsWinStart >= 500) {
+      this.fps = Math.min(240, Math.max(1, Math.round(this._fpsFrames * 1000 / Math.max(1, now - this._fpsWinStart))));
+      this._fpsFrames = 0;
+      this._fpsWinStart = now;
+    }
+    if (NetMgr.isCoop()) NetMgr.recordFrameForFps();
+
+    if (this.state === 'TITLE') {
+      this.renderTitleBackdrop(this.time);
+      if (UI.animateTitleCanvas) UI.animateTitleCanvas(this.time);
+    } else if (this.state === 'SELECT') {
+      this.renderTitleBackdrop(this.time);
       UI.animateSelectCanvases(this.time);
     } else if (this.state === 'MODAL' || this.state === 'DIALOGUE') {
       if (this.p && this.prevStateBeforeModal === 'PLAYING') this.renderWorld();
+      else this.renderTitleBackdrop(this.time);
       UI.animateModalCanvases(this.time);
     } else if (this.state === 'PLAYING') {
       if (this.hitstop > 0) this.hitstop -= rawDt;
@@ -2170,6 +2338,7 @@ const Game = {
     if (Input.keys['a'] || Input.keys['arrowleft']) mx -= 1;
     if (Input.keys['d'] || Input.keys['arrowright']) mx += 1;
     p.moving = (Math.abs(mx) > 0.05 || Math.abs(my) > 0.05);
+    const prevPx = p.x, prevPy = p.y;
     if (p.moving) {
       const l = Math.hypot(mx, my);
       if (l > 1) { mx /= l; my /= l; }
@@ -2180,6 +2349,8 @@ const Game = {
       this.moveHeroClamped(p.x + mx * spd * dt, p.y + my * spd * dt);
       if (Math.random() < dt * 9) Pools.spawnParticle(p.x, p.y + 18, rand(-20, 20), rand(-12, 6), 0.24, '#e2e8f0', 3.5);
     }
+    p.vx = dt > 0.001 ? (p.x - prevPx) / dt : 0;
+    p.vy = dt > 0.001 ? (p.y - prevPy) / dt : 0;
     p.ghosts.forEach(g => g.life -= dt); p.ghosts = p.ghosts.filter(g => g.life > 0);
 
     this.camX += (p.x - this.camX) * Math.min(1, dt * 10);
@@ -2375,10 +2546,13 @@ const Game = {
 
       const a = Math.atan2(tp.y - e.y, tp.x - e.x);
       if (Math.abs(tp.x - e.x) > 4) e.facing = tp.x >= e.x ? 1 : -1;
+      const prevEx = e.x, prevEy = e.y;
       if (d > e.r + tp.r + 4) {
         e.x = clamp(e.x + Math.cos(a)*e.spd*slowMult*dt, m.border + e.r, m.w - m.border - e.r);
         e.y = clamp(e.y + Math.sin(a)*e.spd*slowMult*dt, m.border + e.r, m.h - m.border - e.r);
       }
+      e.vx = dt > 0.001 ? (e.x - prevEx) / dt : 0;
+      e.vy = dt > 0.001 ? (e.y - prevEy) / dt : 0;
       if (tp === p && d < e.r + p.r + 4) this.hitPlayer(e.atk * dt * 2.2);
 
       e.atkCd -= dt * slowMult;
@@ -2460,7 +2634,8 @@ const Game = {
     this.shake = Math.max(0, this.shake - dt * 24);
 
     if (NetMgr.isHost()) this.updateCoopHost(dt);
-    NetMgr.tick(dt, this);
+    // Strict Solo Purity: ZERO network calls execute when playing Solo!
+    if (NetMgr.isCoop()) NetMgr.tick(dt, this);
     UI.updateHUD();
   },
 
@@ -2485,8 +2660,9 @@ const Game = {
   renderWorld() {
     const ctx = this.ctx, w = window.innerWidth, h = window.innerHeight, p = this.p, m = this.currentMap;
     if (!p) return;
-    const camX = this.camX - w / 2 + (Math.random() - 0.5) * this.shake;
-    const camY = this.camY - h / 2 + (Math.random() - 0.5) * this.shake;
+    const shakeAmt = (Account.settings && Account.settings.screenShake === false) ? 0 : this.shake;
+    const camX = this.camX - w / 2 + (Math.random() - 0.5) * shakeAmt;
+    const camY = this.camY - h / 2 + (Math.random() - 0.5) * shakeAmt;
 
     ctx.save();
     ctx.translate(-camX, -camY);
@@ -2546,11 +2722,11 @@ const Game = {
       ctx.restore();
     }
 
-    // Telegraphs (Host local OR Client replicated from Host snapshot!)
-    const clientSnapTop = NetMgr.isClient() ? NetInterpolator.getLastSnapshot() : null;
-    const tgsToDraw = (clientSnapTop && clientSnapTop.tg)
-      ? clientSnapTop.tg.map(t => ({ x: t.x, y: t.y, r: t.r, t: t.p, dur: 100, friendlyFire: !!t.ff }))
-      : this.telegraphs;
+    // Telegraphs (Host local OR Client replicated from Host compact snapshot!)
+    const isCliRender = NetMgr.isClient();
+    const cEvView = isCliRender && NetInterpolator.getEventView ? NetInterpolator.getEventView() : null;
+    const cRiftView = isCliRender && NetInterpolator.getRiftView ? NetInterpolator.getRiftView() : null;
+    const tgsToDraw = isCliRender ? NetInterpolator.getTelegraphsView() : this.telegraphs;
     for (const tg of tgsToDraw) {
       ctx.beginPath(); ctx.arc(tg.x, tg.y, tg.r, 0, Math.PI * 2);
       ctx.fillStyle = tg.friendlyFire ? 'rgba(232,121,249,0.22)' : 'rgba(239,68,68,0.18)'; ctx.fill();
@@ -2560,14 +2736,15 @@ const Game = {
     }
 
     // Replicate Host active Special Event visuals for Client (Blood Altar / Monolith Lasers / Meteor Crystals)
-    if (clientSnapTop && clientSnapTop.ev) {
-      const cev = clientSnapTop.ev;
-      if (cev.k === 'ml') {
-        drawSpecialEventObjects(ctx, { monolith: { x: cev.x, y: cev.y, radius: 500, active: true, done: false, timer: cev.t, wave: cev.w, laserAngle: cev.la / 100 }, pickups: [] }, this.time);
-      } else if (cev.k === 'bloodmoon') {
-        drawSpecialEventObjects(ctx, { activeEvent: { type: 'bloodmoon', altar: { x: cev.ax, y: cev.ay }, gems: cev.g, bossSpawned: !!cev.bs }, pickups: [] }, this.time);
-      } else if (cev.k === 'meteor_storm' && cev.cr) {
-        drawSpecialEventObjects(ctx, { activeEvent: { type: 'meteor_storm', crystals: cev.cr.map(c => ({ x: c.x, y: c.y, hp: c.hp, maxHp: c.mh })) }, pickups: [] }, this.time);
+    if (cEvView) {
+      if (cEvView.k === 'ml') {
+        drawSpecialEventObjects(ctx, { monolith: { x: cEvView.x, y: cEvView.y, radius: 500, active: true, done: false, timer: cEvView.t, wave: cEvView.w, laserAngle: cEvView.la / 100 }, pickups: [] }, this.time);
+      } else if (cEvView.k === 'bloodmoon') {
+        drawSpecialEventObjects(ctx, { activeEvent: { type: 'bloodmoon', altar: { x: cEvView.ax, y: cEvView.ay }, gems: cEvView.g, bossSpawned: !!cEvView.bs }, pickups: [] }, this.time);
+      } else if (cEvView.k === 'meteor_storm' && cEvView.cr) {
+        drawSpecialEventObjects(ctx, { activeEvent: { type: 'meteor_storm', crystals: cEvView.cr.map(c => ({ x: c.x, y: c.y, hp: c.hp, maxHp: c.mh })) }, pickups: [] }, this.time);
+      } else if (cEvView.k === 'caravan') {
+        drawSpecialEventObjects(ctx, { activeEvent: { type: 'caravan', exitPortal: { x: cEvView.ex, y: cEvView.ey }, chest: cEvView.chest ? { x: cEvView.ex, y: cEvView.ey, opened: false } : null }, pickups: [] }, this.time);
       }
     }
 
@@ -2588,11 +2765,11 @@ const Game = {
     const hd = Account.heroes[p.id], wep = hd.equip.weapon;
     const renderList = [];
     const downedTeammates = [];
-    const clientSnap = NetMgr.isClient() ? NetInterpolator.getLastSnapshot() : null;
-    const enemiesToDraw = NetMgr.isClient() ? [...NetInterpolator.getRemoteEnemies().values()] : this.enemies;
-    const summonsToDraw = NetMgr.isClient() ? [...NetInterpolator.getRemoteSummons().values()] : this.summons;
-    const projsToDraw = (clientSnap && clientSnap.pr) ? clientSnap.pr : this.projs;
-    const eProjsToDraw = (clientSnap && clientSnap.ep) ? clientSnap.ep : this.eProjs;
+    const enemiesToDraw = isCliRender ? [...NetInterpolator.getRemoteEnemies().values()] : this.enemies;
+    const summonsToDraw = isCliRender ? [...NetInterpolator.getRemoteSummons().values()] : this.summons;
+    const remoteProjVals = isCliRender ? [...NetInterpolator.getRemoteProjs().values()] : null;
+    const projsToDraw = isCliRender ? remoteProjVals.filter(pr => pr.ownerType === 0) : this.projs;
+    const eProjsToDraw = isCliRender ? remoteProjVals.filter(pr => pr.ownerType === 1) : this.eProjs;
 
     for (const pr of this.props) if (dist(p.x, p.y, pr.x, pr.y) < 1050) renderList.push({ y: pr.y, fn: () => drawProp(ctx, pr, this.time) });
     for (const npc of this.mapNpcs) {
@@ -2691,9 +2868,9 @@ const Game = {
     }
 
     // Endless Rift Next Floor Portal (Host & Co-op Client)
-    const riftOpen = (this.riftState && this.riftState.nextPortalOpen) || (clientSnap && clientSnap.rs && clientSnap.rs.op);
+    const riftOpen = (this.riftState && this.riftState.nextPortalOpen) || (cRiftView && cRiftView.nextPortalOpen);
     if (riftOpen) {
-      const flNum = (this.riftState && this.riftState.floor) || (clientSnap && clientSnap.rs ? clientSnap.rs.fl : 1);
+      const flNum = (this.riftState && this.riftState.floor) || (cRiftView ? cRiftView.floor : 1);
       drawPortal(ctx, 1200, 1200, `🌀 Sang Tầng ${flNum + 1} [F]`, true, '#38bdf8', this.time);
     }
 
@@ -2722,7 +2899,7 @@ const Game = {
 
     // Event 1: Blood Moon Fog-of-War Crimson Darkness Circle (Host & Client!)
     const isBloodMoonNow = (this.activeEvent && this.activeEvent.type === 'bloodmoon')
-      || (NetMgr.isClient() && clientSnap && clientSnap.ev && clientSnap.ev.k === 'bloodmoon');
+      || (cEvView && cEvView.k === 'bloodmoon');
     if (isBloodMoonNow) {
       const px = p.x - camX, py = p.y - camY;
       const fog = ctx.createRadialGradient(px, py, 165, px, py, 360);

@@ -1,24 +1,34 @@
 /* ============================================================================
-   CO-OP NETWORK MANAGER v6.4 — ZERO-DEPENDENCY WSS MQTT RELAY + BROADCASTCHANNEL HYBRID
-   - Replaces fragile WebRTC/PeerJS P2P (which fails behind Symmetric NAT / 4G / firewalls)
-     with a rock-solid Pure-JS MQTT 3.1.1 over Secure WebSocket (WSS) client + instant
-     same-browser BroadcastChannel bridge!
-   - Multi-broker automatic failover:
-       AETH-XXXX -> wss://broker.emqx.io:8084/mqtt
-       AET2-XXXX -> wss://broker.hivemq.com:8884/mqtt
-       AET3-XXXX -> wss://test.mosquitto.org:8081/mqtt
-   - Zero backend, zero CDN download required, works on GitHub Pages HTTPS, 4G/Wi-Fi,
-     strict NATs, 2 browser tabs (<1ms), and even local file://!
+   CO-OP NETWORK MANAGER v7.0 — 20Hz COMPACT SNAPSHOTS + RELIABLE INSTANT EVENTS
+   - Hybrid Transport: Pure-JS MQTT 3.1.1 over WSS (EMQX/HiveMQ/Mosquitto) + <1ms BroadcastChannel
+     + Multi-STUN ICE Config (Google STUN 0–4 & Cloudflare STUN) for optional PeerJS WebRTC
+   - Strict CHANGE_MAP (mapId + seed) <-> MAP_READY handshake
+   - 1.5s Heartbeat (Ping/Pong), 8s Stale Peer / Host Drop Protection
+   - Real-time Bandwidth (bytes/sec), Ping (ms), FPS & Traffic Light Diagnostics
+   - 100% Dormant in Solo Mode (0 network calls, 0 timers)
    ============================================================================ */
 const NetMgr = (() => {
+  // Multi-STUN configuration (Google STUN 0–4 + Cloudflare STUN) for PeerJS / WebRTC compatibility
+  const ICE_SERVERS = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun3.l.google.com:19302' },
+    { urls: 'stun:stun4.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' }
+  ];
+  const PEERJS_CONFIG = { debug: 0, config: { iceServers: ICE_SERVERS } };
+
   const BROKERS = [
     { prefix: 'AETH-', name: 'EMQX WSS',      url: 'wss://broker.emqx.io:8084/mqtt' },
     { prefix: 'AET2-', name: 'HiveMQ WSS',    url: 'wss://broker.hivemq.com:8884/mqtt' },
     { prefix: 'AET3-', name: 'Mosquitto WSS', url: 'wss://test.mosquitto.org:8081' }
   ];
-  const LOCAL_BC_NAME = 'aetheria_coop_local_v64';
-  const SNAP_INTERVAL_MS = 60;  // ~16.6 Hz Host-Authoritative snapshots (smooth with 60 FPS Lerp)
-  const INPUT_INTERVAL_MS = 50; // 20 Hz Client inputs
+  const LOCAL_BC_NAME = 'aetheria_coop_local_v70';
+  const SNAP_INTERVAL_MS = 50;   // Exact 20Hz State Snapshots
+  const INPUT_INTERVAL_MS = 40;  // 25Hz Client Input (+ immediate flush on key change!)
+  const HEARTBEAT_MS = 1500;     // 1.5s Heartbeat Ping/Pong
+  const STALE_TIMEOUT_MS = 8000; // 8s Timeout Cleanup
 
   /* ==================== TINY PURE-JS MQTT 3.1.1 OVER WEBSOCKET ==================== */
   const _te = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
@@ -70,7 +80,6 @@ const NetMgr = (() => {
 
   function buildConnectPacket(clientId) {
     const cid = encodeMqttStr(clientId);
-    // Protocol Name "MQTT", Level 4 (3.1.1), Flags 0x02 (CleanSession), KeepAlive 60s
     const varHdr = new Uint8Array([0x00, 0x04, 0x4d, 0x51, 0x54, 0x54, 0x04, 0x02, 0x00, 0x3c]);
     const body = new Uint8Array(varHdr.length + cid.length);
     body.set(varHdr, 0);
@@ -84,7 +93,7 @@ const NetMgr = (() => {
     body[0] = (packetId >> 8) & 0xff;
     body[1] = packetId & 0xff;
     body.set(t, 2);
-    body[2 + t.length] = 0x00; // QoS 0
+    body[2 + t.length] = 0x00;
     return buildPacket(0x82, body);
   }
 
@@ -94,10 +103,9 @@ const NetMgr = (() => {
     const body = new Uint8Array(t.length + p.length);
     body.set(t, 0);
     body.set(p, t.length);
-    return buildPacket(0x30, body); // QoS 0
+    return buildPacket(0x30, body);
   }
 
-  /** Lightweight MQTT-over-WSS client handling fragmentation, coalescing & keep-alive */
   class MiniMqttClient {
     constructor(url, clientId) {
       this.url = url;
@@ -134,29 +142,21 @@ const NetMgr = (() => {
         }
 
         this.ws.onopen = () => {
-          try {
-            this.ws.send(buildConnectPacket(this.clientId));
-          } catch (e) {
-            done(false, e);
-          }
+          try { this.ws.send(buildConnectPacket(this.clientId)); } catch (e) { done(false, e); }
         };
 
         this.ws.onmessage = ev => {
           const d = ev.data;
           let chunk = null;
-          if (ArrayBuffer.isView(d)) {
-            chunk = new Uint8Array(d.buffer, d.byteOffset, d.byteLength);
-          } else if (d && typeof d.byteLength === 'number') {
-            chunk = new Uint8Array(d);
-          }
+          if (ArrayBuffer.isView(d)) chunk = new Uint8Array(d.buffer, d.byteOffset, d.byteLength);
+          else if (d && typeof d.byteLength === 'number') chunk = new Uint8Array(d);
           if (!chunk || !chunk.length) return;
-          // Append to rxBuf
+
           const merged = new Uint8Array(this.rxBuf.length + chunk.length);
           merged.set(this.rxBuf, 0);
           merged.set(chunk, this.rxBuf.length);
           this.rxBuf = merged;
 
-          // Parse all complete MQTT packets currently buffered
           while (this.rxBuf.length >= 2) {
             const type = this.rxBuf[0] >> 4;
             const flags = this.rxBuf[0] & 0x0f;
@@ -219,8 +219,11 @@ const NetMgr = (() => {
     }
 
     publish(topic, obj) {
-      if (!this.connected || !this.ws || this.ws.readyState !== 1) return;
-      try { this.ws.send(buildPublishPacket(topic, typeof obj === 'string' ? obj : JSON.stringify(obj))); } catch (e) {}
+      if (!this.connected || !this.ws || this.ws.readyState !== 1) return 0;
+      const str = typeof obj === 'string' ? obj : JSON.stringify(obj);
+      const pkt = buildPublishPacket(topic, str);
+      try { this.ws.send(pkt); } catch (e) { return 0; }
+      return pkt.length;
     }
 
     close() {
@@ -251,14 +254,22 @@ const NetMgr = (() => {
   let statusErr = false;
   let pingMs = 0;
 
-  // Host state: peerId -> { id, name, heroId, lv, cp, ready, avatarUrl, input, lastSeen, via }
+  // Host state: peerId -> peer profile + input + mapReady + ping
   const peers = new Map();
+  let snapSeqCounter = 0;
+  let pendingHostMapId = -1;
+  let vfxHitBudget = 0;
+  let vfxBudgetResetAt = 0;
+
   // Client state
   let lobbyRoster = [];
   let lastHostSeen = 0;
   let clientJoined = false;
   let coopCountedThisSession = false;
-  const remoteAvatars = new Map(); // peerId -> HTMLImageElement
+  let awaitingMapReady = false;
+  let lastInputSig = '';
+
+  const remoteAvatars = new Map(); // peerId -> HTMLImageElement (1-time cached, never resent!)
   const chatBubbles = new Map();   // peerId -> { text, timer }
   let snapAccum = 0;
   let inputAccum = 0;
@@ -267,9 +278,55 @@ const NetMgr = (() => {
   let helloRetryTimer = null;
   let pendingClientActions = { q: 0, e: 0, r: 0, d: 0, f: 0 };
 
+  // Real-time Bandwidth & FPS Diagnostics
+  let txBytesWindow = 0;
+  let rxBytesWindow = 0;
+  let pktCountWindow = 0;
+  let diagWindowStart = Date.now();
+  let lastTxBytesPerSec = 0;
+  let lastRxBytesPerSec = 0;
+  let lastPktsPerSec = 0;
+  let measuredFps = 60;
+  let fpsFrames = 0;
+  let fpsWindowStart = Date.now();
+
   function isCoop() { return role === 'host' || role === 'client'; }
   function isHost() { return role === 'host'; }
   function isClient() { return role === 'client'; }
+
+  function recordTx(bytes) {
+    txBytesWindow += bytes;
+    pktCountWindow++;
+    rollDiagWindow();
+  }
+
+  function recordRx(bytes) {
+    rxBytesWindow += bytes;
+    rollDiagWindow();
+  }
+
+  function rollDiagWindow() {
+    const now = Date.now();
+    const dt = now - diagWindowStart;
+    if (dt >= 1000) {
+      lastTxBytesPerSec = Math.round(txBytesWindow * 1000 / dt);
+      lastRxBytesPerSec = Math.round(rxBytesWindow * 1000 / dt);
+      lastPktsPerSec = Math.round(pktCountWindow * 1000 / dt);
+      txBytesWindow = 0; rxBytesWindow = 0; pktCountWindow = 0;
+      diagWindowStart = now;
+    }
+  }
+
+  function recordFrameForFps() {
+    fpsFrames++;
+    const now = Date.now();
+    const dt = now - fpsWindowStart;
+    if (dt >= 500) {
+      measuredFps = Math.min(240, Math.max(1, Math.round(fpsFrames * 1000 / dt)));
+      fpsFrames = 0;
+      fpsWindowStart = now;
+    }
+  }
 
   function genLocalId() {
     return 'p_' + Math.random().toString(36).slice(2, 8) + '_' + (Date.now() % 10000);
@@ -278,8 +335,8 @@ const NetMgr = (() => {
   function roomTopics(code) {
     const clean = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
     return {
-      c2h: `aetheria/v64/${clean}/c2h`,
-      h2c: `aetheria/v64/${clean}/h2c`
+      c2h: `aetheria/v70/${clean}/c2h`,
+      h2c: `aetheria/v70/${clean}/h2c`
     };
   }
 
@@ -314,17 +371,18 @@ const NetMgr = (() => {
 
   function registerRemoteAvatar(peerId, dataUrl) {
     if (!dataUrl || typeof Image === 'undefined') return;
+    if (remoteAvatars.has(peerId)) return; // Already cached!
     const img = new Image();
     img.onload = () => remoteAvatars.set(peerId, img);
     img.src = dataUrl;
   }
 
-  function getMyProfile() {
+  function getMyProfile(includeAvatar = false) {
     const hId = Account.activeHeroId || 'kael';
     const hd = Account.heroes[hId];
     const st = hd ? (hd.stats || Account.computeHeroStats(hId)) : { cp: 100, maxHp: 220, atk: 24, spd: 215, atkSpd: 1.6, ranged: false, range: 95, weaponShape: 'arc', weaponType: 'Kiếm Đơn' };
     const wep = hd && hd.equip ? hd.equip.weapon : null;
-    return {
+    const out = {
       n: localName || getHeroDef(hId).name,
       h: hId,
       lv: hd ? hd.level : 1,
@@ -338,9 +396,14 @@ const NetMgr = (() => {
       sh: st.weaponShape || 'arc',
       wt: st.weaponType || 'Kiếm Đơn',
       wr: wep ? wep.rarity : 0,
-      ws: wep ? (wep.customSprite || '') : '',
-      av: getLocalAvatarCompressed()
+      ws: wep ? (wep.customSprite || '') : ''
     };
+    // Avatar ONLY sent once on join/explicit sync, NEVER in snapshots or frequent broadcasts!
+    if (includeAvatar) {
+      const av = getLocalAvatarCompressed();
+      if (av) out.av = av;
+    }
+    return out;
   }
 
   function openLocalBC(handler) {
@@ -351,6 +414,7 @@ const NetMgr = (() => {
       localBC.onmessage = ev => {
         const d = ev.data;
         if (!d || d._rc !== roomCode || d._from === localId) return;
+        try { recordRx(JSON.stringify(d).length); } catch (e) {}
         handler(d, 'local');
       };
     } catch (e) {
@@ -363,26 +427,35 @@ const NetMgr = (() => {
     const msg = toId
       ? { ...pkt, _dir: 'h2c', _from: localId, _to: toId, _rc: roomCode }
       : { ...pkt, _dir: 'h2c', _from: localId, _rc: roomCode };
-    if (localBC) { try { localBC.postMessage(msg); } catch (e) {} }
-    if (mqttClient && mqttClient.connected) {
-      // Only send over WSS if at least 1 non-local peer exists, or for lobby/control packets
-      const needWss = pkt.t !== 'N' || [...peers.values()].some(p => p.via !== 'local');
-      if (needWss) mqttClient.publish(roomTopics(roomCode).h2c, msg);
+    let serializedLen = 0;
+    if (localBC) {
+      try { localBC.postMessage(msg); serializedLen = JSON.stringify(msg).length; } catch (e) {}
     }
+    if (mqttClient && mqttClient.connected) {
+      const needWss = pkt.t !== 'N' || [...peers.values()].some(p => p.via !== 'local');
+      if (needWss) {
+        const sent = mqttClient.publish(roomTopics(roomCode).h2c, msg);
+        if (sent > 0) serializedLen = sent;
+      }
+    }
+    if (serializedLen > 0) recordTx(serializedLen);
   }
 
   /** Send packet from Client -> Host */
   function clientSend(pkt) {
     const msg = { ...pkt, _dir: 'c2h', _from: localId, _rc: roomCode };
+    let serializedLen = 0;
     if (transportLabel === 'local') {
-      if (localBC) { try { localBC.postMessage(msg); } catch (e) {} }
+      if (localBC) { try { localBC.postMessage(msg); serializedLen = JSON.stringify(msg).length; } catch (e) {} }
+      if (serializedLen > 0) recordTx(serializedLen);
       return;
     }
     if (mqttClient && mqttClient.connected) {
-      mqttClient.publish(roomTopics(roomCode).c2h, msg);
+      serializedLen = mqttClient.publish(roomTopics(roomCode).c2h, msg);
     } else if (localBC) {
-      try { localBC.postMessage(msg); } catch (e) {}
+      try { localBC.postMessage(msg); serializedLen = JSON.stringify(msg).length; } catch (e) {}
     }
+    if (serializedLen > 0) recordTx(serializedLen);
   }
 
   /* ==================== CREATE ROOM (HOST) ==================== */
@@ -395,11 +468,10 @@ const NetMgr = (() => {
       localName = (playerName || '').trim() || getHeroDef(Account.activeHeroId).name;
       const suffix = SyncProtocol.generateRoomCode().replace(/^AETH-/, '');
 
-      // Try public WSS MQTT brokers in order (EMQX -> HiveMQ -> Mosquitto)
       let connectedBroker = null;
       for (let i = 0; i < BROKERS.length; i++) {
         const br = BROKERS[i];
-        setStatus(`⏳ Đang kết nối máy chủ Co-op (${br.name})...`, false);
+        setStatus(`⏳ Đang tạo phòng qua ${br.name}...`, false);
         const cli = new MiniMqttClient(br.url, localId);
         try {
           await cli.connect(5000);
@@ -414,20 +486,20 @@ const NetMgr = (() => {
 
       roomCode = (connectedBroker ? connectedBroker.prefix : 'AETH-') + suffix;
       role = 'host';
-      // If Host created the room while already in-game (e.g. inside Hub or a Combat Map),
-      // auto-mark started = true so joining friends drop straight into battle alongside Host!
       const alreadyInGame = (typeof Game !== 'undefined') && Game.p && (
         Game.state === 'PLAYING' ||
         (Game.state === 'MODAL' && Game.prevStateBeforeModal === 'PLAYING')
       );
       started = !!alreadyInGame;
       pingMs = 0;
+      snapSeqCounter = 0;
       transportLabel = connectedBroker ? connectedBroker.name : 'local';
 
       const topics = roomTopics(roomCode);
       if (mqttClient && mqttClient.connected) {
         mqttClient.onMessage = (topic, text) => {
           if (topic !== topics.c2h) return;
+          recordRx(text.length);
           let msg = null;
           try { msg = JSON.parse(text); } catch (e) { return; }
           try {
@@ -437,14 +509,11 @@ const NetMgr = (() => {
           }
         };
         mqttClient.onClose = () => {
-          if (isHost()) {
-            setStatus('⚠️ Kết nối máy chủ WSS tạm ngắt — Đang giữ kênh cục bộ...', true);
-          }
+          if (isHost()) setStatus('⚠️ Kết nối WSS tạm ngắt — Đang giữ kênh cục bộ...', true);
         };
         mqttClient.subscribe(topics.c2h);
       }
 
-      // Always enable instant BroadcastChannel bridge alongside WSS (for 2-tab testing on 1 PC!)
       openLocalBC((msg, via) => {
         try {
           if (msg && msg._dir === 'c2h' && msg._from) onHostReceive(msg._from, msg, via);
@@ -453,16 +522,17 @@ const NetMgr = (() => {
         }
       });
 
-      const prof = getMyProfile();
-      lobbyRoster = [{ id: localId, n: prof.n, h: prof.h, lv: prof.lv, r: true, host: true, av: prof.av }];
+      const prof = getMyProfile(false);
+      lobbyRoster = [{ id: localId, n: prof.n, h: prof.h, lv: prof.lv, r: true, host: true, ping: 0 }];
+      NetInterpolator.applyRosterNames(lobbyRoster);
       startPingLoop();
       connecting = false;
 
       const modeDesc = connectedBroker
-        ? `🌐 Trực tuyến qua ${connectedBroker.name} + Hỗ trợ 2 tab cùng máy`
-        : '⚡ Chế độ Cục bộ (2 tab cùng trình duyệt — không kết nối được máy chủ WSS)';
-      setStatus(`✅ Phòng ${roomCode} đã sẵn sàng! (${modeDesc})`, !connectedBroker);
-      UI.toast(`🌐 Đã tạo phòng ${roomCode}! Chia sẻ mã hoặc Link mời bạn bè.`, 'text-emerald-300');
+        ? `🌐 Trực tuyến qua ${connectedBroker.name} + 2 Tab cục bộ <1ms`
+        : '⚡ Chế độ Cục bộ (2 tab cùng trình duyệt)';
+      setStatus(`✅ Đã tạo phòng ${roomCode}! (${modeDesc})`, !connectedBroker);
+      UI.toast(`🌐 Đã tạo phòng ${roomCode}! Chép Link mời gửi cho bạn bè.`, 'text-emerald-300');
       if (UI.currentModal === 'coop') UI.renderCoopModal();
       return roomCode;
     } catch (err) {
@@ -489,7 +559,12 @@ const NetMgr = (() => {
     if (msg.wt) p.weaponType = msg.wt;
     if (msg.wr !== undefined) p.weaponRarity = msg.wr;
     if (msg.ws !== undefined) p.weaponSprite = msg.ws;
-    if (msg.av) { p.avatarUrl = msg.av; registerRemoteAvatar(p.id, msg.av); }
+    if (msg.av) {
+      p.avatarUrl = msg.av;
+      registerRemoteAvatar(p.id, msg.av);
+      // Forward custom avatar ONCE to all other peers (never in snapshots!)
+      hostSend({ t: 'AV', id: p.id, av: msg.av });
+    }
   }
 
   function onHostReceive(pid, msg, via) {
@@ -497,6 +572,8 @@ const NetMgr = (() => {
     if (msg.t === 'BYE') { handleClientLeft(pid); return; }
 
     const curMapId = (typeof Game !== 'undefined' && Game.currentMap) ? Game.currentMap.id : 0;
+    const curSeed = (typeof Game !== 'undefined' && Game.mapSeed) ? Game.mapSeed : 1;
+
     let p = peers.get(pid);
     if (!p) {
       if (msg.t !== 'H') return;
@@ -508,34 +585,41 @@ const NetMgr = (() => {
         id: pid, name: msg.n || 'Đấu Sĩ', heroId: msg.h || 'kael', lv: msg.lv || 1, cp: msg.cp || 100,
         maxHp: msg.hp || 0, atk: msg.atk || 0, spd: msg.spd || 0, atkSpd: msg.as ? msg.as / 100 : 1.7,
         ranged: !!msg.rg, range: msg.rng || 95, weaponShape: msg.sh || 'arc',
-        ready: false, avatarUrl: null, via: via || 'wss', lastSeen: Date.now(),
+        ready: false, avatarUrl: null, via: via || 'wss', lastSeen: Date.now(), ping: 0,
+        mapReady: !started, mapWaitStart: Date.now(),
         weaponType: msg.wt || 'Kiếm Đơn', weaponRarity: msg.wr || 0, weaponSprite: msg.ws || '',
         input: { mx: 0, my: 0, a: 0, atk: false, q: false, e: false, r: false, d: false, f: false, cx: 0, cy: 0, hasPos: false }
       };
       applyPeerProfileFields(p, msg);
       peers.set(pid, p);
       UI.toast(`🎉 ${p.name} (${getHeroDef(p.heroId).name}) đã vào phòng!`, 'text-sky-300');
-      hostSend({ t: 'W', rc: roomCode, st: started, m: curMapId }, pid);
+      hostSend({ t: 'W', rc: roomCode, st: started, m: curMapId, sd: curSeed }, pid);
+      // Send Host & existing peers' 1-time cached avatars to new joiner
+      const hostAv = getLocalAvatarCompressed();
+      if (hostAv) hostSend({ t: 'AV', id: localId, av: hostAv }, pid);
+      for (const other of peers.values()) {
+        if (other.id !== pid && other.avatarUrl) hostSend({ t: 'AV', id: other.id, av: other.avatarUrl }, pid);
+      }
       broadcastLobby();
       if (started && typeof Game !== 'undefined' && Game.p) {
         Game.spawnCoopClientHero(p);
-        hostSend({ t: 'S', m: curMapId }, pid);
+        hostSend({ t: 'S', m: curMapId, sd: curSeed }, pid);
       }
       if (UI.currentModal === 'coop') UI.renderCoopModal();
       return;
     }
 
     p.lastSeen = Date.now();
-    if (via === 'local') p.via = 'local'; // prefer zero-latency local channel if same browser!
+    if (via === 'local') p.via = 'local';
 
     if (msg.t === 'H') {
       applyPeerProfileFields(p, msg);
-      hostSend({ t: 'W', rc: roomCode, st: started, m: curMapId }, pid);
+      hostSend({ t: 'W', rc: roomCode, st: started, m: curMapId, sd: curSeed }, pid);
       broadcastLobby();
       if (started && typeof Game !== 'undefined' && Game.p) {
         if (!Game.coopPlayers.has(pid)) Game.spawnCoopClientHero(p);
-        else Game.updateCoopClientHeroStats(p);
-        hostSend({ t: 'S', m: curMapId }, pid);
+        else if (Game.updateCoopClientHeroStats) Game.updateCoopClientHeroStats(p);
+        hostSend({ t: 'S', m: curMapId, sd: curSeed }, pid);
       }
       if (UI.currentModal === 'coop') UI.renderCoopModal();
     } else if (msg.t === 'U') {
@@ -548,17 +632,23 @@ const NetMgr = (() => {
       applyPeerProfileFields(p, msg);
       broadcastLobby();
       if (UI.currentModal === 'coop') UI.renderCoopModal();
+    } else if (msg.t === 'MRDY') {
+      if (msg.m === curMapId || msg.m === pendingHostMapId) p.mapReady = true;
     } else if (msg.t === 'I') {
       const prev = p.input || {};
+      const k = msg.k || 0;
+      const sk = msg.sk || 0;
       p.input = {
-        mx: (msg.mx || 0) / 100, my: (msg.my || 0) / 100, a: (msg.a || 0) / 100,
-        atk: !!msg.atk,
-        // OR-latch discrete skill/dash triggers so a follow-up packet never drops them before Host ticks!
-        q: !!(prev.q || msg.q),
-        e: !!(prev.e || msg.e),
-        r: !!(prev.r || msg.r),
-        d: !!(prev.d || msg.d),
-        f: !!msg.f,
+        mx: ((msg.dx !== undefined ? msg.dx : msg.mx) || 0) / 100,
+        my: ((msg.dy !== undefined ? msg.dy : msg.my) || 0) / 100,
+        a: (msg.a || 0) / 100,
+        atk: !!(k & 1) || !!msg.atk,
+        // OR-latch discrete triggers so no skill or dash is ever dropped between Host ticks!
+        d: !!(prev.d || (k & 2) || msg.d),
+        q: !!(prev.q || (sk & 1) || msg.q),
+        e: !!(prev.e || (sk & 2) || msg.e),
+        r: !!(prev.r || (sk & 4) || msg.r),
+        f: !!(sk & 8) || !!msg.f,
         cx: msg.cx || 0, cy: msg.cy || 0,
         hasPos: (msg.cx > 0 || msg.cy > 0)
       };
@@ -574,9 +664,10 @@ const NetMgr = (() => {
       UI.toast(`🗺️ ${p.name} đề xuất chuyển sang ${tMap.name}! Chủ phòng bấm [M] để đưa cả đội đi.`, 'text-cyan-300');
     } else if (msg.t === 'C') {
       showChatBubble(pid, msg.msg);
-      hostSend({ t: 'C', id: pid, n: p.name, msg: msg.msg });
+      hostSend(SyncProtocol.encodeEvent('CHAT', { id: pid, n: p.name, msg: msg.msg }));
     } else if (msg.t === 'P') {
-      hostSend({ t: 'Q', ts: msg.ts, st: started, m: curMapId }, pid);
+      if (typeof msg.ping === 'number') p.ping = msg.ping;
+      hostSend({ t: 'Q', ts: msg.ts, st: started, m: curMapId, sd: curSeed }, pid);
     }
   }
 
@@ -586,19 +677,23 @@ const NetMgr = (() => {
     peers.delete(pid);
     remoteAvatars.delete(pid);
     if (typeof Game !== 'undefined' && Game.coopPlayers) Game.coopPlayers.delete(pid);
-    UI.toast(`👋 ${p.name} đã rời phòng! Độ khó quái đã tự cân bằng lại.`, 'text-amber-300');
+    UI.toast(`👋 ${p.name} đã rời phòng (hoặc mất kết nối >8s)! Độ khó quái đã tự cân bằng lại.`, 'text-amber-300');
     broadcastLobby();
     if (UI.currentModal === 'coop') UI.renderCoopModal();
   }
 
   function broadcastLobby() {
     if (!isHost()) return;
-    const prof = getMyProfile();
-    lobbyRoster = [{ id: localId, n: prof.n, h: prof.h, lv: prof.lv, r: true, host: true, av: prof.av }];
+    const prof = getMyProfile(false);
+    // Lightweight roster (zero base64 avatars inside lobby broadcast!)
+    lobbyRoster = [{ id: localId, n: prof.n, h: prof.h, lv: prof.lv, r: true, host: true, ping: 0 }];
     for (const p of peers.values()) {
-      lobbyRoster.push({ id: p.id, n: p.name, h: p.heroId, lv: p.lv, r: p.ready, host: false, av: p.avatarUrl });
+      lobbyRoster.push({ id: p.id, n: p.name, h: p.heroId, lv: p.lv, r: p.ready, host: false, ping: p.ping || 0 });
     }
-    hostSend({ t: 'L', rc: roomCode, st: started, m: (typeof Game !== 'undefined' && Game.currentMap) ? Game.currentMap.id : 0, p: lobbyRoster });
+    NetInterpolator.applyRosterNames(lobbyRoster);
+    const curMapId = (typeof Game !== 'undefined' && Game.currentMap) ? Game.currentMap.id : 0;
+    const curSeed = (typeof Game !== 'undefined' && Game.mapSeed) ? Game.mapSeed : 1;
+    hostSend({ t: 'L', rc: roomCode, st: started, m: curMapId, sd: curSeed, p: lobbyRoster });
   }
 
   function closeCoopModalSafely() {
@@ -606,9 +701,7 @@ const NetMgr = (() => {
       const bd = document.getElementById('modalBackdrop');
       if (bd) bd.classList.add('hidden');
     }
-    if (typeof UI !== 'undefined' && UI.currentModal === 'coop') {
-      UI.currentModal = null;
-    }
+    if (typeof UI !== 'undefined' && UI.currentModal === 'coop') UI.currentModal = null;
   }
 
   function hostStartGame() {
@@ -623,7 +716,7 @@ const NetMgr = (() => {
     const wasPlaying = (typeof Game !== 'undefined') && (Game.state === 'PLAYING' || (Game.state === 'MODAL' && Game.prevStateBeforeModal === 'PLAYING'));
     closeCoopModalSafely();
 
-    let targetMap = 0;
+    let targetMap = 0, targetSeed = 1;
     if (typeof Game !== 'undefined') {
       if (!wasPlaying || !Game.p) {
         Account.currentMapId = Account.currentMapId || 0;
@@ -632,18 +725,20 @@ const NetMgr = (() => {
         Game.state = 'PLAYING';
       }
       targetMap = Game.currentMap ? Game.currentMap.id : 0;
+      targetSeed = Game.mapSeed || 1;
       for (const p of peers.values()) {
+        p.mapReady = false;
+        p.mapWaitStart = Date.now();
         if (!Game.coopPlayers.has(p.id)) Game.spawnCoopClientHero(p);
         else if (Game.updateCoopClientHeroStats) Game.updateCoopClientHeroStats(p);
       }
       if (typeof UI !== 'undefined') UI.syncHeroHUD();
     }
     broadcastLobby();
-    hostSend({ t: 'S', m: targetMap });
-    UI.toast(`⚔️ Đã bắt đầu phiên Co-op (${peers.size + 1}/4 người)! Mã phòng: ${roomCode}`, 'text-emerald-300');
+    hostSend({ t: 'S', m: targetMap, sd: targetSeed });
+    UI.toast(`🚀 Đã bắt đầu trận đấu Co-op (${peers.size + 1}/4 người)! Mã phòng: ${roomCode}`, 'text-emerald-300');
   }
 
-  /** Called automatically when Host enters battle directly (e.g. clicking 'VÀO THÁNH ĐỊA!') */
   function markHostStartedFromBattle() {
     if (!isHost()) return;
     const wasStarted = started;
@@ -654,6 +749,7 @@ const NetMgr = (() => {
       Account.checkAchievements();
     }
     const targetMap = (typeof Game !== 'undefined' && Game.currentMap) ? Game.currentMap.id : 0;
+    const targetSeed = (typeof Game !== 'undefined' && Game.mapSeed) ? Game.mapSeed : 1;
     if (typeof Game !== 'undefined' && Game.p) {
       for (const p of peers.values()) {
         if (!Game.coopPlayers.has(p.id)) Game.spawnCoopClientHero(p);
@@ -661,16 +757,16 @@ const NetMgr = (() => {
     }
     broadcastLobby();
     if (!wasStarted && peers.size > 0) {
-      hostSend({ t: 'S', m: targetMap });
-      UI.toast(`⚔️ Đã tự động bắt đầu Co-op cùng ${peers.size} đồng đội trong phòng ${roomCode}!`, 'text-emerald-300');
+      hostSend({ t: 'S', m: targetMap, sd: targetSeed });
+      UI.toast(`🚀 Đã tự động bắt đầu Co-op cùng ${peers.size} đồng đội trong phòng ${roomCode}!`, 'text-emerald-300');
     }
   }
 
-  /** Idempotent Client entry into battle — triggered by W(st:true), L(st:true), S, M, or N */
-  function enterClientBattle(mapId) {
+  function enterClientBattle(mapId, mapSeed = 1) {
     if (!isClient()) return;
     const tgtMap = typeof mapId === 'number' ? mapId : 0;
     started = true;
+    awaitingMapReady = false;
     if (!coopCountedThisSession) {
       coopCountedThisSession = true;
       Account.progress.coopGames = (Account.progress.coopGames || 0) + 1;
@@ -678,15 +774,17 @@ const NetMgr = (() => {
     }
     closeCoopModalSafely();
     if (typeof Game !== 'undefined') {
-      if (!Game.p || Game.state === 'SELECT' || Game.state === 'MODAL') {
+      if (!Game.p || Game.state === 'TITLE' || Game.state === 'SELECT' || Game.state === 'MODAL') {
         Account.currentMapId = tgtMap;
+        Game.pendingMapSeed = mapSeed || 1;
         Game.enterBattle(Account.activeHeroId, true);
       } else if (Game.currentMap && Game.currentMap.id !== tgtMap && !Game.transitioning) {
-        Game.loadMapInstance(tgtMap, true);
+        Game.loadMapInstance(tgtMap, true, mapSeed || 1);
       } else {
         Game.state = 'PLAYING';
       }
     }
+    clientSend({ t: 'MRDY', _dir: 'c2h', m: tgtMap });
     syncMyProfile();
   }
 
@@ -696,15 +794,19 @@ const NetMgr = (() => {
       const snap = typeof NetInterpolator !== 'undefined' ? NetInterpolator.getLastSnapshot() : null;
       enterClientBattle(snap ? snap.m : (Account.currentMapId || 0));
     } else {
-      clientSend({ t: 'H', _dir: 'c2h', ...getMyProfile() });
-      UI.toast('⏳ Đang chờ Chủ phòng bấm [⚔️ BẮT ĐẦU PHIÊU LƯU CO-OP!]...', 'text-amber-300');
+      clientSend({ t: 'H', _dir: 'c2h', ...getMyProfile(false) });
+      UI.toast('⏳ Đang chờ Chủ phòng bấm [🚀 BẮT ĐẦU TRẬN ĐẤU]...', 'text-amber-300');
     }
   }
 
-  function syncMyProfile() {
+  function syncMyProfile(includeAvatar = false) {
     if (isClient()) {
-      clientSend({ t: 'U', _dir: 'c2h', ...getMyProfile() });
+      clientSend({ t: 'U', _dir: 'c2h', ...getMyProfile(includeAvatar) });
     } else if (isHost()) {
+      if (includeAvatar) {
+        const av = getLocalAvatarCompressed();
+        if (av) hostSend({ t: 'AV', id: localId, av });
+      }
       broadcastLobby();
     }
   }
@@ -739,7 +841,7 @@ const NetMgr = (() => {
       const br = BROKERS[brokerIdx] || BROKERS[0];
       const topics = roomTopics(roomCode);
 
-      setStatus(`⏳ Đang tìm phòng ${roomCode} qua ${br.name}...`, false);
+      setStatus(`1/3 ⏳ Đang tìm phòng ${roomCode}...`, false);
 
       return await new Promise(async (res, rej) => {
         let settled = false;
@@ -754,8 +856,8 @@ const NetMgr = (() => {
           transportLabel = viaName;
           lastHostSeen = Date.now();
           startPingLoop();
-          setStatus(`✅ Đã vào phòng ${roomCode} (${viaName === 'local' ? 'Kênh cục bộ <1ms' : br.name})!`, false);
-          UI.toast(`🌐 Đã kết nối vào phòng ${roomCode}!`, 'text-emerald-300');
+          setStatus(`3/3 ✅ Đã kết nối Host → Vào sảnh ${roomCode} (${viaName === 'local' ? 'Kênh cục bộ <1ms' : br.name})!`, false);
+          UI.toast(`🌐 Đã vào sảnh Co-op ${roomCode}!`, 'text-emerald-300');
           if (UI.currentModal === 'coop') UI.renderCoopModal();
           res(roomCode);
         };
@@ -772,10 +874,9 @@ const NetMgr = (() => {
         };
 
         const timeout = setTimeout(() => {
-          finishErr(`Không tìm thấy phòng ${parsedCode} sau 14s. Hãy kiểm tra đúng mã phòng và đảm bảo Chủ phòng vẫn đang mở game!`);
+          finishErr(`Không tìm thấy phòng ${parsedCode} sau 14s. Kiểm tra mã phòng & đảm bảo Chủ phòng đang mở game!`);
         }, 14000);
 
-        // 1. Open instant BroadcastChannel (connects in <1ms if Host is in another tab on same browser!)
         let cliRef = null;
         openLocalBC((msg) => {
           if (!msg || msg._dir !== 'h2c') return;
@@ -790,39 +891,32 @@ const NetMgr = (() => {
           }
         });
 
-        // Immediately probe same-browser Host via BroadcastChannel first!
-        const sendHelloLocal = () => {
-          if (!localBC) return;
-          try { localBC.postMessage({ t: 'H', _dir: 'c2h', _from: localId, _rc: roomCode, ...getMyProfile() }); } catch (e) {}
-        };
-        sendHelloLocal();
+        // 1-time avatar included in initial HELLO packet
+        const helloPayload = { t: 'H', _dir: 'c2h', _from: localId, _rc: roomCode, ...getMyProfile(true) };
+        if (localBC) { try { localBC.postMessage(helloPayload); } catch (e) {} }
 
-        // 2. Connect to matching WSS MQTT Broker for real online play across any device/Wi-Fi/4G!
         const cli = new MiniMqttClient(br.url, localId);
         cliRef = cli;
         let wssReady = false;
 
         const sendHello = () => {
           if (settled) return;
-          const helloPkt = { t: 'H', _dir: 'c2h', _from: localId, _rc: roomCode, ...getMyProfile() };
-          if (localBC) { try { localBC.postMessage(helloPkt); } catch (e) {} }
+          if (localBC) { try { localBC.postMessage(helloPayload); } catch (e) {} }
           if (wssReady && mqttClient && mqttClient.connected) {
-            mqttClient.publish(topics.c2h, helloPkt);
+            mqttClient.publish(topics.c2h, helloPayload);
           }
         };
 
         try {
           await cli.connect(5500);
-          if (settled) {
-            cli.close();
-            return;
-          }
+          if (settled) { cli.close(); return; }
           mqttClient = cli;
           wssReady = true;
-          setStatus(`⏳ Đã nối máy chủ ${br.name} — Đang chờ Chủ phòng ${roomCode} phản hồi...`, false);
+          setStatus(`2/3 ⏳ Đã nối máy chủ ${br.name} — Đang kết nối Host ${roomCode}...`, false);
           mqttClient.onSuback = () => sendHello();
           mqttClient.onMessage = (topic, text) => {
             if (topic !== topics.h2c || transportLabel === 'local') return;
+            recordRx(text.length);
             let msg = null;
             try { msg = JSON.parse(text); } catch (e) { return; }
             if (!msg || msg._from === localId) return;
@@ -831,11 +925,7 @@ const NetMgr = (() => {
               if (localBC) { try { localBC.close(); } catch (e) {} localBC = null; }
               finishOk(br.name);
             }
-            try {
-              onClientReceive(msg);
-            } catch (e) {
-              if (typeof console !== 'undefined') console.warn('[Co-op Client recv err]', e);
-            }
+            try { onClientReceive(msg); } catch (e) { if (typeof console !== 'undefined') console.warn('[Co-op Client recv err]', e); }
           };
           mqttClient.onClose = () => {
             if (isClient() && transportLabel !== 'local') handleHostDisconnected();
@@ -849,7 +939,6 @@ const NetMgr = (() => {
           }
         }
 
-        // Send HELLO packet over WSS & retry every 700ms until Host replies!
         sendHello();
         helloRetryTimer = setInterval(() => {
           if (settled) { clearInterval(helloRetryTimer); helloRetryTimer = null; return; }
@@ -859,6 +948,88 @@ const NetMgr = (() => {
     } catch (err) {
       connecting = false;
       throw err;
+    }
+  }
+
+  /* ==================== CLIENT PACKET & RELIABLE EVENT HANDLER ==================== */
+  function handleReliableEvent(evName, d) {
+    if (!evName || !d) return;
+    if (evName === 'CHANGE_MAP') {
+      awaitingMapReady = true;
+      NetInterpolator.clearMapEntities();
+      const mapId = d.m || 0;
+      const seed = d.sd || 1;
+      if (!started || (typeof Game !== 'undefined' && !Game.p)) {
+        enterClientBattle(mapId, seed);
+      } else if (typeof Game !== 'undefined') {
+        Game.teleportToMap(mapId, true, seed);
+      }
+    } else if (evName === 'BOSS_SPAWN') {
+      if (typeof SFX !== 'undefined') SFX.play('boss');
+      if (typeof UI !== 'undefined') UI.toast(`☠️ BOSS XUẤT HIỆN: ${d.nm || 'BOSS'} (Lv.${d.lv || 1})!`, 'text-rose-400');
+    } else if (evName === 'SKILL_CAST') {
+      // Client reconstructs local skill VFX ring + particles from event coordinates (zero particle stream!)
+      if (d.id === localId) return; // local player already rendered instant predicted VFX
+      if (typeof Game !== 'undefined' && Game.p) {
+        const col = (typeof getHeroDef === 'function' ? getHeroDef(d.h).accent : '#fbbf24');
+        const r = d.k === 'R' ? 175 : d.k === 'E' ? 140 : 115;
+        Game.slashArcs.push({ x: d.x, y: d.y, angle: (d.a || 0) / 100, r, span: 1.4, life: 0.25, maxLife: 0.25, color: col, full: d.k !== 'Q' });
+        if (typeof Pools !== 'undefined') {
+          for (let i = 0; i < 10; i++) {
+            const pa = Math.random() * 6.28, ps = 65 + Math.random() * 140;
+            Pools.spawnParticle(d.x, d.y, Math.cos(pa) * ps, Math.sin(pa) * ps, 0.3, col, 4.5);
+          }
+        }
+      }
+    } else if (evName === 'VFX_HIT') {
+      // Client locally spawns floating damage numbers & impact sparks from compact hit event!
+      if (typeof Pools !== 'undefined') {
+        const lbl = (typeof fmt === 'function' ? fmt(d.dmg) : String(d.dmg)) + (d.cr ? '!' : '');
+        Pools.spawnFloat(d.x, d.y - 26, lbl, d.c || (d.cr ? '#fde047' : '#ffffff'), d.cr ? 20 : 14, 0.75, !!d.cr);
+        const spCnt = d.cr ? 5 : 2;
+        for (let k = 0; k < spCnt; k++) {
+          const pa = Math.random() * 6.28, ps = 45 + Math.random() * 110;
+          Pools.spawnParticle(d.x, d.y - 8, Math.cos(pa) * ps, Math.sin(pa) * ps, 0.22, d.c || '#fde047', d.cr ? 4 : 3);
+        }
+      }
+    } else if (evName === 'VFX_AOE') {
+      if (typeof Game !== 'undefined') {
+        Game.slashArcs.push({ x: d.x, y: d.y, angle: 0, r: d.r || 120, life: 0.26, maxLife: 0.26, color: d.c || '#fbbf24', full: true });
+        if (typeof Pools !== 'undefined') {
+          for (let i = 0; i < 12; i++) {
+            const pa = Math.random() * 6.28, ps = 70 + Math.random() * (d.r || 120) * 1.6;
+            Pools.spawnParticle(d.x, d.y, Math.cos(pa) * ps, Math.sin(pa) * ps, 0.32, d.c || '#fbbf24', 5);
+          }
+        }
+      }
+    } else if (evName === 'LOOT') {
+      const hd = Account.heroes[Account.activeHeroId];
+      Account.gold += d.g || 0;
+      Account.essence += d.es || 0;
+      if (typeof Game !== 'undefined' && Game.gainExp && Game.p) Game.gainExp(hd, d.exp || 0);
+      if (d.drop && Account.bag.length < MAX_BAG_SIZE) {
+        const it = LootSys.generate(d.lv || hd.level, null, d.isBoss ? 3 : 4, (Account.worldTier - 1) * 28 + 25, null, Account.activeHeroId);
+        Account.bag.push(it);
+        if (typeof Pools !== 'undefined' && typeof Game !== 'undefined' && Game.p) {
+          Pools.spawnFloat(Game.p.x, Game.p.y - 36, `+ ${it.name}`, RARITIES[it.rarity].color, 15, 1.0, false);
+        }
+        SFX.play('loot', it.rarity);
+      }
+      Account.save(false);
+    } else if (evName === 'TEAM_BUFF') {
+      if (typeof Game !== 'undefined' && Game.p) {
+        if (d.hp) Game.healPlayer(d.hp);
+        if (d.sh) Game.p.shield = Math.min(Account.heroes[Game.p.id].stats.maxHp, Game.p.shield + d.sh);
+        UI.toast(`✨ ${d.by} hỗ trợ hồi phục / tạo khiên cho cả đội!`, 'text-sky-300');
+      }
+    } else if (evName === 'DOWNED') {
+      UI.toast(`🩸 ${d.n} bị TRỌNG THƯƠNG! Lại gần giữ [F] để cứu (25s)!`, 'text-rose-400');
+    } else if (evName === 'REVIVED') {
+      SFX.play('lvl');
+      UI.toast(`💚 ${d.by} đã hồi sinh ${d.n} (50% HP + 2s bất tử)!`, 'text-emerald-300');
+    } else if (evName === 'CHAT') {
+      showChatBubble(d.id, d.msg);
+      UI.toast(`💬 ${d.n}: ${d.msg}`, 'text-amber-200');
     }
   }
 
@@ -872,62 +1043,39 @@ const NetMgr = (() => {
       setStatus(`❌ ${m}`, true);
     } else if (msg.t === 'HBYE') {
       handleHostDisconnected();
+    } else if (msg.t === 'AV') {
+      if (msg.id && msg.av && msg.id !== localId) registerRemoteAvatar(msg.id, msg.av);
     } else if (msg.t === 'W') {
       roomCode = msg.rc || roomCode;
-      if (msg.st) enterClientBattle(msg.m || 0);
+      if (msg.st) enterClientBattle(msg.m || 0, msg.sd || 1);
       else if (UI.currentModal === 'coop') UI.renderCoopModal();
     } else if (msg.t === 'L') {
       roomCode = msg.rc || roomCode;
       lobbyRoster = msg.p || [];
-      for (const rp of lobbyRoster) if (rp.av && rp.id !== localId) registerRemoteAvatar(rp.id, rp.av);
-      if (msg.st && (!started || (typeof Game !== 'undefined' && Game.state === 'SELECT') || UI.currentModal === 'coop')) {
-        enterClientBattle(msg.m || 0);
+      NetInterpolator.applyRosterNames(lobbyRoster);
+      if (msg.st && (!started || (typeof Game !== 'undefined' && (Game.state === 'TITLE' || Game.state === 'SELECT')) || UI.currentModal === 'coop')) {
+        enterClientBattle(msg.m || 0, msg.sd || 1);
       } else if (UI.currentModal === 'coop') {
         UI.renderCoopModal();
       }
     } else if (msg.t === 'S') {
-      enterClientBattle(msg.m || 0);
-    } else if (msg.t === 'M') {
-      if (!started || (typeof Game !== 'undefined' && !Game.p)) {
-        enterClientBattle(msg.m || 0);
-      } else if (typeof Game !== 'undefined') {
-        Game.teleportToMap(msg.m, true);
-      }
+      enterClientBattle(msg.m || 0, msg.sd || 1);
+    } else if (msg.t === 'E') {
+      handleReliableEvent(msg.ev, msg.d);
     } else if (msg.t === 'N') {
+      if (awaitingMapReady) return;
       NetInterpolator.applySnapshot(msg, localId);
       if (typeof Game !== 'undefined') {
-        if (!started || !Game.p || Game.state === 'SELECT' || (Game.state === 'MODAL' && UI.currentModal === 'coop')) {
-          enterClientBattle(msg.m || 0);
+        if (!started || !Game.p || Game.state === 'TITLE' || Game.state === 'SELECT' || (Game.state === 'MODAL' && UI.currentModal === 'coop')) {
+          enterClientBattle(msg.m || 0, 1);
         } else if (Game.currentMap && Game.currentMap.id !== msg.m && !Game.transitioning) {
-          Game.loadMapInstance(msg.m, true);
+          Game.loadMapInstance(msg.m, true, 1);
+          clientSend({ t: 'MRDY', _dir: 'c2h', m: msg.m });
         }
       }
-    } else if (msg.t === 'O') {
-      const hd = Account.heroes[Account.activeHeroId];
-      Account.gold += msg.g || 0;
-      Account.essence += msg.es || 0;
-      if (typeof Game !== 'undefined' && Game.gainExp && Game.p) Game.gainExp(hd, msg.exp || 0);
-      if (msg.drop && Account.bag.length < MAX_BAG_SIZE) {
-        const it = LootSys.generate(msg.lv || hd.level, null, msg.isBoss ? 3 : 4, (Account.worldTier - 1) * 28 + 25, null, Account.activeHeroId);
-        Account.bag.push(it);
-        if (typeof Pools !== 'undefined' && typeof Game !== 'undefined' && Game.p) {
-          Pools.spawnFloat(Game.p.x, Game.p.y - 36, `+ ${it.name}`, RARITIES[it.rarity].color, 15, 1.0, false);
-        }
-        SFX.play('loot', it.rarity);
-      }
-      Account.save(false);
-    } else if (msg.t === 'B') {
-      if (typeof Game !== 'undefined' && Game.p) {
-        if (msg.hp) Game.healPlayer(msg.hp);
-        if (msg.sh) Game.p.shield = Math.min(Account.heroes[Game.p.id].stats.maxHp, Game.p.shield + msg.sh);
-        UI.toast(`✨ ${msg.by} hỗ trợ hồi phục / tạo khiên cho cả đội!`, 'text-sky-300');
-      }
-    } else if (msg.t === 'C') {
-      showChatBubble(msg.id, msg.msg);
-      UI.toast(`💬 ${msg.n}: ${msg.msg}`, 'text-amber-200');
     } else if (msg.t === 'Q') {
       pingMs = Math.max(1, Date.now() - msg.ts);
-      if (msg.st && !started) enterClientBattle(msg.m || 0);
+      if (msg.st && !started) enterClientBattle(msg.m || 0, msg.sd || 1);
     }
   }
 
@@ -936,7 +1084,7 @@ const NetMgr = (() => {
     if (!isClient()) return;
     Account.save(false);
     disconnect(true);
-    UI.toast('⚠️ Chủ phòng đã thoát! Đã tự động lưu toàn bộ đồ vừa nhặt & đưa bạn về Thánh Địa Solo an toàn.', 'text-amber-300');
+    UI.toast('⚠️ Chủ phòng đã thoát hoặc mất kết nối >8s! Đã lưu toàn bộ trang bị & EXP, đưa bạn về Thánh Địa Solo an toàn.', 'text-amber-300');
     if (typeof Game !== 'undefined' && Game.state === 'PLAYING') {
       Game.loadMapInstance(0, true);
     }
@@ -944,15 +1092,13 @@ const NetMgr = (() => {
 
   function clientSetReady(readyBool) {
     if (!isClient()) return;
-    const prof = getMyProfile();
-    clientSend({ t: 'R', _dir: 'c2h', r: !!readyBool, ...prof });
+    clientSend({ t: 'R', _dir: 'c2h', r: !!readyBool, ...getMyProfile(false) });
   }
 
   function queueClientAction(key) {
     if (!isClient()) return;
     pendingClientActions[key] = 1;
-    // Flush skills/dash immediately on next frame instead of waiting up to 50ms!
-    inputAccum = INPUT_INTERVAL_MS;
+    inputAccum = INPUT_INTERVAL_MS; // Flush immediately on next tick!
   }
 
   function sendChat(msgText) {
@@ -960,7 +1106,7 @@ const NetMgr = (() => {
     if (!clean) return;
     showChatBubble(localId, clean);
     if (isHost()) {
-      hostSend({ t: 'C', id: localId, n: localName, msg: clean });
+      hostSend(SyncProtocol.encodeEvent('CHAT', { id: localId, n: localName, msg: clean }));
     } else if (isClient()) {
       clientSend({ t: 'C', _dir: 'c2h', msg: clean });
     }
@@ -970,24 +1116,72 @@ const NetMgr = (() => {
     chatBubbles.set(peerId, { text, timer: 4.0 });
   }
 
+  function notifyMapReady(mapId) {
+    if (!isClient()) return;
+    awaitingMapReady = false;
+    clientSend({ t: 'MRDY', _dir: 'c2h', m: mapId });
+  }
+
+  /* ==================== RELIABLE INSTANT EVENT EMITTERS (HOST -> CLIENTS) ==================== */
+  function emitChangeMap(mapId, seed = 1) {
+    if (!isHost() || peers.size === 0) return;
+    pendingHostMapId = mapId;
+    const now = Date.now();
+    for (const p of peers.values()) { p.mapReady = false; p.mapWaitStart = now; }
+    hostSend(SyncProtocol.encodeEvent('CHANGE_MAP', { m: mapId, sd: seed }));
+  }
+
+  function emitBossSpawn(name, level, mapId) {
+    if (!isHost() || peers.size === 0) return;
+    hostSend(SyncProtocol.encodeEvent('BOSS_SPAWN', { nm: name, lv: level, m: mapId }));
+  }
+
+  function emitSkillCast(peerId, heroId, key, x, y, aim) {
+    if (!isHost() || peers.size === 0) return;
+    hostSend(SyncProtocol.encodeEvent('SKILL_CAST', { id: peerId, h: heroId, k: key, x: Math.round(x), y: Math.round(y), a: Math.round((aim || 0) * 100) }));
+  }
+
+  function emitVfxHit(x, y, dmg, isCrit, color) {
+    if (!isHost() || peers.size === 0) return;
+    const now = Date.now();
+    if (now - vfxBudgetResetAt >= 200) { vfxBudgetResetAt = now; vfxHitBudget = 0; }
+    if (vfxHitBudget >= 8) return; // Cap at 40 hit popups/sec to prevent congestion in huge AoE packs
+    vfxHitBudget++;
+    hostSend(SyncProtocol.encodeEvent('VFX_HIT', { x: Math.round(x), y: Math.round(y), dmg: Math.round(dmg), cr: isCrit ? 1 : 0, c: color || '#fff' }));
+  }
+
+  function emitVfxAoe(x, y, r, color) {
+    if (!isHost() || peers.size === 0) return;
+    hostSend(SyncProtocol.encodeEvent('VFX_AOE', { x: Math.round(x), y: Math.round(y), r: Math.round(r), c: color || '#fbbf24' }));
+  }
+
   function emitPersonalLoot(enemy, exp, gold, ess, dropItem) {
     if (!isHost() || peers.size === 0) return;
-    hostSend({
-      t: 'O', lv: enemy.level, isBoss: !!enemy.isBoss, isElite: !!enemy.isElite,
+    hostSend(SyncProtocol.encodeEvent('LOOT', {
+      lv: enemy.level, isBoss: !!enemy.isBoss, isElite: !!enemy.isElite,
       exp, g: gold, es: ess, drop: !!dropItem
-    });
+    }));
   }
 
   function emitTeamBuff(hpAmt, shieldAmt, casterName) {
     if (!isHost() || peers.size === 0) return;
-    hostSend({ t: 'B', hp: Math.round(hpAmt || 0), sh: Math.round(shieldAmt || 0), by: casterName });
+    hostSend(SyncProtocol.encodeEvent('TEAM_BUFF', { hp: Math.round(hpAmt || 0), sh: Math.round(shieldAmt || 0), by: casterName }));
   }
 
-  function emitMapChange(mapId) {
+  function emitDowned(peerId, name) {
     if (!isHost() || peers.size === 0) return;
-    hostSend({ t: 'M', m: mapId });
+    hostSend(SyncProtocol.encodeEvent('DOWNED', { id: peerId, n: name }));
   }
 
+  function emitRevived(peerId, name, byName) {
+    if (!isHost() || peers.size === 0) return;
+    hostSend(SyncProtocol.encodeEvent('REVIVED', { id: peerId, n: name, by: byName }));
+  }
+
+  // Legacy alias for callers
+  function emitMapChange(mapId, seed = 1) { emitChangeMap(mapId, seed); }
+
+  /* ==================== 1.5s HEARTBEAT & 8s STALE CLEANUP + HOST BG TICKER ==================== */
   function startPingLoop() {
     if (pingTimer) clearInterval(pingTimer);
     if (bgHostTimer) { clearInterval(bgHostTimer); bgHostTimer = null; }
@@ -995,44 +1189,54 @@ const NetMgr = (() => {
     pingTimer = setInterval(() => {
       const now = Date.now();
       if (isClient()) {
-        clientSend({ t: 'P', _dir: 'c2h', ts: now });
-        if (lastHostSeen > 0 && now - lastHostSeen > 25000) {
+        clientSend({ t: 'P', _dir: 'c2h', ts: now, ping: pingMs });
+        if (lastHostSeen > 0 && now - lastHostSeen > STALE_TIMEOUT_MS) {
           handleHostDisconnected();
         }
       } else if (isHost()) {
         for (const [pid, p] of peers.entries()) {
-          if (now - (p.lastSeen || now) > 25000) handleClientLeft(pid);
+          if (now - (p.lastSeen || now) > STALE_TIMEOUT_MS) {
+            handleClientLeft(pid);
+          }
         }
       }
-    }, 2000);
+    }, HEARTBEAT_MS);
 
-    // Host Background-Tab Keep-Alive:
-    // When testing 2 tabs on 1 PC and switching focus to Tab 2 (Player 2), Chrome pauses
-    // requestAnimationFrame in Tab 1 (Host). This lightweight 20Hz fallback keeps Host
-    // authoritative combat + snapshots alive so Player 2 can play smoothly with ZERO freeze!
     if (isHost()) {
       bgHostTimer = setInterval(() => {
         if (!isHost() || !started || peers.size === 0) return;
         if (typeof document !== 'undefined' && document.hidden && typeof Game !== 'undefined' && Game.state === 'PLAYING' && Game.p) {
           try { Game.updateCombat(0.05); } catch (e) {}
         }
-      }, 50);
+      }, SNAP_INTERVAL_MS);
     }
   }
 
-  /** Called every frame by Game.updateCombat */
+  /** Called every frame by Game.updateCombat — NEVER runs in Solo mode! */
   function tick(dt, game) {
+    if (!isCoop()) return;
     for (const [id, b] of chatBubbles.entries()) {
       b.timer -= dt;
       if (b.timer <= 0) chatBubbles.delete(id);
     }
 
     if (isHost() && started && peers.size > 0) {
+      // Auto-unblock peers whose MAP_READY took > 2.5s so nobody ever deadlocks
+      const now = Date.now();
+      let anyReady = false;
+      for (const p of peers.values()) {
+        if (!p.mapReady && now - (p.mapWaitStart || 0) > 2500) p.mapReady = true;
+        if (p.mapReady) anyReady = true;
+      }
+      if (!anyReady) return;
+
       snapAccum += dt * 1000;
       if (snapAccum >= SNAP_INTERVAL_MS) {
         snapAccum = 0;
+        snapSeqCounter++;
         const playersList = game.collectHostPlayersForSnap();
         const snap = SyncProtocol.encodeSnapshot({
+          seq: snapSeqCounter,
           mapId: game.currentMap.id,
           bossCooldown: game.getBossCooldownSec ? game.getBossCooldownSec(game.currentMap.id) : 0,
           riftState: game.riftState,
@@ -1052,18 +1256,26 @@ const NetMgr = (() => {
       NetInterpolator.update(dt);
       if (game.p) NetInterpolator.reconcileLocal(game.p, localId, dt, game.currentMap ? game.currentMap.id : 0);
       inputAccum += dt * 1000;
-      if (inputAccum >= INPUT_INTERVAL_MS) {
+
+      let mx = Input.joyX, my = Input.joyY;
+      if (Input.keys['w'] || Input.keys['arrowup']) my -= 1;
+      if (Input.keys['s'] || Input.keys['arrowdown']) my += 1;
+      if (Input.keys['a'] || Input.keys['arrowleft']) mx -= 1;
+      if (Input.keys['d'] || Input.keys['arrowright']) mx += 1;
+      const atkOn = Input.atk || Input.keys['j'] || (game.autoAtk && game.hasClientAutoAtkTarget && game.hasClientAutoAtkTarget());
+      const fOn = !!(Input.keys['f'] || pendingClientActions.f);
+      const hasAction = !!(pendingClientActions.q || pendingClientActions.e || pendingClientActions.r || pendingClientActions.d);
+      const sig = `${Math.round(mx * 10)},${Math.round(my * 10)},${atkOn ? 1 : 0},${fOn ? 1 : 0}`;
+      const changed = sig !== lastInputSig;
+
+      if (inputAccum >= INPUT_INTERVAL_MS || hasAction || (changed && inputAccum >= 16)) {
         inputAccum = 0;
-        let mx = Input.joyX, my = Input.joyY;
-        if (Input.keys['w'] || Input.keys['arrowup']) my -= 1;
-        if (Input.keys['s'] || Input.keys['arrowdown']) my += 1;
-        if (Input.keys['a'] || Input.keys['arrowleft']) mx -= 1;
-        if (Input.keys['d'] || Input.keys['arrowright']) mx += 1;
+        lastInputSig = sig;
         const pkt = SyncProtocol.encodeInput({
-          mx, my, a: game.getAim(),
-          atk: Input.atk || Input.keys['j'] || (game.autoAtk && game.hasClientAutoAtkTarget && game.hasClientAutoAtkTarget()),
+          dx: mx, dy: my, aim: game.getAim(),
+          atk: atkOn, dash: pendingClientActions.d,
           q: pendingClientActions.q, e: pendingClientActions.e, r: pendingClientActions.r,
-          d: pendingClientActions.d, f: Input.keys['f'] || pendingClientActions.f,
+          f: fOn,
           cx: game.p ? game.p.x : 0, cy: game.p ? game.p.y : 0
         });
         pkt._dir = 'c2h';
@@ -1083,18 +1295,22 @@ const NetMgr = (() => {
     connecting = false;
     clientJoined = false;
     coopCountedThisSession = false;
+    awaitingMapReady = false;
+    lastInputSig = '';
     if (mqttClient) { try { mqttClient.close(); } catch (e) {} mqttClient = null; }
     if (localBC) { try { localBC.close(); } catch (e) {} localBC = null; }
 
     peers.clear();
     role = 'solo'; roomCode = ''; started = false; lobbyRoster = []; pingMs = 0;
     transportLabel = ''; lastHostSeen = 0;
+    lastTxBytesPerSec = 0; lastRxBytesPerSec = 0; lastPktsPerSec = 0;
+    txBytesWindow = 0; rxBytesWindow = 0; pktCountWindow = 0;
     remoteAvatars.clear(); chatBubbles.clear();
     NetInterpolator.reset();
     if (typeof Game !== 'undefined' && Game.coopPlayers) Game.coopPlayers.clear();
     if (!silent) {
       setStatus('', false);
-      if (typeof UI !== 'undefined') UI.toast('🔌 Đã thoát phòng Co-op, trở về chế độ Chơi Đơn (Solo).', 'text-slate-300');
+      if (typeof UI !== 'undefined') UI.toast('🔌 Đã rời phòng Co-op, trở về chế độ Chơi Đơn (Solo).', 'text-slate-300');
     }
   }
 
@@ -1110,9 +1326,7 @@ const NetMgr = (() => {
       const url = new URL(window.location.href);
       url.searchParams.set('room', roomCode);
       return url.toString();
-    } catch (e) {
-      return roomCode;
-    }
+    } catch (e) { return roomCode; }
   }
 
   function getAutoJoinRoomFromURL() {
@@ -1123,13 +1337,34 @@ const NetMgr = (() => {
     } catch (e) { return null; }
   }
 
+  function getDiagnostics() {
+    rollDiagWindow();
+    const tier = isHost() ? 'green' : (pingMs < 60 ? 'green' : pingMs <= 150 ? 'yellow' : 'red');
+    return {
+      role,
+      pingMs: isHost() ? 0 : pingMs,
+      fps: measuredFps,
+      txBps: lastTxBytesPerSec,
+      rxBps: lastRxBytesPerSec,
+      pktsPerSec: lastPktsPerSec,
+      tier,
+      transport: transportLabel
+    };
+  }
+
   return {
+    ICE_SERVERS,
+    PEERJS_CONFIG,
+    HEARTBEAT_MS,
+    STALE_TIMEOUT_MS,
+    SNAP_INTERVAL_MS,
     isCoop, isHost, isClient,
     createRoom, joinRoom, hostStartGame, markHostStartedFromBattle,
-    clientSetReady, reenterClientBattle, syncMyProfile, notifyClientHeal, requestMapChange,
-    disconnect, tick, sendChat, showChatBubble, queueClientAction,
-    emitPersonalLoot, emitTeamBuff, emitMapChange,
-    getInviteLink, getAutoJoinRoomFromURL,
+    clientSetReady, reenterClientBattle, syncMyProfile, notifyClientHeal, notifyMapReady, requestMapChange,
+    disconnect, tick, recordFrameForFps, sendChat, showChatBubble, queueClientAction,
+    emitChangeMap, emitMapChange, emitBossSpawn, emitSkillCast, emitVfxHit, emitVfxAoe,
+    emitPersonalLoot, emitTeamBuff, emitDowned, emitRevived,
+    getInviteLink, getAutoJoinRoomFromURL, getDiagnostics,
     getRole: () => role,
     getRoomCode: () => roomCode,
     getLocalId: () => localId,
@@ -1142,7 +1377,6 @@ const NetMgr = (() => {
     getStatus: () => ({ msg: statusMsg, err: statusErr }),
     getTransport: () => transportLabel,
     isStarted: () => started,
-    // Expose low-level MQTT codecs for automated testing
     _mqtt: { buildConnectPacket, buildSubscribePacket, buildPublishPacket, MiniMqttClient }
   };
 })();

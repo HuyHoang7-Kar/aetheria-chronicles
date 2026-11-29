@@ -1,19 +1,33 @@
 /* ============================================================================
-   ENTITY INTERPOLATOR & CLIENT-SIDE PREDICTION RECONCILER (60 FPS SMOOTHNESS)
+   ENTITY INTERPOLATOR & CLIENT-SIDE PREDICTION RECONCILER v7.0
+   - Strict integer netId matching (immediately purges removed entities)
+   - Exponential time-independent smoothing: alpha = 1 - Math.exp(-14 * dt)
+   - Velocity-assisted smooth interpolation for teammates, mobs, Bosses & projectiles
+   - 3-tier Client-Side Prediction reconciliation (<12px ignore, 12..180px lerp, >180px snap)
    ============================================================================ */
 const NetInterpolator = (() => {
-  const remotePlayers = new Map(); // peerId -> smoothed visual entity
-  const remoteEnemies = new Map(); // enemyId -> smoothed visual entity
-  const remoteSummons = new Map();
+  const remotePlayers = new Map(); // peerId -> interpolated visual hero
+  const remoteEnemies = new Map(); // netId  -> interpolated enemy/boss
+  const remoteSummons = new Map(); // netId  -> interpolated summon/turret
+  const remoteProjs = new Map();   // netId  -> interpolated projectile (player & enemy)
+  const peerNames = new Map();     // peerId -> display name (synced via lobby, not 20Hz snapshot!)
   let lastSnapshot = null;
   let snapSeq = 0;
   let lastReconciledSeq = -1;
+  let telegraphsCache = [];
 
-  function lerp(a, b, t) {
-    return a + (b - a) * t;
+  function setPeerName(peerId, name) {
+    if (peerId && name) peerNames.set(peerId, name);
   }
 
-  /** Ingest latest Host snapshot packet ('N') */
+  function applyRosterNames(roster) {
+    if (!Array.isArray(roster)) return;
+    for (const r of roster) {
+      if (r && r.id && r.n) peerNames.set(r.id, r.n);
+    }
+  }
+
+  /** Ingest latest 20Hz Compact Array Snapshot ('N') */
   function applySnapshot(snap, localPeerId) {
     if (!snap || snap.t !== 'N') return;
     const mapChanged = lastSnapshot && lastSnapshot.m !== snap.m;
@@ -22,155 +36,260 @@ const NetInterpolator = (() => {
     if (mapChanged) {
       remoteEnemies.clear();
       remoteSummons.clear();
+      remoteProjs.clear();
     }
 
-    // 1. Update Remote Players targets
+    // 1. Players: [peerId, x, y, vx, vy, aimCenti, hp, maxHp, shield, stateFlags, heroIdx, weaponCode]
     const seenP = new Set();
-    for (const rp of (snap.p || [])) {
-      seenP.add(rp.id);
-      let cur = remotePlayers.get(rp.id);
+    for (const row of (snap.p || [])) {
+      if (!Array.isArray(row) || row.length < 12) continue;
+      const id = row[0];
+      const x = row[1], y = row[2], vx = row[3], vy = row[4];
+      const aimAngle = row[5] / 100;
+      const hp = row[6], maxHp = row[7], shield = row[8];
+      const st = SyncProtocol.unpackPlayerStateFlags(row[9]);
+      const heroId = SyncProtocol.idxToHeroId(row[10]);
+      const wep = SyncProtocol.unpackWeaponCode(row[11]);
+      const name = peerNames.get(id) || (typeof getHeroDef === 'function' ? getHeroDef(heroId).name : heroId);
+      seenP.add(id);
+
+      let cur = remotePlayers.get(id);
       if (!cur) {
         cur = {
-          id: rp.id, name: rp.n, heroId: rp.h,
-          x: rp.x, y: rp.y, tx: rp.x, ty: rp.y,
-          facing: rp.f, aimAngle: rp.a / 100, moving: !!rp.mv,
-          hp: rp.hp, maxHp: rp.mh, shield: rp.sh,
-          downed: rp.dn > 0, downedTimer: rp.dn / 10, reviveProg: rp.rv / 100,
-          swing: rp.sw / 10, weaponType: rp.wt, weaponRarity: rp.wr, weaponSprite: rp.ws,
-          iFrame: rp.st ? 0.2 : 0
+          id, name, heroId,
+          x, y, tx: x, ty: y, vx, vy,
+          facing: st.facing, aimAngle, moving: st.moving,
+          hp, maxHp, shield,
+          downed: st.downed, downedTimer: st.downedTimer, reviveProg: st.reviveProg,
+          swing: st.swing, iFrame: st.iFrame,
+          weaponType: wep.weaponType, weaponRarity: wep.weaponRarity, weaponSprite: wep.weaponSprite,
+          extrapAge: 0
         };
-        remotePlayers.set(rp.id, cur);
+        remotePlayers.set(id, cur);
       } else {
-        cur.name = rp.n; cur.heroId = rp.h;
-        cur.tx = rp.x; cur.ty = rp.y;
-        cur.facing = rp.f; cur.aimAngle = rp.a / 100; cur.moving = !!rp.mv;
-        cur.hp = rp.hp; cur.maxHp = rp.mh; cur.shield = rp.sh;
-        cur.downed = rp.dn > 0; cur.downedTimer = rp.dn / 10; cur.reviveProg = rp.rv / 100;
-        cur.swing = rp.sw / 10; cur.weaponType = rp.wt; cur.weaponRarity = rp.wr; cur.weaponSprite = rp.ws;
-        cur.iFrame = rp.st ? 0.2 : 0;
-        if (mapChanged || Math.hypot(cur.tx - cur.x, cur.ty - cur.y) > 360) { cur.x = cur.tx; cur.y = cur.ty; }
+        cur.name = name; cur.heroId = heroId;
+        cur.tx = x; cur.ty = y; cur.vx = vx; cur.vy = vy; cur.extrapAge = 0;
+        cur.facing = st.facing; cur.aimAngle = aimAngle; cur.moving = st.moving;
+        cur.hp = hp; cur.maxHp = maxHp; cur.shield = shield;
+        cur.downed = st.downed; cur.downedTimer = st.downedTimer; cur.reviveProg = st.reviveProg;
+        cur.swing = st.swing; cur.iFrame = st.iFrame;
+        cur.weaponType = wep.weaponType; cur.weaponRarity = wep.weaponRarity; cur.weaponSprite = wep.weaponSprite;
+        if (mapChanged || Math.hypot(cur.tx - cur.x, cur.ty - cur.y) > 320) { cur.x = cur.tx; cur.y = cur.ty; }
       }
     }
     for (const id of remotePlayers.keys()) if (!seenP.has(id)) remotePlayers.delete(id);
 
-    // 2. Update Remote Enemies targets (+ auto-pop juicy damage floats & sparks on HP drop!)
+    // 2. Enemies/Bosses: [netId, typeIdx, x, y, vx, vy, hp, maxHp, phaseOrEliteFlag]
     const seenE = new Set();
-    for (const re of (snap.e || [])) {
-      seenE.add(re.id);
-      let cur = remoteEnemies.get(re.id);
+    const mapDef = (typeof getMapDef === 'function') ? getMapDef(snap.m) : null;
+    for (const row of (snap.e || [])) {
+      if (!Array.isArray(row) || row.length < 9) continue;
+      const netId = row[0];
+      const mobMeta = SyncProtocol.typeIdxToMob(row[1]);
+      const x = row[2], y = row[3], vx = row[4], vy = row[5];
+      const hp = row[6], maxHp = row[7], flags = row[8];
+      seenE.add(netId);
+
+      let cur = remoteEnemies.get(netId);
       if (!cur) {
         cur = {
-          id: re.id, mType: re.mt, bossSprite: re.bs || null, name: re.nm || '',
-          x: re.x, y: re.y, tx: re.x, ty: re.y, r: re.r,
-          hp: re.hp, maxHp: re.mh, level: re.lv,
-          isBoss: !!re.b, isElite: !!re.el, isCaravan: !!re.cv, facing: re.f || 1, phase: re.ph
+          id: netId, netId,
+          mType: mobMeta.mType, bossSprite: mobMeta.bossSprite || null,
+          name: '', x, y, tx: x, ty: y, vx, vy, extrapAge: 0,
+          r: 18, hp, maxHp, level: 1,
+          isBoss: false, isElite: false, isCaravan: false, facing: 1, phase: 1
         };
-        if (typeof SyncProtocol !== 'undefined') SyncProtocol.unpackStatus(re.st, cur);
-        remoteEnemies.set(re.id, cur);
-      } else {
-        const prevHp = cur.hp;
-        cur.tx = re.x; cur.ty = re.y; cur.hp = re.hp; cur.maxHp = re.mh;
-        cur.facing = re.f || cur.facing || 1;
-        cur.isCaravan = !!re.cv;
-        cur.phase = re.ph; cur.r = re.r;
-        if (typeof SyncProtocol !== 'undefined') SyncProtocol.unpackStatus(re.st, cur);
-        if (Math.hypot(cur.tx - cur.x, cur.ty - cur.y) > 300) { cur.x = cur.tx; cur.y = cur.ty; }
-        // Client-side juicy damage feedback derived directly from authoritative HP delta!
-        const dmgDelta = prevHp - re.hp;
-        if (dmgDelta > 0 && typeof Pools !== 'undefined') {
-          const isBig = dmgDelta >= Math.max(40, re.mh * 0.14);
-          const lbl = typeof fmt === 'function' ? fmt(dmgDelta) : String(dmgDelta);
-          Pools.spawnFloat(
-            cur.x + (Math.random() - 0.5) * 20, cur.y - 26,
-            lbl + (isBig ? '!' : ''),
-            isBig ? '#fde047' : '#ffffff',
-            isBig ? 18 : 14, 0.7, isBig
-          );
-          for (let k = 0; k < (isBig ? 4 : 2); k++) {
-            const pa = Math.random() * 6.28, ps = 45 + Math.random() * 90;
-            Pools.spawnParticle(cur.x, cur.y - 8, Math.cos(pa) * ps, Math.sin(pa) * ps, 0.22, isBig ? '#fde047' : '#e2e8f0', 3.5);
-          }
+        SyncProtocol.unpackEnemyFlags(flags, cur);
+        cur.r = cur.isBoss ? 52 : cur.isElite ? 22 : 16;
+        if (cur.isBoss) {
+          cur.name = mobMeta.bossSprite === 'mimic_king' ? 'Vua Rương Quái Vật'
+            : mobMeta.bossSprite === 'bloodwolf' ? 'Huyết Lang Ma Vương'
+            : (mapDef && mapDef.bossName) ? mapDef.bossName : 'BOSS';
         }
+        remoteEnemies.set(netId, cur);
+      } else {
+        cur.mType = mobMeta.mType;
+        cur.bossSprite = mobMeta.bossSprite || null;
+        cur.tx = x; cur.ty = y; cur.vx = vx; cur.vy = vy; cur.extrapAge = 0;
+        cur.hp = hp; cur.maxHp = maxHp;
+        SyncProtocol.unpackEnemyFlags(flags, cur);
+        cur.r = cur.isBoss ? 52 : cur.isElite ? 22 : 16;
+        if (Math.hypot(cur.tx - cur.x, cur.ty - cur.y) > 300) { cur.x = cur.tx; cur.y = cur.ty; }
       }
     }
+    // Strictly purge any enemy whose netId is no longer in the latest snapshot!
     for (const id of remoteEnemies.keys()) if (!seenE.has(id)) remoteEnemies.delete(id);
 
-    // 3. Update Remote Summons
-    const seenS = new Set();
-    for (const rs of (snap.sm || [])) {
-      seenS.add(rs.id);
-      let cur = remoteSummons.get(rs.id);
+    // 3. Projectiles: [netId, ownerType, x, y, vx, vy, styleIdx]
+    const seenPr = new Set();
+    for (const row of (snap.pr || [])) {
+      if (!Array.isArray(row) || row.length < 7) continue;
+      const netId = row[0], ownerType = row[1];
+      const x = row[2], y = row[3], vx = row[4], vy = row[5];
+      const style = SyncProtocol.styleIdxToProj(row[6]);
+      seenPr.add(netId);
+
+      let cur = remoteProjs.get(netId);
       if (!cur) {
-        cur = { id: rs.id, isAlly: true, isTurret: !!rs.tu, mType: 'skeleton', x: rs.x, y: rs.y, tx: rs.x, ty: rs.y, aim: rs.a / 100, hp: rs.hp, maxHp: rs.mh, life: rs.l };
-        remoteSummons.set(rs.id, cur);
+        cur = { netId, ownerType, x, y, tx: x, ty: y, vx, vy, r: style.r, color: style.c, extrapAge: 0 };
+        remoteProjs.set(netId, cur);
       } else {
-        cur.tx = rs.x; cur.ty = rs.y; cur.aim = rs.a / 100; cur.hp = rs.hp; cur.maxHp = rs.mh; cur.life = rs.l;
+        cur.tx = x; cur.ty = y; cur.vx = vx; cur.vy = vy; cur.extrapAge = 0;
+        cur.r = style.r; cur.color = style.c; cur.ownerType = ownerType;
+        if (Math.hypot(cur.tx - cur.x, cur.ty - cur.y) > 260) { cur.x = cur.tx; cur.y = cur.ty; }
+      }
+    }
+    for (const id of remoteProjs.keys()) if (!seenPr.has(id)) remoteProjs.delete(id);
+
+    // 4. Summons: [netId, isTurret, x, y, aimCenti, hp, maxHp]
+    const seenS = new Set();
+    for (const row of (snap.sm || [])) {
+      if (!Array.isArray(row) || row.length < 7) continue;
+      const netId = row[0];
+      seenS.add(netId);
+      let cur = remoteSummons.get(netId);
+      if (!cur) {
+        cur = { id: netId, netId, isAlly: true, isTurret: !!row[1], mType: 'skeleton', x: row[2], y: row[3], tx: row[2], ty: row[3], aim: row[4] / 100, hp: row[5], maxHp: row[6] };
+        remoteSummons.set(netId, cur);
+      } else {
+        cur.tx = row[2]; cur.ty = row[3]; cur.aim = row[4] / 100; cur.hp = row[5]; cur.maxHp = row[6];
       }
     }
     for (const id of remoteSummons.keys()) if (!seenS.has(id)) remoteSummons.delete(id);
+
+    // 5. Telegraphs: [x, y, r, pct, friendlyFire]
+    telegraphsCache = (snap.tg || []).map(row => ({
+      x: row[0], y: row[1], r: row[2], t: row[3], dur: 100, friendlyFire: !!row[4]
+    }));
   }
 
-  /** Step 60 FPS Lerp on all interpolated remote entities */
+  /** Step 60 FPS Exponential Frame-Rate-Independent Interpolation: alpha = 1 - Math.exp(-14 * dt) */
   function update(dt) {
-    const factor = Math.min(1, dt * 16);
+    const safeDt = Math.min(0.05, Math.max(0.001, dt || 0.016));
+    const alpha = 1 - Math.exp(-14 * safeDt);
+    const projAlpha = 1 - Math.exp(-20 * safeDt);
+
     for (const p of remotePlayers.values()) {
-      p.x = lerp(p.x, p.tx, factor);
-      p.y = lerp(p.y, p.ty, factor);
+      if (p.extrapAge < 0.08) {
+        p.tx += (p.vx || 0) * safeDt * 0.5;
+        p.ty += (p.vy || 0) * safeDt * 0.5;
+        p.extrapAge += safeDt;
+      }
+      p.x += (p.tx - p.x) * alpha;
+      p.y += (p.ty - p.y) * alpha;
     }
     for (const e of remoteEnemies.values()) {
-      e.x = lerp(e.x, e.tx, factor);
-      e.y = lerp(e.y, e.ty, factor);
+      if (e.extrapAge < 0.08) {
+        e.tx += (e.vx || 0) * safeDt * 0.5;
+        e.ty += (e.vy || 0) * safeDt * 0.5;
+        e.extrapAge += safeDt;
+      }
+      e.x += (e.tx - e.x) * alpha;
+      e.y += (e.ty - e.y) * alpha;
+    }
+    for (const pr of remoteProjs.values()) {
+      if (pr.extrapAge < 0.12) {
+        pr.tx += (pr.vx || 0) * safeDt;
+        pr.ty += (pr.vy || 0) * safeDt;
+        pr.extrapAge += safeDt;
+      }
+      pr.x += (pr.tx - pr.x) * projAlpha;
+      pr.y += (pr.ty - pr.y) * projAlpha;
     }
     for (const s of remoteSummons.values()) {
-      s.x = lerp(s.x, s.tx, factor);
-      s.y = lerp(s.y, s.ty, factor);
+      s.x += (s.tx - s.x) * alpha;
+      s.y += (s.ty - s.y) * alpha;
     }
   }
 
-  /** Client-Side Prediction Soft Reconciliation for local player (zero rubberbanding!) */
+  /**
+   * 3-Tier Client-Side Prediction Reconciliation:
+   *  - err < 12px       -> ignore (zero micro-jitter!)
+   *  - 12px <= err <= 180px -> smooth lerp toward Host authoritative position
+   *  - err > 180px      -> hard snap directly (teleport / map change / barrier)
+   */
   function reconcileLocal(localPlayer, localPeerId, dt, currentMapId) {
     if (!lastSnapshot || !localPlayer) return;
     if (currentMapId !== undefined && lastSnapshot.m !== currentMapId) return;
     const auth = remotePlayers.get(localPeerId);
     if (!auth) return;
 
-    // Only apply authoritative updates when a fresh Host snapshot arrived
-    if (snapSeq === lastReconciledSeq) return;
-    lastReconciledSeq = snapSeq;
+    // Sync authoritative combat health/downed state on every fresh snapshot
+    if (snapSeq !== lastReconciledSeq) {
+      lastReconciledSeq = snapSeq;
+      const prevHp = localPlayer.hp;
+      localPlayer.hp = auth.hp;
+      localPlayer.shield = auth.shield;
+      localPlayer.downed = auth.downed;
+      localPlayer.downedTimer = auth.downedTimer;
+      localPlayer.reviveProg = auth.reviveProg;
 
-    const prevHp = localPlayer.hp;
-    localPlayer.hp = auth.hp;
-    localPlayer.shield = auth.shield;
-    localPlayer.downed = auth.downed;
-    localPlayer.downedTimer = auth.downedTimer;
-    localPlayer.reviveProg = auth.reviveProg;
+      if (prevHp - auth.hp >= 2 && typeof Pools !== 'undefined') {
+        localPlayer.hitFlash = 0.14;
+        const lbl = typeof fmt === 'function' ? fmt(Math.round(prevHp - auth.hp)) : String(Math.round(prevHp - auth.hp));
+        Pools.spawnFloat(localPlayer.x, localPlayer.y - 30, '-' + lbl, '#f87171', 15, 0.7, false);
+      }
 
-    if (prevHp - auth.hp >= 2 && typeof Pools !== 'undefined') {
-      localPlayer.hitFlash = 0.14;
-      const lbl = typeof fmt === 'function' ? fmt(Math.round(prevHp - auth.hp)) : String(Math.round(prevHp - auth.hp));
-      Pools.spawnFloat(localPlayer.x, localPlayer.y - 30, '-' + lbl, '#f87171', 15, 0.7, false);
+      const err = Math.hypot(auth.tx - localPlayer.x, auth.ty - localPlayer.y);
+      if (err > 180) {
+        localPlayer.x = auth.tx;
+        localPlayer.y = auth.ty;
+      } else if (err >= 12) {
+        const pull = 1 - Math.exp(-10 * Math.min(0.05, Math.max(0.016, dt || 0.016)));
+        localPlayer.x += (auth.tx - localPlayer.x) * pull;
+        localPlayer.y += (auth.ty - localPlayer.y) * pull;
+      }
     }
+  }
 
-    // Smooth non-rubberbanding position reconciliation (only runs on fresh snapshots; snap only on portal/barrier)
-    const err = Math.hypot(auth.tx - localPlayer.x, auth.ty - localPlayer.y);
-    if (err > 320) {
-      localPlayer.x = auth.tx;
-      localPlayer.y = auth.ty;
-    } else if (err > 18) {
-      localPlayer.x = lerp(localPlayer.x, auth.tx, 0.15);
-      localPlayer.y = lerp(localPlayer.y, auth.ty, 0.15);
-    }
+  function getEventView() {
+    const ev = lastSnapshot && lastSnapshot.ev;
+    if (!Array.isArray(ev) || !ev.length) return null;
+    if (ev[0] === 'ml') return { k: 'ml', x: ev[1], y: ev[2], t: ev[3], w: ev[4], la: ev[5] };
+    if (ev[0] === 'bm') return { k: 'bloodmoon', ax: ev[1], ay: ev[2], g: ev[3], bs: ev[4], t: ev[5] };
+    if (ev[0] === 'ms') return { k: 'meteor_storm', t: ev[1], cr: (ev[2] || []).map(c => ({ x: c[0], y: c[1], hp: c[2], mh: c[3] })) };
+    if (ev[0] === 'cv') return { k: 'caravan', t: ev[1], ex: ev[2], ey: ev[3], chest: !!ev[4] };
+    return null;
+  }
+
+  function getPortalVoteView() {
+    const pv = lastSnapshot && lastSnapshot.pv;
+    if (!Array.isArray(pv) || pv.length < 4) return null;
+    return { targetMapId: pv[0], count: pv[1], total: pv[2], countdown: pv[3] };
+  }
+
+  function getRiftView() {
+    const rs = lastSnapshot && lastSnapshot.rs;
+    if (!Array.isArray(rs) || rs.length < 6) return null;
+    const flg = rs[3];
+    return {
+      floor: rs[0], remMobs: rs[1], totalMobs: rs[2],
+      surpriseTriggered: !!(flg & 1),
+      surpriseCleared: !!(flg & 2),
+      guardianSpawned: !!(flg & 4),
+      guardianKilled: !!(flg & 8),
+      nextPortalOpen: !!(flg & 16),
+      timer: rs[4],
+      surpriseName: rs[5] || ''
+    };
   }
 
   function clearMapEntities() {
     remoteEnemies.clear();
     remoteSummons.clear();
+    remoteProjs.clear();
+    telegraphsCache = [];
+    lastSnapshot = null;
+    lastReconciledSeq = -1;
   }
 
   function reset() {
     remotePlayers.clear();
     remoteEnemies.clear();
     remoteSummons.clear();
+    remoteProjs.clear();
+    peerNames.clear();
+    telegraphsCache = [];
     lastSnapshot = null;
     snapSeq = 0;
     lastReconciledSeq = -1;
@@ -178,6 +297,8 @@ const NetInterpolator = (() => {
 
   return {
     applySnapshot,
+    applyRosterNames,
+    setPeerName,
     update,
     reconcileLocal,
     clearMapEntities,
@@ -185,6 +306,11 @@ const NetInterpolator = (() => {
     getRemotePlayers: () => remotePlayers,
     getRemoteEnemies: () => remoteEnemies,
     getRemoteSummons: () => remoteSummons,
+    getRemoteProjs: () => remoteProjs,
+    getTelegraphsView: () => telegraphsCache,
+    getEventView,
+    getPortalVoteView,
+    getRiftView,
     getLastSnapshot: () => lastSnapshot
   };
 })();

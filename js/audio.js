@@ -5,9 +5,22 @@ const SFX = {
   ctx: null,
   on: true,
   bgmOn: false,
+  sfxVol: 1.0,
+  bgmVol: 0.8,
   bgmTimer: null,
   bgmStep: 0,
   currentTrackId: 0,
+
+  setSfxVol(v) {
+    this.sfxVol = Math.max(0, Math.min(1, Number(v) || 0));
+    this.on = this.sfxVol > 0.01;
+    const b = document.getElementById('btnSfx');
+    if (b) b.textContent = this.on ? '🔊' : '🔇';
+  },
+
+  setBgmVol(v) {
+    this.bgmVol = Math.max(0, Math.min(1, Number(v) || 0));
+  },
 
   // Distinct musical scale, wave & tempo per Map (0=Hub, 1..6=Chapters)
   TRACKS: {
@@ -69,9 +82,9 @@ const SFX = {
       const o = this.ctx.createOscillator(), g = this.ctx.createGain();
       o.type = tr.wave;
       o.frequency.setValueAtTime(note, t);
-      const vol = tr.wave === 'sawtooth' ? 0.014 : 0.024;
+      const vol = (tr.wave === 'sawtooth' ? 0.014 : 0.024) * this.bgmVol;
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(vol, t + 0.04);
+      g.gain.linearRampToValueAtTime(Math.max(0.0002, vol), t + 0.04);
       g.gain.exponentialRampToValueAtTime(0.0008, t + (tr.tempo / 1000) * 0.95);
       o.connect(g); g.connect(this.ctx.destination);
       o.start(t); o.stop(t + (tr.tempo / 1000));
@@ -81,7 +94,7 @@ const SFX = {
         bo.type = 'sine';
         bo.frequency.setValueAtTime(tr.bass[(this.bgmStep / 4) % tr.bass.length], t);
         bg.gain.setValueAtTime(0.0001, t);
-        bg.gain.linearRampToValueAtTime(0.03, t + 0.08);
+        bg.gain.linearRampToValueAtTime(Math.max(0.0002, 0.03 * this.bgmVol), t + 0.08);
         bg.gain.exponentialRampToValueAtTime(0.0008, t + 1.0);
         bo.connect(bg); bg.connect(this.ctx.destination);
         bo.start(t); bo.stop(t + 1.05);
@@ -91,14 +104,17 @@ const SFX = {
   },
 
   play(type, p = 0) {
-    if (!this.on) return;
+    if (!this.on || this.sfxVol <= 0.01) return;
     this.init();
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     const o = this.ctx.createOscillator();
     const g = this.ctx.createGain();
+    const master = this.ctx.createGain();
+    master.gain.setValueAtTime(this.sfxVol, t);
     o.connect(g);
-    g.connect(this.ctx.destination);
+    g.connect(master);
+    master.connect(this.ctx.destination);
 
     if (type === 'swing') {
       o.type = 'triangle'; o.frequency.setValueAtTime(340, t); o.frequency.exponentialRampToValueAtTime(110, t + 0.08);

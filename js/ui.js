@@ -5,6 +5,9 @@
 const UI = {
   currentModal: null,
   roleFilter: 'all',
+  selectRightTab: 'skills', // 'skills' | 'equip'
+  lobbyHeroPickerOpen: false,
+  inviteRoomCode: '',
   invHeroId: 'kael',
   invFilter: 'all',
   invSort: 'cp',
@@ -22,8 +25,120 @@ const UI = {
   },
 
   refreshSpriteBadges() {
+    if (Game.state === 'TITLE') this.renderTitleScreen();
     if (Game.state === 'SELECT') this.renderCharSelect();
     if (Game.state === 'PLAYING') this.syncHeroHUD();
+  },
+
+  /* ==================== TITLE SCREEN / MAIN MENU (v7.0) ==================== */
+  renderTitleScreen() {
+    const h = getHeroDef(Account.activeHeroId);
+    const hd = Account.heroes[h.id];
+    const st = hd ? (hd.stats || Account.computeHeroStats(h.id)) : h.base;
+    const wep = hd && hd.equip ? hd.equip.weapon : null;
+
+    const lvEl = document.getElementById('titleHeroLv');
+    if (lvEl) lvEl.textContent = `Lv.${hd ? hd.level : 1}`;
+    const nmEl = document.getElementById('titleHeroName');
+    if (nmEl) nmEl.textContent = h.name;
+    const rlEl = document.getElementById('titleHeroRole');
+    if (rlEl) { rlEl.textContent = h.title; rlEl.style.color = h.accent; }
+    const wpEl = document.getElementById('titleHeroWep');
+    if (wpEl) wpEl.textContent = wep ? `⚔️ ${wep.name}${wep.enhance > 0 ? ' +' + wep.enhance : ''}` : `★ ${h.signatureWeapon}`;
+    const mtEl = document.getElementById('titleHeroMeta');
+    if (mtEl) mtEl.textContent = `⚔️ Lực chiến: ${fmt(st.cp || 0)} • 🪙 ${fmt(Account.gold)}`;
+
+    const soloSub = document.getElementById('titleSoloSub');
+    if (soloSub) {
+      const m = getMapDef(Account.currentMapId || 0);
+      const progChapter = Object.keys(Account.unlockedMaps || {}).map(Number).filter(id => id >= 1 && id <= 6).reduce((a, b) => Math.max(a, b), 1);
+      if (Account.hasExistingSave) {
+        soloSub.textContent = `Tiếp tục • ${h.name} Lv.${hd ? hd.level : 1} • ${m.isHub ? `Chương ${progChapter}` : m.chapter}`;
+      } else {
+        soloSub.textContent = 'Bắt đầu hành trình mới';
+      }
+    }
+    this.animateTitleCanvas(Game.time || 0);
+  },
+
+  animateTitleCanvas(t) {
+    const cv = document.getElementById('titleHeroCanvas');
+    if (!cv) return;
+    const c = cv.getContext('2d');
+    c.clearRect(0, 0, cv.width, cv.height);
+    const hId = Account.activeHeroId || 'kael';
+    const hd = Account.heroes[hId];
+    const wep = hd && hd.equip ? hd.equip.weapon : null;
+    drawHeroVisual(c, hId, {
+      x: cv.width / 2, y: cv.height * 0.72, time: t, moving: true, facing: 1, showWeapon: true,
+      weaponType: hd && hd.stats ? hd.stats.weaponType : getHeroDef(hId).signatureWeapon,
+      weaponRarity: wep ? wep.rarity : 1, weaponSprite: wep ? wep.customSprite : null, scale: 1.25
+    });
+  },
+
+  /* ==================== 1-CLICK ?room=XXXX INVITE QUICK-JOIN POPUP ==================== */
+  openInviteQuickJoin(roomCode) {
+    this.inviteRoomCode = String(roomCode || '').trim().toUpperCase();
+    this.coopPrefill = this.inviteRoomCode;
+    this.openModalShell('invite', `🌐 LỜI MỜI VÀO PHÒNG CO-OP: ${this.inviteRoomCode}`, 'max-w-2xl');
+    this.renderInviteQuickJoin();
+  },
+
+  renderInviteQuickJoin() {
+    const hDef = getHeroDef(Account.activeHeroId);
+    const body = document.getElementById('modalBody');
+    if (!body) return;
+    body.innerHTML = `
+      <div class="space-y-3.5 text-xs">
+        <div class="rpg-card p-3.5 bg-cyan-950/50 border-cyan-400/70 text-center">
+          <div class="text-cyan-200 font-bold">Bạn được mời tham gia phòng Co-op</div>
+          <div class="font-cartoon text-3xl font-extrabold text-amber-300 tracking-widest mt-0.5">${this.inviteRoomCode}</div>
+          <div class="text-[11px] text-slate-300 mt-1">Chọn nhanh nhân vật yêu thích rồi bấm nút bên dưới để vào phòng ngay!</div>
+        </div>
+
+        <div class="rpg-card p-3">
+          <label class="font-extrabold text-amber-300 block mb-1">Tên hiển thị của bạn</label>
+          <input id="inviteNameInput" type="text" maxlength="16" value="${NetMgr.getLocalName() !== 'Đấu Sĩ' ? NetMgr.getLocalName() : hDef.name}"
+                 class="w-full bg-slate-950 border-2 border-[#372d52] rounded-xl px-3 py-2 text-sm text-white font-bold">
+        </div>
+
+        <div class="rpg-card p-3">
+          <div class="font-extrabold text-amber-300 mb-2">🧙 Chọn nhanh tướng ra trận (${hDef.name} — Lv.${Account.heroes[hDef.id].level})</div>
+          <div class="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+            ${HEROES.map(h => {
+              const sel = h.id === Account.activeHeroId;
+              const hd = Account.heroes[h.id];
+              return `
+                <button onclick="UI.inviteQuickPickHero('${h.id}')"
+                        class="rpg-btn p-2 rounded-xl text-left ${sel ? 'bg-amber-400 text-slate-950' : 'bg-slate-900 text-slate-200'}">
+                  <div class="font-extrabold text-xs truncate">${h.name}</div>
+                  <div class="text-[9px] font-bold opacity-80 truncate">Lv.${hd.level} • ${h.signatureWeapon}</div>
+                </button>`;
+            }).join('')}
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <button onclick="UI.closeModal()" class="rpg-btn px-4 py-2.5 rounded-xl bg-slate-700 text-slate-200 font-extrabold">Để Sau</button>
+          <button onclick="UI.inviteQuickJoinNow()" class="rpg-btn px-6 py-2.5 rounded-xl bg-gradient-to-b from-emerald-400 to-cyan-500 text-slate-950 font-cartoon font-extrabold text-lg">
+            ⚡ VÀO PHÒNG NGAY
+          </button>
+        </div>
+      </div>`;
+  },
+
+  inviteQuickPickHero(heroId) {
+    Account.activeHeroId = heroId;
+    SFX.play('equip');
+    this.renderTitleScreen();
+    this.renderInviteQuickJoin();
+  },
+
+  async inviteQuickJoinNow() {
+    const nm = document.getElementById('inviteNameInput') ? document.getElementById('inviteNameInput').value : '';
+    const code = this.inviteRoomCode;
+    this.openCoopModal(code);
+    try { await NetMgr.joinRoom(code, nm); } catch (e) {}
   },
 
   setRoleFilter(roleKey) {
@@ -32,13 +147,19 @@ const UI = {
     this.renderCharSelect();
   },
 
-  /* ==================== CHARACTER SELECT (12 HEROES + WEAPON COMPATIBILITY) ==================== */
+  setSelectRightTab(tab) {
+    this.selectRightTab = tab;
+    SFX.play('equip');
+    this.renderCharSelect();
+  },
+
+  /* ==================== 3-COLUMN CHARACTER SELECT & EQUIPMENT (12 HEROES) ==================== */
   renderCharSelect() {
     const filterBox = document.getElementById('roleFilterBtns');
     if (filterBox) {
       filterBox.innerHTML = ROLE_GROUPS.map(g => `
         <button onclick="UI.setRoleFilter('${g.key}')"
-                class="rpg-btn px-2.5 py-1 rounded-xl text-[11px] font-extrabold ${this.roleFilter === g.key ? 'bg-amber-400 text-slate-950' : 'bg-slate-800/90 text-slate-200'}">
+                class="rpg-btn px-2 py-1 rounded-xl text-[11px] font-extrabold ${this.roleFilter === g.key ? 'bg-amber-400 text-slate-950' : 'bg-slate-800/90 text-slate-200'}">
           ${g.icon} ${g.label}
         </button>`).join('');
     }
@@ -54,59 +175,143 @@ const UI = {
       if (qDot) qDot.classList.toggle('hidden', !Account.hasClaimableStory());
     }
 
+    const roleMeta = Object.fromEntries(ROLE_GROUPS.map(g => [g.key, g]));
     const grid = document.getElementById('heroGrid');
     if (!grid) return;
     const filtered = HEROES.filter(h => this.roleFilter === 'all' || h.roleKey === this.roleFilter);
 
     grid.innerHTML = filtered.map(h => {
       const hd = Account.heroes[h.id];
-      const st = hd ? (hd.stats || Account.computeHeroStats(h.id)) : h.base;
       const isSel = Account.activeHeroId === h.id;
       const isCustom = !!SpriteMgr.customFlags[h.id];
-      const eqCount = hd ? EQUIP_SLOTS.filter(s => hd.equip[s.key]).length : 0;
+      const rm = roleMeta[h.roleKey] || { icon: '⚔️', label: 'Tướng' };
 
       return `
         <div onclick="UI.selectHero('${h.id}')"
-             class="rpg-card p-2.5 cursor-pointer flex items-center gap-2.5 transition relative ${isSel ? 'ring-4 ring-amber-400 bg-indigo-950/90' : 'hover:bg-slate-800/85'}">
+             class="rpg-card p-2 cursor-pointer flex items-center gap-2 transition relative ${isSel ? 'ring-3 ring-amber-400 border-amber-400 bg-indigo-950/95' : 'hover:bg-slate-800/85'}">
           <div class="relative shrink-0">
-            <canvas id="selPrev_${h.id}" width="80" height="86" class="rounded-xl bg-slate-950/90 border-2 border-[#372d52]"></canvas>
-            <button onclick="event.stopPropagation(); SpriteMgr.openSinglePicker('${h.id}')"
-                    class="rpg-btn absolute -top-1.5 -right-1.5 w-6 h-6 rounded-lg bg-sky-500 text-slate-950 text-[10px] flex items-center justify-center"
-                    title="Tùy chỉnh skin PNG cho ${h.name}">📷</button>
-            ${isCustom ? `<span class="absolute bottom-1 left-1 px-1 rounded text-[8px] font-black bg-cyan-400 text-slate-950">Custom</span>` : ''}
+            <canvas id="selPrev_${h.id}" width="58" height="62" class="rounded-xl bg-slate-950/90 border-2 border-[#372d52]"></canvas>
+            ${isCustom ? `<span class="absolute bottom-0.5 left-0.5 px-1 rounded text-[7px] font-black bg-cyan-400 text-slate-950">PNG</span>` : ''}
           </div>
           <div class="flex-1 min-w-0">
             <div class="flex items-center justify-between gap-1">
-              <span class="font-cartoon font-extrabold text-base text-amber-300 leading-tight truncate">${h.name}</span>
-              <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-900 border border-amber-400/40 text-amber-200 font-extrabold">Lv.${hd ? hd.level : 1}</span>
+              <span class="font-cartoon font-extrabold text-sm text-amber-300 leading-tight truncate">${h.name}</span>
+              <span class="text-[9px] px-1.5 py-0.2 rounded-full bg-slate-900 border border-amber-400/40 text-amber-200 font-extrabold shrink-0">Lv.${hd ? hd.level : 1}</span>
             </div>
-            <div class="text-[11px] font-extrabold truncate" style="color:${h.accent}">${h.title}</div>
-            <div class="text-[10px] text-slate-300 font-bold truncate">★ ${h.signatureWeapon}</div>
-            <div class="flex items-center justify-between text-[10px] mt-1 pt-1 border-t border-slate-700/70">
-              <span class="text-amber-300 font-extrabold">⚔️ ${fmt(st.cp || 0)}</span>
-              <span class="text-purple-300 font-bold">🛡️ ${eqCount}/6</span>
-            </div>
+            <div class="text-[10px] font-bold text-slate-300 truncate mt-0.5">${rm.icon} ${rm.label}</div>
+            <div class="text-[9px] font-extrabold truncate" style="color:${h.accent}">${h.title}</div>
           </div>
         </div>
       `;
     }).join('');
 
+    // Center Column: Hero Stage + 4 Visual Stat Bars (Damage / Defense / Speed / Range)
     const h = getHeroDef(Account.activeHeroId);
-    document.getElementById('heroDetailBar').innerHTML = `
-      <div class="flex flex-wrap items-center justify-between gap-1 text-xs mb-1.5">
-        <span class="text-amber-200 font-bold">✨ <b class="text-amber-300">Nội tại:</b> ${h.passive}</span>
-        <span class="text-cyan-300 font-extrabold">⚔️ Vũ khí dùng được: ${h.allowedWeapons.join(' • ')}</span>
-      </div>
-      <div class="text-[11px] font-extrabold text-yellow-300 mb-1.5">★ ${h.signatureDesc}</div>
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
-        <div class="bg-slate-950/85 p-2 rounded-xl border border-[#372d52]"><b class="text-amber-300">[Q] ${h.skills.Q.icon} ${h.skills.Q.name} <span class="text-sky-300">(💧${h.skills.Q.mp})</span>:</b> ${h.skills.Q.desc}</div>
-        <div class="bg-slate-950/85 p-2 rounded-xl border border-[#372d52]"><b class="text-emerald-300">[E] ${h.skills.E.icon} ${h.skills.E.name} <span class="text-sky-300">(💧${h.skills.E.mp})</span>:</b> ${h.skills.E.desc}</div>
-        <div class="bg-slate-950/85 p-2 rounded-xl border border-[#372d52]"><b class="text-rose-300">[R] ${h.skills.R.icon} ${h.skills.R.name} <span class="text-sky-300">(💧${h.skills.R.mp})</span>:</b> ${h.skills.R.desc}</div>
-      </div>
-    `;
+    const hd = Account.heroes[h.id];
+    const st = hd ? (hd.stats || Account.computeHeroStats(h.id)) : h.base;
+    const rm = roleMeta[h.roleKey] || { icon: '⚔️', label: 'Cận chiến' };
+
+    const sRole = document.getElementById('stageRoleBadge');
+    if (sRole) sRole.textContent = `${rm.icon} ${rm.label}`;
+    const sLv = document.getElementById('stageLvBadge');
+    if (sLv) sLv.textContent = `Lv.${hd ? hd.level : 1} • ⚔️ ${fmt(st.cp || 0)}`;
+    const sName = document.getElementById('stageHeroName');
+    if (sName) sName.textContent = h.name;
+    const sTitle = document.getElementById('stageHeroTitle');
+    if (sTitle) { sTitle.textContent = h.title; sTitle.style.color = h.accent; }
+    const sSig = document.getElementById('stageSigWeapon');
+    if (sSig) sSig.textContent = `★ Vũ Khí Trấn Phái: ${h.signatureWeapon} (${h.allowedWeapons.join(' / ')})`;
+
+    const barsEl = document.getElementById('stageStatBars');
+    if (barsEl) {
+      const dmgPct = clamp(Math.round(((h.base.atk * h.base.atkSpd) / 52) * 100), 25, 100);
+      const defPct = clamp(Math.round(((h.base.hp + h.base.def * 12) / 360) * 100), 22, 100);
+      const spdPct = clamp(Math.round(((h.base.spd - 170) / 80) * 100), 24, 100);
+      const rngPct = clamp(Math.round(((st.range || 100) / 480) * 100), 20, 100);
+      const statRows = [
+        { lbl: '⚔️ Sát Thương', pct: dmgPct, val: fmt(st.atk), col: 'from-amber-400 to-rose-500' },
+        { lbl: '🛡️ Chống Chịu', pct: defPct, val: `${fmt(st.maxHp)} HP`, col: 'from-emerald-400 to-teal-500' },
+        { lbl: '💨 Tốc Độ',     pct: spdPct, val: `${st.spd}`, col: 'from-sky-400 to-cyan-300' },
+        { lbl: '🎯 Tầm Đánh',   pct: rngPct, val: st.ranged ? 'Đánh xa' : 'Cận chiến', col: 'from-purple-400 to-fuchsia-400' }
+      ];
+      barsEl.innerHTML = statRows.map(r => `
+        <div>
+          <div class="flex items-center justify-between font-extrabold mb-0.5">
+            <span class="text-slate-200">${r.lbl}</span>
+            <span class="text-amber-200">${r.val}</span>
+          </div>
+          <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+            <div class="h-full bg-gradient-to-r ${r.col}" style="width:${r.pct}%"></div>
+          </div>
+        </div>`).join('');
+    }
+
+    // Right Column Tabs: Bộ 4 Kỹ Năng (Nội tại, Q, E, R) OR Trang Bị Đang Mặc (6 Ô)
+    const tSk = document.getElementById('selTabSkills');
+    const tEq = document.getElementById('selTabEquip');
+    if (tSk && tEq) {
+      tSk.className = `rpg-btn py-1.5 rounded-xl text-xs font-extrabold ${this.selectRightTab === 'skills' ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200'}`;
+      tEq.className = `rpg-btn py-1.5 rounded-xl text-xs font-extrabold ${this.selectRightTab === 'equip' ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200'}`;
+    }
+
+    const detailBar = document.getElementById('heroDetailBar');
+    if (detailBar) {
+      if (this.selectRightTab === 'skills') {
+        detailBar.innerHTML = `
+          <div class="bg-slate-950/90 p-2.5 rounded-xl border border-amber-400/50 text-xs">
+            <div class="font-extrabold text-amber-300">✨ Nội Tại: ${h.name}</div>
+            <div class="text-slate-200 mt-0.5 leading-snug">${h.passive}</div>
+          </div>
+          <div class="bg-slate-950/90 p-2.5 rounded-xl border border-yellow-400/40 text-[11px] font-bold text-yellow-200">
+            ★ ${h.signatureDesc}
+          </div>
+          ${['Q', 'E', 'R'].map(k => {
+            const sk = h.skills[k];
+            const kCol = k === 'Q' ? 'text-amber-300 border-amber-500/40' : k === 'E' ? 'text-emerald-300 border-emerald-500/40' : 'text-rose-300 border-rose-500/40';
+            return `
+              <div class="bg-slate-950/90 p-2.5 rounded-xl border ${kCol} text-xs">
+                <div class="flex items-center justify-between gap-1 font-extrabold">
+                  <span><span class="keycap mr-1">${k}</span> ${sk.icon} ${sk.name}</span>
+                  <span class="text-[10px] text-sky-300 shrink-0">💧${sk.mp} MP • ⏱️${sk.cd}s</span>
+                </div>
+                <div class="text-[11px] text-slate-300 mt-1 leading-snug">${sk.desc}</div>
+              </div>`;
+          }).join('')}`;
+      } else {
+        detailBar.innerHTML = `
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            ${EQUIP_SLOTS.map(sl => {
+              const it = hd && hd.equip ? hd.equip[sl.key] : null;
+              if (!it) {
+                return `<div onclick="UI.openInventory('${h.id}')" class="bg-slate-950/70 border-2 border-dashed border-slate-700 rounded-xl p-2 flex flex-col items-center justify-center min-h-[78px] text-slate-500 cursor-pointer hover:border-amber-400">
+                  ${getSlotVisualHTML(sl.key, '#475569', 24)}<span class="text-[10px] font-bold mt-1">${sl.label} (Trống)</span></div>`;
+              }
+              return `
+                <div onclick="UI.openInventory('${h.id}')" class="bg-slate-950/90 border-2 rar-${it.rarity} rounded-xl p-2 flex flex-col items-center justify-between min-h-[78px] cursor-pointer hover:brightness-110">
+                  <div class="w-full flex items-center justify-between text-[9px] font-black">
+                    <span class="text-slate-400">${sl.label}</span>
+                    <span class="text-amber-300">${it.enhance > 0 ? '+' + it.enhance : ''}</span>
+                  </div>
+                  ${getSlotVisualHTML(it, RARITIES[it.rarity].color, 26)}
+                  <div class="text-[10px] font-extrabold truncate w-full text-center">${it.name}</div>
+                </div>`;
+            }).join('')}
+          </div>
+          <button onclick="UI.openInventory('${h.id}')" class="rpg-btn w-full py-2 rounded-xl bg-purple-600 text-white text-xs font-extrabold mt-2">
+            🎒 Quản Lý, Cường Hóa &amp; Khảm Ngọc Trong Kho Đồ
+          </button>`;
+      }
+    }
+    const enterBtn = document.getElementById('btnSelectEnterGame');
+    if (enterBtn) enterBtn.textContent = `⚔️ CHỌN ${h.name.toUpperCase()} & VÀO GAME`;
   },
 
-  selectHero(heroId) { Account.activeHeroId = heroId; SFX.play('equip'); this.renderCharSelect(); },
+  selectHero(heroId) {
+    Account.activeHeroId = heroId;
+    SFX.play('equip');
+    this.renderCharSelect();
+    this.renderTitleScreen();
+  },
 
   animateSelectCanvases(t) {
     HEROES.forEach((h, i) => {
@@ -114,8 +319,18 @@ const UI = {
       if (!cv) return;
       const c = cv.getContext('2d'); c.clearRect(0, 0, cv.width, cv.height);
       const isSel = Account.activeHeroId === h.id, hd = Account.heroes[h.id], wep = hd && hd.equip.weapon;
-      drawHeroVisual(c, h.id, { x: cv.width / 2, y: cv.height * 0.7, time: t + i * 0.65, moving: isSel, facing: 1, showWeapon: false, weaponType: wep ? wep.subType : h.signatureWeapon, weaponRarity: wep ? wep.rarity : 1, scale: 1.0 });
+      drawHeroVisual(c, h.id, { x: cv.width / 2, y: cv.height * 0.72, time: t + i * 0.65, moving: isSel, facing: 1, showWeapon: false, weaponType: wep ? wep.subType : h.signatureWeapon, weaponRarity: wep ? wep.rarity : 1, scale: 0.78 });
     });
+    const stCv = document.getElementById('selStageCanvas');
+    if (stCv) {
+      const c = stCv.getContext('2d'); c.clearRect(0, 0, stCv.width, stCv.height);
+      const hId = Account.activeHeroId || 'kael', hd = Account.heroes[hId], wep = hd && hd.equip ? hd.equip.weapon : null;
+      drawHeroVisual(c, hId, {
+        x: stCv.width / 2, y: stCv.height * 0.72, time: t, moving: true, facing: 1, showWeapon: true,
+        weaponType: hd && hd.stats ? hd.stats.weaponType : getHeroDef(hId).signatureWeapon,
+        weaponRarity: wep ? wep.rarity : 1, weaponSprite: wep ? wep.customSprite : null, scale: 1.62
+      });
+    }
   },
 
   animateModalCanvases(t) {
@@ -125,6 +340,15 @@ const UI = {
         const c = dp.getContext('2d'); c.clearRect(0, 0, dp.width, dp.height);
         drawNPCVisual(c, this.activeDialogueNpcId, dp.width / 2, dp.height * 0.68, t, 1.45, null);
       }
+    }
+    if (this.currentModal === 'coop') {
+      const roster = NetMgr.getLobbyRoster();
+      roster.forEach((rp, idx) => {
+        const lc = document.getElementById('coopSlotCv_' + idx);
+        if (!lc) return;
+        const c = lc.getContext('2d'); c.clearRect(0, 0, lc.width, lc.height);
+        drawHeroVisual(c, rp.h || 'kael', { x: lc.width / 2, y: lc.height * 0.74, time: t + idx * 0.5, moving: !!rp.r, facing: 1, showWeapon: false, scale: 0.74 });
+      });
     }
     if (this.currentModal !== 'inv') return;
     const pd = document.getElementById('invPaperdoll');
@@ -259,12 +483,8 @@ const UI = {
 
     // Event Banner (Portal Ready Vote / Endless Rift Full-Clear + Surprise / Monolith / Random Event)
     const evEl = document.getElementById('hudEvent');
-    const pVote = NetMgr.isClient() ? (cSnap && cSnap.pv ? { count: cSnap.pv.c, total: cSnap.pv.tot, countdown: cSnap.pv.cd, targetMapId: cSnap.pv.tm } : null) : Game.portalVote;
-    const riftView = m.isRift ? (NetMgr.isClient() && cSnap && cSnap.rs ? {
-      floor: cSnap.rs.fl, remMobs: cSnap.rs.rem, totalMobs: cSnap.rs.tot,
-      surpriseName: cSnap.rs.sn, surpriseTriggered: !!cSnap.rs.st, surpriseCleared: !!cSnap.rs.sc,
-      guardianSpawned: !!cSnap.rs.gs, guardianKilled: !!cSnap.rs.gk, nextPortalOpen: !!cSnap.rs.op, timer: cSnap.rs.t
-    } : Game.riftState ? {
+    const pVote = NetMgr.isClient() ? (NetInterpolator.getPortalVoteView ? NetInterpolator.getPortalVoteView() : null) : Game.portalVote;
+    const riftView = m.isRift ? (NetMgr.isClient() ? (NetInterpolator.getRiftView ? NetInterpolator.getRiftView() : null) : Game.riftState ? {
       floor: Game.riftState.floor,
       remMobs: Game.enemies.length + Math.max(0, Game.riftState.totalMobs - Game.riftState.spawnedMobs),
       totalMobs: Game.riftState.totalMobs + (Game.riftState.guardianSpawned ? 1 : 0),
@@ -324,6 +544,54 @@ const UI = {
     } else bb.classList.add('hidden');
 
     this.updatePartyHUD();
+    this.updateNetDiagBadge();
+    this.updateOnboardingGuide();
+  },
+
+  /* ==================== NETWORK DIAGNOSTICS BADGE (PING / FPS / TRAFFIC LIGHT) ==================== */
+  updateNetDiagBadge() {
+    const badge = document.getElementById('netDiagBadge');
+    const dot = document.getElementById('netDiagDot');
+    const txt = document.getElementById('netDiagText');
+    if (!badge || !dot || !txt) return;
+
+    const showFps = !Account.settings || Account.settings.showFps !== false;
+    if (!NetMgr.isCoop() && !showFps) {
+      badge.classList.add('hidden');
+      return;
+    }
+    badge.classList.remove('hidden');
+
+    if (NetMgr.isCoop()) {
+      const diag = NetMgr.getDiagnostics();
+      const dotCls = diag.tier === 'green' ? 'bg-emerald-400' : diag.tier === 'yellow' ? 'bg-amber-400' : 'bg-rose-500 animate-pulse';
+      const txtCol = diag.tier === 'green' ? 'text-emerald-300' : diag.tier === 'yellow' ? 'text-amber-300' : 'text-rose-300';
+      dot.className = `w-2.5 h-2.5 rounded-full inline-block ${dotCls}`;
+      const kbps = ((diag.txBps + diag.rxBps) / 1024).toFixed(1);
+      const pingPart = NetMgr.isHost() ? 'HOST' : `${diag.pingMs}ms`;
+      txt.className = txtCol;
+      txt.textContent = `${pingPart} • ${Game.fps} FPS • ${kbps} KB/s`;
+    } else {
+      dot.className = 'w-2.5 h-2.5 rounded-full inline-block bg-emerald-400';
+      txt.className = 'text-slate-200';
+      txt.textContent = `${Game.fps} FPS • Solo`;
+    }
+  },
+
+  /* ==================== FIRST-TIME SANCTUARY 3-STEP ONBOARDING GUIDE ==================== */
+  updateOnboardingGuide() {
+    const box = document.getElementById('onboardingGuide');
+    if (!box) return;
+    const clearedCh1 = !!(Account.defeatedBossMaps && Account.defeatedBossMaps[1]) || !!(Account.unlockedMaps && Account.unlockedMaps[2]);
+    const shouldShow = Game.state === 'PLAYING' && Game.currentMap && Game.currentMap.isHub && !Account.onboardingDismissed && !clearedCh1;
+    box.classList.toggle('hidden', !shouldShow);
+  },
+
+  dismissOnboarding() {
+    Account.onboardingDismissed = true;
+    Account.save(false);
+    this.updateOnboardingGuide();
+    this.toast('✓ Đã ẩn hướng dẫn tân thủ. Có thể xem lại bất cứ lúc nào tại ESC → Hướng Dẫn!', 'text-slate-300');
   },
 
   /* ==================== CO-OP PARTY HUD, QUICK CHAT, PING WHEEL & LOBBY MODAL ==================== */
@@ -392,8 +660,26 @@ const UI = {
 
   openCoopModal(prefillCode = '') {
     this.coopPrefill = prefillCode || this.coopPrefill || '';
-    this.openModalShell('coop', '🌐 PHÒNG CHỜ CO-OP ONLINE (2–4 NGƯỜI — WSS XUYÊN TƯỜNG LỬA)', 'max-w-3xl');
+    this.lobbyHeroPickerOpen = false;
+    this.openModalShell('coop', '🌐 SẢNH CHỜ CO-OP ONLINE (2–4 NGƯỜI — 20Hz KHÔNG GIẬT LAG)', 'max-w-3xl');
     this.renderCoopModal();
+  },
+
+  toggleLobbyHeroPicker() {
+    this.lobbyHeroPickerOpen = !this.lobbyHeroPickerOpen;
+    SFX.play('equip');
+    this.renderCoopModal();
+  },
+
+  lobbyPickHero(heroId) {
+    Account.activeHeroId = heroId;
+    Account.computeHeroStats(heroId);
+    this.lobbyHeroPickerOpen = false;
+    SFX.play('equip');
+    if (NetMgr.isCoop()) NetMgr.syncMyProfile(true);
+    this.renderTitleScreen();
+    this.renderCoopModal();
+    this.toast(`🧙 Đã đổi sang tướng ${getHeroDef(heroId).name} ngay trong sảnh!`, 'text-amber-300');
   },
 
   renderCoopModal() {
@@ -410,91 +696,156 @@ const UI = {
       body.innerHTML = `
         <div class="space-y-4 text-xs">
           ${stBanner}
-          <div class="rpg-card p-3 bg-cyan-950/35 border-cyan-400/50 text-cyan-100">
-            ✨ <b>Co-op Online thế hệ mới (WSS Xuyên NAT/4G + Kênh 2 Tab &lt;1ms):</b> Chơi tối đa <b>4 người/phòng</b> xuyên mọi mạng Wi-Fi/4G/tường lửa không cần cài server! Có <b>Personal Smart Loot</b>, <b>Trọng Thương & Giữ [F] cứu đồng đội</b>, Chat (<b>Enter</b>) & Ping nhanh (<b>T</b>)!<br>
-            💡 <i>Thử ngay trên 1 máy:</i> Mở <b>2 tab</b>, Tab 1 bấm <b>Tạo Phòng</b>, Tab 2 dán mã phòng bấm <b>Tham Gia</b> (kết nối tức thì &lt;1ms!).
+          <div class="rpg-card p-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
+            <div class="flex-1 w-full">
+              <label class="font-extrabold text-amber-300 block mb-1">Tên hiển thị của bạn (Tướng hiện tại: ${hDef.name} Lv.${Account.heroes[hDef.id].level})</label>
+              <input id="coopNameInput" type="text" maxlength="16" value="${NetMgr.getLocalName() !== 'Đấu Sĩ' ? NetMgr.getLocalName() : hDef.name}"
+                     class="w-full bg-slate-950 border-2 border-[#372d52] rounded-xl px-3 py-2 text-sm text-white font-bold">
+            </div>
+            <button onclick="UI.toggleLobbyHeroPicker()" class="rpg-btn px-3.5 py-2.5 rounded-xl bg-purple-600 text-white font-extrabold shrink-0 sm:mt-4">
+              🔄 Đổi Tướng
+            </button>
           </div>
-          <div class="rpg-card p-3">
-            <label class="font-extrabold text-amber-300 block mb-1">Tên hiển thị của bạn (Tướng đang chọn: ${hDef.name})</label>
-            <input id="coopNameInput" type="text" maxlength="16" value="${NetMgr.getLocalName() !== 'Đấu Sĩ' ? NetMgr.getLocalName() : hDef.name}"
-                   class="w-full bg-slate-950 border-2 border-[#372d52] rounded-xl px-3 py-2 text-sm text-white font-bold">
-          </div>
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div class="rpg-card p-4 flex flex-col justify-between gap-3 border-emerald-400/60">
-              <div>
-                <div class="font-cartoon text-xl font-extrabold text-emerald-300">🏠 Tạo Phòng Mới (Host)</div>
-                <p class="text-slate-300 mt-1">Tạo mã phòng 6 ký tự (<code>AETH-XXXX</code>) và Link mời gửi cho tối đa 3 người bạn.</p>
+
+          ${this.lobbyHeroPickerOpen ? `
+            <div class="rpg-card p-3 border-purple-400/70">
+              <div class="font-extrabold text-purple-300 mb-2">Chọn tướng trước khi vào phòng:</div>
+              <div class="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+                ${HEROES.map(h => `
+                  <button onclick="UI.lobbyPickHero('${h.id}')" class="rpg-btn p-2 rounded-xl text-left ${h.id === Account.activeHeroId ? 'bg-amber-400 text-slate-950' : 'bg-slate-900 text-slate-200'}">
+                    <div class="font-extrabold text-xs truncate">${h.name}</div>
+                    <div class="text-[9px] opacity-80 truncate">Lv.${Account.heroes[h.id].level} • ${h.signatureWeapon}</div>
+                  </button>`).join('')}
               </div>
-              <button onclick="UI.coopCreate()" class="rpg-btn py-2.5 rounded-xl bg-gradient-to-b from-emerald-400 to-teal-600 text-slate-950 font-cartoon font-extrabold text-base">
-                🚀 Tạo Phòng Co-op
+            </div>` : ''}
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            <!-- Mode Card 1: Create Room (Host) -->
+            <div class="rpg-card p-4 flex flex-col justify-between gap-3.5 border-emerald-400/70 bg-gradient-to-b from-emerald-950/40 to-slate-950/90">
+              <div>
+                <div class="text-2xl mb-1">🏠</div>
+                <div class="font-cartoon text-xl font-extrabold text-emerald-300">Tạo Phòng Mới (Làm Chủ Phòng)</div>
+                <p class="text-slate-300 mt-1.5 leading-relaxed">Bấm 1 nút để tạo mã phòng 6 ký tự (<code>AETH-XXXX</code>) và nhận <b>Link mời trực tiếp</b> gửi cho tối đa 3 người bạn cùng săn Boss!</p>
+              </div>
+              <button onclick="UI.coopCreate()" class="rpg-btn py-3 rounded-xl bg-gradient-to-b from-emerald-400 to-teal-500 text-slate-950 font-cartoon font-extrabold text-lg">
+                🚀 Tạo Phòng Ngay
               </button>
             </div>
-            <div class="rpg-card p-4 flex flex-col justify-between gap-3 border-sky-400/60">
+
+            <!-- Mode Card 2: Join Friend's Room (Client) -->
+            <div class="rpg-card p-4 flex flex-col justify-between gap-3 border-sky-400/70 bg-gradient-to-b from-sky-950/40 to-slate-950/90">
               <div>
-                <div class="font-cartoon text-xl font-extrabold text-sky-300">🔗 Vào Phòng Bạn Bè (Client)</div>
-                <p class="text-slate-300 mt-1">Nhập mã <code>AETH-XXXX</code>, 4 ký tự cuối hoặc dán thẳng Link mời để vào ngay.</p>
-                <input id="coopCodeInput" type="text" maxlength="120" value="${this.coopPrefill || ''}" placeholder="Nhập mã AETH-XXXX hoặc Link mời..."
-                       class="w-full mt-2 bg-slate-950 border-2 border-sky-500/60 rounded-xl px-3 py-2 text-sm text-amber-300 font-black uppercase">
+                <div class="text-2xl mb-1">🔗</div>
+                <div class="font-cartoon text-xl font-extrabold text-sky-300">Vào Phòng Bạn Bè</div>
+                <p class="text-slate-300 mt-1">Nhập mã phòng 6 ký tự (hoặc 4 ký tự cuối / dán Link mời):</p>
+                <input id="coopCodeInput" type="text" maxlength="120" value="${this.coopPrefill || ''}" placeholder="VD: AETH-7K9P"
+                       class="w-full mt-2 bg-slate-950 border-2 border-sky-400/70 rounded-xl px-3 py-2.5 text-base text-amber-300 font-black tracking-wider uppercase text-center">
               </div>
-              <button onclick="UI.coopJoin()" class="rpg-btn py-2.5 rounded-xl bg-gradient-to-b from-sky-400 to-blue-600 text-slate-950 font-cartoon font-extrabold text-base">
-                ⚡ Tham Gia Phòng
+              <button onclick="UI.coopJoin()" class="rpg-btn py-3 rounded-xl bg-gradient-to-b from-sky-400 to-blue-600 text-slate-950 font-cartoon font-extrabold text-lg">
+                ⚡ Kết Nối
               </button>
             </div>
+          </div>
+          <div class="text-[11px] text-slate-400 text-center">
+            💡 <b>Mẹo test nhanh 1 máy:</b> Mở 2 tab, Tab 1 tạo phòng → Tab 2 nhập mã (kết nối cục bộ tức thì &lt;1ms!). Chơi online xuyên 4G/Wi-Fi qua WSS 20Hz.
           </div>
         </div>`;
     } else {
       const invite = NetMgr.getInviteLink();
+      const myPing = NetMgr.isHost() ? 0 : NetMgr.getPing();
+      // Build 4 explicit member slots (Slot 1–4)
+      const slots = [0, 1, 2, 3].map(idx => roster[idx] || null);
       body.innerHTML = `
         <div class="space-y-3 text-xs">
           ${stBanner}
-          <div class="rpg-card p-3.5 border-amber-400/80 flex flex-col sm:flex-row items-center justify-between gap-3 bg-indigo-950/60">
+          <!-- Big Room Code + 1-Click Invite Link -->
+          <div class="rpg-card p-3.5 border-amber-400/80 flex flex-col sm:flex-row items-center justify-between gap-3 bg-indigo-950/65">
             <div>
-              <div class="text-slate-300 font-bold">MÃ PHÒNG CO-OP (${role === 'host' ? 'BẠN LÀ CHỦ PHÒNG' : 'ĐÃ KẾT NỐI'})</div>
-              <div class="font-cartoon text-3xl font-extrabold text-amber-300 tracking-widest">${code}</div>
+              <div class="text-slate-300 font-bold">MÃ PHÒNG CO-OP (${role === 'host' ? '👑 BẠN LÀ CHỦ PHÒNG' : '✅ ĐÃ VÀO SẢNH'})</div>
+              <div class="font-cartoon text-3xl md:text-4xl font-extrabold text-amber-300 tracking-widest">${code}</div>
             </div>
-            <div class="flex flex-wrap gap-2">
-              <button onclick="UI.copyRoomCode()" class="rpg-btn px-3 py-2 rounded-xl bg-amber-400 text-slate-950 font-extrabold">📋 Chép Mã</button>
-              <button onclick="UI.copyInviteLink()" class="rpg-btn px-3.5 py-2 rounded-xl bg-cyan-400 text-slate-950 font-extrabold">🔗 Chép Link Mời</button>
-              <button onclick="NetMgr.disconnect(); UI.renderCoopModal();" class="rpg-btn px-3 py-2 rounded-xl bg-rose-600 text-white font-extrabold">🔌 Rời Phòng</button>
+            <div class="flex flex-wrap justify-center gap-2">
+              <button onclick="UI.copyInviteLink()" class="rpg-btn px-4 py-2.5 rounded-xl bg-gradient-to-b from-cyan-300 to-sky-500 text-slate-950 font-extrabold">📋 Sao chép Link mời</button>
+              <button onclick="UI.copyRoomCode()" class="rpg-btn px-3 py-2.5 rounded-xl bg-amber-400 text-slate-950 font-extrabold">📋 Chép Mã</button>
+              <button onclick="UI.toggleLobbyHeroPicker()" class="rpg-btn px-3 py-2.5 rounded-xl bg-purple-600 text-white font-extrabold">🔄 Đổi Tướng</button>
+              <button onclick="NetMgr.disconnect(); UI.renderCoopModal();" class="rpg-btn px-3 py-2.5 rounded-xl bg-rose-600 text-white font-extrabold">🔌 Rời</button>
             </div>
           </div>
 
+          <!-- Inline In-Lobby Hero Switcher (No Disconnect!) -->
+          ${this.lobbyHeroPickerOpen ? `
+            <div class="rpg-card p-3 border-purple-400/80 bg-slate-950/90">
+              <div class="flex items-center justify-between mb-2">
+                <span class="font-extrabold text-purple-300">🧙 Đổi tướng ngay trong Sảnh Chờ (không thoát phòng):</span>
+                <button onclick="UI.toggleLobbyHeroPicker()" class="text-[11px] font-bold text-slate-400 hover:text-white">Đóng ✕</button>
+              </div>
+              <div class="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+                ${HEROES.map(h => `
+                  <button onclick="UI.lobbyPickHero('${h.id}')" class="rpg-btn p-2 rounded-xl text-left ${h.id === Account.activeHeroId ? 'bg-amber-400 text-slate-950' : 'bg-slate-900 text-slate-200'}">
+                    <div class="font-extrabold text-xs truncate">${h.name}</div>
+                    <div class="text-[9px] opacity-80 truncate">Lv.${Account.heroes[h.id].level} • ${h.signatureWeapon}</div>
+                  </button>`).join('')}
+              </div>
+            </div>` : ''}
+
+          <!-- 4 Explicit Member Slots (Slot 1–4) -->
           <div class="rpg-card p-3">
-            <div class="font-cartoon text-base font-extrabold text-sky-300 mb-2">👥 Thành Viên Trong Phòng (${roster.length}/4)</div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              ${roster.map(p => `
-                <div class="bg-slate-950/85 p-2.5 rounded-xl border ${p.r ? 'border-emerald-400' : 'border-slate-700'} flex items-center justify-between gap-2">
-                  <div>
-                    <div class="font-extrabold text-amber-300">${p.host ? '👑 ' : ''}${p.n}</div>
-                    <div class="text-[11px] text-slate-300">${getHeroDef(p.h).name} — Lv.${p.lv}</div>
-                  </div>
-                  <span class="px-2 py-0.5 rounded-lg text-[10px] font-black ${p.r ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-slate-300'}">
-                    ${p.host ? 'CHỦ PHÒNG' : p.r ? 'SẴN SÀNG ✓' : 'ĐANG CHỜ'}
-                  </span>
-                </div>`).join('')}
+            <div class="font-cartoon text-base font-extrabold text-sky-300 mb-2">👥 Đội Hình Sảnh Chờ (${roster.length}/4 Thành Viên)</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              ${slots.map((p, idx) => {
+                if (!p) {
+                  return `
+                    <div class="bg-slate-950/55 p-2.5 rounded-xl border-2 border-dashed border-slate-700/80 flex items-center gap-3 min-h-[68px] text-slate-500">
+                      <div class="w-12 h-12 rounded-xl bg-slate-900/70 border border-slate-800 flex items-center justify-center text-lg font-black">+</div>
+                      <div>
+                        <div class="font-extrabold text-slate-400">Ô thành viên #${idx + 1} (Trống)</div>
+                        <div class="text-[10px]">Gửi Link mời để bạn bè tham gia!</div>
+                      </div>
+                    </div>`;
+                }
+                const hdDef = getHeroDef(p.h);
+                const slotPing = p.host ? 'HOST' : `${(p.id === NetMgr.getLocalId() ? myPing : (p.ping || 0))}ms`;
+                const pingCol = p.host ? 'text-emerald-300' : (p.ping > 150 ? 'text-rose-400' : p.ping >= 60 ? 'text-amber-300' : 'text-emerald-300');
+                return `
+                  <div class="bg-slate-950/90 p-2 rounded-xl border-2 ${p.r || p.host ? 'border-emerald-400/80' : 'border-slate-700'} flex items-center justify-between gap-2.5">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                      <canvas id="coopSlotCv_${idx}" width="48" height="52" class="rounded-xl bg-slate-900 border border-[#372d52] shrink-0"></canvas>
+                      <div class="min-w-0">
+                        <div class="font-extrabold text-amber-300 truncate">${p.host ? '👑 ' : ''}${p.n}</div>
+                        <div class="text-[11px] font-bold text-slate-200 truncate">${hdDef.name} — Lv.${p.lv}</div>
+                        <div class="text-[10px] font-extrabold ${pingCol}">📶 ${slotPing}</div>
+                      </div>
+                    </div>
+                    <span class="px-2 py-1 rounded-lg text-[10px] font-black shrink-0 ${p.host ? 'bg-amber-400 text-slate-950' : p.r ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-slate-200'}">
+                      ${p.host ? 'CHỦ PHÒNG' : p.r ? 'SẴN SÀNG ✓' : 'ĐANG CHỌN'}
+                    </span>
+                  </div>`;
+              }).join('')}
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="text-[11px] font-bold ${role === 'host' ? 'text-emerald-300' : NetMgr.isStarted() ? 'text-emerald-300' : 'text-amber-200'}">
+          <!-- Launch / Ready Footer -->
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div class="text-[11px] font-bold ${role === 'host' || NetMgr.isStarted() ? 'text-emerald-300' : 'text-amber-200'}">
               ${role === 'host'
-                ? (NetMgr.isStarted() ? '✅ Phiên Co-op đang diễn ra — Bạn bè nhập mã sẽ vào thẳng trận cùng bạn!' : '💡 Khi bạn bè đã vào phòng, bấm nút bên phải để cả đội cùng vào trận!')
-                : (NetMgr.isStarted() ? '✅ Chủ phòng đã vào trận — Bấm nút bên phải để tham chiến ngay!' : '⏳ Đã vào phòng! Hãy bấm Sẵn Sàng và chờ Chủ phòng bấm Bắt Đầu...')}
+                ? (NetMgr.isStarted() ? '✅ Trận đấu đang diễn ra — Bạn bè vào mã sẽ vào thẳng trận cùng bạn!' : '💡 Đợi đủ đội rồi bấm nút lớn bên phải để kéo cả đội vào Thánh Địa!')
+                : (NetMgr.isStarted() ? '✅ Chủ phòng đã vào trận — Bấm nút bên phải để tham chiến ngay!' : '⏳ Đã vào sảnh! Bạn có thể đổi tướng, bấm Sẵn Sàng và chờ Chủ phòng bắt đầu.')}
             </div>
             ${role === 'host'
-              ? `<button onclick="NetMgr.hostStartGame()" class="rpg-btn px-6 py-2.5 rounded-xl bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 font-cartoon font-extrabold text-lg">${NetMgr.isStarted() ? '▶ TIẾP TỤC CHIẾN ĐẤU CO-OP!' : '⚔️ BẮT ĐẦU PHIÊU LƯU CO-OP!'}</button>`
+              ? `<button onclick="NetMgr.hostStartGame()" class="rpg-btn px-6 py-3 rounded-xl bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 font-cartoon font-extrabold text-lg">${NetMgr.isStarted() ? '▶ TIẾP TỤC TRẬN ĐẤU' : '🚀 BẮT ĐẦU TRẬN ĐẤU'}</button>`
               : (NetMgr.isStarted()
-                ? `<button onclick="NetMgr.reenterClientBattle()" class="rpg-btn px-6 py-2.5 rounded-xl bg-gradient-to-b from-emerald-400 to-teal-500 text-slate-950 font-cartoon font-extrabold text-lg">⚔️ VÀO CHIẾN ĐẤU CÙNG ĐỘI!</button>`
-                : `<button onclick="UI.coopToggleReady()" class="rpg-btn px-5 py-2.5 rounded-xl ${this._coopReady ? 'bg-amber-400 text-slate-950' : 'bg-emerald-500 text-slate-950'} font-cartoon font-extrabold text-base">${this._coopReady ? '✓ Đã Sẵn Sàng (Chờ Chủ Phòng)' : '✅ Sẵn Sàng Chiến Đấu!'}</button>`)}
+                ? `<button onclick="NetMgr.reenterClientBattle()" class="rpg-btn px-6 py-3 rounded-xl bg-gradient-to-b from-emerald-400 to-teal-500 text-slate-950 font-cartoon font-extrabold text-lg">⚔️ VÀO TRẬN NGAY!</button>`
+                : `<button onclick="UI.coopToggleReady()" class="rpg-btn px-5 py-2.5 rounded-xl ${this._coopReady ? 'bg-amber-400 text-slate-950' : 'bg-emerald-500 text-slate-950'} font-cartoon font-extrabold text-base">${this._coopReady ? '✓ Đã Sẵn Sàng (Chờ Host)' : '✅ Sẵn Sàng Chiến Đấu!'}</button>`)}
           </div>
-          <div class="text-[10px] text-slate-400 break-all">🔗 Link mời trực tiếp: ${invite}</div>
+          <div class="text-[10px] text-slate-400 break-all">🔗 Link mời: ${invite}</div>
         </div>`;
+      this.animateModalCanvases(Game.time || 0);
     }
   },
 
   async coopCreate() {
     const nm = document.getElementById('coopNameInput') ? document.getElementById('coopNameInput').value : '';
-    this.toast('⏳ Đang khởi tạo phòng Co-op WSS...', 'text-cyan-300');
+    this.toast('⏳ Đang tạo phòng Co-op 20Hz...', 'text-cyan-300');
     try { await NetMgr.createRoom(nm); } catch (e) {}
   },
 
@@ -512,7 +863,7 @@ const UI = {
     const nm = document.getElementById('coopNameInput') ? document.getElementById('coopNameInput').value : '';
     const code = document.getElementById('coopCodeInput') ? document.getElementById('coopCodeInput').value : '';
     if (!code.trim()) return this.toast('Hãy nhập mã phòng AETH-XXXX!', 'text-rose-400');
-    this.toast(`⏳ Đang kết nối tới phòng ${code.toUpperCase()}...`, 'text-cyan-300');
+    this.toast(`⏳ Đang tìm phòng ${code.toUpperCase()}...`, 'text-cyan-300');
     try { await NetMgr.joinRoom(code, nm); } catch (e) {}
   },
 
@@ -527,9 +878,9 @@ const UI = {
     const link = NetMgr.getInviteLink();
     if (!link) return;
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(link).then(() => this.toast('📋 Đã chép Link mời vào bộ nhớ tạm!', 'text-cyan-300')).catch(() => {});
+      navigator.clipboard.writeText(link).then(() => this.toast('📋 Đã chép link, gửi cho bạn bè mở là vào ngay!', 'text-cyan-300')).catch(() => {});
     } else {
-      this.toast('Link mời: ' + link, 'text-cyan-300');
+      this.toast('Đã chép link, gửi cho bạn bè mở là vào ngay! ' + link, 'text-cyan-300');
     }
   },
 
@@ -668,8 +1019,9 @@ const UI = {
   closeModal() {
     document.getElementById('modalBackdrop').classList.add('hidden');
     this.currentModal = null;
-    Game.state = Game.prevStateBeforeModal || 'SELECT';
-    if (Game.state === 'SELECT') this.renderCharSelect();
+    Game.state = Game.prevStateBeforeModal || 'TITLE';
+    if (Game.state === 'TITLE') this.renderTitleScreen();
+    else if (Game.state === 'SELECT') this.renderCharSelect();
     if (Game.state === 'PLAYING' && Game.p) {
       Account.computeHeroStats(Game.p.id);
       this.syncHeroHUD();
@@ -1414,16 +1766,147 @@ const UI = {
 
   setWT(w) { Account.worldTier = w; Game.enemies = []; Game.activeBoss = null; this.toast(`🌌 Chuyển sang World Tier ${w}!`, 'text-purple-300'); this.openMapModal(); },
 
+  openGuideSettingsModal() {
+    this.openModalShell('guide', '📖 HƯỚNG DẪN CHƠI & CÀI ĐẶT HỆ THỐNG', 'max-w-4xl');
+    const s = Account.settings || { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true };
+    const sfxPct = Math.round((s.sfxVol ?? 1) * 100);
+    const bgmPct = Math.round((s.bgmVol ?? 0.8) * 100);
+    document.getElementById('modalBody').innerHTML = `
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+        <!-- Left: Visual Keycaps Controls & New Player 3-Step Guide -->
+        <div class="space-y-3">
+          <div class="rpg-card p-3.5">
+            <div class="font-cartoon text-lg font-extrabold text-amber-300 mb-2.5">⌨️ Bảng Phím Điều Khiển Nhanh</div>
+            <div class="space-y-2 text-slate-200">
+              <div class="flex items-center justify-between gap-2">
+                <span class="flex items-center gap-1"><span class="keycap">W</span><span class="keycap">A</span><span class="keycap">S</span><span class="keycap">D</span></span>
+                <span class="font-bold">Di chuyển nhân vật</span>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="flex items-center gap-1"><span class="keycap">Chuột Trái</span><span class="text-slate-400">/</span><span class="keycap">J</span></span>
+                <span class="font-bold">Đánh thường (+4 Mana)</span>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="keycap">SPACE</span>
+                <span class="font-bold">Lướt né (Bất tử tạm thời)</span>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="flex items-center gap-1"><span class="keycap">Q</span><span class="keycap">E</span><span class="keycap">R</span></span>
+                <span class="font-bold">3 Kỹ năng (Tiêu hao Mana)</span>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="keycap">F</span>
+                <span class="font-bold">Nói chuyện NPC / Vào Cổng / Giữ cứu đồng đội</span>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="flex items-center gap-1"><span class="keycap">I</span><span class="keycap">M</span><span class="keycap">H</span></span>
+                <span class="font-bold">Kho đồ • Bản đồ 7 Vùng • Uống Bình Máu</span>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="flex items-center gap-1"><span class="keycap">Enter</span><span class="keycap">T</span><span class="keycap">ESC</span></span>
+                <span class="font-bold">Chat Co-op • Ping nhanh • Tạm dừng</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="rpg-card p-3.5 border-amber-400/50 bg-amber-950/20">
+            <div class="font-cartoon text-base font-extrabold text-amber-300 mb-1.5">🧭 Lộ Trình 3 Bước Cho Tân Thủ</div>
+            <ol class="list-decimal list-inside space-y-1 text-slate-200 leading-relaxed">
+              <li>Tại <b>Thánh Địa Aetheria</b>, chạy tới <b>Học Giả Eldrin</b> bấm <b>[F]</b> nhận nhiệm vụ cốt truyện.</li>
+              <li>Ra <b>Bàn Đá Dịch Chuyển</b> ở trung tâm (hoặc bấm <b>[M]</b>) chọn <b>Chương I: Thảo Nguyên Bình Minh</b>.</li>
+              <li>Săn quái luyện cấp và hạ <b>Boss Vua Slime Hoàng Kim</b> để nhặt trang bị Sử Thi+ &amp; mở khóa <b>Chương II</b>!</li>
+            </ol>
+          </div>
+        </div>
+
+        <!-- Right: Audio, Graphics & Save Management -->
+        <div class="space-y-3">
+          <div class="rpg-card p-3.5 space-y-3">
+            <div class="font-cartoon text-lg font-extrabold text-sky-300">🔊 Âm Thanh &amp; Đồ Họa</div>
+            <div>
+              <div class="flex justify-between font-extrabold mb-1">
+                <span>🔊 Âm lượng Hiệu ứng (SFX)</span>
+                <span id="setSfxVal" class="text-amber-300">${sfxPct}%</span>
+              </div>
+              <input type="range" min="0" max="100" value="${sfxPct}" oninput="UI.setAudioSetting('sfx', this.value)"
+                     class="w-full accent-amber-400 cursor-pointer">
+            </div>
+            <div>
+              <div class="flex justify-between font-extrabold mb-1">
+                <span>🎵 Âm lượng Nhạc nền (BGM)</span>
+                <span id="setBgmVal" class="text-cyan-300">${bgmPct}%</span>
+              </div>
+              <input type="range" min="0" max="100" value="${bgmPct}" oninput="UI.setAudioSetting('bgm', this.value)"
+                     class="w-full accent-cyan-400 cursor-pointer">
+            </div>
+            <div class="flex items-center justify-between pt-1">
+              <span class="font-bold">🎵 Bật / Tắt Nhạc Nền Theo Vùng Đất</span>
+              <button onclick="SFX.toggleBgm(); UI.openGuideSettingsModal();" class="rpg-btn px-3 py-1 rounded-lg ${SFX.bgmOn ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-slate-200'} font-extrabold">
+                ${SFX.bgmOn ? 'ĐANG BẬT' : 'ĐANG TẮT'}
+              </button>
+            </div>
+            <div class="flex items-center justify-between">
+              <span class="font-bold">📶 Hiện FPS &amp; Chẩn Đoán Mạng trên HUD</span>
+              <button onclick="UI.toggleSetting('showFps')" class="rpg-btn px-3 py-1 rounded-lg ${s.showFps !== false ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-slate-200'} font-extrabold">
+                ${s.showFps !== false ? 'BẬT' : 'TẮT'}
+              </button>
+            </div>
+            <div class="flex items-center justify-between">
+              <span class="font-bold">💥 Rung Màn Hình Khi Đánh Chí Mạng</span>
+              <button onclick="UI.toggleSetting('screenShake')" class="rpg-btn px-3 py-1 rounded-lg ${s.screenShake !== false ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-slate-200'} font-extrabold">
+                ${s.screenShake !== false ? 'BẬT' : 'TẮT'}
+              </button>
+            </div>
+          </div>
+
+          <div class="rpg-card p-3.5 space-y-2.5">
+            <div class="font-cartoon text-lg font-extrabold text-emerald-300">💾 Quản Lý File Save</div>
+            <p class="text-slate-300">Dữ liệu được mã hóa &amp; tự động lưu mỗi 15 giây hoặc khi đổi bản đồ.</p>
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="Account.save(true)" class="rpg-btn py-2 rounded-xl bg-emerald-500 text-slate-950 font-extrabold">💾 Lưu Ngay</button>
+              <button onclick="UI.openSaveModal()" class="rpg-btn py-2 rounded-xl bg-amber-400 text-slate-950 font-extrabold">📤 Xuất / Nhập Save</button>
+            </div>
+            ${Account.onboardingDismissed ? `<button onclick="Account.onboardingDismissed=false; Account.save(false); UI.updateOnboardingGuide(); UI.toast('🧭 Đã bật lại bảng gợi ý tân thủ tại Thánh Địa!', 'text-amber-300'); UI.openGuideSettingsModal();" class="rpg-btn w-full py-1.5 rounded-xl bg-slate-800 text-amber-200 font-bold">🧭 Hiện lại Gợi ý Tân thủ</button>` : ''}
+          </div>
+        </div>
+      </div>`;
+  },
+
+  setAudioSetting(kind, val) {
+    const v = clamp(Number(val) / 100, 0, 1);
+    Account.settings = Account.settings || { sfxVol: 1, bgmVol: 0.8, showFps: true, screenShake: true };
+    if (kind === 'sfx') {
+      Account.settings.sfxVol = v;
+      SFX.setSfxVol(v);
+      const lbl = document.getElementById('setSfxVal');
+      if (lbl) lbl.textContent = Math.round(v * 100) + '%';
+    } else {
+      Account.settings.bgmVol = v;
+      SFX.setBgmVol(v);
+      const lbl = document.getElementById('setBgmVal');
+      if (lbl) lbl.textContent = Math.round(v * 100) + '%';
+    }
+    Account.save(false);
+  },
+
+  toggleSetting(key) {
+    Account.settings = Account.settings || { sfxVol: 1, bgmVol: 0.8, showFps: true, screenShake: true };
+    Account.settings[key] = !(Account.settings[key] !== false);
+    Account.save(false);
+    this.updateNetDiagBadge();
+    this.openGuideSettingsModal();
+  },
+
   openPause() {
     this.openModalShell('pause', '⏸️ TẠM DỪNG TRÒ CHƠI', 'max-w-sm');
     document.getElementById('modalBody').innerHTML = `
       <div class="flex flex-col gap-2.5">
-        <button onclick="UI.closeModal()" class="rpg-btn py-2.5 rounded-xl bg-amber-400 text-slate-950 font-cartoon font-extrabold text-lg">▶ Tiếp Tục</button>
-        <button onclick="UI.openInventory(Account.activeHeroId)" class="rpg-btn py-2.5 rounded-xl bg-purple-600 text-white font-extrabold text-sm">🎒 Kho Đồ & Trang Bị</button>
-        <button onclick="UI.openBestiaryModal()" class="rpg-btn py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-extrabold text-sm">📖 Sổ Tay Quái Vật</button>
-        <button onclick="UI.openQuestModal()" class="rpg-btn py-2.5 rounded-xl bg-sky-500 text-slate-950 font-extrabold text-sm">📜 Cốt Truyện 6 Chương</button>
-        <button onclick="UI.waystoneGo(0)" class="rpg-btn py-2.5 rounded-xl bg-pink-500 text-white font-extrabold text-sm">🏛️ Về Thánh Địa An Toàn</button>
-        <button onclick="Game.returnToSelect()" class="rpg-btn py-2.5 rounded-xl bg-indigo-600 text-white font-extrabold text-sm">👥 Đổi Tướng</button>
+        <button onclick="UI.closeModal()" class="rpg-btn py-2.5 rounded-xl bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 font-cartoon font-extrabold text-lg">▶ Tiếp Tục</button>
+        <button onclick="Game.returnToSelect()" class="rpg-btn py-2.5 rounded-xl bg-indigo-600 text-white font-extrabold text-sm">🧙 Đổi Tướng</button>
+        <button onclick="UI.openInventory(Account.activeHeroId)" class="rpg-btn py-2.5 rounded-xl bg-purple-600 text-white font-extrabold text-sm">🎒 Kho Đồ &amp; Trang Bị</button>
+        <button onclick="UI.openGuideSettingsModal()" class="rpg-btn py-2.5 rounded-xl bg-slate-700 text-slate-100 font-extrabold text-sm">📖 Hướng Dẫn &amp; Cài Đặt</button>
+        <button onclick="UI.waystoneGo(0)" class="rpg-btn py-2.5 rounded-xl bg-pink-600 text-white font-extrabold text-sm">🏛️ Về Thánh Địa An Toàn</button>
+        <button onclick="Game.returnToTitle()" class="rpg-btn py-2.5 rounded-xl bg-rose-700 text-white font-extrabold text-sm">🏠 Về Menu Chính ${NetMgr.isCoop() ? '(Lưu & Rời Co-op)' : '(Tự Lưu Save)'}</button>
       </div>`;
   },
 
