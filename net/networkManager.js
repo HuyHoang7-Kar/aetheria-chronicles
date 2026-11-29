@@ -1,41 +1,243 @@
 /* ============================================================================
-   PEERJS CO-OP NETWORK MANAGER (2–4 PLAYERS, HOST-AUTHORITATIVE, ZERO BACKEND)
-   - Lazy-loads PeerJS only when entering Co-op (Solo remains 100% offline!).
-   - Uses public Google STUN servers for WebRTC NAT traversal.
-   - Handles Lobby, Custom 128x128 WebP Avatar sync, 22Hz Snapshots, 2s Ping,
-     Personal Smart Loot, Chat/Quick Pings, Portal Ready Vote & Safe Disconnects.
+   CO-OP NETWORK MANAGER v6.4 — ZERO-DEPENDENCY WSS MQTT RELAY + BROADCASTCHANNEL HYBRID
+   - Replaces fragile WebRTC/PeerJS P2P (which fails behind Symmetric NAT / 4G / firewalls)
+     with a rock-solid Pure-JS MQTT 3.1.1 over Secure WebSocket (WSS) client + instant
+     same-browser BroadcastChannel bridge!
+   - Multi-broker automatic failover:
+       AETH-XXXX -> wss://broker.emqx.io:8084/mqtt
+       AET2-XXXX -> wss://broker.hivemq.com:8884/mqtt
+       AET3-XXXX -> wss://test.mosquitto.org:8081/mqtt
+   - Zero backend, zero CDN download required, works on GitHub Pages HTTPS, 4G/Wi-Fi,
+     strict NATs, 2 browser tabs (<1ms), and even local file://!
    ============================================================================ */
 const NetMgr = (() => {
-  const PEERJS_CDNS = [
-    'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js',
-    'https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js',
-    'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'
+  const BROKERS = [
+    { prefix: 'AETH-', name: 'EMQX WSS',      url: 'wss://broker.emqx.io:8084/mqtt' },
+    { prefix: 'AET2-', name: 'HiveMQ WSS',    url: 'wss://broker.hivemq.com:8884/mqtt' },
+    { prefix: 'AET3-', name: 'Mosquitto WSS', url: 'wss://test.mosquitto.org:8081' }
   ];
-  const ICE_CONFIG = {
-    iceServers: [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun1.l.google.com:19302' },
-      { urls: 'stun:stun.cloudflare.com:3478' },
-      { urls: 'stun:openrelay.metered.ca:80' },
-      {
-        urls: 'turn:openrelay.metered.ca:80',
-        username: 'openrelayproject',
-        credential: 'openrelayproject'
-      },
-      {
-        urls: 'turn:openrelay.metered.ca:443',
-        username: 'openrelayproject',
-        credential: 'openrelayproject'
-      },
-      {
-        urls: 'turn:openrelay.metered.ca:443?transport=tcp',
-        username: 'openrelayproject',
-        credential: 'openrelayproject'
-      }
-    ]
-  };
+  const LOCAL_BC_NAME = 'aetheria_coop_local_v64';
+  const SNAP_INTERVAL_MS = 60;  // ~16.6 Hz Host-Authoritative snapshots (smooth with 60 FPS Lerp)
+  const INPUT_INTERVAL_MS = 50; // 20 Hz Client inputs
 
-  let peer = null;
+  /* ==================== TINY PURE-JS MQTT 3.1.1 OVER WEBSOCKET ==================== */
+  const _te = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+  const _td = typeof TextDecoder !== 'undefined' ? new TextDecoder() : null;
+
+  function strToUtf8(str) {
+    if (_te) return _te.encode(str);
+    const enc = unescape(encodeURIComponent(str));
+    const arr = new Uint8Array(enc.length);
+    for (let i = 0; i < enc.length; i++) arr[i] = enc.charCodeAt(i);
+    return arr;
+  }
+
+  function utf8ToStr(bytes) {
+    if (_td) return _td.decode(bytes);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return decodeURIComponent(escape(bin));
+  }
+
+  function encodeVarLen(len) {
+    const out = [];
+    do {
+      let b = len % 128;
+      len = Math.floor(len / 128);
+      if (len > 0) b |= 128;
+      out.push(b);
+    } while (len > 0);
+    return out;
+  }
+
+  function encodeMqttStr(str) {
+    const b = strToUtf8(str);
+    const out = new Uint8Array(2 + b.length);
+    out[0] = (b.length >> 8) & 0xff;
+    out[1] = b.length & 0xff;
+    out.set(b, 2);
+    return out;
+  }
+
+  function buildPacket(headerByte, bodyBytes) {
+    const vl = encodeVarLen(bodyBytes.length);
+    const pkt = new Uint8Array(1 + vl.length + bodyBytes.length);
+    pkt[0] = headerByte;
+    for (let i = 0; i < vl.length; i++) pkt[1 + i] = vl[i];
+    pkt.set(bodyBytes, 1 + vl.length);
+    return pkt;
+  }
+
+  function buildConnectPacket(clientId) {
+    const cid = encodeMqttStr(clientId);
+    // Protocol Name "MQTT", Level 4 (3.1.1), Flags 0x02 (CleanSession), KeepAlive 60s
+    const varHdr = new Uint8Array([0x00, 0x04, 0x4d, 0x51, 0x54, 0x54, 0x04, 0x02, 0x00, 0x3c]);
+    const body = new Uint8Array(varHdr.length + cid.length);
+    body.set(varHdr, 0);
+    body.set(cid, varHdr.length);
+    return buildPacket(0x10, body);
+  }
+
+  function buildSubscribePacket(packetId, topic) {
+    const t = encodeMqttStr(topic);
+    const body = new Uint8Array(2 + t.length + 1);
+    body[0] = (packetId >> 8) & 0xff;
+    body[1] = packetId & 0xff;
+    body.set(t, 2);
+    body[2 + t.length] = 0x00; // QoS 0
+    return buildPacket(0x82, body);
+  }
+
+  function buildPublishPacket(topic, payloadStr) {
+    const t = encodeMqttStr(topic);
+    const p = strToUtf8(payloadStr);
+    const body = new Uint8Array(t.length + p.length);
+    body.set(t, 0);
+    body.set(p, t.length);
+    return buildPacket(0x30, body); // QoS 0
+  }
+
+  /** Lightweight MQTT-over-WSS client handling fragmentation, coalescing & keep-alive */
+  class MiniMqttClient {
+    constructor(url, clientId) {
+      this.url = url;
+      this.clientId = clientId;
+      this.ws = null;
+      this.connected = false;
+      this.closed = false;
+      this.pktId = 1;
+      this.rxBuf = new Uint8Array(0);
+      this.keepAliveTimer = null;
+      this.onMessage = null;
+      this.onClose = null;
+    }
+
+    connect(timeoutMs = 5500) {
+      return new Promise((res, rej) => {
+        if (typeof WebSocket === 'undefined') return rej(new Error('Trình duyệt không hỗ trợ WebSocket'));
+        let settled = false;
+        const done = (ok, val) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (ok) res(val);
+          else { this.close(); rej(val); }
+        };
+        const timer = setTimeout(() => done(false, new Error('Quá giờ kết nối ' + this.url)), timeoutMs);
+
+        try {
+          this.ws = new WebSocket(this.url, ['mqtt']);
+          this.ws.binaryType = 'arraybuffer';
+        } catch (e) {
+          return done(false, e);
+        }
+
+        this.ws.onopen = () => {
+          try {
+            this.ws.send(buildConnectPacket(this.clientId));
+          } catch (e) {
+            done(false, e);
+          }
+        };
+
+        this.ws.onmessage = ev => {
+          const d = ev.data;
+          let chunk = null;
+          if (ArrayBuffer.isView(d)) {
+            chunk = new Uint8Array(d.buffer, d.byteOffset, d.byteLength);
+          } else if (d && typeof d.byteLength === 'number') {
+            chunk = new Uint8Array(d);
+          }
+          if (!chunk || !chunk.length) return;
+          // Append to rxBuf
+          const merged = new Uint8Array(this.rxBuf.length + chunk.length);
+          merged.set(this.rxBuf, 0);
+          merged.set(chunk, this.rxBuf.length);
+          this.rxBuf = merged;
+
+          // Parse all complete MQTT packets currently buffered
+          while (this.rxBuf.length >= 2) {
+            const type = this.rxBuf[0] >> 4;
+            const flags = this.rxBuf[0] & 0x0f;
+            let mult = 1, remLen = 0, idx = 1, completeLen = false;
+            while (idx < this.rxBuf.length) {
+              const b = this.rxBuf[idx++];
+              remLen += (b & 0x7f) * mult;
+              if ((b & 0x80) === 0) { completeLen = true; break; }
+              mult *= 128;
+              if (idx > 5) { this.rxBuf = new Uint8Array(0); return; }
+            }
+            if (!completeLen || this.rxBuf.length < idx + remLen) break;
+
+            const payload = this.rxBuf.subarray(idx, idx + remLen);
+            this.rxBuf = this.rxBuf.slice(idx + remLen);
+
+            if (type === 2) { // CONNACK
+              if (payload.length >= 2 && payload[1] === 0) {
+                this.connected = true;
+                this.keepAliveTimer = setInterval(() => {
+                  if (this.connected && this.ws && this.ws.readyState === 1) {
+                    try { this.ws.send(new Uint8Array([0xc0, 0x00])); } catch (e) {}
+                  }
+                }, 25000);
+                done(true, true);
+              } else {
+                done(false, new Error('Broker từ chối kết nối (CONNACK ' + (payload[1] ?? '?') + ')'));
+              }
+            } else if (type === 3) { // PUBLISH
+              if (payload.length >= 2) {
+                const tLen = (payload[0] << 8) | payload[1];
+                const qos = (flags >> 1) & 0x03;
+                const pStart = 2 + tLen + (qos > 0 ? 2 : 0);
+                if (pStart <= payload.length && this.onMessage) {
+                  const topic = utf8ToStr(payload.subarray(2, 2 + tLen));
+                  const text = utf8ToStr(payload.subarray(pStart));
+                  this.onMessage(topic, text);
+                }
+              }
+            }
+          }
+        };
+
+        this.ws.onerror = () => done(false, new Error('Lỗi WebSocket tới ' + this.url));
+        this.ws.onclose = () => {
+          const wasConnected = this.connected;
+          this.connected = false;
+          if (this.keepAliveTimer) { clearInterval(this.keepAliveTimer); this.keepAliveTimer = null; }
+          if (!settled) done(false, new Error('Mất kết nối tới ' + this.url));
+          else if (wasConnected && !this.closed && this.onClose) this.onClose();
+        };
+      });
+    }
+
+    subscribe(topic) {
+      if (!this.connected || !this.ws || this.ws.readyState !== 1) return;
+      try { this.ws.send(buildSubscribePacket(this.pktId++, topic)); } catch (e) {}
+    }
+
+    publish(topic, obj) {
+      if (!this.connected || !this.ws || this.ws.readyState !== 1) return;
+      try { this.ws.send(buildPublishPacket(topic, typeof obj === 'string' ? obj : JSON.stringify(obj))); } catch (e) {}
+    }
+
+    close() {
+      this.closed = true;
+      this.connected = false;
+      if (this.keepAliveTimer) { clearInterval(this.keepAliveTimer); this.keepAliveTimer = null; }
+      if (this.ws) {
+        try { if (this.ws.readyState === 1) this.ws.send(new Uint8Array([0xe0, 0x00])); } catch (e) {}
+        try { this.ws.close(); } catch (e) {}
+        this.ws = null;
+      }
+    }
+  }
+
+  /* ==================== NETWORK MANAGER STATE ==================== */
+  let mqttClient = null;
+  let localBC = null;
+  let transportLabel = '';
+  let brokerIdx = 0;
+
   let role = 'solo'; // 'solo' | 'host' | 'client'
   let roomCode = '';
   let localId = 'local';
@@ -46,11 +248,12 @@ const NetMgr = (() => {
   let statusErr = false;
   let pingMs = 0;
 
-  // Host state: peerId -> { conn, id, name, heroId, lv, cp, ready, avatarImg, avatarUrl, input, entity }
+  // Host state: peerId -> { id, name, heroId, lv, cp, ready, avatarUrl, input, lastSeen, via }
   const peers = new Map();
-  // Client state: connection to Host + synced roster list
-  let hostConn = null;
+  // Client state
   let lobbyRoster = [];
+  let lastHostSeen = 0;
+  let clientJoined = false;
   const remoteAvatars = new Map(); // peerId -> HTMLImageElement
   const chatBubbles = new Map();   // peerId -> { text, timer }
   let snapAccum = 0;
@@ -62,6 +265,26 @@ const NetMgr = (() => {
   function isCoop() { return role === 'host' || role === 'client'; }
   function isHost() { return role === 'host'; }
   function isClient() { return role === 'client'; }
+
+  function genLocalId() {
+    return 'p_' + Math.random().toString(36).slice(2, 8) + '_' + (Date.now() % 10000);
+  }
+
+  function roomTopics(code) {
+    const clean = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    return {
+      c2h: `aetheria/v64/${clean}/c2h`,
+      h2c: `aetheria/v64/${clean}/h2c`
+    };
+  }
+
+  function detectBrokerIndex(code) {
+    const up = String(code || '').toUpperCase();
+    for (let i = 0; i < BROKERS.length; i++) {
+      if (up.startsWith(BROKERS[i].prefix)) return i;
+    }
+    return 0;
+  }
 
   function setStatus(msg, isError = false) {
     statusMsg = msg || '';
@@ -77,53 +300,10 @@ const NetMgr = (() => {
     }
   }
 
-  function loadScriptWithTimeout(url, timeoutMs = 6500) {
-    return new Promise((res, rej) => {
-      const s = document.createElement('script');
-      let done = false;
-      const timer = setTimeout(() => {
-        if (done) return;
-        done = true;
-        s.remove();
-        rej(new Error('Timeout: ' + url));
-      }, timeoutMs);
-      s.src = url;
-      s.async = true;
-      s.onload = () => {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        res();
-      };
-      s.onerror = () => {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        s.remove();
-        rej(new Error('Failed: ' + url));
-      };
-      document.head.appendChild(s);
-    });
-  }
-
-  /** Lazy-load PeerJS library with multi-CDN fallback */
-  async function ensurePeerJS() {
-    if (typeof window !== 'undefined' && typeof window.Peer === 'function') return;
-    if (typeof document === 'undefined') throw new Error('No DOM');
-    setStatus('⏳ Đang tải mô-đun mạng PeerJS WebRTC...', false);
-    for (const url of PEERJS_CDNS) {
-      try {
-        await loadScriptWithTimeout(url, 6500);
-        if (typeof window.Peer === 'function') return;
-      } catch (e) {}
-    }
-    throw new Error('Không thể tải thư viện PeerJS! Hãy kiểm tra kết nối Internet (Co-op cần mở qua mạng/GitHub Pages).');
-  }
-
   function getLocalAvatarCompressed() {
     if (typeof SpriteMgr === 'undefined' || typeof Account === 'undefined') return null;
     const hId = Account.activeHeroId;
-    if (!SpriteMgr.customFlags[hId]) return null; // Built-in heroes already exist on all peers!
+    if (!SpriteMgr.customFlags[hId]) return null;
     return SyncProtocol.compressAvatarTo128WebP(SpriteMgr.sprites[hId]);
   }
 
@@ -151,101 +331,192 @@ const NetMgr = (() => {
     };
   }
 
+  function openLocalBC(handler) {
+    if (localBC) { try { localBC.close(); } catch (e) {} localBC = null; }
+    if (typeof BroadcastChannel === 'undefined') return;
+    try {
+      localBC = new BroadcastChannel(LOCAL_BC_NAME);
+      localBC.onmessage = ev => {
+        const d = ev.data;
+        if (!d || d._rc !== roomCode || d._from === localId) return;
+        handler(d, 'local');
+      };
+    } catch (e) {
+      localBC = null;
+    }
+  }
+
+  /** Send packet from Host -> all Clients (or specific Client via _to) */
+  function hostSend(pkt, toId = null) {
+    const msg = toId
+      ? { ...pkt, _dir: 'h2c', _from: localId, _to: toId, _rc: roomCode }
+      : { ...pkt, _dir: 'h2c', _from: localId, _rc: roomCode };
+    if (localBC) { try { localBC.postMessage(msg); } catch (e) {} }
+    if (mqttClient && mqttClient.connected) {
+      // Only send over WSS if at least 1 non-local peer exists, or for lobby/control packets
+      const needWss = pkt.t !== 'N' || [...peers.values()].some(p => p.via !== 'local');
+      if (needWss) mqttClient.publish(roomTopics(roomCode).h2c, msg);
+    }
+  }
+
+  /** Send packet from Client -> Host */
+  function clientSend(pkt) {
+    const msg = { ...pkt, _dir: 'c2h', _from: localId, _rc: roomCode };
+    if (transportLabel === 'local') {
+      if (localBC) { try { localBC.postMessage(msg); } catch (e) {} }
+      return;
+    }
+    if (mqttClient && mqttClient.connected) {
+      mqttClient.publish(roomTopics(roomCode).c2h, msg);
+    } else if (localBC) {
+      try { localBC.postMessage(msg); } catch (e) {}
+    }
+  }
+
   /* ==================== CREATE ROOM (HOST) ==================== */
   async function createRoom(playerName) {
     if (connecting) return;
     connecting = true;
     try {
-      await ensurePeerJS();
       disconnect(true);
+      localId = genLocalId();
       localName = (playerName || '').trim() || getHeroDef(Account.activeHeroId).name;
-      roomCode = SyncProtocol.generateRoomCode();
-      const peerId = SyncProtocol.roomCodeToPeerId(roomCode);
-      setStatus(`⏳ Đang đăng ký phòng ${roomCode} lên máy chủ tín hiệu...`, false);
+      const suffix = SyncProtocol.generateRoomCode().replace(/^AETH-/, '');
 
-      return await new Promise((res, rej) => {
-        let settled = false;
-        const timeout = setTimeout(() => {
-          if (settled) return;
-          settled = true;
-          connecting = false;
-          disconnect(true);
-          const msg = 'Quá thời gian kết nối máy chủ tín hiệu (12s)! Hãy thử bấm Tạo Phòng lại.';
-          setStatus(`❌ ${msg}`, true);
-          UI.toast(`⚠️ ${msg}`, 'text-rose-400');
-          rej(new Error(msg));
-        }, 12000);
+      // Try public WSS MQTT brokers in order (EMQX -> HiveMQ -> Mosquitto)
+      let connectedBroker = null;
+      for (let i = 0; i < BROKERS.length; i++) {
+        const br = BROKERS[i];
+        setStatus(`⏳ Đang kết nối máy chủ Co-op (${br.name})...`, false);
+        const cli = new MiniMqttClient(br.url, localId);
+        try {
+          await cli.connect(5000);
+          mqttClient = cli;
+          brokerIdx = i;
+          connectedBroker = br;
+          break;
+        } catch (e) {
+          cli.close();
+        }
+      }
 
-        peer = new window.Peer(peerId, { config: ICE_CONFIG, debug: 0 });
-        peer.on('open', id => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timeout);
-          connecting = false;
-          role = 'host';
-          localId = id;
-          started = false;
-          pingMs = 0;
-          const prof = getMyProfile();
-          lobbyRoster = [{ id, n: prof.n, h: prof.h, lv: prof.lv, r: true, host: true, av: prof.av }];
-          startPingLoop();
-          setStatus(`✅ Phòng ${roomCode} đã sẵn sàng! Gửi mã hoặc Link mời bạn bè, hoặc bấm Bắt Đầu ngay.`, false);
-          UI.toast(`🌐 Đã tạo phòng ${roomCode}! Chia sẻ mã hoặc Link mời bạn bè.`, 'text-emerald-300');
-          if (UI.currentModal === 'coop') UI.renderCoopModal();
-          res(roomCode);
-        });
-        peer.on('connection', conn => handleIncomingClient(conn));
-        peer.on('error', err => {
-          clearTimeout(timeout);
-          connecting = false;
-          const reason = err && err.type === 'unavailable-id'
-            ? 'Mã phòng trùng ngẫu nhiên, hãy bấm Tạo Phòng lại!'
-            : (err.type || err.message || 'Không xác định');
-          setStatus(`❌ Lỗi mạng Co-op: ${reason}`, true);
-          UI.toast(`⚠️ Lỗi mạng Co-op: ${reason}`, 'text-rose-400');
-          if (!settled) { settled = true; rej(err); }
-        });
+      roomCode = (connectedBroker ? connectedBroker.prefix : 'AETH-') + suffix;
+      role = 'host';
+      started = false;
+      pingMs = 0;
+      transportLabel = connectedBroker ? connectedBroker.name : 'local';
+
+      const topics = roomTopics(roomCode);
+      if (mqttClient && mqttClient.connected) {
+        mqttClient.onMessage = (topic, text) => {
+          if (topic !== topics.c2h) return;
+          try {
+            const msg = JSON.parse(text);
+            if (msg && msg._from && msg._from !== localId) onHostReceive(msg._from, msg, 'wss');
+          } catch (e) {}
+        };
+        mqttClient.onClose = () => {
+          if (isHost()) {
+            setStatus('⚠️ Kết nối máy chủ WSS tạm ngắt — Đang giữ kênh cục bộ...', true);
+          }
+        };
+        mqttClient.subscribe(topics.c2h);
+      }
+
+      // Always enable instant BroadcastChannel bridge alongside WSS (for 2-tab testing on 1 PC!)
+      openLocalBC((msg, via) => {
+        if (msg && msg._dir === 'c2h' && msg._from) onHostReceive(msg._from, msg, via);
       });
+
+      const prof = getMyProfile();
+      lobbyRoster = [{ id: localId, n: prof.n, h: prof.h, lv: prof.lv, r: true, host: true, av: prof.av }];
+      startPingLoop();
+      connecting = false;
+
+      const modeDesc = connectedBroker
+        ? `🌐 Trực tuyến qua ${connectedBroker.name} + Hỗ trợ 2 tab cùng máy`
+        : '⚡ Chế độ Cục bộ (2 tab cùng trình duyệt — không kết nối được máy chủ WSS)';
+      setStatus(`✅ Phòng ${roomCode} đã sẵn sàng! (${modeDesc})`, !connectedBroker);
+      UI.toast(`🌐 Đã tạo phòng ${roomCode}! Chia sẻ mã hoặc Link mời bạn bè.`, 'text-emerald-300');
+      if (UI.currentModal === 'coop') UI.renderCoopModal();
+      return roomCode;
     } catch (err) {
       connecting = false;
-      setStatus(`❌ ${err.message || 'Không thể khởi tạo Co-op'}`, true);
-      UI.toast(`❌ ${err.message || 'Không thể khởi tạo Co-op'}`, 'text-rose-400');
+      const msg = (err && err.message) || 'Không thể tạo phòng Co-op!';
+      setStatus(`❌ ${msg}`, true);
+      UI.toast(`❌ ${msg}`, 'text-rose-400');
       throw err;
     }
   }
 
-  function handleIncomingClient(conn) {
-    if (peers.size >= SyncProtocol.MAX_PLAYERS - 1) {
-      const rejectFull = () => {
-        try { conn.send({ t: 'ERR', msg: 'Phòng đã đầy (tối đa 4 người)!' }); } catch (e) {}
-        setTimeout(() => { try { conn.close(); } catch (e) {} }, 200);
+  function onHostReceive(pid, msg, via) {
+    if (!isHost() || !msg || typeof msg !== 'object') return;
+    if (msg.t === 'BYE') { handleClientLeft(pid); return; }
+
+    let p = peers.get(pid);
+    if (!p) {
+      if (msg.t !== 'H') return;
+      if (peers.size >= SyncProtocol.MAX_PLAYERS - 1) {
+        hostSend({ t: 'ERR', msg: 'Phòng đã đầy (tối đa 4 người)!' }, pid);
+        return;
+      }
+      p = {
+        id: pid, name: msg.n || 'Đấu Sĩ', heroId: msg.h || 'kael', lv: msg.lv || 1, cp: msg.cp || 100,
+        ready: false, avatarUrl: null, via: via || 'wss', lastSeen: Date.now(),
+        weaponType: msg.wt || 'Kiếm Đơn', weaponRarity: msg.wr || 0, weaponSprite: msg.ws || '',
+        input: { mx: 0, my: 0, a: 0, atk: 0, q: 0, e: 0, r: 0, d: 0, f: 0 }
       };
-      if (conn.open) rejectFull();
-      else conn.on('open', rejectFull);
+      peers.set(pid, p);
+      if (msg.av) { p.avatarUrl = msg.av; registerRemoteAvatar(pid, msg.av); }
+      UI.toast(`🎉 ${p.name} (${getHeroDef(p.heroId).name}) đã vào phòng!`, 'text-sky-300');
+      hostSend({ t: 'W', rc: roomCode }, pid);
+      broadcastLobby();
+      if (started && typeof Game !== 'undefined') {
+        Game.spawnCoopClientHero(p);
+        hostSend({ t: 'S', m: Game.currentMap ? Game.currentMap.id : 0 }, pid);
+      }
+      if (UI.currentModal === 'coop') UI.renderCoopModal();
       return;
     }
 
-    // Register immediately BEFORE data/open events to prevent PeerJS race condition dropping HELLO packet!
-    peers.set(conn.peer, {
-      conn, id: conn.peer, name: 'Đấu Sĩ', heroId: 'kael', lv: 1, cp: 100,
-      ready: false, avatarUrl: null, welcomed: false,
-      input: { mx: 0, my: 0, a: 0, atk: 0, q: 0, e: 0, r: 0, d: 0, f: 0 },
-      entity: null
-    });
+    p.lastSeen = Date.now();
+    if (via === 'local') p.via = 'local'; // prefer zero-latency local channel if same browser!
 
-    const sendWelcome = () => {
-      const p = peers.get(conn.peer);
-      if (!p || p.welcomed) return;
-      p.welcomed = true;
-      try { conn.send({ t: 'W', rc: roomCode }); } catch (e) {}
+    if (msg.t === 'H') {
+      p.name = msg.n || p.name;
+      p.heroId = msg.h || p.heroId;
+      p.lv = msg.lv || p.lv;
+      p.cp = msg.cp || p.cp;
+      p.weaponType = msg.wt || p.weaponType;
+      p.weaponRarity = msg.wr ?? p.weaponRarity;
+      p.weaponSprite = msg.ws || p.weaponSprite;
+      if (msg.av) { p.avatarUrl = msg.av; registerRemoteAvatar(pid, msg.av); }
+      hostSend({ t: 'W', rc: roomCode }, pid);
       broadcastLobby();
-    };
-
-    conn.on('data', msg => onHostReceive(conn.peer, msg));
-    conn.on('open', sendWelcome);
-    if (conn.open) sendWelcome();
-    conn.on('close', () => handleClientLeft(conn.peer));
-    conn.on('error', () => handleClientLeft(conn.peer));
+      if (started && typeof Game !== 'undefined') {
+        if (!Game.coopPlayers.has(pid)) Game.spawnCoopClientHero(p);
+        hostSend({ t: 'S', m: Game.currentMap ? Game.currentMap.id : 0 }, pid);
+      }
+      if (UI.currentModal === 'coop') UI.renderCoopModal();
+    } else if (msg.t === 'R') {
+      p.ready = !!msg.r;
+      if (msg.h) p.heroId = msg.h;
+      if (msg.lv) p.lv = msg.lv;
+      if (msg.av) { p.avatarUrl = msg.av; registerRemoteAvatar(pid, msg.av); }
+      broadcastLobby();
+      if (UI.currentModal === 'coop') UI.renderCoopModal();
+    } else if (msg.t === 'I') {
+      p.input = {
+        mx: (msg.mx || 0) / 100, my: (msg.my || 0) / 100, a: (msg.a || 0) / 100,
+        atk: !!msg.atk, q: !!msg.q, e: !!msg.e, r: !!msg.r, d: !!msg.d, f: !!msg.f,
+        cx: msg.cx || 0, cy: msg.cy || 0
+      };
+    } else if (msg.t === 'C') {
+      showChatBubble(pid, msg.msg);
+      hostSend({ t: 'C', id: pid, n: p.name, msg: msg.msg });
+    } else if (msg.t === 'P') {
+      hostSend({ t: 'Q', ts: msg.ts }, pid);
+    }
   }
 
   function handleClientLeft(pid) {
@@ -259,55 +530,6 @@ const NetMgr = (() => {
     if (UI.currentModal === 'coop') UI.renderCoopModal();
   }
 
-  function onHostReceive(pid, msg) {
-    if (!msg || typeof msg !== 'object') return;
-    const p = peers.get(pid);
-    if (!p) return;
-
-    if (msg.t === 'H') { // HELLO
-      p.name = msg.n || 'Đấu Sĩ';
-      p.heroId = msg.h || 'kael';
-      p.lv = msg.lv || 1;
-      p.cp = msg.cp || 100;
-      p.weaponType = msg.wt || 'Kiếm Đơn';
-      p.weaponRarity = msg.wr || 0;
-      p.weaponSprite = msg.ws || '';
-      p.avatarUrl = msg.av || null;
-      if (p.avatarUrl) registerRemoteAvatar(pid, p.avatarUrl);
-      UI.toast(`🎉 ${p.name} (${getHeroDef(p.heroId).name}) đã vào phòng!`, 'text-sky-300');
-      if (started && typeof Game !== 'undefined') {
-        Game.spawnCoopClientHero(p);
-        p.conn.send({ t: 'S', m: Game.currentMap.id });
-      }
-      broadcastLobby();
-      if (UI.currentModal === 'coop') UI.renderCoopModal();
-    } else if (msg.t === 'R') { // READY / HERO CHANGE
-      p.ready = !!msg.r;
-      if (msg.h) p.heroId = msg.h;
-      if (msg.lv) p.lv = msg.lv;
-      if (msg.av) { p.avatarUrl = msg.av; registerRemoteAvatar(pid, msg.av); }
-      broadcastLobby();
-      if (UI.currentModal === 'coop') UI.renderCoopModal();
-    } else if (msg.t === 'I') { // CLIENT INPUT
-      p.input = {
-        mx: (msg.mx || 0) / 100, my: (msg.my || 0) / 100, a: (msg.a || 0) / 100,
-        atk: !!msg.atk, q: !!msg.q, e: !!msg.e, r: !!msg.r, d: !!msg.d, f: !!msg.f,
-        cx: msg.cx || 0, cy: msg.cy || 0
-      };
-    } else if (msg.t === 'C') { // CHAT / QUICK PING
-      showChatBubble(pid, msg.msg);
-      broadcast({ t: 'C', id: pid, n: p.name, msg: msg.msg });
-    } else if (msg.t === 'P') { // PING
-      p.conn.send({ t: 'Q', ts: msg.ts });
-    }
-  }
-
-  function broadcast(pkt) {
-    for (const p of peers.values()) {
-      try { if (p.conn && p.conn.open) p.conn.send(pkt); } catch (e) {}
-    }
-  }
-
   function broadcastLobby() {
     if (!isHost()) return;
     const prof = getMyProfile();
@@ -315,7 +537,7 @@ const NetMgr = (() => {
     for (const p of peers.values()) {
       lobbyRoster.push({ id: p.id, n: p.name, h: p.heroId, lv: p.lv, r: p.ready, host: false, av: p.avatarUrl });
     }
-    broadcast({ t: 'L', rc: roomCode, st: started, m: (typeof Game !== 'undefined' && Game.currentMap) ? Game.currentMap.id : 0, p: lobbyRoster });
+    hostSend({ t: 'L', rc: roomCode, st: started, m: (typeof Game !== 'undefined' && Game.currentMap) ? Game.currentMap.id : 0, p: lobbyRoster });
   }
 
   function closeCoopModalSafely() {
@@ -334,7 +556,6 @@ const NetMgr = (() => {
     Account.progress.coopGames = (Account.progress.coopGames || 0) + 1;
     Account.checkAchievements();
 
-    // IMPORTANT: Close modal BEFORE entering battle so UI.closeModal() never resets Game.state back to 'SELECT'!
     const wasPlaying = (typeof Game !== 'undefined') && (Game.state === 'PLAYING' || (Game.state === 'MODAL' && Game.prevStateBeforeModal === 'PLAYING'));
     closeCoopModalSafely();
 
@@ -352,8 +573,8 @@ const NetMgr = (() => {
       if (typeof UI !== 'undefined') UI.syncHeroHUD();
     }
     broadcastLobby();
-    broadcast({ t: 'S', m: targetMap });
-    UI.toast(`⚔️ Đã bắt đầu phiên Co-op (${peers.size + 1}/4 người)! Bạn bè vẫn có thể dùng mã ${roomCode} để vào tiếp!`, 'text-emerald-300');
+    hostSend({ t: 'S', m: targetMap });
+    UI.toast(`⚔️ Đã bắt đầu phiên Co-op (${peers.size + 1}/4 người)! Mã phòng: ${roomCode}`, 'text-emerald-300');
   }
 
   /* ==================== JOIN ROOM (CLIENT) ==================== */
@@ -361,100 +582,145 @@ const NetMgr = (() => {
     if (connecting) return;
     connecting = true;
     try {
-      await ensurePeerJS();
       disconnect(true);
+      localId = genLocalId();
       localName = (playerName || '').trim() || getHeroDef(Account.activeHeroId).name;
-      roomCode = String(codeInput || '').trim().toUpperCase().replace(/\s+/g, '');
-      // Support pasting full invite URL or raw 4-char / AETH-XXXX code!
-      if (roomCode.includes('ROOM=')) {
-        const m = roomCode.match(/ROOM=([A-Z0-9-]+)/);
-        if (m && m[1]) roomCode = m[1];
-      }
-      if (!roomCode.startsWith('AETH-') && roomCode.length === 4) roomCode = 'AETH-' + roomCode;
-      const targetPeerId = SyncProtocol.roomCodeToPeerId(roomCode);
-      setStatus(`⏳ Đang kết nối tới phòng ${roomCode}...`, false);
 
-      return await new Promise((res, rej) => {
+      let parsedCode = String(codeInput || '').trim().toUpperCase().replace(/\s+/g, '');
+      if (parsedCode.includes('ROOM=')) {
+        const m = parsedCode.match(/ROOM=([A-Z0-9-]+)/);
+        if (m && m[1]) parsedCode = m[1];
+      }
+      if (!parsedCode.includes('-') && parsedCode.length === 4) parsedCode = 'AETH-' + parsedCode;
+      roomCode = parsedCode;
+      brokerIdx = detectBrokerIndex(roomCode);
+      const br = BROKERS[brokerIdx] || BROKERS[0];
+      const topics = roomTopics(roomCode);
+
+      setStatus(`⏳ Đang tìm phòng ${roomCode} qua ${br.name}...`, false);
+
+      return await new Promise(async (res, rej) => {
         let settled = false;
-        const timeout = setTimeout(() => {
+        const finishOk = (viaName) => {
           if (settled) return;
           settled = true;
-          connecting = false;
-          disconnect(true);
-          const msg = `Không tìm thấy phòng ${roomCode} hoặc mạng bị tường lửa chặn (quá 12s). Hãy kiểm tra lại mã phòng với Chủ phòng!`;
-          setStatus(`❌ ${msg}`, true);
-          UI.toast(`❌ Không kết nối được phòng ${roomCode}!`, 'text-rose-400');
-          rej(new Error(msg));
-        }, 12000);
-
-        peer = new window.Peer(undefined, { config: ICE_CONFIG, debug: 0 });
-        peer.on('open', myId => {
-          localId = myId;
-          const conn = peer.connect(targetPeerId, { reliable: true, serialization: 'json' });
-          hostConn = conn;
-
-          const onConnected = () => {
-            if (settled) return;
-            settled = true;
-            clearTimeout(timeout);
-            connecting = false;
-            role = 'client';
-            started = false;
-            const prof = getMyProfile();
-            try { conn.send({ t: 'H', ...prof }); } catch (e) {}
-            // 2-way handshake retry until Host sends Lobby ('L') or Start ('S')
-            if (helloRetryTimer) clearInterval(helloRetryTimer);
-            helloRetryTimer = setInterval(() => {
-              if (!isClient() || !hostConn || !hostConn.open || lobbyRoster.length > 0 || started) {
-                clearInterval(helloRetryTimer);
-                helloRetryTimer = null;
-                return;
-              }
-              try { hostConn.send({ t: 'H', ...getMyProfile() }); } catch (e) {}
-            }, 1200);
-            startPingLoop();
-            setStatus(`✅ Đã kết nối vào phòng ${roomCode}! Chờ Chủ phòng bắt đầu...`, false);
-            UI.toast(`🌐 Đã kết nối vào phòng ${roomCode}!`, 'text-emerald-300');
-            if (UI.currentModal === 'coop') UI.renderCoopModal();
-            res(roomCode);
-          };
-
-          conn.on('open', onConnected);
-          if (conn.open) onConnected();
-          conn.on('data', msg => onClientReceive(msg));
-          conn.on('close', () => handleHostDisconnected());
-          conn.on('error', () => handleHostDisconnected());
-        });
-        peer.on('error', err => {
           clearTimeout(timeout);
+          if (helloRetryTimer) { clearInterval(helloRetryTimer); helloRetryTimer = null; }
           connecting = false;
-          const reason = err && err.type === 'peer-unavailable'
-            ? `Phòng ${roomCode} không tồn tại hoặc Chủ phòng đã đóng phòng!`
-            : (err.type || err.message || 'Lỗi kết nối');
-          setStatus(`❌ ${reason}`, true);
-          UI.toast(`❌ ${reason}`, 'text-rose-400');
+          clientJoined = true;
+          role = 'client';
+          transportLabel = viaName;
+          lastHostSeen = Date.now();
+          startPingLoop();
+          setStatus(`✅ Đã vào phòng ${roomCode} (${viaName === 'local' ? 'Kênh cục bộ <1ms' : br.name})!`, false);
+          UI.toast(`🌐 Đã kết nối vào phòng ${roomCode}!`, 'text-emerald-300');
+          if (UI.currentModal === 'coop') UI.renderCoopModal();
+          res(roomCode);
+        };
+        const finishErr = (msg) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timeout);
+          if (helloRetryTimer) { clearInterval(helloRetryTimer); helloRetryTimer = null; }
+          connecting = false;
           disconnect(true);
-          setStatus(`❌ ${reason}`, true);
-          if (!settled) { settled = true; rej(err); }
+          setStatus(`❌ ${msg}`, true);
+          UI.toast(`❌ ${msg}`, 'text-rose-400');
+          rej(new Error(msg));
+        };
+
+        const timeout = setTimeout(() => {
+          finishErr(`Không tìm thấy phòng ${parsedCode} sau 10s. Hãy kiểm tra đúng mã phòng và đảm bảo Chủ phòng vẫn đang mở game!`);
+        }, 10000);
+
+        // 1. Open instant BroadcastChannel (connects in <1ms if Host is in another tab on same browser!)
+        let cliRef = null;
+        openLocalBC((msg) => {
+          if (!msg || msg._dir !== 'h2c') return;
+          if (msg._to && msg._to !== localId) return;
+          if (!settled && (msg.t === 'W' || msg.t === 'L' || msg.t === 'S')) {
+            if (cliRef) { try { cliRef.close(); } catch (e) {} cliRef = null; }
+            if (mqttClient) { try { mqttClient.close(); } catch (e) {} mqttClient = null; }
+            finishOk('local');
+          }
+          if (transportLabel === 'local' || !settled) onClientReceive(msg);
         });
+
+        // Immediately probe same-browser Host via BroadcastChannel first!
+        const sendHelloLocal = () => {
+          if (!localBC) return;
+          try { localBC.postMessage({ t: 'H', _dir: 'c2h', _from: localId, _rc: roomCode, ...getMyProfile() }); } catch (e) {}
+        };
+        sendHelloLocal();
+
+        // 2. Connect to matching WSS MQTT Broker for real online play across any device/Wi-Fi/4G!
+        const cli = new MiniMqttClient(br.url, localId);
+        cliRef = cli;
+        let wssReady = false;
+        try {
+          await cli.connect(5000);
+          if (settled) {
+            cli.close();
+            return;
+          }
+          mqttClient = cli;
+          wssReady = true;
+          mqttClient.onMessage = (topic, text) => {
+            if (topic !== topics.h2c || transportLabel === 'local') return;
+            try {
+              const msg = JSON.parse(text);
+              if (!msg || msg._from === localId) return;
+              if (msg._to && msg._to !== localId) return;
+              if (!settled && (msg.t === 'W' || msg.t === 'L' || msg.t === 'S')) {
+                if (localBC) { try { localBC.close(); } catch (e) {} localBC = null; }
+                finishOk(br.name);
+              }
+              onClientReceive(msg);
+            } catch (e) {}
+          };
+          mqttClient.onClose = () => {
+            if (isClient() && transportLabel !== 'local') handleHostDisconnected();
+          };
+          mqttClient.subscribe(topics.h2c);
+        } catch (e) {
+          cli.close();
+          if (settled) return;
+          if (!localBC) {
+            return finishErr(`Không thể kết nối máy chủ ${br.name}. Kiểm tra lại kết nối mạng Internet!`);
+          }
+        }
+
+        // Send HELLO packet over WSS & retry every 800ms until Host replies!
+        const sendHello = () => {
+          if (settled) return;
+          const helloPkt = { t: 'H', _dir: 'c2h', _from: localId, _rc: roomCode, ...getMyProfile() };
+          if (localBC) { try { localBC.postMessage(helloPkt); } catch (e) {} }
+          if (wssReady && mqttClient && mqttClient.connected) {
+            mqttClient.publish(topics.c2h, helloPkt);
+          }
+        };
+        sendHello();
+        helloRetryTimer = setInterval(() => {
+          if (settled) { clearInterval(helloRetryTimer); helloRetryTimer = null; return; }
+          sendHello();
+        }, 800);
       });
     } catch (err) {
       connecting = false;
-      setStatus(`❌ ${err.message || 'Không thể vào phòng'}`, true);
       throw err;
     }
   }
 
   function onClientReceive(msg) {
     if (!msg || typeof msg !== 'object') return;
+    lastHostSeen = Date.now();
     if (msg.t === 'ERR') {
-      UI.toast(`❌ ${msg.msg}`, 'text-rose-400');
+      const m = msg.msg || 'Không thể vào phòng!';
+      UI.toast(`❌ ${m}`, 'text-rose-400');
       disconnect(true);
-      setStatus(`❌ ${msg.msg}`, true);
-    } else if (msg.t === 'W') {
-      if (hostConn && hostConn.open && lobbyRoster.length === 0) {
-        try { hostConn.send({ t: 'H', ...getMyProfile() }); } catch (e) {}
-      }
+      setStatus(`❌ ${m}`, true);
+    } else if (msg.t === 'HBYE') {
+      handleHostDisconnected();
     } else if (msg.t === 'L') {
       roomCode = msg.rc || roomCode;
       lobbyRoster = msg.p || [];
@@ -465,7 +731,6 @@ const NetMgr = (() => {
       Account.progress.coopGames = (Account.progress.coopGames || 0) + 1;
       Account.checkAchievements();
       Account.currentMapId = msg.m || 0;
-      // Close modal BEFORE enterBattle so Game.state stays 'PLAYING'!
       closeCoopModalSafely();
       if (typeof Game !== 'undefined') Game.enterBattle(Account.activeHeroId);
     } else if (msg.t === 'M') {
@@ -478,7 +743,6 @@ const NetMgr = (() => {
         }
       }
     } else if (msg.t === 'O') {
-      // Personal Smart Loot! Generated locally for this Client's own hero class & saved to own Account!
       const hd = Account.heroes[Account.activeHeroId];
       Account.gold += msg.g || 0;
       Account.essence += msg.es || 0;
@@ -491,7 +755,6 @@ const NetMgr = (() => {
       }
       Account.save(false);
     } else if (msg.t === 'B') {
-      // Team Heal / Shield Synergy!
       if (typeof Game !== 'undefined' && Game.p) {
         if (msg.hp) Game.healPlayer(msg.hp);
         if (msg.sh) Game.p.shield = Math.min(Account.heroes[Game.p.id].stats.maxHp, Game.p.shield + msg.sh);
@@ -517,9 +780,9 @@ const NetMgr = (() => {
   }
 
   function clientSetReady(readyBool) {
-    if (!isClient() || !hostConn || !hostConn.open) return;
+    if (!isClient()) return;
     const prof = getMyProfile();
-    hostConn.send({ t: 'R', r: !!readyBool, h: prof.h, lv: prof.lv, av: prof.av });
+    clientSend({ t: 'R', _dir: 'c2h', r: !!readyBool, h: prof.h, lv: prof.lv, av: prof.av });
   }
 
   function queueClientAction(key) {
@@ -531,9 +794,9 @@ const NetMgr = (() => {
     if (!clean) return;
     showChatBubble(localId, clean);
     if (isHost()) {
-      broadcast({ t: 'C', id: localId, n: localName, msg: clean });
-    } else if (isClient() && hostConn && hostConn.open) {
-      hostConn.send({ t: 'C', msg: clean });
+      hostSend({ t: 'C', id: localId, n: localName, msg: clean });
+    } else if (isClient()) {
+      clientSend({ t: 'C', _dir: 'c2h', msg: clean });
     }
   }
 
@@ -542,28 +805,36 @@ const NetMgr = (() => {
   }
 
   function emitPersonalLoot(enemy, exp, gold, ess, dropItem) {
-    if (!isHost()) return;
-    broadcast({
+    if (!isHost() || peers.size === 0) return;
+    hostSend({
       t: 'O', lv: enemy.level, isBoss: !!enemy.isBoss, isElite: !!enemy.isElite,
       exp, g: gold, es: ess, drop: !!dropItem
     });
   }
 
   function emitTeamBuff(hpAmt, shieldAmt, casterName) {
-    if (!isHost()) return;
-    broadcast({ t: 'B', hp: Math.round(hpAmt || 0), sh: Math.round(shieldAmt || 0), by: casterName });
+    if (!isHost() || peers.size === 0) return;
+    hostSend({ t: 'B', hp: Math.round(hpAmt || 0), sh: Math.round(shieldAmt || 0), by: casterName });
   }
 
   function emitMapChange(mapId) {
-    if (!isHost()) return;
-    broadcast({ t: 'M', m: mapId });
+    if (!isHost() || peers.size === 0) return;
+    hostSend({ t: 'M', m: mapId });
   }
 
   function startPingLoop() {
     if (pingTimer) clearInterval(pingTimer);
     pingTimer = setInterval(() => {
-      if (isClient() && hostConn && hostConn.open) {
-        hostConn.send({ t: 'P', ts: Date.now() });
+      const now = Date.now();
+      if (isClient()) {
+        clientSend({ t: 'P', _dir: 'c2h', ts: now });
+        if (lastHostSeen > 0 && now - lastHostSeen > 15000) {
+          handleHostDisconnected();
+        }
+      } else if (isHost()) {
+        for (const [pid, p] of peers.entries()) {
+          if (now - (p.lastSeen || now) > 15000) handleClientLeft(pid);
+        }
       }
     }, 2000);
   }
@@ -575,9 +846,9 @@ const NetMgr = (() => {
       if (b.timer <= 0) chatBubbles.delete(id);
     }
 
-    if (isHost() && started) {
+    if (isHost() && started && peers.size > 0) {
       snapAccum += dt * 1000;
-      if (snapAccum >= SyncProtocol.SNAP_INTERVAL_MS) {
+      if (snapAccum >= SNAP_INTERVAL_MS) {
         snapAccum = 0;
         const playersList = game.collectHostPlayersForSnap();
         const snap = SyncProtocol.encodeSnapshot({
@@ -594,13 +865,13 @@ const NetMgr = (() => {
           activeEvent: game.activeEvent,
           portalVote: game.portalVote
         });
-        broadcast(snap);
+        hostSend(snap);
       }
-    } else if (isClient() && started && hostConn && hostConn.open) {
+    } else if (isClient() && started) {
       NetInterpolator.update(dt);
       if (game.p) NetInterpolator.reconcileLocal(game.p, localId, dt);
       inputAccum += dt * 1000;
-      if (inputAccum >= 40) {
+      if (inputAccum >= INPUT_INTERVAL_MS) {
         inputAccum = 0;
         let mx = Input.joyX, my = Input.joyY;
         if (Input.keys['w'] || Input.keys['arrowup']) my -= 1;
@@ -614,21 +885,27 @@ const NetMgr = (() => {
           d: pendingClientActions.d, f: Input.keys['f'] || pendingClientActions.f,
           cx: game.p ? game.p.x : 0, cy: game.p ? game.p.y : 0
         });
+        pkt._dir = 'c2h';
         pendingClientActions = { q: 0, e: 0, r: 0, d: 0, f: 0 };
-        hostConn.send(pkt);
+        clientSend(pkt);
       }
     }
   }
 
   function disconnect(silent = false) {
+    if (isHost() && roomCode) { try { hostSend({ t: 'HBYE' }); } catch (e) {} }
+    else if (isClient() && roomCode) { try { clientSend({ t: 'BYE', _dir: 'c2h' }); } catch (e) {} }
+
     if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
     if (helloRetryTimer) { clearInterval(helloRetryTimer); helloRetryTimer = null; }
     connecting = false;
-    for (const p of peers.values()) try { p.conn.close(); } catch (e) {}
+    clientJoined = false;
+    if (mqttClient) { try { mqttClient.close(); } catch (e) {} mqttClient = null; }
+    if (localBC) { try { localBC.close(); } catch (e) {} localBC = null; }
+
     peers.clear();
-    if (hostConn) { try { hostConn.close(); } catch (e) {} hostConn = null; }
-    if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
     role = 'solo'; roomCode = ''; started = false; lobbyRoster = []; pingMs = 0;
+    transportLabel = ''; lastHostSeen = 0;
     remoteAvatars.clear(); chatBubbles.clear();
     NetInterpolator.reset();
     if (typeof Game !== 'undefined' && Game.coopPlayers) Game.coopPlayers.clear();
@@ -638,11 +915,21 @@ const NetMgr = (() => {
     }
   }
 
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('beforeunload', () => {
+      if (isCoop()) disconnect(true);
+    });
+  }
+
   function getInviteLink() {
     if (!roomCode || typeof window === 'undefined') return '';
-    const url = new URL(window.location.href);
-    url.searchParams.set('room', roomCode);
-    return url.toString();
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('room', roomCode);
+      return url.toString();
+    } catch (e) {
+      return roomCode;
+    }
   }
 
   function getAutoJoinRoomFromURL() {
@@ -669,7 +956,10 @@ const NetMgr = (() => {
     getRemoteAvatars: () => remoteAvatars,
     getChatBubbles: () => chatBubbles,
     getStatus: () => ({ msg: statusMsg, err: statusErr }),
-    isStarted: () => started
+    getTransport: () => transportLabel,
+    isStarted: () => started,
+    // Expose low-level MQTT codecs for automated testing
+    _mqtt: { buildConnectPacket, buildSubscribePacket, buildPublishPacket, MiniMqttClient }
   };
 })();
 

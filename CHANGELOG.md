@@ -1,5 +1,10 @@
 # 📜 CHANGELOG — AETHERIA CHRONICLES
 
+## [v6.4] — Viết Lại Hạ Tầng Co-op Online (Pure-JS MQTT-over-WSS Xuyên NAT/4G + BroadcastChannel 2 Tab <1ms)
+- **Loại bỏ hoàn toàn PeerJS WebRTC P2P dễ bị chặn bởi NAT/4G/tường lửa** và thay bằng giao thức **MQTT 3.1.1 over Secure WebSocket (`wss://`) viết thuần JavaScript (0 thư viện ngoài, 0 tải CDN)**.
+- Hỗ trợ tự động chuyển dự phòng 3 cụm máy chủ công khai toàn cầu (`AETH-` EMQX WSS → `AET2-` HiveMQ WSS → `AET3-` Mosquitto WSS), hoạt động ổn định xuyên mọi Wi-Fi/4G/tường lửa kể cả khi mở file cục bộ.
+- Tích hợp song song kênh **BroadcastChannel cục bộ (`<1ms`)** khi chơi/test 2 tab trên cùng máy (tự ngắt kênh dư để không trùng gói rơi đồ), bổ sung nút **📋 Chép Mã** 1 chạm và sửa lỗi mất mã phòng trong thông báo khi quá giờ.
+
 ## [v6.3] — Hệ Thống Thanh Mana, Khóa Hồi Sinh Boss 3 Phút Theo Thời Gian Thực, Kho Đồ 200 Ô & Săn Boss Rơi Đồ
 - **Khóa hồi sinh Boss đúng 3 phút (`180s`) chống spam triệt để:** Lưu mốc thời gian thực `Account.bossRespawnAt[mapId] = Date.now() + 180000` trực tiếp vào Save (`localStorage`), đảm bảo Boss **không thể** hồi sinh lại sớm dù thoát map, đổi tướng, đổi World Tier hay tải lại trang. Hiển thị đồng hồ đếm ngược `MM:SS` nổi bật ngay giữa màn hình HUD, tại Sào Huyệt Boss và trong Bản Đồ 7 Vùng Đất.
 - **Hệ thống Thanh Mana (`MP`) & Tiêu Hao Mana khi dùng chiêu:**

@@ -392,7 +392,7 @@ const UI = {
 
   openCoopModal(prefillCode = '') {
     this.coopPrefill = prefillCode || this.coopPrefill || '';
-    this.openModalShell('coop', '🌐 PHÒNG CHỜ CO-OP ONLINE (2–4 NGƯỜI — PEERJS WEBRTC)', 'max-w-3xl');
+    this.openModalShell('coop', '🌐 PHÒNG CHỜ CO-OP ONLINE (2–4 NGƯỜI — WSS XUYÊN TƯỜNG LỬA)', 'max-w-3xl');
     this.renderCoopModal();
   },
 
@@ -411,8 +411,8 @@ const UI = {
         <div class="space-y-4 text-xs">
           ${stBanner}
           <div class="rpg-card p-3 bg-cyan-950/35 border-cyan-400/50 text-cyan-100">
-            ✨ <b>Co-op PeerJS không cần server:</b> Chơi tối đa <b>4 người/phòng</b>, tự cân bằng độ khó theo số người sống, <b>Personal Smart Loot</b> rơi đồ riêng từng máy, có cơ chế <b>Trọng Thương & Giữ [F] cứu đồng đội</b>, Chat (<b>Enter</b>) & Ping nhanh (<b>T</b>)!<br>
-            💡 <i>Mẹo thử nhanh trên 1 máy:</i> Mở link GitHub Pages ở <b>2 tab trình duyệt</b>, Tab 1 bấm <b>Tạo Phòng</b> rồi <b>Bắt Đầu</b>, Tab 2 dán mã <code>AETH-XXXX</code> bấm <b>Tham Gia</b>!
+            ✨ <b>Co-op Online thế hệ mới (WSS Xuyên NAT/4G + Kênh 2 Tab &lt;1ms):</b> Chơi tối đa <b>4 người/phòng</b> xuyên mọi mạng Wi-Fi/4G/tường lửa không cần cài server! Có <b>Personal Smart Loot</b>, <b>Trọng Thương & Giữ [F] cứu đồng đội</b>, Chat (<b>Enter</b>) & Ping nhanh (<b>T</b>)!<br>
+            💡 <i>Thử ngay trên 1 máy:</i> Mở <b>2 tab</b>, Tab 1 bấm <b>Tạo Phòng</b>, Tab 2 dán mã phòng bấm <b>Tham Gia</b> (kết nối tức thì &lt;1ms!).
           </div>
           <div class="rpg-card p-3">
             <label class="font-extrabold text-amber-300 block mb-1">Tên hiển thị của bạn (Tướng đang chọn: ${hDef.name})</label>
@@ -453,7 +453,8 @@ const UI = {
               <div class="font-cartoon text-3xl font-extrabold text-amber-300 tracking-widest">${code}</div>
             </div>
             <div class="flex flex-wrap gap-2">
-              <button onclick="UI.copyInviteLink()" class="rpg-btn px-3.5 py-2 rounded-xl bg-cyan-400 text-slate-950 font-extrabold">📋 Sao Chép Link Mời</button>
+              <button onclick="UI.copyRoomCode()" class="rpg-btn px-3 py-2 rounded-xl bg-amber-400 text-slate-950 font-extrabold">📋 Chép Mã</button>
+              <button onclick="UI.copyInviteLink()" class="rpg-btn px-3.5 py-2 rounded-xl bg-cyan-400 text-slate-950 font-extrabold">🔗 Chép Link Mời</button>
               <button onclick="NetMgr.disconnect(); UI.renderCoopModal();" class="rpg-btn px-3 py-2 rounded-xl bg-rose-600 text-white font-extrabold">🔌 Rời Phòng</button>
             </div>
           </div>
@@ -486,8 +487,18 @@ const UI = {
 
   async coopCreate() {
     const nm = document.getElementById('coopNameInput') ? document.getElementById('coopNameInput').value : '';
-    this.toast('⏳ Đang khởi tạo kết nối PeerJS WebRTC...', 'text-cyan-300');
+    this.toast('⏳ Đang khởi tạo phòng Co-op WSS...', 'text-cyan-300');
     try { await NetMgr.createRoom(nm); } catch (e) {}
+  },
+
+  copyRoomCode() {
+    const code = NetMgr.getRoomCode();
+    if (!code) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code).then(() => this.toast(`📋 Đã sao chép mã phòng ${code}!`, 'text-amber-300')).catch(() => {});
+    } else {
+      this.toast('Mã phòng: ' + code, 'text-amber-300');
+    }
   },
 
   async coopJoin() {
