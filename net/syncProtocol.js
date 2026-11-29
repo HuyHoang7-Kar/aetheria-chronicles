@@ -178,20 +178,20 @@ const SyncProtocol = (() => {
     };
   }
 
-  /** Compress a custom hero PNG image to lightweight 128x128 WebP DataURL for lobby sync */
+  /** Compress a custom hero PNG image to lightweight 96x96 WebP DataURL for fast WSS/MQTT lobby sync */
   function compressAvatarTo128WebP(img) {
     if (!img || typeof document === 'undefined' || !img.naturalWidth) return null;
     try {
       const c = document.createElement('canvas');
-      c.width = 128; c.height = 128;
+      c.width = 96; c.height = 96;
       const ctx = c.getContext('2d');
-      const scale = Math.min(120 / img.naturalWidth, 120 / img.naturalHeight);
+      const scale = Math.min(90 / img.naturalWidth, 90 / img.naturalHeight);
       const w = Math.round(img.naturalWidth * scale);
       const h = Math.round(img.naturalHeight * scale);
-      ctx.clearRect(0, 0, 128, 128);
-      ctx.drawImage(img, Math.round((128 - w) / 2), Math.round(128 - h - 2), w, h);
-      const webp = c.toDataURL('image/webp', 0.72);
-      return webp.length < 36000 ? webp : c.toDataURL('image/png');
+      ctx.clearRect(0, 0, 96, 96);
+      ctx.drawImage(img, Math.round((96 - w) / 2), Math.round(96 - h - 2), w, h);
+      const webp = c.toDataURL('image/webp', 0.65);
+      return webp.length < 18000 ? webp : null;
     } catch (e) {
       return null;
     }

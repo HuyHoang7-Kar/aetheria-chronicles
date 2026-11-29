@@ -1,5 +1,13 @@
 # 📜 CHANGELOG — AETHERIA CHRONICLES
 
+## [v6.5] — Sửa Toàn Diện Lỗi Người Chơi Thứ 2 (Co-op Client), Auto-Start, Nhắm Quái, Chiến Đấu & Giữ Host Chạy Nền
+- **Sửa triệt để tình trạng "Người thứ 2 vào phòng được nhưng chỉ Chủ phòng chơi được":**
+  - **Tự động vào trận không bao giờ bị kẹt ở Phòng Chờ:** Khi Chủ phòng tạo phòng ngay trong game hoặc bấm **VÀO THÁNH ĐỊA!**, Co-op tự động kích hoạt (`started = true`); Client nhận bất kỳ gói nào (`W`, `L`, `S`, `M`, `N`) báo trận đang diễn ra sẽ tự vào trận cùng đúng bản đồ của Chủ phòng, đồng thời bổ sung nút **⚔️ VÀO CHIẾN ĐẤU CÙNG ĐỘI!** rõ ràng.
+  - **Giữ Chủ phòng chạy nền khi mở 2 tab cùng máy:** Thêm vòng lặp dự phòng `20Hz` khi tab Chủ phòng ẩn (`document.hidden`) để Chrome không làm đóng băng Host, ngăn kẹt nhân vật tại điểm hồi sinh và tránh bị văng sau 15 giây.
+  - **Hết giật lùi (Zero Rubberbanding):** Host tiếp nhận tọa độ di chuyển đã kiểm duyệt `(cx, cy)` của Client (vẫn chặn tường biên & rào Cột Đá Phong Ấn), còn `NetInterpolator` chỉ hiệu chỉnh khi có gói snapshot mới cùng bản đồ.
+  - **Sửa kẹt hiệu ứng kỹ năng & rung màn hình vô hạn trên Client:** Tách nhánh thực thi kỹ năng `Q / E / R` gọn nhẹ cho Client, cập nhật đầy đủ `slashArcs`, `beams`, `zones`, `shake`, `potCd`, `buffs`, `blessing`, `devilPact` mỗi khung hình.
+  - **Tự ngắm, đánh thường & kỹ năng đúng sức mạnh thật của Người chơi 2:** Sửa `Game.getAim()` quét đúng quái đồng bộ từ Host (`NetInterpolator`), bỏ 4 quái ma cục bộ trên Client, sử dụng đúng chỉ số `ATK / Tốc đánh / Tầm đánh / Hệ tướng` của Client trên Host, chốt cờ OR-latch chống rớt phím `Q / E / R / Space`, hiện số sát thương nảy + hạt lửa trúng đòn + chấm xanh đồng đội trên Minimap, đồng bộ hồi máu từ Bình Máu (`H`) / Seraphina / thay trang bị & gửi đề xuất đổi bản đồ từ Bàn Đá Dịch Chuyển (`M`).
+
 ## [v6.4] — Viết Lại Hạ Tầng Co-op Online (Pure-JS MQTT-over-WSS Xuyên NAT/4G + BroadcastChannel 2 Tab <1ms)
 - **Loại bỏ hoàn toàn PeerJS WebRTC P2P dễ bị chặn bởi NAT/4G/tường lửa** và thay bằng giao thức **MQTT 3.1.1 over Secure WebSocket (`wss://`) viết thuần JavaScript (0 thư viện ngoài, 0 tải CDN)**.
 - Hỗ trợ tự động chuyển dự phòng 3 cụm máy chủ công khai toàn cầu (`AETH-` EMQX WSS → `AET2-` HiveMQ WSS → `AET3-` Mosquitto WSS), hoạt động ổn định xuyên mọi Wi-Fi/4G/tường lửa kể cả khi mở file cục bộ.

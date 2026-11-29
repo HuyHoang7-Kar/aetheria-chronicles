@@ -475,10 +475,17 @@ const UI = {
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center justify-end gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-[11px] font-bold ${role === 'host' ? 'text-emerald-300' : NetMgr.isStarted() ? 'text-emerald-300' : 'text-amber-200'}">
+              ${role === 'host'
+                ? (NetMgr.isStarted() ? '✅ Phiên Co-op đang diễn ra — Bạn bè nhập mã sẽ vào thẳng trận cùng bạn!' : '💡 Khi bạn bè đã vào phòng, bấm nút bên phải để cả đội cùng vào trận!')
+                : (NetMgr.isStarted() ? '✅ Chủ phòng đã vào trận — Bấm nút bên phải để tham chiến ngay!' : '⏳ Đã vào phòng! Hãy bấm Sẵn Sàng và chờ Chủ phòng bấm Bắt Đầu...')}
+            </div>
             ${role === 'host'
-              ? `<button onclick="NetMgr.hostStartGame()" class="rpg-btn px-6 py-2.5 rounded-xl bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 font-cartoon font-extrabold text-lg">⚔️ BẮT ĐẦU PHIÊU LƯU CO-OP!</button>`
-              : `<button onclick="UI.coopToggleReady()" class="rpg-btn px-5 py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-cartoon font-extrabold text-base">✅ Sẵn Sàng Chiến Đấu!</button>`}
+              ? `<button onclick="NetMgr.hostStartGame()" class="rpg-btn px-6 py-2.5 rounded-xl bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 font-cartoon font-extrabold text-lg">${NetMgr.isStarted() ? '▶ TIẾP TỤC CHIẾN ĐẤU CO-OP!' : '⚔️ BẮT ĐẦU PHIÊU LƯU CO-OP!'}</button>`
+              : (NetMgr.isStarted()
+                ? `<button onclick="NetMgr.reenterClientBattle()" class="rpg-btn px-6 py-2.5 rounded-xl bg-gradient-to-b from-emerald-400 to-teal-500 text-slate-950 font-cartoon font-extrabold text-lg">⚔️ VÀO CHIẾN ĐẤU CÙNG ĐỘI!</button>`
+                : `<button onclick="UI.coopToggleReady()" class="rpg-btn px-5 py-2.5 rounded-xl ${this._coopReady ? 'bg-amber-400 text-slate-950' : 'bg-emerald-500 text-slate-950'} font-cartoon font-extrabold text-base">${this._coopReady ? '✓ Đã Sẵn Sàng (Chờ Chủ Phòng)' : '✅ Sẵn Sàng Chiến Đấu!'}</button>`)}
           </div>
           <div class="text-[10px] text-slate-400 break-all">🔗 Link mời trực tiếp: ${invite}</div>
         </div>`;
@@ -513,6 +520,7 @@ const UI = {
     this._coopReady = !this._coopReady;
     NetMgr.clientSetReady(this._coopReady);
     this.toast(this._coopReady ? '✅ Đã báo Sẵn Sàng!' : '⏳ Đã hủy trạng thái Sẵn Sàng.', 'text-emerald-300');
+    if (this.currentModal === 'coop') this.renderCoopModal();
   },
 
   copyInviteLink() {
@@ -561,6 +569,7 @@ const UI = {
         const st = Account.heroes[Game.p.id].stats;
         Game.p.hp = st.maxHp;
         Game.p.mp = st.maxMp;
+        if (NetMgr.isClient()) NetMgr.notifyClientHeal(0, true);
         SFX.play('lvl');
       }
       text = 'Ta đã hồi đầy 100% Máu & Mana cho ngươi miễn phí! Hãy chọn Phước Lành Chuyến Đi (10 phút) hoặc Tẩy Điểm Tiềm Năng bên dưới.';
@@ -664,6 +673,7 @@ const UI = {
     if (Game.state === 'PLAYING' && Game.p) {
       Account.computeHeroStats(Game.p.id);
       this.syncHeroHUD();
+      if (NetMgr.isCoop() && NetMgr.isStarted()) NetMgr.syncMyProfile();
     }
     Account.save(false);
   },
@@ -1207,6 +1217,7 @@ const UI = {
     if (Game.p) {
       Game.p.hp = Account.heroes[Game.p.id].stats.maxHp;
       Game.p.mp = Account.heroes[Game.p.id].stats.maxMp;
+      if (NetMgr.isClient()) { NetMgr.notifyClientHeal(0, true); NetMgr.syncMyProfile(); }
     }
     SFX.play('lvl'); Account.save(false);
     this.toast(`✨ Đã nhận ${bl.name} trong 10 phút!`, 'text-pink-300');
@@ -1346,7 +1357,11 @@ const UI = {
   /* ==================== 7-MAP INSTANCED WAYSTONE ATLAS ==================== */
   openMapModal() {
     this.openModalShell('map', '🗺️ BÀN ĐÁ DỊCH CHUYỂN — 7 VÙNG ĐẤT TÁCH BIỆT & WORLD TIER', 'max-w-5xl');
+    const coopClientBanner = NetMgr.isClient()
+      ? `<div class="rpg-card p-2.5 mb-3 bg-cyan-950/60 border-cyan-400/70 text-xs font-extrabold text-cyan-200">🌐 Bạn đang ở chế độ Co-op (Thành viên) — Chủ phòng điều khiển dịch chuyển cả đội. Bấm vào bản đồ bên dưới để gửi đề xuất cho Chủ phòng!</div>`
+      : '';
     document.getElementById('modalBody').innerHTML = `
+      ${coopClientBanner}
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div class="lg:col-span-8 rpg-card p-3 space-y-2 text-xs">
           <h3 class="font-cartoon text-lg text-sky-300 font-extrabold">1 Thánh Địa An Toàn + 6 Chương Chiến Đấu</h3>

@@ -165,7 +165,9 @@ const Game = {
       return;
     }
     if (NetMgr.isClient() && !fromHostSync) {
-      UI.toast('🌀 Hãy đứng vào Cổng Cổ Ngữ để cùng Chủ phòng chuyển bản đồ!', 'text-sky-300');
+      const mDef = getMapDef(mapId);
+      NetMgr.requestMapChange(mapId);
+      UI.toast(`🗺️ Đã gửi yêu cầu chuyển tới ${mDef.name} cho Chủ phòng! (Chủ phòng bấm [M] hoặc đi qua Cổng để đưa cả đội đi)`, 'text-sky-300');
       return;
     }
     if (NetMgr.isHost()) {
@@ -193,6 +195,9 @@ const Game = {
     this.enemies = []; this.summons = []; this.projs = []; this.eProjs = [];
     this.telegraphs = []; this.zones = []; this.loots = []; this.pickups = [];
     this.slashArcs = []; this.beams = [];
+    if (NetMgr.isClient() && typeof NetInterpolator !== 'undefined' && NetInterpolator.clearMapEntities) {
+      NetInterpolator.clearMapEntities();
+    }
     Pools.clear();
     this.activeBoss = null; this.activeEvent = null;
     this.monolith = null; this.devilShrine = null; this.rescueState = null;
@@ -286,19 +291,21 @@ const Game = {
         const kx = rand(1200, 2100), ky = rand(m.h - 720, m.h - m.border - 220);
         this.rescueState = { x: kx, y: ky, rescued: false, talked: false, ambushIds: [] };
         this.mapNpcs.push({ ...NPCS.knight, x: kx, y: ky, isRescue: true });
-        const wtM = Math.pow(1.42, Account.worldTier - 1);
-        for (let i = 0; i < 4; i++) {
-          const a = (Math.PI * 2 / 4) * i;
-          const lv = m.lvMin + (Account.worldTier - 1) * 14;
-          const hp = Math.round((50 + lv * 18) * wtM);
-          const id = Math.random();
-          this.rescueState.ambushIds.push(id);
-          this.enemies.push({
-            id, mType: m.mobTypes[i % m.mobTypes.length], mapId: m.id,
-            x: kx + Math.cos(a) * 82, y: ky + Math.sin(a) * 82, r: 16, level: lv,
-            hp, maxHp: hp, atk: Math.round((8 + lv * 2.1) * wtM), def: Math.round(lv * 1.1),
-            spd: 92, isElite: false, isBoss: false, atkCd: 1.8, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
-          });
+        if (!NetMgr.isClient()) {
+          const wtM = Math.pow(1.42, Account.worldTier - 1);
+          for (let i = 0; i < 4; i++) {
+            const a = (Math.PI * 2 / 4) * i;
+            const lv = m.lvMin + (Account.worldTier - 1) * 14;
+            const hp = Math.round((50 + lv * 18) * wtM);
+            const id = Math.random();
+            this.rescueState.ambushIds.push(id);
+            this.enemies.push({
+              id, mType: m.mobTypes[i % m.mobTypes.length], mapId: m.id,
+              x: kx + Math.cos(a) * 82, y: ky + Math.sin(a) * 82, r: 16, level: lv,
+              hp, maxHp: hp, atk: Math.round((8 + lv * 2.1) * wtM), def: Math.round(lv * 1.1),
+              spd: 92, isElite: false, isBoss: false, atkCd: 1.8, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
+            });
+          }
         }
       }
     }
@@ -364,7 +371,15 @@ const Game = {
     Account.save(false);
   },
 
-  enterBattle(heroId) {
+  enterBattle(heroId, fromNetSync = false) {
+    // If Client is still waiting in Co-op Lobby before Host started, keep them cleanly in Lobby instead of an empty Solo hub!
+    if (NetMgr.isClient() && !NetMgr.isStarted() && !fromNetSync) {
+      Account.activeHeroId = heroId;
+      NetMgr.syncMyProfile();
+      UI.openCoopModal();
+      NetMgr.reenterClientBattle();
+      return;
+    }
     SFX.init();
     if (this.p && this.p.id !== heroId) this.syncBackToAccount();
     Account.activeHeroId = heroId;
@@ -396,6 +411,13 @@ const Game = {
     this.state = 'PLAYING';
     this.loadMapInstance(Account.currentMapId || 0, true);
     UI.syncHeroHUD();
+
+    // Auto-start Co-op if Host enters battle directly via 'VÀO THÁNH ĐỊA!', or sync switched hero for Client!
+    if (NetMgr.isHost() && !fromNetSync) {
+      NetMgr.markHostStartedFromBattle();
+    } else if (NetMgr.isClient() && NetMgr.isStarted()) {
+      NetMgr.syncMyProfile();
+    }
   },
 
   returnToSelect() {
@@ -448,23 +470,40 @@ const Game = {
 
   getAim() {
     const p = this.p;
+    if (!p) return 0;
     if (this.autoAim) {
-      // Aim at nearest enemy OR Void Meteor Rift Crystal!
-      let best = null, bd = 620;
-      for (const e of this.enemies) {
+      // Aim at nearest enemy OR Void Meteor Rift Crystal (supports both Host & Co-op Client!)
+      let best = null, bd = 640;
+      const enemyList = NetMgr.isClient()
+        ? [...NetInterpolator.getRemoteEnemies().values()]
+        : this.enemies;
+      for (const e of enemyList) {
+        if (e.hp <= 0) continue;
         const d = dist(p.x, p.y, e.x, e.y);
         if (d < bd) { bd = d; best = e; }
       }
-      if (this.activeEvent && this.activeEvent.type === 'meteor_storm' && this.activeEvent.crystals) {
-        for (const cr of this.activeEvent.crystals) {
-          if (cr.hp <= 0) continue;
-          const d = dist(p.x, p.y, cr.x, cr.y);
-          if (d < bd) { bd = d; best = cr; }
-        }
+      const crystals = (NetMgr.isClient() && NetInterpolator.getLastSnapshot() && NetInterpolator.getLastSnapshot().ev && NetInterpolator.getLastSnapshot().ev.k === 'meteor_storm')
+        ? (NetInterpolator.getLastSnapshot().ev.cr || [])
+        : (this.activeEvent && this.activeEvent.type === 'meteor_storm' ? (this.activeEvent.crystals || []) : []);
+      for (const cr of crystals) {
+        if (cr.hp <= 0) continue;
+        const d = dist(p.x, p.y, cr.x, cr.y);
+        if (d < bd) { bd = d; best = cr; }
       }
       if (best) return Math.atan2(best.y - p.y, best.x - p.x);
     }
     return Math.atan2(Input.wy - p.y, Input.wx - p.x);
+  },
+
+  hasClientAutoAtkTarget() {
+    const p = this.p, m = this.currentMap;
+    if (!p || !m || m.isHub || p.downed) return false;
+    const st = Account.heroes[p.id].stats;
+    const maxD = Math.max((st.range || 100) + 90, 520);
+    for (const e of NetInterpolator.getRemoteEnemies().values()) {
+      if (e.hp > 0 && dist(p.x, p.y, e.x, e.y) < maxD) return true;
+    }
+    return false;
   },
 
   tryDash() {
@@ -485,7 +524,9 @@ const Game = {
     if (p.potCd > 0 || Account.potions <= 0 || (p.hp >= st.maxHp && p.mp >= st.maxMp)) return;
     Account.potions--;
     p.potCd = 4.8;
-    this.healPlayer(Math.round(st.maxHp * 0.48));
+    const healAmt = Math.round(st.maxHp * 0.48);
+    this.healPlayer(healAmt);
+    if (NetMgr.isClient()) NetMgr.notifyClientHeal(healAmt, false);
     const mpGain = Math.min(st.maxMp - p.mp, Math.round(st.maxMp * 0.45));
     if (mpGain > 0) {
       p.mp = Math.min(st.maxMp, p.mp + mpGain);
@@ -795,12 +836,42 @@ const Game = {
       return;
     }
     p.mp = Math.max(0, p.mp - mpCost);
-    NetMgr.queueClientAction(k.toLowerCase());
     p.cd[k] = def.skills[k].cd * (1 - st.cdr / 100);
     const aim = this.getAim();
     p.aimAngle = aim; p.facing = Math.cos(aim) >= 0 ? 1 : -1;
-    SFX.play(p.id === 'freya' ? 'freeze' : 'skill');
-    this.shake = Math.max(this.shake, k === 'R' ? 9 : 4);
+    SFX.play(p.id === 'freya' ? 'freeze' : (p.id === 'vance' && k === 'Q') ? 'shoot' : 'skill');
+    this.shake = Math.max(this.shake, k === 'R' ? 7 : 3.5);
+
+    // Co-op Client: queue authoritative skill execution on Host + trigger crisp local visual feedback ONLY
+    // (never spawn orphaned Host-only zones/summons/projs that won't tick on Client!)
+    if (NetMgr.isClient()) {
+      NetMgr.queueClientAction(k.toLowerCase());
+      const skCol = def.accent || '#fbbf24';
+      const castR = k === 'R' ? 175 : k === 'E' ? 145 : 120;
+      const fxX = k === 'E' ? p.x : p.x + Math.cos(aim) * (k === 'R' ? 110 : 75);
+      const fxY = k === 'E' ? p.y : p.y + Math.sin(aim) * (k === 'R' ? 110 : 75);
+      this.slashArcs.push({ x: fxX, y: fxY, angle: aim, r: castR, span: 1.4, life: 0.26, maxLife: 0.26, color: skCol, full: k !== 'Q' });
+      for (let i = 0; i < (k === 'R' ? 18 : 10); i++) {
+        const pa = rand(0, Math.PI * 2), ps = rand(70, castR * 1.9);
+        Pools.spawnParticle(fxX, fxY, Math.cos(pa) * ps, Math.sin(pa) * ps, 0.32, skCol, rand(3.5, 6.5));
+      }
+      // Client-side movement prediction for dash/blink E skills
+      if (k === 'E') {
+        if (p.id === 'vesper' || p.id === 'ryujin' || p.id === 'nyx') {
+          p.ghosts.push({ x: p.x, y: p.y, facing: p.facing, life: 0.25 });
+          this.moveHeroClamped(p.x + Math.cos(aim) * 200, p.y + Math.sin(aim) * 200);
+          p.iFrame = 0.6;
+        } else if (p.id === 'sylvan' || p.id === 'vance') {
+          this.moveHeroClamped(p.x - Math.cos(aim) * 170, p.y - Math.sin(aim) * 170);
+          p.iFrame = 0.45;
+        } else if (p.id === 'vlad') {
+          p.buffs.mist = 1.4; p.iFrame = 1.4; p.buffs.spd = 1.5;
+        }
+      } else if (k === 'R' && p.id === 'ragnar') {
+        p.buffs.whirl = 2.4;
+      }
+      return;
+    }
 
     if (p.id === 'kael') {
       if (k === 'Q') this.projs.push({ x: p.x, y: p.y, vx: Math.cos(aim)*690, vy: Math.sin(aim)*690, r: 28, life: 0.62, mult: 2.6, pierce: 99, hits: new Set(), color: '#fbbf24' });
@@ -894,18 +965,18 @@ const Game = {
     this.p.x = x; this.p.y = y;
   },
 
-  aoe(x, y, r, mult, color, status = null, knockback = 0, isSkill = true) {
+  aoe(x, y, r, mult, color, status = null, knockback = 0, isSkill = true, flatAtk = null) {
     this.slashArcs.push({ x, y, angle: 0, r, life: 0.28, maxLife: 0.28, color, full: true });
     for (let i = 0; i < 16; i++) {
       const a = rand(0, Math.PI * 2), sp = rand(70, r * 2);
       Pools.spawnParticle(x, y, Math.cos(a) * sp, Math.sin(a) * sp, 0.36, color, rand(4, 7));
     }
     const st = Account.heroes[this.p.id].stats;
-    const skillBonus = (isSkill && st.sets && st.sets.void6) ? 1.45 : 1.0;
+    const skillBonus = (!flatAtk && isSkill && st.sets && st.sets.void6) ? 1.45 : 1.0;
     for (const e of [...this.enemies]) {
       if (dist(x, y, e.x, e.y) <= r + e.r) {
-        if (isSkill && st.sets && st.sets.void6) e.armorBreak = 4.0;
-        this.hitEnemy(e, mult * skillBonus, status);
+        if (!flatAtk && isSkill && st.sets && st.sets.void6) e.armorBreak = 4.0;
+        this.hitEnemy(e, mult * skillBonus, status, flatAtk);
         if (knockback > 0 && !e.isBoss) {
           const ka = Math.atan2(e.y - y, e.x - x);
           e.x += Math.cos(ka) * knockback; e.y += Math.sin(ka) * knockback;
@@ -1339,6 +1410,11 @@ const Game = {
 
   /* ==================== CO-OP HOST-AUTHORITATIVE ENGINE HELPERS ==================== */
   getCoopScaling() {
+    if (NetMgr.isClient()) {
+      const rp = typeof NetInterpolator !== 'undefined' ? NetInterpolator.getRemotePlayers() : null;
+      const alive = rp && rp.size > 0 ? [...rp.values()].filter(x => !x.downed).length : 1;
+      return SyncProtocol.getScaling(Math.max(1, alive));
+    }
     if (!NetMgr.isHost()) return SyncProtocol.getScaling(1);
     let alive = (this.p && !this.p.downed) ? 1 : 0;
     for (const cp of this.coopPlayers.values()) if (!cp.downed) alive++;
@@ -1348,19 +1424,55 @@ const Game = {
   spawnCoopClientHero(peerObj) {
     const m = this.currentMap;
     const hDef = getHeroDef(peerObj.heroId);
-    const maxHp = Math.round(hDef.base.hp + (peerObj.lv - 1) * 28 + (peerObj.cp || 200) * 0.15);
-    const atk = Math.round(hDef.base.atk + (peerObj.lv - 1) * 4.5 + (peerObj.cp || 200) * 0.04);
+    const maxHp = Math.max(100, peerObj.maxHp || Math.round(hDef.base.hp + (peerObj.lv - 1) * 28 + (peerObj.cp || 200) * 0.15));
+    const atk = Math.max(12, peerObj.atk || Math.round(hDef.base.atk + (peerObj.lv - 1) * 4.5 + (peerObj.cp || 200) * 0.04));
+    const spd = Math.max(140, peerObj.spd || (hDef.base.spd + 20));
     this.coopPlayers.set(peerObj.id, {
       id: peerObj.id, name: peerObj.name, heroId: peerObj.heroId,
       x: m.spawn.x + rand(-48, 48), y: m.spawn.y + rand(-48, 48), r: 18,
       facing: 1, aimAngle: 0, moving: false,
-      hp: maxHp, maxHp, shield: 0, atk, spd: hDef.base.spd + 20,
+      hp: maxHp, maxHp, shield: 0, atk, spd,
+      atkSpd: Math.max(0.7, peerObj.atkSpd || 1.7),
+      ranged: !!peerObj.ranged, range: peerObj.range || 105, weaponShape: peerObj.weaponShape || 'arc',
       atkCd: 0, swing: 0, dashCd: 0, iFrame: 1.0,
       downed: false, downedTimer: 0, reviveProg: 0,
       weaponType: peerObj.weaponType || hDef.signatureWeapon,
       weaponRarity: peerObj.weaponRarity || 1,
       weaponSprite: peerObj.weaponSprite || ''
     });
+  },
+
+  updateCoopClientHeroStats(peerObj) {
+    const cp = this.coopPlayers.get(peerObj.id);
+    if (!cp) return;
+    const hDef = getHeroDef(peerObj.heroId);
+    const oldMax = cp.maxHp || 1;
+    const newMax = Math.max(100, peerObj.maxHp || Math.round(hDef.base.hp + (peerObj.lv - 1) * 28 + (peerObj.cp || 200) * 0.15));
+    const hpRatio = clamp(cp.hp / oldMax, 0, 1);
+    cp.name = peerObj.name || cp.name;
+    cp.heroId = peerObj.heroId || cp.heroId;
+    cp.maxHp = newMax;
+    if (!cp.downed) cp.hp = Math.max(1, Math.round(newMax * hpRatio));
+    cp.atk = Math.max(12, peerObj.atk || Math.round(hDef.base.atk + (peerObj.lv - 1) * 4.5 + (peerObj.cp || 200) * 0.04));
+    cp.spd = Math.max(140, peerObj.spd || (hDef.base.spd + 20));
+    cp.atkSpd = Math.max(0.7, peerObj.atkSpd || cp.atkSpd || 1.7);
+    cp.ranged = !!peerObj.ranged;
+    cp.range = peerObj.range || cp.range || 105;
+    cp.weaponShape = peerObj.weaponShape || cp.weaponShape || 'arc';
+    cp.weaponType = peerObj.weaponType || hDef.signatureWeapon;
+    cp.weaponRarity = peerObj.weaponRarity ?? cp.weaponRarity;
+    cp.weaponSprite = peerObj.weaponSprite ?? cp.weaponSprite;
+  },
+
+  damageCoopPlayer(cp, rawDmg) {
+    if (!cp || cp.downed || cp.iFrame > 0 || this.currentMap.isHub) return;
+    let dmg = Math.max(1, rawDmg);
+    if (cp.shield > 0) { const ab = Math.min(cp.shield, dmg); cp.shield -= ab; dmg -= ab; }
+    cp.hp -= dmg;
+    if (cp.hp <= 0) {
+      cp.hp = 0; cp.downed = true; cp.downedTimer = 25; cp.reviveProg = 0;
+      UI.toast(`🩸 Đồng đội ${cp.name} bị TRỌNG THƯƠNG! Lại gần giữ [F] cứu (25s)!`, 'text-rose-400');
+    }
   },
 
   collectHostPlayersForSnap() {
@@ -1395,42 +1507,106 @@ const Game = {
       if (m.isHub && cp.hp < cp.maxHp) cp.hp = Math.min(cp.maxHp, cp.hp + cp.maxHp * 0.35 * dt);
 
       const mvSpd = cp.downed ? 75 : cp.spd * (inp.d && cp.dashCd <= 0 ? 2.6 : 1);
-      if (inp.d && !cp.downed && cp.dashCd <= 0) { cp.dashCd = 1.8; cp.iFrame = 0.4; }
+      if (inp.d) {
+        if (!cp.downed && cp.dashCd <= 0) { cp.dashCd = 1.6; cp.iFrame = 0.4; }
+        inp.d = false;
+      }
       cp.moving = (Math.abs(inp.mx || 0) > 0.05 || Math.abs(inp.my || 0) > 0.05);
-      if (cp.moving) {
-        cp.x = clamp(cp.x + (inp.mx || 0) * mvSpd * dt, pad, m.w - pad);
-        cp.y = clamp(cp.y + (inp.my || 0) * mvSpd * dt, pad, m.h - pad);
+
+      // Smoothly track validated Client predicted coordinates (zero rubberbanding while enforcing map & Monolith walls!)
+      if (inp.hasPos && inp.cx >= m.border && inp.cx <= m.w - m.border && inp.cy >= m.border && inp.cy <= m.h - m.border) {
+        const dx = inp.cx - cp.x, dy = inp.cy - cp.y;
+        const d = Math.hypot(dx, dy);
+        const maxStep = Math.max(mvSpd * 3.8 * dt + 48, 160);
+        if (d > 2) {
+          if (Math.abs(dx) > 1.5) cp.facing = dx > 0 ? 1 : -1;
+          if (d <= maxStep) {
+            cp.x = inp.cx; cp.y = inp.cy;
+          } else {
+            cp.x += (dx / d) * maxStep;
+            cp.y += (dy / d) * maxStep;
+          }
+          cp.moving = true;
+        }
+      } else if (cp.moving) {
+        cp.x += (inp.mx || 0) * mvSpd * dt;
+        cp.y += (inp.my || 0) * mvSpd * dt;
         if (Math.abs(inp.mx) > 0.05) cp.facing = inp.mx > 0 ? 1 : -1;
+      }
+      cp.x = clamp(cp.x, pad, m.w - pad);
+      cp.y = clamp(cp.y, pad, m.h - pad);
+      if (this.monolith && this.monolith.active) {
+        const md = dist(cp.x, cp.y, this.monolith.x, this.monolith.y);
+        if (md > this.monolith.radius - 18) {
+          const ma = Math.atan2(cp.y - this.monolith.y, cp.x - this.monolith.x);
+          cp.x = this.monolith.x + Math.cos(ma) * (this.monolith.radius - 18);
+          cp.y = this.monolith.y + Math.sin(ma) * (this.monolith.radius - 18);
+        }
       }
       cp.aimAngle = inp.a || 0;
 
-      // Client attacks & skills (No Friendly Fire!)
+      // Client attacks & skills using Client's REAL ATK & attack speed (No Friendly Fire!)
       if (!cp.downed && !m.isHub) {
+        const hCol = getHeroDef(cp.heroId).accent;
         if (inp.atk && cp.atkCd <= 0) {
-          cp.atkCd = 0.48; cp.swing = 1.0;
+          cp.atkCd = 1 / Math.max(0.7, cp.atkSpd || 1.7);
+          cp.swing = 1.0;
           const a = cp.aimAngle;
-          this.projs.push({ x: cp.x + Math.cos(a) * 18, y: cp.y + Math.sin(a) * 18, vx: Math.cos(a) * 760, vy: Math.sin(a) * 760, r: 11, life: 0.55, mult: 1.05, pierce: 2, hits: new Set(), color: getHeroDef(cp.heroId).accent });
+          if (Math.abs(Math.cos(a)) > 0.1) cp.facing = Math.cos(a) >= 0 ? 1 : -1;
+          const projSpd = cp.ranged ? 820 : 620;
+          const projLife = cp.ranged ? clamp((cp.range || 380) / projSpd, 0.35, 1.05) : clamp(((cp.range || 115) + 45) / projSpd, 0.16, 0.32);
+          const projR = cp.ranged ? 10 : 20;
+          this.projs.push({
+            x: cp.x + Math.cos(a) * 18, y: cp.y + Math.sin(a) * 18,
+            vx: Math.cos(a) * projSpd, vy: Math.sin(a) * projSpd,
+            r: projR, life: projLife, mult: 1.05, pierce: cp.ranged ? 2 : 99,
+            hits: new Set(), color: hCol, flatAtk: cp.atk,
+            status: cp.heroId === 'freya' ? 'slow' : cp.heroId === 'morwen' ? 'poison' : cp.heroId === 'vlad' ? 'bleed' : null
+          });
         }
         if (inp.q || inp.e || inp.r) {
-          const mult = inp.r ? 3.2 : inp.q ? 2.1 : 1.7;
-          this.aoe(cp.x + Math.cos(cp.aimAngle) * 90, cp.y + Math.sin(cp.aimAngle) * 90, inp.r ? 185 : 135, mult, getHeroDef(cp.heroId).accent, inp.e ? 'stun' : null);
-          if (inp.e && cp.heroId === 'kael') {
-            this.healPlayer(hostSt.maxHp * 0.15);
-            this.p.shield = Math.min(hostSt.maxHp, this.p.shield + hostSt.maxHp * 0.2);
-            NetMgr.emitTeamBuff(cp.maxHp * 0.15, cp.maxHp * 0.2, cp.name);
+          const a = cp.aimAngle;
+          if (inp.q) {
+            if (cp.ranged) {
+              for (let k = -1; k <= 1; k++) {
+                const pa = a + k * 0.16;
+                this.projs.push({
+                  x: cp.x + Math.cos(pa) * 16, y: cp.y + Math.sin(pa) * 16,
+                  vx: Math.cos(pa) * 780, vy: Math.sin(pa) * 780,
+                  r: 13, life: 0.75, mult: 1.9, pierce: 4, hits: new Set(),
+                  color: hCol, flatAtk: cp.atk,
+                  status: cp.heroId === 'freya' ? 'slow' : cp.heroId === 'morwen' ? 'poison' : null
+                });
+              }
+            } else {
+              this.aoe(cp.x + Math.cos(a) * 85, cp.y + Math.sin(a) * 85, 145, 2.35, hCol, cp.heroId === 'ragnar' ? 'bleed' : null, 60, true, cp.atk);
+            }
+          }
+          if (inp.e) {
+            const eStatus = cp.heroId === 'freya' ? 'freeze' : 'stun';
+            this.aoe(cp.x + Math.cos(a) * 45, cp.y + Math.sin(a) * 45, 165, 2.0, hCol, eStatus, 80, true, cp.atk);
+            if (cp.heroId === 'kael') {
+              cp.hp = Math.min(cp.maxHp, cp.hp + cp.maxHp * 0.22);
+              cp.shield = Math.min(cp.maxHp, cp.shield + cp.maxHp * 0.30);
+              this.healPlayer(hostSt.maxHp * 0.18);
+              this.p.shield = Math.min(hostSt.maxHp, this.p.shield + hostSt.maxHp * 0.22);
+              NetMgr.emitTeamBuff(cp.maxHp * 0.18, cp.maxHp * 0.22, cp.name);
+            } else if (cp.heroId === 'freya') {
+              cp.shield = Math.min(cp.maxHp, cp.shield + cp.maxHp * 0.28);
+            } else if (cp.heroId === 'vlad') {
+              cp.iFrame = Math.max(cp.iFrame, 1.3);
+            }
+          }
+          if (inp.r) {
+            this.aoe(cp.x + Math.cos(a) * 110, cp.y + Math.sin(a) * 110, 210, 3.85, hCol, cp.heroId === 'freya' ? 'freeze' : 'burn', 90, true, cp.atk);
+            if (cp.heroId === 'vlad') cp.hp = Math.min(cp.maxHp, cp.hp + cp.maxHp * 0.35);
           }
           inp.q = inp.e = inp.r = false;
         }
         // Enemy contact damage to Client hero
         for (const e of this.enemies) {
           if (cp.iFrame <= 0 && dist(e.x, e.y, cp.x, cp.y) < e.r + cp.r + 4) {
-            let dmg = e.atk * dt * 1.9;
-            if (cp.shield > 0) { const ab = Math.min(cp.shield, dmg); cp.shield -= ab; dmg -= ab; }
-            cp.hp -= dmg;
-            if (cp.hp <= 0) {
-              cp.hp = 0; cp.downed = true; cp.downedTimer = 25; cp.reviveProg = 0;
-              UI.toast(`🩸 Đồng đội ${cp.name} bị TRỌNG THƯƠNG! Lại gần giữ [F] cứu (25s)!`, 'text-rose-400');
-            }
+            this.damageCoopPlayer(cp, e.atk * dt * 1.9);
           }
         }
       }
@@ -1764,6 +1940,15 @@ const Game = {
         if (wp.x < -20) wp.x = vw + 20; if (wp.x > vw + 20) wp.x = -20;
         if (wp.y < -20) wp.y = vh + 20; if (wp.y > vh + 20) wp.y = -20;
       }
+      // Update Blessing & Devil's Bargain timers on Client too
+      if (Account.blessing) {
+        Account.blessing.rem -= dt;
+        if (Account.blessing.rem <= 0) { Account.blessing = null; Account.computeHeroStats(p.id); NetMgr.syncMyProfile(); }
+      }
+      if (Account.devilPact) {
+        Account.devilPact.rem -= dt;
+        if (Account.devilPact.rem <= 0) { Account.devilPact = null; Account.computeHeroStats(p.id); NetMgr.syncMyProfile(); }
+      }
       let mx = Input.joyX, my = Input.joyY;
       if (Input.keys['w'] || Input.keys['arrowup']) my -= 1;
       if (Input.keys['s'] || Input.keys['arrowdown']) my += 1;
@@ -1773,18 +1958,39 @@ const Game = {
       if (p.moving) {
         const l = Math.hypot(mx, my); if (l > 1) { mx /= l; my /= l; }
         if (Math.abs(mx) > 0.05) p.facing = mx > 0 ? 1 : -1;
-        const spd = p.downed ? 75 : st.spd * (p.dashT > 0 ? 3.0 : 1);
+        const spd = p.downed ? 75 : st.spd * (p.dashT > 0 ? 3.0 : 1) * (p.buffs.spd > 0 ? 1.25 : 1);
+        if (p.dashT > 0 && !p.downed) p.ghosts.push({ x: p.x, y: p.y, facing: p.facing, life: 0.22 });
         this.moveHeroClamped(p.x + mx * spd * dt, p.y + my * spd * dt);
+        if (Math.random() < dt * 8) Pools.spawnParticle(p.x, p.y + 18, rand(-18, 18), rand(-10, 5), 0.22, '#e2e8f0', 3.2);
       }
+      p.ghosts.forEach(g => g.life -= dt); p.ghosts = p.ghosts.filter(g => g.life > 0);
       p.dashCd = Math.max(0, p.dashCd - dt); p.dashT = Math.max(0, p.dashT - dt);
+      p.potCd = Math.max(0, p.potCd - dt); p.iFrame = Math.max(0, p.iFrame - dt);
+      p.hitFlash = Math.max(0, p.hitFlash - dt);
       p.atkCd = Math.max(0, p.atkCd - dt); p.noMpCd = Math.max(0, (p.noMpCd || 0) - dt);
       p.swing = Math.max(0, p.swing - dt * 5);
+      if (p.comboTimer > 0) { p.comboTimer -= dt; if (p.comboTimer <= 0) p.combo = 0; }
+      for (const bk in p.buffs) p.buffs[bk] = Math.max(0, p.buffs[bk] - dt);
       p.mp = Math.min(st.maxMp, (p.mp || 0) + (m.isHub ? st.maxMp * 0.45 : st.mpRegen) * dt);
-      if (!p.downed && !m.isHub && (Input.atk || Input.keys['j'] || this.autoAtk) && p.atkCd <= 0) {
-        p.atkCd = 0.45; p.swing = 1.0;
+
+      const wantAtk = Input.atk || Input.keys['j'] || (this.autoAtk && this.hasClientAutoAtkTarget());
+      if (!p.downed && !m.isHub && wantAtk && p.atkCd <= 0) {
+        p.atkCd = 1 / Math.max(0.7, st.atkSpd || 1.7);
+        p.swing = 1.0;
         p.mp = Math.min(st.maxMp, p.mp + 4);
         const aim = this.getAim();
         p.aimAngle = aim; p.facing = Math.cos(aim) >= 0 ? 1 : -1;
+        const wep = hd.equip.weapon;
+        const col = wep ? RARITIES[wep.rarity].color : getHeroDef(p.id).accent;
+        SFX.play(st.ranged ? 'shoot' : 'swing');
+        if (st.ranged) {
+          for (let k = 0; k < 3; k++) {
+            const pa = aim + rand(-0.28, 0.28), ps = rand(140, 260);
+            Pools.spawnParticle(p.x + Math.cos(aim) * 18, p.y + Math.sin(aim) * 18, Math.cos(pa) * ps, Math.sin(pa) * ps, 0.16, col, 3.5);
+          }
+        } else {
+          this.slashArcs.push({ x: p.x, y: p.y, angle: aim, r: st.range || 105, span: 1.2, life: 0.16, maxLife: 0.16, color: col });
+        }
       }
       for (const k of ['Q', 'E', 'R']) p.cd[k] = Math.max(0, p.cd[k] - dt);
       this.camX += (p.x - this.camX) * Math.min(1, dt * 10);
@@ -1793,6 +1999,12 @@ const Game = {
       Input.wy = this.camY + (Input.my - vh / 2);
       this.detectInteractable();
       Pools.update(dt);
+      this.slashArcs.forEach(sa => sa.life -= dt);
+      this.slashArcs = this.slashArcs.filter(sa => sa.life > 0);
+      this.beams.forEach(bm => bm.life -= dt);
+      this.beams = this.beams.filter(bm => bm.life > 0);
+      this.zones = [];
+      this.shake = Math.max(0, this.shake - dt * 24);
       NetMgr.tick(dt, this);
       UI.updateHUD();
       return;
@@ -2058,11 +2270,11 @@ const Game = {
       for (const e of [...this.enemies]) {
         if (!pr.hits.has(e.id) && dist(pr.x, pr.y, e.x, e.y) < pr.r + e.r) {
           pr.hits.add(e.id);
-          if (pr.explodeR) this.aoe(pr.x, pr.y, pr.explodeR, pr.mult, pr.color, pr.status || null);
+          if (pr.explodeR) this.aoe(pr.x, pr.y, pr.explodeR, pr.mult, pr.color, pr.status || null, 0, true, pr.flatAtk ?? null);
           else {
             const extraMult = (pr.longRangeBonus && dist(pr.originX, pr.originY, e.x, e.y) > 220) ? 1.28 : 1.0;
-            this.hitEnemy(e, pr.mult, pr.status || null, null, !!pr.forceCrit, extraMult);
-            if (pr.drainHeal) this.healPlayer(st.maxHp * 0.045);
+            this.hitEnemy(e, pr.mult, pr.status || null, pr.flatAtk ?? null, !!pr.forceCrit, extraMult);
+            if (pr.drainHeal && !pr.flatAtk) this.healPlayer(st.maxHp * 0.045);
           }
           if (--pr.pierce <= 0) { pr.life = 0; break; }
         }
@@ -2078,16 +2290,34 @@ const Game = {
       }
     }
 
-    // Enemy Projectiles & Telegraphs (including Void Meteor Friendly Fire!)
+    // Enemy Projectiles & Telegraphs (including Void Meteor Friendly Fire + Co-op Clients!)
     for (let i = this.eProjs.length - 1; i >= 0; i--) {
       const ep = this.eProjs[i]; ep.x += ep.vx * dt; ep.y += ep.vy * dt; ep.life -= dt;
       if (ep.life <= 0) { this.eProjs.splice(i, 1); continue; }
-      if (dist(ep.x, ep.y, p.x, p.y) < ep.r + p.r - 3) { this.hitPlayer(ep.dmg); this.eProjs.splice(i, 1); }
+      if (dist(ep.x, ep.y, p.x, p.y) < ep.r + p.r - 3) {
+        this.hitPlayer(ep.dmg);
+        this.eProjs.splice(i, 1);
+        continue;
+      }
+      if (NetMgr.isHost()) {
+        for (const cp of this.coopPlayers.values()) {
+          if (!cp.downed && dist(ep.x, ep.y, cp.x, cp.y) < ep.r + cp.r - 3) {
+            this.damageCoopPlayer(cp, ep.dmg);
+            this.eProjs.splice(i, 1);
+            break;
+          }
+        }
+      }
     }
     for (let i = this.telegraphs.length - 1; i >= 0; i--) {
       const tg = this.telegraphs[i]; tg.t += dt;
       if (tg.t >= tg.dur) {
         if (dist(p.x, p.y, tg.x, tg.y) < tg.r + p.r) this.hitPlayer(tg.dmg);
+        if (NetMgr.isHost()) {
+          for (const cp of this.coopPlayers.values()) {
+            if (!cp.downed && dist(cp.x, cp.y, tg.x, tg.y) < tg.r + cp.r) this.damageCoopPlayer(cp, tg.dmg);
+          }
+        }
         if (tg.friendlyFire) {
           // Void Meteor damages enemies massively too!
           this.slashArcs.push({ x: tg.x, y: tg.y, angle: 0, r: tg.r, life: 0.25, maxLife: 0.25, color: '#e879f9', full: true });
@@ -2525,6 +2755,16 @@ const Game = {
       }
     }
     for (const npc of this.mapNpcs) { mc.fillStyle = npc.color; mc.fillRect(npc.x * sx - 2.5, npc.y * sy - 2.5, 5, 5); }
+    // Show Co-op teammates as bright cyan dots on minimap
+    if (NetMgr.isCoop()) {
+      const mates = NetMgr.isHost()
+        ? [...this.coopPlayers.values()]
+        : [...NetInterpolator.getRemotePlayers().values()].filter(rp => rp.id !== NetMgr.getLocalId());
+      for (const tm of mates) {
+        mc.fillStyle = tm.downed ? '#f43f5e' : '#22d3ee';
+        mc.beginPath(); mc.arc(tm.x * sx, tm.y * sy, 3.5, 0, Math.PI * 2); mc.fill();
+      }
+    }
     mc.fillStyle = '#fde047'; mc.beginPath(); mc.arc(this.p.x * sx, this.p.y * sy, 3.5, 0, Math.PI * 2); mc.fill();
   }
 };
