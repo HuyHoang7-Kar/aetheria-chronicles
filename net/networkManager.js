@@ -730,8 +730,14 @@ const NetMgr = (() => {
         }
       }
     } else if (msg.t === 'MR') {
-      const tMap = typeof getMapDef === 'function' ? getMapDef(msg.m || 0) : { name: 'Bản đồ ' + (msg.m || 0) };
-      UI.toast(`🗺️ ${p.name} đề xuất chuyển sang ${tMap.name}! Chủ phòng bấm [M] để đưa cả đội đi.`, 'text-cyan-300');
+      const reqId = Number(msg.m || 0);
+      const tMap = typeof getMapDef === 'function' ? getMapDef(reqId) : { name: 'Bản đồ ' + reqId };
+      if (typeof Account !== 'undefined' && !Account.isMapUnlocked(reqId)) {
+        const prev = typeof getMapDef === 'function' && reqId > 1 ? getMapDef(reqId - 1) : null;
+        UI.toast(`🔒 ${p.name} đề xuất ${tMap.name} nhưng Chủ phòng chưa hạ ${prev ? prev.bossName : 'Boss trước'}!`, 'text-rose-400');
+      } else {
+        UI.toast(`🗺️ ${p.name} đề xuất chuyển sang ${tMap.name}! Chủ phòng bấm [M] để đưa cả đội đi.`, 'text-cyan-300');
+      }
     } else if (msg.t === 'C') {
       showChatBubble(pid, msg.msg);
       hostSend(SyncProtocol.encodeEvent('CHAT', { id: pid, n: p.name, msg: msg.msg }));
@@ -1092,6 +1098,19 @@ const NetMgr = (() => {
       if (typeof Game !== 'undefined' && Game.onNetBossRitual) {
         Game.onNetBossRitual(d);
       }
+    } else if (evName === 'BOSS_DEFEATED') {
+      if (typeof Account !== 'undefined' && Account.recordBossDefeat) {
+        const res = Account.recordBossDefeat(d.m);
+        if (typeof SFX !== 'undefined') SFX.play('lvl');
+        if (typeof UI !== 'undefined' && res.nextMapId) {
+          const nextMap = typeof getMapDef === 'function' ? getMapDef(res.nextMapId) : null;
+          UI.toast(`🔓 XIỀNG XÍCH VỠ TAN! Đã mở khóa ${nextMap ? nextMap.chapter + ': ' + nextMap.name : 'Chương tiếp theo'} vào Save cá nhân!`, 'text-emerald-300');
+        }
+      }
+      if (typeof Game !== 'undefined' && Game.dungeon && Game.dungeonState) {
+        Game.dungeonState.bossRitualState = 'defeated';
+        if (Game.dungeon.bossDoor) Game.dungeon.bossDoor.arenaLocked = false;
+      }
     } else if (evName === 'PLAYER_TELEPORT') {
       if (typeof Game !== 'undefined' && Game.p && (!d.m || (Game.currentMap && Game.currentMap.id === d.m))) {
         Game.p.x = d.x; Game.p.y = d.y;
@@ -1297,6 +1316,11 @@ const NetMgr = (() => {
   function emitBossRitual(mapId, phase, bossName, tx = 0, ty = 0) {
     if (!isHost() || peers.size === 0) return;
     hostSend(SyncProtocol.encodeEvent('BOSS_RITUAL', { m: mapId, ph: phase, nm: bossName || '', tx: Math.round(tx), ty: Math.round(ty) }));
+  }
+
+  function emitBossDefeated(mapId, bossName, nextMapId = null) {
+    if (!isHost() || peers.size === 0) return;
+    hostSend(SyncProtocol.encodeEvent('BOSS_DEFEATED', { m: mapId, nm: bossName || '', nxt: nextMapId || 0 }));
   }
 
   function emitPlayerTeleport(peerId, mapId, x, y) {
@@ -1532,7 +1556,7 @@ const NetMgr = (() => {
     clientSetReady, reenterClientBattle, syncMyProfile, syncHeroStats, sendClientAction, notifyClientHeal, notifyMapReady, requestMapChange,
     disconnect, tick, recordFrameForFps, sendChat, showChatBubble, queueClientAction,
     emitChangeMap, emitMapChange, emitBossSpawn, emitSkillCast, emitCombatVfx, emitDmgPopup, emitVfxHit, emitVfxAoe,
-    emitDungeonState, emitBossForeshadow, emitBossRitual, emitPlayerTeleport,
+    emitDungeonState, emitBossForeshadow, emitBossRitual, emitBossDefeated, emitPlayerTeleport,
     emitPersonalLoot, emitTeamBuff, emitDowned, emitRevived,
     getInviteLink, getAutoJoinRoomFromURL, getDiagnostics,
     getRole: () => role,

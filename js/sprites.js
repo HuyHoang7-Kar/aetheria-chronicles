@@ -16,6 +16,7 @@ const SpriteMgr = {
   weaponSprites: {}, // weaponKey -> HTMLImageElement
   itemSprites: {},   // itemKey -> HTMLImageElement
   tileSprites: {},   // mapId -> HTMLImageElement
+  wallSprites: {},   // mapId (1..6) -> optional HTMLImageElement from assets/walls/wall_chX.png
   targetHeroId: null,
 
   // Only list PNG files present in assets/ to prevent 404 console spam on static hosting.
@@ -81,6 +82,13 @@ const SpriteMgr = {
         if (typeof applyTilePattern === 'function') applyTilePattern(mapId, img);
       });
     });
+
+    // Automatically attempt loading optional 2.5D wall PNG textures (assets/walls/wall_ch1.png .. wall_ch6.png)
+    for (let ch = 1; ch <= 6; ch++) {
+      this.preloadImage(`assets/walls/wall_ch${ch}.png`, img => {
+        this.wallSprites[ch] = img;
+      });
+    }
 
     // Load all 12 Heroes (Custom skin from IndexedDB takes priority, else built-in transparent PNG)
     const loaders = HEROES.map(async h => {

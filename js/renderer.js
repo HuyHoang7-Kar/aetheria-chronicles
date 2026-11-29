@@ -617,6 +617,20 @@ function drawMonster(ctx, e, time) {
   ctx.save();
   ctx.translate(e.x, e.y);
 
+  // Target aura ring under Lockdown / Seal mission mobs
+  if (!e.isBoss && !e.isAlly && (e.ownerRoomId !== undefined && e.ownerRoomId !== null)) {
+    const pulse = 1 + Math.sin(time * 9 + (e.id || 0)) * 0.08;
+    ctx.save();
+    ctx.strokeStyle = '#fb7185';
+    ctx.fillStyle = 'rgba(244, 63, 94, 0.16)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 14, (e.r + 9) * pulse, (e.r + 9) * 0.42 * pulse, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // 1) Built-in Transparent Boss PNGs
   const bKey = e.isBoss ? (e.bossSprite || (e.mType === 'mimic' ? 'mimic_king' : e.mType)) : null;
   const bSprite = bKey && typeof SpriteMgr !== 'undefined' && SpriteMgr.bossSprites ? SpriteMgr.bossSprites[bKey] : null;
@@ -1077,21 +1091,58 @@ function drawOffscreenDownedArrows(ctx, camX, camY, w, h, downedList, time) {
   }
 }
 
-/* ==================== PROCEDURAL DUNGEON MAZE, BOSS RITUALS & ARENA PILLARS ==================== */
+/* ==================== 2.5D TOP-DOWN 3/4 PROCEDURAL DUNGEON MAZE & ARENA ==================== */
 const DUNGEON_BIOME_PALETTES = {
-  1: { wall: '#3f5135', wallTop: '#5b7548', crack: '#bef264', trim: '#1f291a', rune: '#fde047' },
-  2: { wall: '#2c223e', wallTop: '#473663', crack: '#86efac', trim: '#140f1e', rune: '#4ade80' },
-  3: { wall: '#784824', wallTop: '#a16232', crack: '#fed7aa', trim: '#3b210e', rune: '#f59e0b' },
-  4: { wall: '#3b1512', wallTop: '#5c211b', crack: '#fb923c', trim: '#170706', rune: '#ef4444' },
-  5: { wall: '#284560', wallTop: '#47769e', crack: '#e0f2fe', trim: '#102030', rune: '#38bdf8' },
-  6: { wall: '#1f1035', wallTop: '#3c1e66', crack: '#f0abfc', trim: '#0b0514', rune: '#c084fc' }
+  1: { top: '#273822', topBevel: '#3c5733', face: '#5b6659', brick: '#444e44', crack: '#bef264', trim: '#facc15', vine: '#22c55e', rune: '#fde047' },
+  2: { top: '#182420', topBevel: '#293e35', face: '#394148', brick: '#262b33', crack: '#86efac', trim: '#a855f7', glowA: '#84cc16', glowB: '#c084fc', rune: '#4ade80' },
+  3: { top: '#704218', topBevel: '#9e6228', face: '#c2833a', brick: '#965c1f', crack: '#fed7aa', trim: '#fbbf24', rune: '#f59e0b' },
+  4: { top: '#171112', topBevel: '#312022', face: '#2b2427', brick: '#1b1618', crack: '#f97316', magma: '#fb923c', lava: '#ef4444', rune: '#ef4444' },
+  5: { top: '#dbeafe', topBevel: '#ffffff', face: '#2d6a94', brick: '#1b496e', snow: '#f0f9ff', iceHi: '#bae6fd', crack: '#e0f2fe', rune: '#38bdf8' },
+  6: { top: '#140b24', topBevel: '#2a164a', face: '#22143d', brick: '#160b29', crack: '#e879f9', neon: '#c084fc', star: '#fef08a', rune: '#c084fc' }
 };
 
-function drawDungeonWorld(ctx, game, time) {
+const _wallPatternCache = {};
+function getOptionalWallPattern(ctx, mapId) {
+  if (_wallPatternCache[mapId] === false) return null;
+  if (_wallPatternCache[mapId]) return _wallPatternCache[mapId];
+  const img = (typeof SpriteMgr !== 'undefined' && SpriteMgr.wallSprites) ? SpriteMgr.wallSprites[mapId] : null;
+  if (!img || !img.complete || !img.naturalWidth) return null;
+  try {
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 64;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0, 64, 64);
+    const pat = ctx.createPattern(c, 'repeat');
+    if (pat) { _wallPatternCache[mapId] = pat; return pat; }
+  } catch (e) { _wallPatternCache[mapId] = false; }
+  return null;
+}
+
+/** Draw Ground Shadows + Biome Hazards + Floor Markings (ALWAYS below characters & walls!) */
+function drawDungeonFloorObjects(ctx, game, viewRect, time) {
   const dg = game.dungeon, ds = game.dungeonState;
   if (!dg || !ds) return;
   const pal = DUNGEON_BIOME_PALETTES[dg.mapId] || DUNGEON_BIOME_PALETTES[1];
 
+  // 1. Soft 2.5D Wall Ground Drop Shadows on south & east floor contacts
+  if (dg.wallRows) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    for (const row of dg.wallRows) {
+      if (viewRect && (row.baseY + 20 < viewRect.top || row.y > viewRect.bottom)) continue;
+      for (const sf of row.southFaces) {
+        if (viewRect && (sf.x + sf.w < viewRect.left || sf.x > viewRect.right)) continue;
+        ctx.fillRect(sf.x, row.baseY, sf.w, 14);
+      }
+      for (const re of row.rightEdges) {
+        if (viewRect && (re.x + 12 < viewRect.left || re.x > viewRect.right)) continue;
+        ctx.fillRect(re.x, re.y + 4, 8, re.h);
+      }
+    }
+    ctx.restore();
+  }
+
+  // 2. Biome Hazards (floor layer)
   if (dg.hazards) {
     for (const hz of dg.hazards) {
       if (hz.kind === 'bramble') {
@@ -1118,7 +1169,7 @@ function drawDungeonWorld(ctx, game, time) {
       } else if (hz.kind === 'lava_pool') {
         ctx.save();
         ctx.fillStyle = '#dc2626'; ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 4;
-        ctx.beginPath(); ctx.roundRect(hz.x - hz.w / 2, hz.y - hz.h / 2, hz.w, hz.h, 16); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.roundRect(hz.x, hz.y, hz.w, hz.h, 16); ctx.fill(); ctx.stroke();
         if (hz.bridges) {
           for (const br of hz.bridges) {
             ctx.fillStyle = '#57534e'; ctx.strokeStyle = '#1c1917'; ctx.lineWidth = 3;
@@ -1128,7 +1179,9 @@ function drawDungeonWorld(ctx, game, time) {
         ctx.restore();
       } else if (hz.kind === 'ice_patch') {
         ctx.save(); ctx.fillStyle = 'rgba(186, 230, 253, 0.42)'; ctx.strokeStyle = '#bae6fd'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(hz.x, hz.y, hz.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
+        if (hz.w) { ctx.fillRect(hz.x, hz.y, hz.w, hz.h); ctx.strokeRect(hz.x, hz.y, hz.w, hz.h); }
+        else { ctx.beginPath(); ctx.arc(hz.x, hz.y, hz.r || 65, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+        ctx.restore();
       } else if (hz.kind === 'void_crack') {
         ctx.save(); ctx.strokeStyle = '#c084fc'; ctx.lineWidth = 3; ctx.fillStyle = 'rgba(88, 28, 135, 0.5)';
         ctx.beginPath(); ctx.arc(hz.x, hz.y, hz.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
@@ -1136,142 +1189,17 @@ function drawDungeonWorld(ctx, game, time) {
     }
   }
 
-  if (dg.wallBlocks) {
-    ctx.save();
-    for (const wb of dg.wallBlocks) {
-      ctx.fillStyle = pal.wall; ctx.fillRect(wb.x, wb.y, wb.w, wb.h);
-      ctx.fillStyle = pal.wallTop; ctx.fillRect(wb.x + 2, wb.y + 2, wb.w - 4, Math.min(12, wb.h - 4));
-      ctx.strokeStyle = pal.trim; ctx.lineWidth = 2; ctx.strokeRect(wb.x, wb.y, wb.w, wb.h);
-    }
-    ctx.restore();
-  }
-
-  if (dg.secretWalls) {
-    for (const sw of dg.secretWalls) {
-      if (sw.opened) continue;
-      ctx.save();
-      ctx.fillStyle = pal.wall; ctx.strokeStyle = pal.trim; ctx.lineWidth = 2.5;
-      ctx.fillRect(sw.x, sw.y, sw.w, sw.h); ctx.strokeRect(sw.x, sw.y, sw.w, sw.h);
-      ctx.strokeStyle = pal.crack; ctx.globalAlpha = 0.55 + Math.sin(time * 4) * 0.25; ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(sw.cx - 14, sw.cy - 12); ctx.lineTo(sw.cx - 2, sw.cy); ctx.lineTo(sw.cx + 12, sw.cy - 8);
-      ctx.moveTo(sw.cx - 2, sw.cy); ctx.lineTo(sw.cx + 6, sw.cy + 14);
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
-
-  if (dg.lockdownGates) {
-    for (const g of dg.lockdownGates) {
-      if (!ds.lockedRooms[g.roomId]) continue;
-      ctx.save();
-      ctx.fillStyle = 'rgba(244, 63, 94, 0.38)'; ctx.strokeStyle = '#fb7185'; ctx.lineWidth = 3;
-      ctx.fillRect(g.x, g.y, g.w, g.h); ctx.strokeRect(g.x, g.y, g.w, g.h);
-      ctx.restore();
-    }
-  }
-
-  if (dg.shortcutGate && !dg.shortcutGate.opened) {
-    const sg = dg.shortcutGate;
-    ctx.save();
-    ctx.fillStyle = '#334155'; ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 3;
-    ctx.fillRect(sg.x, sg.y, sg.w, sg.h); ctx.strokeRect(sg.x, sg.y, sg.w, sg.h);
-    ctx.restore();
-  }
-  if (dg.shortcutLever) {
-    const lv = dg.shortcutLever;
-    ctx.save(); ctx.translate(lv.x, lv.y);
-    ctx.fillStyle = '#475569'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
-    ctx.fillRect(-14, -4, 28, 12); ctx.strokeRect(-14, -4, 28, 12);
-    ctx.strokeStyle = lv.pulled ? '#4ade80' : '#fbbf24'; ctx.lineWidth = 5;
-    ctx.beginPath(); ctx.moveTo(0, -2); ctx.lineTo(lv.pulled ? 12 : -12, -24); ctx.stroke();
-    ctx.fillStyle = lv.pulled ? '#22c55e' : '#ef4444'; ctx.beginPath(); ctx.arc(lv.pulled ? 12 : -12, -24, 6, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
-  }
-
-  if (dg.bossDoor) {
-    const bd = dg.bossDoor;
-    const locked = !bd.unlocked || bd.arenaLocked;
-    if (locked) {
-      ctx.save();
-      ctx.fillStyle = bd.arenaLocked ? 'rgba(220, 38, 38, 0.45)' : 'rgba(15, 23, 42, 0.85)';
-      ctx.strokeStyle = bd.arenaLocked ? '#ef4444' : '#fbbf24'; ctx.lineWidth = 3.5;
-      ctx.fillRect(bd.x, bd.y, bd.w, bd.h); ctx.strokeRect(bd.x, bd.y, bd.w, bd.h);
-      const brokenCount = (ds.brokenSeals || []).filter(Boolean).length;
-      ctx.textAlign = 'center'; ctx.font = '900 12px Nunito'; ctx.fillStyle = '#fef08a';
-      ctx.fillText(bd.arenaLocked ? '⚔️ Đang Chiến Boss!' : `🔒 Cổng Boss (${brokenCount}/3)`, bd.cx, bd.cy - 10);
-      ctx.restore();
-    }
-  }
-
-  if (dg.sealPillars) {
-    for (const sp of dg.sealPillars) {
-      ctx.save(); ctx.translate(sp.x, sp.y);
-      ctx.fillStyle = sp.broken ? '#334155' : '#4c1d95'; ctx.strokeStyle = sp.broken ? '#64748b' : '#c084fc'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.roundRect(-18, -32, 36, 48, 8); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = sp.broken ? '#475569' : '#fde047';
-      ctx.beginPath(); ctx.arc(0, -14 + Math.sin(time * 4) * 3, 9, 0, Math.PI * 2); ctx.fill();
-      ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.fillStyle = sp.broken ? '#94a3b8' : '#fef08a';
-      ctx.fillText(sp.broken ? '✓ Phong Ấn Đã Vỡ' : `🔮 Phong Ấn ${sp.index + 1}/3`, 0, 32);
-      ctx.restore();
-    }
-  }
-
-  if (dg.campfire) {
-    const cf = dg.campfire;
-    ctx.save(); ctx.translate(cf.x, cf.y);
-    if (cf.lit) {
-      ctx.fillStyle = 'rgba(251, 146, 60, 0.16)'; ctx.beginPath(); ctx.arc(0, 0, 125, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.fillStyle = '#57534e'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
-    for (let k = 0; k < 5; k++) { const a = (Math.PI * 2 / 5) * k; ctx.beginPath(); ctx.arc(Math.cos(a) * 14, Math.sin(a) * 10 + 4, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
-    if (cf.lit) {
-      ctx.fillStyle = '#f97316'; ctx.beginPath(); ctx.arc(0, -4 + Math.sin(time * 14) * 2, 13, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(0, -2, 7, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.fillStyle = cf.lit ? '#fde047' : '#fed7aa';
-    ctx.fillText(cf.lit ? '🔥 Lửa Trại (Điểm Lưu)' : '🔥 Lửa Trại [F]', 0, 28);
-    ctx.restore();
-  }
-
-  if (dg.secretSteles) {
-    for (const stObj of dg.secretSteles) {
-      ctx.save(); ctx.translate(stObj.x, stObj.y);
-      ctx.fillStyle = stObj.claimed ? '#334155' : '#1e1b4b'; ctx.strokeStyle = stObj.claimed ? '#64748b' : '#fde047'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.roundRect(-18, -36, 36, 52, 6); ctx.fill(); ctx.stroke();
-      ctx.textAlign = 'center'; ctx.font = '900 12px Nunito'; ctx.fillStyle = stObj.claimed ? '#94a3b8' : '#fde047';
-      ctx.fillText(stObj.claimed ? '🪨 Bia Đá (Đã Nhận)' : '✨ Bia Cổ (+1 SP) [F]', 0, 34);
-      ctx.restore();
-    }
-  }
-
-  if (dg.chests) {
-    for (const ch of dg.chests) {
-      ctx.save(); ctx.translate(ch.x, ch.y);
-      ctx.fillStyle = ch.opened ? '#475569' : '#d97706'; ctx.strokeStyle = ch.opened ? '#64748b' : '#fef08a'; ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.roundRect(-16, -12, 32, 24, 5); ctx.fill(); ctx.stroke();
-      ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.fillStyle = '#fde047';
-      if (!ch.opened) ctx.fillText('🧰 Rương [F]', 0, 26);
-      ctx.restore();
-    }
-  }
-
+  // 3. Boss Chamber ritual ring & floor boundary markers
   if (dg.bossPos && ds.bossRitualState === 'idle') {
-    const bp = dg.bossPos;
-    const rm = dg.bossRoom;
-    ctx.save(); ctx.translate(bp.x, bp.y);
+    const bp = dg.bossPos, rm = dg.bossRoom;
+    ctx.save();
     ctx.strokeStyle = 'rgba(244, 63, 94, 0.5)'; ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
-    ctx.beginPath(); ctx.arc(0, 0, 72, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = pal.rune; ctx.strokeStyle = INK; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(0, Math.sin(time * 3.5) * 6, 20, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.textAlign = 'center'; ctx.font = '900 13px Nunito'; ctx.fillStyle = '#fecaca';
-    const ritualLabel = dg.mapId === 1 ? '🗿 Tượng Thần [F]' : dg.mapId === 2 ? '🍄 Kén Nấm Đỏ [F]' : dg.mapId === 3 ? '🏺 Quách Vua [F]' : dg.mapId === 4 ? '🔥 Đỉnh Dung Nham [F]' : dg.mapId === 5 ? '❄️ Khối Băng Cổ [F]' : '🕳️ Lõi Hư Không [F]';
-    ctx.fillText(ritualLabel, 0, 42);
-    ctx.restore();
+    ctx.beginPath(); ctx.arc(bp.x, bp.y, 72, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
     if (rm) {
-      ctx.save(); ctx.strokeStyle = 'rgba(239, 68, 68, 0.25)'; ctx.lineWidth = 2;
-      ctx.strokeRect(rm.x + 12, rm.y + 12, rm.w - 24, rm.h - 24); ctx.restore();
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.22)'; ctx.lineWidth = 2;
+      ctx.strokeRect(rm.x + 12, rm.y + 12, rm.w - 24, rm.h - 24);
     }
+    ctx.restore();
   }
   if (game.bossCutscene && dg.bossPos) {
     const prog = clamp(game.bossCutscene.t / game.bossCutscene.dur, 0, 1);
@@ -1279,25 +1207,415 @@ function drawDungeonWorld(ctx, game, time) {
     ctx.save(); ctx.translate(bp.x, bp.y);
     ctx.strokeStyle = pal.rune; ctx.lineWidth = 5;
     ctx.beginPath(); ctx.arc(0, 0, 30 + prog * 185, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = pal.rune + '55';
+    ctx.fillStyle = pal.rune + '44';
     ctx.beginPath(); ctx.arc(0, 0, 26 + Math.sin(prog * 18) * 10, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   }
+}
 
+/**
+ * Render one 2.5D horizontal wall row (Soul Knight / Enter the Gungeon 3/4 style):
+ * - Top Cap with biome texture & crisp #14101f 2.5px outlines strictly on floor-facing sides
+ * - 34px Front Vertical Face on southEdges where floor meets the wall below
+ */
+function drawDungeonWallRow25D(ctx, row, mapId, time, wallTex) {
+  const pal = DUNGEON_BIOME_PALETTES[mapId] || DUNGEON_BIOME_PALETTES[1];
+  const FACE_H = 34;
+  const CELL_W = 40;
+  ctx.save();
+
+  // 1. Draw Top Cap spans for this row
+  for (const tr of row.topRuns) {
+    const topY = row.y - 6;
+    const capH = 46;
+    ctx.fillStyle = pal.top;
+    ctx.fillRect(tr.x, topY, tr.w, capH);
+
+    // Optional PNG texture overlay on Top Cap
+    if (wallTex) {
+      ctx.save();
+      ctx.globalAlpha = 0.28;
+      ctx.fillStyle = wallTex;
+      ctx.fillRect(tr.x, topY, tr.w, capH);
+      ctx.restore();
+    } else {
+      // Crisp top stone/terrain grain per 40px tile
+      ctx.fillStyle = pal.topBevel;
+      for (let gx = tr.gx; gx < tr.gx + tr.cells; gx++) {
+        const tx = gx * CELL_W;
+        if ((gx + row.gy) % 3 === 0) ctx.fillRect(tx + 4, topY + 6, 18, 6);
+        if (mapId === 5) {
+          // Thick snow blanket patches on top cap
+          ctx.fillStyle = pal.snow;
+          ctx.fillRect(tx + 1, topY + 1, CELL_W - 2, 12);
+          ctx.fillStyle = pal.topBevel;
+        } else if (mapId === 6 && (gx * 7 + row.gy * 13) % 5 === 0) {
+          ctx.fillStyle = pal.star;
+          ctx.fillRect(tx + 14, topY + 14, 3, 3);
+          ctx.fillStyle = pal.topBevel;
+        }
+      }
+    }
+  }
+
+  // 2. Draw South-Facing 34px Vertical Wall Faces (ONLY where row below is walkable floor!)
+  for (const sf of row.southFaces) {
+    const fy = row.baseY - FACE_H;
+    // Top cap overhang rim separating roof from vertical front face
+    ctx.fillStyle = pal.topBevel;
+    ctx.fillRect(sf.x, fy - 5, sf.w, 6);
+    ctx.fillStyle = INK;
+    ctx.fillRect(sf.x, fy, sf.w, 2.5);
+
+    // Front Face Body
+    ctx.fillStyle = wallTex || pal.face;
+    ctx.fillRect(sf.x, fy + 2, sf.w, FACE_H - 2);
+
+    // Procedural Biome 3/4 Architecture Detailing per 40px module
+    for (let gx = sf.gx; gx < sf.gx + sf.cells; gx++) {
+      const tx = gx * CELL_W;
+      const hash = (gx * 73 + row.gy * 137) >>> 0;
+
+      // Brick course mortar lines (when not covered cleanly by full PNG or as crisp ink accents)
+      if (!wallTex) {
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(tx, fy + 16); ctx.lineTo(tx + CELL_W, fy + 16);
+        const shiftX = (row.gy % 2 === 0 ? 12 : 26);
+        ctx.moveTo(tx + shiftX, fy + 2); ctx.lineTo(tx + shiftX, fy + 16);
+        ctx.moveTo(tx + ((shiftX + 20) % CELL_W), fy + 16); ctx.lineTo(tx + ((shiftX + 20) % CELL_W), row.baseY);
+        ctx.stroke();
+
+        // Shade alternate brick face
+        if (hash % 3 === 0) {
+          ctx.fillStyle = pal.brick;
+          ctx.fillRect(tx + 3, fy + 18, 16, 12);
+        }
+      }
+
+      if (mapId === 1) {
+        // Ch.1: Emerald vines draping down face + wildflowers
+        if (hash % 2 === 0) {
+          ctx.fillStyle = pal.vine;
+          ctx.beginPath();
+          ctx.arc(tx + 10, fy + 5, 5, 0, Math.PI * 2);
+          ctx.arc(tx + 18, fy + 8, 6, 0, Math.PI * 2);
+          ctx.arc(tx + 14, fy + 16, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+          if (hash % 4 === 0) {
+            ctx.fillStyle = hash % 8 === 0 ? '#fde047' : '#f472b6';
+            ctx.beginPath(); ctx.arc(tx + 16, fy + 9, 2.5, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+      } else if (mapId === 2) {
+        // Ch.2: Twisted dark tree roots + glowing neon green & purple mushrooms
+        ctx.strokeStyle = '#18141c'; ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(tx + 6, fy + 2); ctx.quadraticCurveTo(tx + 18, fy + 16, tx + 10, row.baseY);
+        ctx.stroke();
+        if (hash % 3 !== 0) {
+          const mCol = hash % 2 === 0 ? pal.glowA : pal.glowB;
+          const mx = tx + 24, my = fy + 21;
+          ctx.fillStyle = '#d6d3d1'; ctx.fillRect(mx - 1.5, my, 3, 6);
+          ctx.fillStyle = mCol;
+          ctx.beginPath(); ctx.arc(mx, my, 5.5, Math.PI, 0); ctx.fill();
+        }
+      } else if (mapId === 3) {
+        // Ch.3: Egyptian sandstone hieroglyphs + tarnished gold trim
+        ctx.fillStyle = pal.trim;
+        ctx.fillRect(tx + 2, fy + 3, CELL_W - 4, 3);
+        ctx.strokeStyle = '#fde047'; ctx.lineWidth = 1.4;
+        if (hash % 2 === 0) {
+          ctx.strokeRect(tx + 14, fy + 10, 10, 12);
+          ctx.beginPath(); ctx.moveTo(tx + 19, fy + 10); ctx.lineTo(tx + 19, fy + 26); ctx.stroke();
+        } else {
+          ctx.beginPath(); ctx.arc(tx + 20, fy + 18, 5, 0, Math.PI * 2); ctx.stroke();
+        }
+      } else if (mapId === 4) {
+        // Ch.4: Glowing fiery orange-red magma cracks in black basalt
+        const pulse = 0.65 + Math.sin(time * 4 + gx) * 0.3;
+        ctx.strokeStyle = pal.magma; ctx.globalAlpha = pulse; ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(tx + 6, fy + 4); ctx.lineTo(tx + 18, fy + 15); ctx.lineTo(tx + 12, row.baseY - 2);
+        if (hash % 2 === 0) { ctx.moveTo(tx + 18, fy + 15); ctx.lineTo(tx + 32, fy + 22); }
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      } else if (mapId === 5) {
+        // Ch.5: Faceted icy blue crystal slabs + white snow lip + hanging icicles
+        ctx.fillStyle = pal.iceHi;
+        ctx.beginPath();
+        ctx.moveTo(tx + 4, fy + 2); ctx.lineTo(tx + 14, fy + 2); ctx.lineTo(tx + 9, fy + 14); ctx.closePath();
+        ctx.moveTo(tx + 24, fy + 2); ctx.lineTo(tx + 34, fy + 2); ctx.lineTo(tx + 29, fy + 17); ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = pal.snow;
+        ctx.fillRect(tx, fy - 4, CELL_W, 7);
+      } else if (mapId === 6) {
+        // Ch.6: Fractured void stone + pulsing neon violet arcane runes
+        const glow = 0.6 + Math.sin(time * 3.5 + gx * 0.9) * 0.35;
+        ctx.strokeStyle = pal.neon; ctx.globalAlpha = glow; ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(tx + 20, fy + 8); ctx.lineTo(tx + 29, fy + 17); ctx.lineTo(tx + 20, fy + 26); ctx.lineTo(tx + 11, fy + 17); ctx.closePath();
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    // Thick 2.5px Ink Outline at base floor boundary
+    ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(sf.x, row.baseY); ctx.lineTo(sf.x + sf.w, row.baseY);
+    ctx.stroke();
+  }
+
+  // 3. Exposed North / Left / Right Floor-Contact 2.5px Ink Borders
+  ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  for (const ne of row.northEdges) {
+    ctx.moveTo(ne.x, row.y - 6); ctx.lineTo(ne.x + ne.w, row.y - 6);
+  }
+  for (const le of row.leftEdges) {
+    ctx.moveTo(le.x, le.y - 6); ctx.lineTo(le.x, le.y + le.h);
+  }
+  for (const re of row.rightEdges) {
+    ctx.moveTo(re.x, re.y - 6); ctx.lineTo(re.x, re.y + re.h);
+  }
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/**
+ * Push all viewport-visible 2.5D Dungeon Wall Rows & Interactive Architecture Objects
+ * into the Y-sorted renderList so Hero/Mobs/Pillars/Walls depth-sort realistically!
+ */
+function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
+  const dg = game.dungeon, ds = game.dungeonState;
+  if (!dg || !ds) return;
+  const pal = DUNGEON_BIOME_PALETTES[dg.mapId] || DUNGEON_BIOME_PALETTES[1];
+  const wallTex = getOptionalWallPattern(ctx, dg.mapId);
+
+  // 1. 2.5D Wall Rows (viewport-culled for 60 FPS on 4480x4480 maps)
+  if (dg.wallRows) {
+    for (const row of dg.wallRows) {
+      if (viewRect && (row.baseY + 20 < viewRect.top || row.y - 16 > viewRect.bottom)) continue;
+      renderList.push({
+        y: row.baseY - 1,
+        fn: () => drawDungeonWallRow25D(ctx, row, dg.mapId, time, wallTex)
+      });
+    }
+  } else if (dg.wallBlocks) {
+    for (const wb of dg.wallBlocks) {
+      renderList.push({
+        y: wb.y + wb.h,
+        fn: () => {
+          ctx.fillStyle = pal.face; ctx.fillRect(wb.x, wb.y, wb.w, wb.h);
+          ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.strokeRect(wb.x, wb.y, wb.w, wb.h);
+        }
+      });
+    }
+  }
+
+  // 2. Cracked Secret Walls (styled to match 2.5D wall)
+  if (dg.secretWalls) {
+    for (const sw of dg.secretWalls) {
+      if (sw.opened) continue;
+      renderList.push({
+        y: sw.y + sw.h,
+        fn: () => {
+          ctx.save();
+          ctx.fillStyle = pal.top; ctx.fillRect(sw.x, sw.y, sw.w, sw.h);
+          ctx.fillStyle = pal.face; ctx.fillRect(sw.x, sw.y + sw.h - Math.min(34, sw.h), sw.w, Math.min(34, sw.h));
+          ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.strokeRect(sw.x, sw.y, sw.w, sw.h);
+          ctx.strokeStyle = pal.crack; ctx.globalAlpha = 0.65 + Math.sin(time * 4) * 0.25; ctx.lineWidth = 2.8;
+          ctx.beginPath();
+          ctx.moveTo(sw.cx - 14, sw.cy - 12); ctx.lineTo(sw.cx - 2, sw.cy); ctx.lineTo(sw.cx + 12, sw.cy - 8);
+          ctx.moveTo(sw.cx - 2, sw.cy); ctx.lineTo(sw.cx + 6, sw.cy + 14);
+          ctx.stroke();
+          ctx.restore();
+        }
+      });
+    }
+  }
+
+  // 3. Lockdown Rune Barriers
+  if (dg.lockdownGates) {
+    for (const g of dg.lockdownGates) {
+      if (!ds.lockedRooms[g.roomId]) continue;
+      renderList.push({
+        y: g.y + g.h,
+        fn: () => {
+          ctx.save();
+          ctx.fillStyle = 'rgba(244, 63, 94, 0.42)'; ctx.strokeStyle = '#fb7185'; ctx.lineWidth = 3;
+          ctx.fillRect(g.x, g.y, g.w, g.h); ctx.strokeRect(g.x, g.y, g.w, g.h);
+          ctx.restore();
+        }
+      });
+    }
+  }
+
+  // 4. Shortcut Gate & Lever
+  if (dg.shortcutGate && !dg.shortcutGate.opened) {
+    const sg = dg.shortcutGate;
+    renderList.push({
+      y: sg.y + sg.h,
+      fn: () => {
+        ctx.save();
+        ctx.fillStyle = '#334155'; ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 3;
+        ctx.fillRect(sg.x, sg.y, sg.w, sg.h); ctx.strokeRect(sg.x, sg.y, sg.w, sg.h);
+        ctx.restore();
+      }
+    });
+  }
+  if (dg.shortcutLever) {
+    const lv = dg.shortcutLever;
+    renderList.push({
+      y: lv.y + 8,
+      fn: () => {
+        ctx.save(); ctx.translate(lv.x, lv.y);
+        ctx.fillStyle = '#475569'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
+        ctx.fillRect(-14, -4, 28, 12); ctx.strokeRect(-14, -4, 28, 12);
+        ctx.strokeStyle = lv.pulled ? '#4ade80' : '#fbbf24'; ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.moveTo(0, -2); ctx.lineTo(lv.pulled ? 12 : -12, -24); ctx.stroke();
+        ctx.fillStyle = lv.pulled ? '#22c55e' : '#ef4444'; ctx.beginPath(); ctx.arc(lv.pulled ? 12 : -12, -24, 6, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+    });
+  }
+
+  // 5. 3-Chain Boss Door
+  if (dg.bossDoor) {
+    const bd = dg.bossDoor;
+    const locked = !bd.unlocked || bd.arenaLocked;
+    if (locked) {
+      renderList.push({
+        y: bd.y + bd.h,
+        fn: () => {
+          ctx.save();
+          ctx.fillStyle = bd.arenaLocked ? 'rgba(220, 38, 38, 0.45)' : 'rgba(15, 23, 42, 0.88)';
+          ctx.strokeStyle = bd.arenaLocked ? '#ef4444' : '#fbbf24'; ctx.lineWidth = 3.5;
+          ctx.fillRect(bd.x, bd.y, bd.w, bd.h); ctx.strokeRect(bd.x, bd.y, bd.w, bd.h);
+          const brokenCount = (ds.brokenSeals || []).filter(Boolean).length;
+          ctx.textAlign = 'center'; ctx.font = '900 12px Nunito'; ctx.fillStyle = '#fef08a';
+          ctx.fillText(bd.arenaLocked ? '⚔️ Đang Chiến Boss!' : `🔒 Cổng Boss (${brokenCount}/3)`, bd.cx, bd.cy - 10);
+          ctx.restore();
+        }
+      });
+    }
+  }
+
+  // 6. Seal Pillars
+  if (dg.sealPillars) {
+    for (const sp of dg.sealPillars) {
+      renderList.push({
+        y: sp.y + 14,
+        fn: () => {
+          ctx.save(); ctx.translate(sp.x, sp.y);
+          ctx.fillStyle = sp.broken ? '#334155' : '#4c1d95'; ctx.strokeStyle = sp.broken ? '#64748b' : '#c084fc'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.roundRect(-18, -32, 36, 48, 8); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = sp.broken ? '#475569' : '#fde047';
+          ctx.beginPath(); ctx.arc(0, -14 + Math.sin(time * 4) * 3, 9, 0, Math.PI * 2); ctx.fill();
+          ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.fillStyle = sp.broken ? '#94a3b8' : '#fef08a';
+          ctx.fillText(sp.broken ? '✓ Phong Ấn Đã Vỡ' : `🔮 Phong Ấn ${sp.index + 1}/3`, 0, 32);
+          ctx.restore();
+        }
+      });
+    }
+  }
+
+  // 7. Campfire Checkpoint
+  if (dg.campfire) {
+    const cf = dg.campfire;
+    renderList.push({
+      y: cf.y + 8,
+      fn: () => {
+        ctx.save(); ctx.translate(cf.x, cf.y);
+        if (cf.lit) {
+          ctx.fillStyle = 'rgba(251, 146, 60, 0.16)'; ctx.beginPath(); ctx.arc(0, 0, 125, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.fillStyle = '#57534e'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
+        for (let k = 0; k < 5; k++) { const a = (Math.PI * 2 / 5) * k; ctx.beginPath(); ctx.arc(Math.cos(a) * 14, Math.sin(a) * 10 + 4, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+        if (cf.lit) {
+          ctx.fillStyle = '#f97316'; ctx.beginPath(); ctx.arc(0, -4 + Math.sin(time * 14) * 2, 13, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(0, -2, 7, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.fillStyle = cf.lit ? '#fde047' : '#fed7aa';
+        ctx.fillText(cf.lit ? '🔥 Lửa Trại (Điểm Lưu)' : '🔥 Lửa Trại [F]', 0, 28);
+        ctx.restore();
+      }
+    });
+  }
+
+  // 8. Secret Ancient Steles & Chests
+  if (dg.secretSteles) {
+    for (const stObj of dg.secretSteles) {
+      renderList.push({
+        y: stObj.y + 14,
+        fn: () => {
+          ctx.save(); ctx.translate(stObj.x, stObj.y);
+          ctx.fillStyle = stObj.claimed ? '#334155' : '#1e1b4b'; ctx.strokeStyle = stObj.claimed ? '#64748b' : '#fde047'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.roundRect(-18, -36, 36, 52, 6); ctx.fill(); ctx.stroke();
+          ctx.textAlign = 'center'; ctx.font = '900 12px Nunito'; ctx.fillStyle = stObj.claimed ? '#94a3b8' : '#fde047';
+          ctx.fillText(stObj.claimed ? '🪨 Bia Đá (Đã Nhận)' : '✨ Bia Cổ (+1 SP) [F]', 0, 34);
+          ctx.restore();
+        }
+      });
+    }
+  }
+  if (dg.chests) {
+    for (const ch of dg.chests) {
+      renderList.push({
+        y: ch.y + 10,
+        fn: () => {
+          ctx.save(); ctx.translate(ch.x, ch.y);
+          ctx.fillStyle = ch.opened ? '#475569' : '#d97706'; ctx.strokeStyle = ch.opened ? '#64748b' : '#fef08a'; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.roundRect(-16, -12, 32, 24, 5); ctx.fill(); ctx.stroke();
+          ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.fillStyle = '#fde047';
+          if (!ch.opened) ctx.fillText('🧰 Rương [F]', 0, 26);
+          ctx.restore();
+        }
+      });
+    }
+  }
+
+  // 9. Boss Ritual Altar Object (when idle)
+  if (dg.bossPos && ds.bossRitualState === 'idle') {
+    const bp = dg.bossPos;
+    renderList.push({
+      y: bp.y + 12,
+      fn: () => {
+        ctx.save(); ctx.translate(bp.x, bp.y);
+        ctx.fillStyle = pal.rune; ctx.strokeStyle = INK; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(0, Math.sin(time * 3.5) * 6, 20, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.textAlign = 'center'; ctx.font = '900 13px Nunito'; ctx.fillStyle = '#fecaca';
+        const ritualLabel = dg.mapId === 1 ? '🗿 Tượng Thần [F]' : dg.mapId === 2 ? '🍄 Kén Nấm Đỏ [F]' : dg.mapId === 3 ? '🏺 Quách Vua [F]' : dg.mapId === 4 ? '🔥 Đỉnh Dung Nham [F]' : dg.mapId === 5 ? '❄️ Khối Băng Cổ [F]' : '🕳️ Lõi Hư Không [F]';
+        ctx.fillText(ritualLabel, 0, 42);
+        ctx.restore();
+      }
+    });
+  }
+
+  // 10. Boss Arena Stone Pillars & Ch.5 Ice Crystals
   if (dg.arenaPillars) {
     for (let i = 0; i < dg.arenaPillars.length; i++) {
       const pl = dg.arenaPillars[i];
       const intact = ds.arenaPillars ? ds.arenaPillars[i] : pl.intact;
-      ctx.save(); ctx.translate(pl.x, pl.y);
-      if (intact) {
-        ctx.fillStyle = pal.wallTop; ctx.strokeStyle = INK; ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.arc(0, 0, pl.r || 34, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = pal.wall; ctx.beginPath(); ctx.arc(0, -10, (pl.r || 34) * 0.72, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      } else {
-        ctx.fillStyle = 'rgba(71, 85, 105, 0.45)';
-        ctx.beginPath(); ctx.arc(0, 0, 24, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.restore();
+      renderList.push({
+        y: pl.y + (intact ? 16 : -999),
+        fn: () => {
+          ctx.save(); ctx.translate(pl.x, pl.y);
+          if (intact) {
+            ctx.fillStyle = 'rgba(0,0,0,0.34)'; ctx.beginPath(); ctx.ellipse(0, 18, pl.r + 8, 12, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = pal.face; ctx.strokeStyle = INK; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.roundRect(-pl.r, -28, pl.r * 2, 46, 12); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = pal.topBevel; ctx.beginPath(); ctx.ellipse(0, -24, pl.r, 16, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          } else {
+            ctx.fillStyle = 'rgba(71, 85, 105, 0.45)';
+            ctx.beginPath(); ctx.arc(0, 0, 24, 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.restore();
+        }
+      });
     }
   }
   if (dg.iceCrystals && dg.iceCrystals.length > 0) {
@@ -1305,14 +1623,28 @@ function drawDungeonWorld(ctx, game, time) {
       const ic = dg.iceCrystals[i];
       const hp = ds.iceCrystalsHp ? ds.iceCrystalsHp[i] : ic.hp;
       if (hp <= 0) continue;
-      ctx.save(); ctx.translate(ic.x, ic.y);
-      ctx.fillStyle = '#38bdf8'; ctx.strokeStyle = '#e0f2fe'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo(0, -28); ctx.lineTo(18, 0); ctx.lineTo(0, 22); ctx.lineTo(-18, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.fillStyle = '#e0f2fe';
-      ctx.fillText(`❄️ Pha Lê (${hp}/3)`, 0, 38);
-      ctx.restore();
+      renderList.push({
+        y: ic.y + 12,
+        fn: () => {
+          ctx.save(); ctx.translate(ic.x, ic.y);
+          ctx.fillStyle = '#38bdf8'; ctx.strokeStyle = '#e0f2fe'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(0, -28); ctx.lineTo(18, 0); ctx.lineTo(0, 22); ctx.lineTo(-18, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.fillStyle = '#e0f2fe';
+          ctx.fillText(`❄️ Pha Lê (${hp}/3)`, 0, 38);
+          ctx.restore();
+        }
+      });
     }
   }
+}
+
+/** Standalone helper preserved for compatibility / non-sorted quick draws */
+function drawDungeonWorld(ctx, game, time) {
+  drawDungeonFloorObjects(ctx, game, null, time);
+  const rl = [];
+  collectDungeonRenderables(ctx, game, rl, null, time);
+  rl.sort((a, b) => a.y - b.y);
+  for (const r of rl) r.fn();
 }
 
 function drawDungeonForeground(ctx, game, time) {
@@ -1346,6 +1678,28 @@ function drawDungeonForeground(ctx, game, time) {
   }
 }
 
+/** Small red screen-edge arrows pointing directly to remaining offscreen Lockdown / Seal enemies */
+function drawOffscreenLockdownArrows(ctx, camXCenter, camYCenter, w, h, zm, mobList, time) {
+  if (!mobList || mobList.length === 0) return;
+  for (const m of mobList) {
+    const sx = w / 2 + (m.x - camXCenter) * zm;
+    const sy = h / 2 + (m.y - camYCenter) * zm;
+    if (sx > 28 && sx < w - 28 && sy > 28 && sy < h - 28) continue;
+    const a = Math.atan2(sy - h / 2, sx - w / 2);
+    const ax = clamp(w / 2 + Math.cos(a) * (w / 2 - 34), 28, w - 28);
+    const ay = clamp(h / 2 + Math.sin(a) * (h / 2 - 34), 28, h - 28);
+    ctx.save();
+    ctx.translate(ax, ay);
+    const pulse = 1 + Math.sin(time * 12) * 0.14;
+    ctx.scale(pulse, pulse);
+    ctx.rotate(a);
+    ctx.fillStyle = '#ef4444'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-7, -7); ctx.lineTo(-4, 0); ctx.lineTo(-7, 7); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+}
+
 function drawDungeonMinimap(mc, game) {
   const dg = game.dungeon, ds = game.dungeonState, m = game.currentMap;
   if (!dg || !ds) return;
@@ -1354,9 +1708,12 @@ function drawDungeonMinimap(mc, game) {
 
   if (dg.corridors) {
     for (const cor of dg.corridors) {
-      const aDisc = ds.discoveredRooms[cor.a], bDisc = ds.discoveredRooms[cor.b];
+      const aDisc = ds.discoveredRooms[cor.roomA], bDisc = ds.discoveredRooms[cor.roomB];
       if (!aDisc && !bDisc) continue;
-      if (cor.secret && !ds.openedSecretWalls[`sec_${cor.b}`]) continue;
+      if (cor.kind === 'secret') {
+        const sw = dg.secretWalls && dg.secretWalls.find(w => w.roomId === cor.roomA || w.roomId === cor.roomB);
+        if (sw && !sw.opened && !(ds.openedSecretWalls && ds.openedSecretWalls[sw.id])) continue;
+      }
       mc.fillStyle = '#334155';
       mc.fillRect(cor.x * sx, cor.y * sy, Math.max(2, cor.w * sx), Math.max(2, cor.h * sy));
     }
@@ -1364,7 +1721,7 @@ function drawDungeonMinimap(mc, game) {
 
   for (const rm of dg.rooms) {
     const disc = !!ds.discoveredRooms[rm.id];
-    if (rm.secret && !ds.openedSecretWalls[`sec_${rm.id}`]) continue;
+    if (rm.secret && !disc) continue;
     mc.fillStyle = disc ? (m.ground || '#1e293b') : '#141122';
     mc.strokeStyle = disc ? '#64748b' : '#1e1b2e';
     mc.lineWidth = 1;

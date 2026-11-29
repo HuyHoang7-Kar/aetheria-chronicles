@@ -435,6 +435,26 @@ const UI = {
       }
     }
 
+    const ldBanner = document.getElementById('hudLockdownBanner');
+    if (ldBanner) {
+      let shownLd = false;
+      if (Game.dungeon && Game.dungeonState && Game.state === 'PLAYING') {
+        const ds = Game.dungeonState;
+        const curRm = (typeof DungeonGen !== 'undefined') ? DungeonGen.findRoomAt(Game.dungeon, p.x, p.y) : null;
+        const activeRmId = (curRm && ds.lockedRooms[curRm.id]) ? curRm.id : (ds.activeLockdownInfo ? ds.activeLockdownInfo.id : null);
+        if (activeRmId !== null && ds.lockedRooms[activeRmId]) {
+          const wave = (ds.lockdownWave && ds.lockdownWave[activeRmId]) || (ds.activeLockdownInfo ? ds.activeLockdownInfo.w : 1) || 1;
+          const aliveCnt = NetMgr.isClient()
+            ? (ds.activeLockdownInfo ? ds.activeLockdownInfo.c : [...NetInterpolator.getRemoteEnemies().values()].filter(e => Game.dungeon.rooms[activeRmId] && DungeonGen.isPointInsideRect(e.x, e.y, Game.dungeon.rooms[activeRmId])).length)
+            : Game.enemies.filter(e => e.ownerRoomId === activeRmId && e.hp > 0).length;
+          ldBanner.textContent = `⚔️ PHÒNG PHỤC KÍCH — Đợt ${wave}/2 • Còn lại: ${aliveCnt} quái`;
+          ldBanner.classList.remove('hidden');
+          shownLd = true;
+        }
+      }
+      if (!shownLd) ldBanner.classList.add('hidden');
+    }
+
     const setBranchBadge = (elId, br) => {
       const bEl = document.getElementById(elId);
       if (!bEl) return;
@@ -1782,21 +1802,24 @@ const UI = {
             const bCd = (!m.isHub && !m.isRift && typeof Game.getBossCooldownSec === 'function') ? Math.ceil(Game.getBossCooldownSec(m.id)) : 0;
             const bCdStr = bCd > 0 ? ` • ⏳ Hồi sinh ${String(Math.floor(bCd / 60)).padStart(2, '0')}:${String(bCd % 60).padStart(2, '0')}` : '';
             return `
-              <div class="flex items-center justify-between bg-slate-950/85 p-2.5 rounded-xl border ${cur ? 'border-amber-400' : 'border-slate-800'} gap-2 ${!unl ? 'opacity-65' : ''}">
+              <div class="flex items-center justify-between p-2.5 rounded-xl border ${cur ? 'border-amber-400 bg-slate-950/90' : !unl ? 'border-slate-900 bg-slate-950/45 opacity-55 grayscale-[40%]' : 'border-slate-800 bg-slate-950/85'} gap-2">
                 <div class="flex items-center gap-2.5 min-w-0">
-                  ${m.bossSprite && SpriteMgr.hasAsset('bosses', m.bossSprite) ? `<img src="assets/bosses/${m.bossSprite}.png" class="w-11 h-11 object-contain rounded-lg bg-slate-900 p-0.5 shrink-0">` : `<div class="w-11 h-11 rounded-lg bg-slate-900 flex items-center justify-center text-xl shrink-0">${m.icon}</div>`}
+                  <div class="relative shrink-0">
+                    ${m.bossSprite && SpriteMgr.hasAsset('bosses', m.bossSprite) ? `<img src="assets/bosses/${m.bossSprite}.png" class="w-11 h-11 object-contain rounded-lg bg-slate-900 p-0.5">` : `<div class="w-11 h-11 rounded-lg bg-slate-900 flex items-center justify-center text-xl">${m.icon}</div>`}
+                    ${!unl ? `<span class="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-rose-950 border border-rose-500 flex items-center justify-center text-[11px]">🔒</span>` : ''}
+                  </div>
                   <div class="min-w-0">
-                    <div class="font-extrabold truncate" style="color:${m.accent}">
-                      ${m.chapter} — ${m.name} ${cur ? '(ĐANG Ở ĐÂY)' : ''}
+                    <div class="font-extrabold truncate" style="color:${unl ? m.accent : '#94a3b8'}">
+                      ${!unl ? '🔒 ' : ''}${m.chapter} — ${m.name} ${cur ? '(ĐANG Ở ĐÂY)' : ''}
                     </div>
                     <div class="text-[11px] text-slate-400 truncate">
                       ${m.isHub ? 'An toàn • 3 NPC (Eldrin, Borin, Seraphina) & Bàn Đá Dịch Chuyển' : m.isRift ? `Diệt sạch 100% quái + Vượt Sự Kiện Bất Ngờ + Hạ Hộ Vệ • Kỷ lục: Tầng ${Account.maxRiftFloor || 0}` : `Lv ${m.lvMin}–${m.lvMax} • Boss (3p/lần): ${m.bossName} ${Account.defeatedBossMaps[m.id] ? '✓' : ''}${bCdStr}`}
                     </div>
-                    ${!unl && prev ? `<div class="text-[10px] text-rose-400 font-bold">🔒 Hạ ${prev.bossName} hoặc đạt Lv.${m.unlockLv}</div>` : ''}
+                    ${!unl && prev ? `<div class="text-[10px] text-rose-400 font-extrabold">🔒 Hạ gục ${prev.bossName} để mở khóa</div>` : ''}
                   </div>
                 </div>
-                <button onclick="UI.waystoneGo(${m.id})" ${!unl ? 'disabled' : ''} class="rpg-btn px-3 py-1.5 rounded-lg ${cur ? 'bg-amber-400 text-slate-950' : 'bg-sky-500 text-slate-950'} font-extrabold shrink-0">
-                  ${unl ? '🌀 Dịch Chuyển' : '🔒 Khóa'}
+                <button onclick="UI.waystoneGo(${m.id})" ${(!unl && !NetMgr.isClient()) ? 'disabled' : ''} class="rpg-btn px-3 py-1.5 rounded-lg ${!unl ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : cur ? 'bg-amber-400 text-slate-950' : 'bg-sky-500 text-slate-950'} font-extrabold shrink-0">
+                  ${unl ? '🌀 Dịch Chuyển' : NetMgr.isClient() ? '🔒 Đề Xuất' : '🔒 Khóa'}
                 </button>
               </div>`;
           }).join('')}
@@ -1817,9 +1840,19 @@ const UI = {
   },
 
   waystoneGo(mapId) {
+    if (!NetMgr.isClient() && !Account.isMapUnlocked(mapId)) {
+      const mDef = getMapDef(mapId), prev = mapId > 1 ? getMapDef(mapId - 1) : null;
+      this.toast(`🔒 Hạ gục ${prev ? prev.bossName : 'Boss trước'} để mở khóa ${mDef ? mDef.name : 'Chương này'}!`, 'text-rose-400');
+      return;
+    }
     this.closeModal();
-    if (Game.state === 'PLAYING') Game.teleportToMap(mapId);
-    else { Account.currentMapId = mapId; Game.enterBattle(Account.activeHeroId); }
+    if (Game.state === 'PLAYING') {
+      if (Game.enterChapter) Game.enterChapter(mapId);
+      else Game.teleportToMap(mapId);
+    } else {
+      Account.currentMapId = mapId;
+      Game.enterBattle(Account.activeHeroId);
+    }
   },
 
   setWT(w) { Account.worldTier = w; Game.enemies = []; Game.activeBoss = null; this.toast(`🌌 Chuyển sang World Tier ${w}!`, 'text-purple-300'); this.openMapModal(); },

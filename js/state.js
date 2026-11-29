@@ -168,6 +168,8 @@ const Account = {
   currentMapId: 0,
   unlockedMaps: { 0: true, 1: true },
   defeatedBossMaps: {},
+  defeatedBosses: [],
+  maxUnlockedChapter: 1,
   bossRespawnAt: {}, // mapId -> Unix timestamp (ms) when Chapter Boss may respawn (3 minutes = 180s after death)
   gold: 900,
   essence: 180,
@@ -216,6 +218,8 @@ const Account = {
     this.currentMapId = 0;
     this.unlockedMaps = { 0: true, 1: true };
     this.defeatedBossMaps = {};
+    this.defeatedBosses = [];
+    this.maxUnlockedChapter = 1;
     this.bossRespawnAt = {};
     this.gold = 900;
     this.essence = 180;
@@ -266,16 +270,46 @@ const Account = {
     );
   },
 
-  isMapUnlocked(mapId) {
-    if (mapId === 7 || mapId <= 1 || this.unlockedMaps[mapId]) return true;
-    const prevId = mapId - 1;
-    if (this.defeatedBossMaps[prevId]) {
-      this.unlockedMaps[mapId] = true;
-      return true;
+  syncChapterProgression() {
+    this.defeatedBossMaps = this.defeatedBossMaps || {};
+    const list = new Set(Array.isArray(this.defeatedBosses) ? this.defeatedBosses.map(Number).filter(n => n >= 1 && n <= 6) : []);
+    for (let id = 1; id <= 6; id++) {
+      if (this.defeatedBossMaps[id]) list.add(id);
     }
-    const mDef = getMapDef(mapId);
-    const activeLv = this.heroes[this.activeHeroId] ? this.heroes[this.activeHeroId].level : 1;
-    if (mDef && activeLv >= mDef.unlockLv) return true;
+    this.defeatedBosses = [...list].sort((a, b) => a - b);
+    for (const id of this.defeatedBosses) this.defeatedBossMaps[id] = true;
+
+    this.unlockedMaps = { 0: true, 1: true, 7: true };
+    let maxCh = 1;
+    for (let ch = 2; ch <= 6; ch++) {
+      if (this.defeatedBossMaps[ch - 1]) {
+        this.unlockedMaps[ch] = true;
+        maxCh = ch;
+      } else {
+        delete this.unlockedMaps[ch];
+      }
+    }
+    this.maxUnlockedChapter = maxCh;
+  },
+
+  recordBossDefeat(mapId) {
+    const id = Number(mapId);
+    if (!(id >= 1 && id <= 6)) return { wasFirst: false, nextMapId: null };
+    this.defeatedBossMaps = this.defeatedBossMaps || {};
+    const wasFirst = !this.defeatedBossMaps[id];
+    this.defeatedBossMaps[id] = true;
+    this.syncChapterProgression();
+    const nextMapId = id < 6 ? id + 1 : null;
+    this.save(false);
+    return { wasFirst, nextMapId };
+  },
+
+  isMapUnlocked(mapId) {
+    const id = Number(mapId);
+    if (id === 0 || id === 1 || id === 7) return true;
+    if (id >= 2 && id <= 6) {
+      return !!(this.defeatedBossMaps && this.defeatedBossMaps[id - 1]);
+    }
     return false;
   },
 
@@ -572,6 +606,8 @@ const Account = {
         currentMapId: this.currentMapId,
         unlockedMaps: this.unlockedMaps,
         defeatedBossMaps: this.defeatedBossMaps,
+        defeatedBosses: this.defeatedBosses,
+        maxUnlockedChapter: this.maxUnlockedChapter,
         bossRespawnAt: this.bossRespawnAt,
         gold: this.gold, essence: this.essence, potions: this.potions, goldenKeys: this.goldenKeys,
         worldTier: this.worldTier, maxWorldTier: this.maxWorldTier,
@@ -645,6 +681,9 @@ const Account = {
       this.currentMapId = typeof d.currentMapId === 'number' && MAPS[d.currentMapId] ? d.currentMapId : 0;
       if (d.unlockedMaps) this.unlockedMaps = { 0: true, 1: true, ...d.unlockedMaps };
       if (d.defeatedBossMaps) this.defeatedBossMaps = { ...d.defeatedBossMaps };
+      if (Array.isArray(d.defeatedBosses)) this.defeatedBosses = [...d.defeatedBosses];
+      this.syncChapterProgression();
+      if (!this.isMapUnlocked(this.currentMapId)) this.currentMapId = 0;
       if (d.bossRespawnAt) this.bossRespawnAt = { ...d.bossRespawnAt };
       this.gold = d.gold ?? 900;
       this.essence = d.essence ?? 180;

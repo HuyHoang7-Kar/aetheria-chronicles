@@ -278,23 +278,28 @@ const Game = {
   },
 
   /* ==================== INSTANCED 7-MAP SYSTEM & FADE TRANSITION ==================== */
+  enterChapter(chapterId, fromHostSync = false, forcedSeed = null) {
+    return this.teleportToMap(chapterId, fromHostSync, forcedSeed);
+  },
+
   teleportToMap(mapId, fromHostSync = false, forcedSeed = null) {
-    if (this.transitioning) return;
-    if (!fromHostSync && !Account.isMapUnlocked(mapId)) {
-      const mDef = getMapDef(mapId);
-      const prev = getMapDef(mapId - 1);
-      UI.toast(`🔒 Cần hạ ${prev.bossName} hoặc đạt Lv.${mDef.unlockLv} để mở ${mDef.name}!`, 'text-rose-400');
-      return;
+    if (this.transitioning) return false;
+    const id = Number(mapId);
+    if (!fromHostSync && !Account.isMapUnlocked(id)) {
+      const mDef = getMapDef(id);
+      const prev = id > 1 ? getMapDef(id - 1) : null;
+      UI.toast(`🔒 Hạ gục ${prev ? prev.bossName : 'Boss trước'} để mở khóa ${mDef ? mDef.name : 'Chương này'}!`, 'text-rose-400');
+      return false;
     }
     if (NetMgr.isClient() && !fromHostSync) {
-      const mDef = getMapDef(mapId);
-      NetMgr.requestMapChange(mapId);
+      const mDef = getMapDef(id);
+      NetMgr.requestMapChange(id);
       UI.toast(`🗺️ Đã gửi yêu cầu chuyển tới ${mDef.name} cho Chủ phòng! (Chủ phòng bấm [M] hoặc đi qua Cổng để đưa cả đội đi)`, 'text-sky-300');
-      return;
+      return false;
     }
-    const nextSeed = forcedSeed || (((Date.now() & 0xfffff) ^ (mapId * 7919)) >>> 0) || 1;
+    const nextSeed = forcedSeed || (((Date.now() & 0xfffff) ^ (id * 7919)) >>> 0) || 1;
     if (NetMgr.isHost()) {
-      NetMgr.emitChangeMap(mapId, nextSeed);
+      NetMgr.emitChangeMap(id, nextSeed);
       this.portalVote = null;
     }
     this.transitioning = true;
@@ -302,10 +307,11 @@ const Game = {
     const fade = document.getElementById('mapFadeOverlay');
     fade.style.opacity = '1';
     setTimeout(() => {
-      this.loadMapInstance(mapId, true, nextSeed);
+      this.loadMapInstance(id, true, nextSeed);
       fade.style.opacity = '0';
       setTimeout(() => { this.transitioning = false; }, 400);
     }, 400);
+    return true;
   },
 
   loadMapInstance(mapId, showBanner = true, forcedSeed = null) {
@@ -406,26 +412,32 @@ const Game = {
     }
 
     if (this.p) {
-      this.p.x = m.spawn.x;
-      this.p.y = m.spawn.y;
+      const pPos = this.dungeon
+        ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, m.spawn.x, m.spawn.y, this.p.r || 18, this.dungeon.entRoom)
+        : { x: m.spawn.x, y: m.spawn.y };
+      this.p.x = pPos.x;
+      this.p.y = pPos.y;
+      this.p.lastSafeX = pPos.x;
+      this.p.lastSafeY = pPos.y;
       this.p.vx = 0; this.p.vy = 0;
       this.p.downed = false; this.p.downedTimer = 0; this.p.reviveProg = 0;
-      this.camX = m.spawn.x;
-      this.camY = m.spawn.y;
+      this.camX = pPos.x;
+      this.camY = pPos.y;
       this.p.iFrame = 1.0;
     }
-    // Reposition all Host Co-op teammates to new map spawn too!
+    // Reposition all Host Co-op teammates to safe walkable coordinates
     for (const cp of this.coopPlayers.values()) {
       const sPos = this.dungeon
-        ? DungeonGen.resolveCircleCollision(this.dungeon, this.dungeonState, m.spawn.x + rand(-40, 40), m.spawn.y + rand(-40, 40), 18)
+        ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, m.spawn.x + rand(-40, 40), m.spawn.y + rand(-40, 40), 18, this.dungeon.entRoom)
         : { x: m.spawn.x + rand(-48, 48), y: m.spawn.y + rand(-48, 48) };
       cp.x = sPos.x; cp.y = sPos.y;
+      cp.lastSafeX = sPos.x; cp.lastSafeY = sPos.y;
       cp.vx = 0; cp.vy = 0;
       cp.downed = false; cp.downedTimer = 0; cp.reviveProg = 0;
       if (m.isHub) cp.hp = cp.maxHp;
     }
 
-    // Build Map-Specific Props & NPCs (deterministic seeded props so Host & Clients match 100%!)
+    // Build Map-Specific Props & NPCs (deterministic seeded props + safe spawn check!)
     this.props = [];
     this.mapNpcs = [];
     if (m.isHub) {
@@ -440,27 +452,30 @@ const Game = {
       }
     } else if (this.dungeon) {
       const dg = this.dungeon;
-      // Place decorative props along room corners inside walkable dungeon rooms
+      this.dungeonVerified = DungeonGen.verifyDungeonSpawns(dg, this.dungeonState);
       for (const rm of dg.rooms) {
         if (rm.type === 'boss' || rm.type === 'hazard') continue;
         for (let k = 0; k < 3; k++) {
           const px = rm.x + 65 + rng() * (rm.w - 130);
           const py = rm.y + 65 + rng() * (rm.h - 130);
           if (dist(px, py, rm.cx, rm.cy) < 120) continue;
+          const sp = DungeonGen.findSafeSpawnPoint(dg, this.dungeonState, px, py, 16, rm, { rng });
           const type = m.id === 1 ? (k % 2 === 0 ? 'tree' : 'rock')
             : m.id === 2 ? (k % 2 === 0 ? 'mushroom' : 'tree')
             : m.id === 3 ? (k % 2 === 0 ? 'cactus' : 'rock')
             : m.id === 5 ? (k % 2 === 0 ? 'pinetree' : 'rock')
             : m.id === 6 ? 'crystal' : 'rock';
-          this.props.push({ x: px, y: py, type });
+          this.props.push({ x: sp.x, y: sp.y, type });
         }
       }
       this.monolith = { x: dg.monolithPos.x, y: dg.monolithPos.y, radius: 380, active: false, done: false, timer: 45, wave: 0, laserAngle: 0 };
       this.devilShrine = { x: dg.shrinePos.x, y: dg.shrinePos.y, used: false };
       if (dg.shadeRoomPos) {
-        this.mapNpcs.push({ ...NPCS.shade, x: dg.shadeRoomPos.x, y: dg.shadeRoomPos.y });
+        const shP = DungeonGen.findSafeSpawnPoint(dg, this.dungeonState, dg.shadeRoomPos.x, dg.shadeRoomPos.y, 18);
+        this.mapNpcs.push({ ...NPCS.shade, x: shP.x, y: shP.y });
       }
       const kx = dg.knightPos.x, ky = dg.knightPos.y;
+      const kRm = DungeonGen.findRoomAt(dg, kx, ky);
       this.rescueState = { x: kx, y: ky, rescued: false, talked: false, ambushIds: [] };
       this.mapNpcs.push({ ...NPCS.knight, x: kx, y: ky, isRescue: true });
       if (!NetMgr.isClient()) {
@@ -470,11 +485,11 @@ const Game = {
           const lv = m.lvMin + (Account.worldTier - 1) * 14;
           const hp = Math.round((50 + lv * 18) * wtM);
           const netId = this.allocNetId();
-          const mp = DungeonGen.resolveCircleCollision(dg, this.dungeonState, kx + Math.cos(a) * 84, ky + Math.sin(a) * 84, 16);
+          const mp = DungeonGen.findSafeSpawnPoint(dg, this.dungeonState, kx + Math.cos(a) * 84, ky + Math.sin(a) * 84, 16, kRm);
           this.rescueState.ambushIds.push(netId);
           this.enemies.push({
             id: netId, netId, mType: m.mobTypes[i % m.mobTypes.length], mapId: m.id,
-            x: mp.x, y: mp.y, vx: 0, vy: 0, r: 16, level: lv,
+            x: mp.x, y: mp.y, lastSafeX: mp.x, lastSafeY: mp.y, vx: 0, vy: 0, r: 16, level: lv,
             hp, maxHp: hp, atk: Math.round((8 + lv * 2.1) * wtM), def: Math.round(lv * 1.1),
             spd: 92, isElite: false, isBoss: false, atkCd: 1.8, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
           });
@@ -701,11 +716,15 @@ const Game = {
     if (!this.p || !this.mazeCheckpoint) { this.respawnAtHub(); return; }
     const hd = Account.heroes[this.p.id];
     Account.computeHeroStats(this.p.id);
+    const cfRm = this.dungeon ? DungeonGen.findRoomAt(this.dungeon, this.mazeCheckpoint.x, this.mazeCheckpoint.y) : null;
+    const sp = this.dungeon
+      ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, this.mazeCheckpoint.x, this.mazeCheckpoint.y, 18, cfRm)
+      : { x: this.mazeCheckpoint.x, y: this.mazeCheckpoint.y };
     this.p.hp = hd.stats.maxHp;
     this.p.mp = hd.stats.maxMp;
     this.p.shield = Math.round(hd.stats.maxHp * 0.25);
-    this.p.x = this.mazeCheckpoint.x;
-    this.p.y = this.mazeCheckpoint.y;
+    this.p.x = sp.x; this.p.y = sp.y;
+    this.p.lastSafeX = sp.x; this.p.lastSafeY = sp.y;
     this.p.iFrame = 2.0;
     this.p.downed = false;
     document.getElementById('deathOverlay').classList.add('hidden');
@@ -929,12 +948,13 @@ const Game = {
       return;
     }
     if (m.nextPortal && dist(p.x, p.y, m.nextPortal.x, m.nextPortal.y) <= 85) {
-      const bossBlocked = this.dungeon && this.dungeonState && this.dungeonState.bossRitualState !== 'defeated' && !Account.defeatedBossMaps[m.id];
-      const unlocked = !bossBlocked && Account.isMapUnlocked(m.nextPortal.targetMapId);
+      const bossNotDefeatedYet = !m.isHub && m.nextPortal && !Account.defeatedBossMaps[m.id] && !(this.dungeonState && this.dungeonState.bossRitualState === 'defeated');
+      const unlocked = !bossNotDefeatedYet && Account.isMapUnlocked(m.nextPortal.targetMapId);
       const tMap = getMapDef(m.nextPortal.targetMapId);
+      const prevBossName = m.bossName || (tMap && tMap.id > 1 ? getMapDef(tMap.id - 1).bossName : 'Boss');
       this.nearbyInteract = {
         kind: 'portal', target: m.nextPortal.targetMapId, unlocked,
-        label: unlocked ? `Bước qua ${m.nextPortal.label}` : `🔒 Khóa — Hạ ${m.bossName} hoặc đạt Lv.${tMap.unlockLv}`
+        label: unlocked ? `Bước qua ${m.nextPortal.label}` : `🔒 Khóa — Hạ gục ${prevBossName} để mở khóa`
       };
       return;
     }
@@ -1358,6 +1378,7 @@ const Game = {
               const ka = Math.atan2(e.y - actor.y, e.x - actor.x);
               const moved = this.moveEntityInWorld ? this.moveEntityInWorld(e.x, e.y, e.x + Math.cos(ka) * knock, e.y + Math.sin(ka) * knock, e.r) : { x: e.x + Math.cos(ka) * knock, y: e.y + Math.sin(ka) * knock };
               e.x = moved.x; e.y = moved.y;
+              this.clampMobToOwnerRoom(e);
             }
             this.onMeleeHitPassives(actor, st, isSig, basicMod);
           }
@@ -1875,10 +1896,29 @@ const Game = {
   moveActorClamped(actor, nx, ny) {
     if (!actor) return;
     const m = this.currentMap, r = actor.r || 18, pad = m.border + r;
-    let x = clamp(nx, pad, m.w - pad), y = clamp(ny, pad, m.h - pad);
+    const checkR = Math.max(10, r - 3);
+    if (this.dungeon && typeof DungeonGen !== 'undefined') {
+      if (isFinite(actor.x) && isFinite(actor.y) && !DungeonGen.isPointStuckInWall(this.dungeon, this.dungeonState, actor.x, actor.y, checkR)) {
+        actor.lastSafeX = actor.x;
+        actor.lastSafeY = actor.y;
+      }
+    }
+    let x = clamp(isFinite(nx) ? nx : (actor.lastSafeX || actor.x || m.spawn.x), pad, m.w - pad);
+    let y = clamp(isFinite(ny) ? ny : (actor.lastSafeY || actor.y || m.spawn.y), pad, m.h - pad);
     if (this.dungeon && typeof DungeonGen !== 'undefined') {
       const res = DungeonGen.resolveCircleCollision(this.dungeon, this.dungeonState, x, y, r);
       x = res.x; y = res.y;
+      if (DungeonGen.isPointStuckInWall(this.dungeon, this.dungeonState, x, y, checkR)) {
+        if (isFinite(actor.lastSafeX) && isFinite(actor.lastSafeY) && !DungeonGen.isPointStuckInWall(this.dungeon, this.dungeonState, actor.lastSafeX, actor.lastSafeY, checkR)) {
+          x = actor.lastSafeX; y = actor.lastSafeY;
+        } else {
+          const safe = DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, x, y, r, null, { clearance: 20, skipObjects: true });
+          x = safe.x; y = safe.y;
+        }
+      }
+      if (!DungeonGen.isPointStuckInWall(this.dungeon, this.dungeonState, x, y, checkR)) {
+        actor.lastSafeX = x; actor.lastSafeY = y;
+      }
     }
     if (this.monolith && this.monolith.active) {
       const md = dist(x, y, this.monolith.x, this.monolith.y);
@@ -1889,6 +1929,45 @@ const Game = {
       }
     }
     actor.x = x; actor.y = y;
+  },
+
+  clampMobToOwnerRoom(e) {
+    if (!e || e.ownerRoomId === undefined || e.ownerRoomId === null || !this.dungeon || !this.dungeon.rooms) return;
+    const rm = this.dungeon.rooms[e.ownerRoomId];
+    if (!rm) return;
+    const pad = Math.max(24, (e.r || 16) + 12);
+    const minX = rm.x + pad, maxX = rm.x + rm.w - pad;
+    const minY = rm.y + pad, maxY = rm.y + rm.h - pad;
+    if (minX <= maxX) e.x = clamp(isFinite(e.x) ? e.x : rm.cx, minX, maxX);
+    else e.x = rm.cx;
+    if (minY <= maxY) e.y = clamp(isFinite(e.y) ? e.y : rm.cy, minY, maxY);
+    else e.y = rm.cy;
+    if (typeof DungeonGen !== 'undefined') {
+      const res = DungeonGen.resolveCircleCollision(this.dungeon, this.dungeonState, e.x, e.y, e.r || 16);
+      e.x = minX <= maxX ? clamp(res.x, minX, maxX) : rm.cx;
+      e.y = minY <= maxY ? clamp(res.y, minY, maxY) : rm.cy;
+      if (DungeonGen.isPointStuckInWall(this.dungeon, this.dungeonState, e.x, e.y, Math.max(10, (e.r || 16) - 3))) {
+        const safe = DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, rm.cx, rm.cy, e.r || 16, rm, { clearance: 20, skipObjects: true });
+        e.x = safe.x; e.y = safe.y;
+      }
+      e.lastSafeX = e.x;
+      e.lastSafeY = e.y;
+    }
+  },
+
+  safeLootDrop(x, y, item, life = 95, radius = 12) {
+    if (!item || !this.currentMap) return null;
+    const m = this.currentMap, pad = (m.border || 55) + radius + 4;
+    let sx = clamp(isFinite(x) ? x : m.spawn.x, pad, m.w - pad);
+    let sy = clamp(isFinite(y) ? y : m.spawn.y, pad, m.h - pad);
+    if (this.dungeon && typeof DungeonGen !== 'undefined') {
+      const safe = DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, sx, sy, radius, null, { clearance: 18, skipObjects: true });
+      sx = clamp(safe.x, pad, m.w - pad);
+      sy = clamp(safe.y, pad, m.h - pad);
+    }
+    const drop = { x: sx, y: sy, item, life };
+    this.loots.push(drop);
+    return drop;
   },
 
   aoe(x, y, r, mult, color, status = null, knockback = 0, isSkill = true, flatAtk = null, actor = this.p) {
@@ -1908,6 +1987,7 @@ const Game = {
           const ka = Math.atan2(e.y - y, e.x - x);
           const moved = this.moveEntityInWorld ? this.moveEntityInWorld(e.x, e.y, e.x + Math.cos(ka) * knockback, e.y + Math.sin(ka) * knockback, e.r) : { x: e.x + Math.cos(ka) * knockback, y: e.y + Math.sin(ka) * knockback };
           e.x = moved.x; e.y = moved.y;
+          this.clampMobToOwnerRoom(e);
         }
       }
     }
@@ -2171,9 +2251,12 @@ const Game = {
     // Morwen R Awakening: killing enemy inside Deathfield spawns an extra Skeleton
     if (!e.isBoss && this.zones.some(z => z.type === 'deathfield' && z.summonOnKill && dist(e.x, e.y, z.x, z.y) <= z.r)) {
       const mSt = this.getActorStats(ka);
+      const sPos = (this.dungeon && typeof DungeonGen !== 'undefined')
+        ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, e.x, e.y, 15, null, { clearance: 16, skipObjects: true })
+        : { x: e.x, y: e.y };
       this.summons.push({
         id: Math.random(), ownerId: this.getActorId(ka), ownerActor: ka, mType: 'skeleton', isAlly: true,
-        x: e.x, y: e.y, r: 15, hp: Math.round(mSt.maxHp * 0.5), maxHp: Math.round(mSt.maxHp * 0.5),
+        x: sPos.x, y: sPos.y, r: 15, hp: Math.round(mSt.maxHp * 0.5), maxHp: Math.round(mSt.maxHp * 0.5),
         atk: Math.round(mSt.atk * 0.78), spd: 235, atkCd: 0, life: 16, frenzy: 3, hitFlash: 0
       });
     }
@@ -2202,27 +2285,33 @@ const Game = {
           }
         }
       }
-      if (this.dungeonState.lockedRoomMobs) {
-        for (const [rmIdStr, mobIds] of Object.entries(this.dungeonState.lockedRoomMobs)) {
-          if (mobIds.includes(e.id)) {
-            const left = mobIds.filter(id => id !== e.id);
-            this.dungeonState.lockedRoomMobs[rmIdStr] = left;
-            if (left.length === 0) {
-              const rmId = Number(rmIdStr);
+      if (this.dungeonState.lockedRooms) {
+        this.dungeonState.lockedRoomMobs = this.dungeonState.lockedRoomMobs || {};
+        for (const [rmIdStr, isLocked] of Object.entries(this.dungeonState.lockedRooms)) {
+          if (!isLocked) continue;
+          const rmId = Number(rmIdStr);
+          const prevIds = this.dungeonState.lockedRoomMobs[rmIdStr] || [];
+          if (e.ownerRoomId === rmId || prevIds.includes(e.id)) {
+            const aliveRoomMobs = this.enemies.filter(mMob => mMob.ownerRoomId === rmId && mMob.hp > 0);
+            this.dungeonState.lockedRoomMobs[rmIdStr] = aliveRoomMobs.map(mMob => mMob.id);
+            stateDirty = true;
+            if (aliveRoomMobs.length === 0) {
               const waveDone = (this.dungeonState.lockdownWave && this.dungeonState.lockdownWave[rmId]) || 1;
-              if (waveDone === 1 && this.spawnDungeonRoomWave) {
+              const rm = this.dungeon.rooms[rmId];
+              if (waveDone === 1 && rm && this.spawnDungeonRoomWave) {
                 this.dungeonState.lockdownWave[rmId] = 2;
-                this.spawnDungeonRoomWave(this.dungeon.rooms[rmId], 2);
+                this.dungeonState.lockedRoomMobs[rmIdStr] = this.spawnDungeonRoomWave(rm, 2);
                 UI.toast('⚔️ ĐỢT PHỤC KÍCH THỨ 2! Hạ hết để phá phong ấn cửa!', 'text-orange-300');
               } else {
                 this.dungeonState.lockedRooms[rmId] = false;
                 this.dungeonState.clearedLockdowns[rmId] = true;
                 delete this.dungeonState.lockedRoomMobs[rmIdStr];
-                stateDirty = true;
                 SFX.play('lvl');
-                const rm = this.dungeon.rooms[rmId];
                 if (rm && this.dungeon.chests) {
-                  this.dungeon.chests.push({ id: `lock_chest_${rmId}`, roomId: rmId, x: rm.cx, y: rm.cy, rarity: 3, opened: false });
+                  const cPos = typeof DungeonGen !== 'undefined'
+                    ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, rm.cx, rm.cy, 22, rm, { clearance: 26 })
+                    : { x: rm.cx, y: rm.cy };
+                  this.dungeon.chests.push({ id: `lock_chest_${rmId}`, roomId: rmId, x: cPos.x, y: cPos.y, rarity: 3, opened: false });
                 }
                 UI.toast('🏆 Vượt qua Phòng Phục Kích! Cửa đã mở & Rương Kho Báu xuất hiện!', 'text-emerald-300');
               }
@@ -2300,12 +2389,12 @@ const Game = {
     if (e.isBoss) {
       for (let i = 0; i < 3; i++) {
         const it = LootSys.generate(e.level, null, 3, (Account.worldTier - 1) * 28 + coopScale.mfBonus, null, p.id);
-        this.loots.push({ x: e.x + rand(-34, 34), y: e.y + rand(-34, 34), item: it, life: 95 });
+        this.safeLootDrop(e.x + rand(-34, 34), e.y + rand(-34, 34), it, 95);
         SFX.play('loot', it.rarity);
       }
     } else if (Math.random() < 0.0001) {
       const it = LootSys.generate(e.level + 2, null, 4, (Account.worldTier - 1) * 28 + coopScale.mfBonus + 80, null, p.id);
-      this.loots.push({ x: e.x + rand(-20, 20), y: e.y + rand(-20, 20), item: it, life: 120 });
+      this.safeLootDrop(e.x + rand(-20, 20), e.y + rand(-20, 20), it, 120);
       SFX.play('lvl');
       UI.toast(`🌟 KỲ TÍCH 0.01%! Quái thường vừa đánh rơi [${RARITIES[it.rarity].name}] ${it.name}!`, 'text-amber-300');
     }
@@ -2316,14 +2405,14 @@ const Game = {
 
       if (e.mType === 'bloodwolf') {
         UI.toast('🐺 Đã hạ gục Boss ẩn HUYẾT LANG MA VƯƠNG! Rơi đồ Thần Thoại!', 'text-rose-400');
-        this.loots.push({ x: e.x, y: e.y, item: LootSys.generate(e.level + 5, null, 5, 100, null, p.id), life: 120 });
+        this.safeLootDrop(e.x, e.y, LootSys.generate(e.level + 5, null, 5, 100, null, p.id), 120);
         this.activeEvent = null;
         return;
       }
       if (e.mType === 'mimic') {
         UI.toast('🧰 Đã tiêu diệt VUA RƯƠNG QUÁI VẬT! Kho báu khổng lồ bùng nổ!', 'text-amber-300');
         Account.gold += 1800;
-        for (let i = 0; i < 2; i++) this.loots.push({ x: e.x + rand(-35, 35), y: e.y + rand(-35, 35), item: LootSys.generate(e.level + 4, null, 4, 80, null, p.id), life: 120 });
+        for (let i = 0; i < 2; i++) this.safeLootDrop(e.x + rand(-35, 35), e.y + rand(-35, 35), LootSys.generate(e.level + 4, null, 4, 80, null, p.id), 120);
         this.activeEvent = null;
         return;
       }
@@ -2350,21 +2439,37 @@ const Game = {
       this.bossWaitingRespawn[m.id] = true;
       this.bossReadyAutoSpawn[m.id] = false;
       const wasFirst = !Account.defeatedBossMaps[m.id];
-      Account.defeatedBossMaps[m.id] = true;
+      const nextMapId = m.nextPortal ? m.nextPortal.targetMapId : null;
+      if (typeof Account.recordBossDefeat === 'function') {
+        Account.recordBossDefeat(m.id);
+      } else {
+        Account.defeatedBossMaps[m.id] = true;
+        if (nextMapId) Account.unlockedMaps[nextMapId] = true;
+      }
       if (m.bossMat) {
         Account.bossMats[m.bossMat.id] = (Account.bossMats[m.bossMat.id] || 0) + 1;
         UI.toast(`🏆 Hạ ${e.name}! Nhận ${m.bossMat.icon} ${m.bossMat.name} • Cổng Chương tiếp theo đã mở!`, 'text-amber-300');
       }
       if (m.id === 4 && Math.random() < 0.65) {
-        this.loots.push({ x: e.x, y: e.y, item: LootSys.createUnique('inferno_blade', e.level), life: 120 });
+        this.safeLootDrop(e.x, e.y, LootSys.createUnique('inferno_blade', e.level), 120);
         UI.toast('🔥 Ma Vương Dung Nham đánh rơi HỎA NGỤC ĐẠI KIẾM!', 'text-orange-400');
       }
       if (m.nextPortal) {
-        Account.unlockedMaps[m.nextPortal.targetMapId] = true;
         if (wasFirst) UI.toast(`🔓 Xiềng xích đã vỡ! Mở khóa ${m.nextPortal.label}!`, 'text-emerald-300');
+        const np = (this.dungeon && this.dungeon.nextPortalPos) ? this.dungeon.nextPortalPos : m.nextPortal;
+        if (np) {
+          for (let i = 0; i < 24; i++) {
+            const ang = (Math.PI * 2 / 24) * i;
+            Pools.spawnParticle(np.x, np.y, Math.cos(ang) * rand(90, 220), Math.sin(ang) * rand(90, 220), 0.75, '#34d399', 5);
+          }
+          this.slashArcs.push({ x: np.x, y: np.y, angle: 0, r: 140, life: 0.45, maxLife: 0.45, color: '#34d399', full: true });
+        }
       } else if (m.id === 6 && Account.worldTier === Account.maxWorldTier && Account.maxWorldTier < 10) {
         Account.maxWorldTier++;
         UI.toast(`🌌 ĐÃ CHINH PHỤC VỰC HƯ KHÔNG! MỞ KHÓA WORLD TIER ${Account.maxWorldTier}!`, 'text-fuchsia-300');
+      }
+      if (NetMgr.isHost() && typeof NetMgr.emitBossDefeated === 'function') {
+        NetMgr.emitBossDefeated(m.id, e.name, nextMapId);
       }
       Account.checkAchievements();
       Account.save(false);
@@ -2508,9 +2613,12 @@ const Game = {
       weaponType: peerObj.weaponType || hDef.signatureWeapon, lifesteal: peerObj.lifesteal || 0,
       hasSignature: !!peerObj.hasSignature, sets: peerObj.sets || {}
     };
+    const spawnEnt = (this.dungeon && typeof DungeonGen !== 'undefined')
+      ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, m.spawn.x + rand(-42, 42), m.spawn.y + rand(-42, 42), 18, this.dungeon.entRoom)
+      : { x: m.spawn.x + rand(-48, 48), y: m.spawn.y + rand(-48, 48) };
     this.coopPlayers.set(peerObj.id, {
       id: peerObj.id, peerId: peerObj.id, name: peerObj.name, heroId: peerObj.heroId, isRemote: true,
-      x: m.spawn.x + rand(-48, 48), y: m.spawn.y + rand(-48, 48), vx: 0, vy: 0, r: 18,
+      x: spawnEnt.x, y: spawnEnt.y, lastSafeX: spawnEnt.x, lastSafeY: spawnEnt.y, vx: 0, vy: 0, r: 18,
       facing: 1, aimAngle: 0, moving: false,
       hp: maxHp, maxHp, mp: maxMp, maxMp, shield: 0,
       atk, spd, atkSpd, ranged: st.ranged, range: st.range, weaponShape: st.weaponShape,
@@ -2821,9 +2929,16 @@ const Game = {
       if (this.mazeCheckpoint && this.dungeon) {
         UI.toast('🔥 Cả đội gục ngã! Hồi sinh tại Lửa Trại trong Mê Cung!', 'text-amber-300');
         const cf = this.mazeCheckpoint;
-        this.p.hp = hostSt.maxHp; this.p.downed = false; this.p.x = cf.x; this.p.y = cf.y;
+        const cfRm = (typeof DungeonGen !== 'undefined') ? DungeonGen.findRoomAt(this.dungeon, cf.x, cf.y) : null;
+        const pCf = (typeof DungeonGen !== 'undefined')
+          ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, cf.x, cf.y, 18, cfRm)
+          : { x: cf.x, y: cf.y };
+        this.p.hp = hostSt.maxHp; this.p.downed = false; this.p.x = pCf.x; this.p.y = pCf.y; this.p.lastSafeX = pCf.x; this.p.lastSafeY = pCf.y;
         for (const cp of this.coopPlayers.values()) {
-          cp.hp = cp.maxHp; cp.downed = false; cp.x = cf.x + rand(-40, 40); cp.y = cf.y + rand(-40, 40);
+          const cpCf = (typeof DungeonGen !== 'undefined')
+            ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, cf.x + rand(-40, 40), cf.y + rand(-40, 40), 18, cfRm)
+            : { x: cf.x + rand(-40, 40), y: cf.y + rand(-40, 40) };
+          cp.hp = cp.maxHp; cp.downed = false; cp.x = cpCf.x; cp.y = cpCf.y; cp.lastSafeX = cpCf.x; cp.lastSafeY = cpCf.y;
           NetMgr.emitPlayerTeleport(cp.id, m.id, cp.x, cp.y);
         }
         return;
@@ -2835,8 +2950,9 @@ const Game = {
       return;
     }
 
-    // 3. Synchronized Portal Ready Countdown
-    if (m.nextPortal && Account.isMapUnlocked(m.nextPortal.targetMapId)) {
+    // 3. Synchronized Portal Ready Countdown (strict Boss-kill lock!)
+    const bossClearedForPortal = m.isHub || !!(Account.defeatedBossMaps && Account.defeatedBossMaps[m.id]);
+    if (m.nextPortal && bossClearedForPortal && Account.isMapUnlocked(m.nextPortal.targetMapId)) {
       const px = m.nextPortal.x, py = m.nextPortal.y;
       let atPortal = 0, aliveTotal = 0;
       for (const h of allHeroes) {
@@ -2877,11 +2993,15 @@ const Game = {
     const cnt = 4 + ml.wave * 2;
     for (let i = 0; i < cnt; i++) {
       const a = (Math.PI * 2 / cnt) * i;
+      const rawX = ml.x + Math.cos(a) * 330, rawY = ml.y + Math.sin(a) * 330;
+      const mPos = (this.dungeon && typeof DungeonGen !== 'undefined')
+        ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, rawX, rawY, 17, null, { clearance: 22 })
+        : { x: rawX, y: rawY };
       const lv = randInt(m.lvMin, m.lvMax) + (Account.worldTier - 1) * 14;
       const hp = Math.round((46 + lv * 17) * wtM);
       this.enemies.push({
         id: Math.random(), mType: m.mobTypes[i % m.mobTypes.length], mapId: m.id,
-        x: ml.x + Math.cos(a) * 330, y: ml.y + Math.sin(a) * 330, r: 17, level: lv,
+        x: mPos.x, y: mPos.y, lastSafeX: mPos.x, lastSafeY: mPos.y, r: 17, level: lv,
         hp, maxHp: hp, atk: Math.round((9 + lv * 2.1) * wtM), def: Math.round(lv * 1.1),
         spd: 105, isElite: i === 0, isBoss: false, atkCd: 2.0, hitFlash: 0, stun: 0, freeze: 0, slow: 0
       });
@@ -2894,24 +3014,27 @@ const Game = {
     const m = this.currentMap, p = this.p;
     const pool = ['bloodmoon', 'meteor_storm', 'caravan'];
     const type = pool[randInt(0, pool.length - 1)];
+    const safePt = (tx, ty, rad = 20) => (this.dungeon && typeof DungeonGen !== 'undefined')
+      ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, tx, ty, rad, null, { clearance: 22 })
+      : { x: tx, y: ty };
 
     if (type === 'bloodmoon') {
-      const altarX = clamp(p.x + rand(-240, 240), m.border + 220, m.w - m.border - 220);
-      const altarY = clamp(p.y + rand(-240, 240), m.border + 220, m.h - m.border - 220);
+      const altarPos = safePt(clamp(p.x + rand(-240, 240), m.border + 220, m.w - m.border - 220), clamp(p.y + rand(-240, 240), m.border + 220, m.h - m.border - 220), 26);
       this.activeEvent = {
         type: 'bloodmoon', title: '🩸 HUYẾT NGUYỆT GIÁNG LÂM',
         desc: 'Tầm nhìn thu hẹp! Gom 20 Huyết Ngọc về Bàn Thờ Máu triệu hồi Huyết Lang Ma Vương!',
-        timer: 65, altar: { x: altarX, y: altarY }, gems: 0, bossSpawned: false
+        timer: 65, altar: { x: altarPos.x, y: altarPos.y }, gems: 0, bossSpawned: false
       };
       SFX.play('curse');
     } else if (type === 'meteor_storm') {
       const crystals = [];
       for (let i = 0; i < 3; i++) {
         const a = (Math.PI * 2 / 3) * i + rand(-0.3, 0.3);
-        const cx = clamp(p.x + Math.cos(a) * 280, m.border + 120, m.w - m.border - 120);
-        const cy = clamp(p.y + Math.sin(a) * 280, m.border + 120, m.h - m.border - 120);
+        const rawX = clamp(p.x + Math.cos(a) * 280, m.border + 120, m.w - m.border - 120);
+        const rawY = clamp(p.y + Math.sin(a) * 280, m.border + 120, m.h - m.border - 120);
+        const cPos = safePt(rawX, rawY, 24);
         const maxHp = Math.round(280 + m.lvMin * 26);
-        crystals.push({ x: cx, y: cy, hp: maxHp, maxHp });
+        crystals.push({ x: cPos.x, y: cPos.y, hp: maxHp, maxHp });
       }
       this.activeEvent = {
         type: 'meteor_storm', title: '☄️ MƯA THIÊN THẠCH HƯ KHÔNG',
@@ -2920,15 +3043,15 @@ const Game = {
       };
       SFX.play('boss');
     } else { // Treasure Caravan
-      const exitX = clamp(p.x + (p.x > m.w / 2 ? -950 : 950), m.border + 220, m.w - m.border - 220);
-      const exitY = clamp(p.y + rand(-300, 300), m.border + 220, m.h - m.border - 220);
+      const exitPos = safePt(clamp(p.x + (p.x > m.w / 2 ? -950 : 950), m.border + 220, m.w - m.border - 220), clamp(p.y + rand(-300, 300), m.border + 220, m.h - m.border - 220), 28);
       const lv = Math.max(m.lvMin, Account.heroes[p.id].level);
       const wtM = Math.pow(1.4, Account.worldTier - 1);
       for (let i = 0; i < 3; i++) {
+        const gPos = safePt(p.x + rand(-140, 140), p.y + rand(-140, 140), 17);
         const hp = Math.round((150 + lv * 34) * wtM);
         this.enemies.push({
           id: Math.random(), mType: 'goblin', isCaravan: true, mapId: m.id,
-          x: p.x + rand(-140, 140), y: p.y + rand(-140, 140), r: 17, level: lv,
+          x: gPos.x, y: gPos.y, lastSafeX: gPos.x, lastSafeY: gPos.y, r: 17, level: lv,
           hp, maxHp: hp, atk: 5, def: 8, spd: 138, isElite: false, isBoss: false,
           coinCd: 0.4, atkCd: 99, hitFlash: 0, stun: 0, freeze: 0, slow: 0
         });
@@ -2936,7 +3059,7 @@ const Game = {
       this.activeEvent = {
         type: 'caravan', title: '💰 ĐOÀN QUÁI KHO BÁU & BẪY MIMIC',
         desc: 'Hạ 3 Goblin Kho Báu trước khi chúng chui vào Cổng Thoát! Rương Khổng Lồ sẽ hiện ở cuối đường!',
-        timer: 42, exitPortal: { x: exitX, y: exitY }, chest: null
+        timer: 42, exitPortal: { x: exitPos.x, y: exitPos.y }, chest: null
       };
       SFX.play('loot', 4);
     }
@@ -2948,7 +3071,7 @@ const Game = {
     const wasRiftSurprise = !!this.activeEvent.isRiftSurprise;
     Account.essence += 160;
     const it = LootSys.generate(Math.max(this.currentMap.lvMin, Account.heroes[this.p.id].level), null, 3, 60, null, this.p.id);
-    this.loots.push({ x: this.p.x, y: this.p.y - 30, item: it, life: 90 });
+    this.safeLootDrop(this.p.x, this.p.y - 30, it, 90);
     this.activeEvent = null;
     if (wasRiftSurprise && this.riftState) {
       this.riftState.surpriseCleared = true;
@@ -2972,7 +3095,7 @@ const Game = {
       SFX.play('lvl');
       Account.gold += 1400;
       for (let i = 0; i < 3; i++) {
-        this.loots.push({ x: cx + rand(-40, 40), y: cy + rand(-40, 40), item: LootSys.generate(lv + 3, null, 3, 90, null, this.p.id), life: 100 });
+        this.safeLootDrop(cx + rand(-40, 40), cy + rand(-40, 40), LootSys.generate(lv + 3, null, 3, 90, null, this.p.id), 100);
       }
       UI.toast('👑 KHO BÁU THẬT! Nhận +1.400 Vàng & 3 trang bị Sử Thi → Huyền Thoại!', 'text-amber-300');
       this.activeEvent = null;
@@ -2981,9 +3104,12 @@ const Game = {
       SFX.play('boss');
       const wtM = Math.pow(1.45, Account.worldTier - 1);
       const hp = Math.round((1300 + lv * 145) * wtM);
+      const mPos = (this.dungeon && typeof DungeonGen !== 'undefined')
+        ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, cx, cy, 44, null, { clearance: 24 })
+        : { x: cx, y: cy };
       const mimic = {
         id: Math.random(), name: 'Vua Rương Quái Vật (Mimic King)', mType: 'mimic', bossSprite: 'mimic_king', mapId: this.currentMap.id,
-        x: cx, y: cy, r: 44, level: lv + 4, hp, maxHp: hp,
+        x: mPos.x, y: mPos.y, lastSafeX: mPos.x, lastSafeY: mPos.y, r: 44, level: lv + 4, hp, maxHp: hp,
         atk: Math.round((20 + lv * 3.1) * wtM), def: Math.round(lv * 1.8),
         spd: 112, isBoss: true, phase: 1, atkCd: 1.5, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0
       };
@@ -3023,19 +3149,27 @@ const Game = {
     const wtM = Math.pow(1.42, Account.worldTier - 1);
     const count = sealPillar ? 6 : (waveNum === 2 ? 7 : 5);
     const ids = [];
+    const isLockdown = !sealPillar && rm.type === 'lockdown';
     for (let i = 0; i < count; i++) {
       const a = (Math.PI * 2 / count) * i + rand(-0.25, 0.25);
-      const rad = rand(70, Math.min(rm.w, rm.h) * 0.34);
-      const pos = this.moveEntityInWorld(rm.cx, rm.cy, rm.cx + Math.cos(a) * rad, rm.cy + Math.sin(a) * rad, 20);
-      const lv = randInt(m.lvMin, m.lvMax) + (Account.worldTier - 1) * 15 + (waveNum === 2 ? 2 : 0);
+      const maxRad = Math.max(40, Math.min(rm.w, rm.h) * 0.34);
+      const rad = rand(Math.min(55, maxRad * 0.6), maxRad);
       const isElite = (i === 0 && (sealPillar || waveNum === 2));
+      const rMob = isElite ? 22 : 16;
+      const tx = rm.cx + Math.cos(a) * rad, ty = rm.cy + Math.sin(a) * rad;
+      const pos = (this.dungeon && typeof DungeonGen !== 'undefined')
+        ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, tx, ty, rMob, rm, { clearance: 26 })
+        : this.moveEntityInWorld(rm.cx, rm.cy, tx, ty, rMob);
+      const lv = randInt(m.lvMin, m.lvMax) + (Account.worldTier - 1) * 15 + (waveNum === 2 ? 2 : 0);
       const hp = Math.round((52 + lv * 18.5) * (isElite ? 3.2 : 1) * wtM * coopScale.hpMult);
       const mob = {
         id: Math.random(), mType: m.mobTypes[randInt(0, m.mobTypes.length - 1)], mapId: m.id,
-        x: pos.x, y: pos.y, r: isElite ? 22 : 16, level: lv, hp, maxHp: hp,
+        x: pos.x, y: pos.y, lastSafeX: pos.x, lastSafeY: pos.y, oobTime: 0,
+        r: rMob, level: lv, hp, maxHp: hp,
         atk: Math.round((8.5 + lv * 2.1) * (isElite ? 1.5 : 1) * wtM * coopScale.atkMult),
         def: Math.round(lv * 1.15), spd: rand(88, 126), isElite, isBoss: false,
-        roomGuard: true, atkCd: rand(1.1, 2.2), hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
+        roomGuard: true, ownerRoomId: isLockdown ? rm.id : undefined,
+        atkCd: rand(1.1, 2.2), hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
       };
       this.enemies.push(mob);
       ids.push(mob.id);
@@ -3096,7 +3230,7 @@ const Game = {
         const lv = Math.max(m.lvMin, Account.heroes[this.p.id].level);
         const rar = ch.rarity || 3;
         const it = LootSys.generate(lv, null, rar, 60 + Account.worldTier * 20, null, this.p.id);
-        this.loots.push({ x: ch.x, y: ch.y + 16, item: it, life: 120 });
+        this.safeLootDrop(ch.x, ch.y + 16, it, 120);
         Account.gold += 350 + Account.worldTier * 150;
         SFX.play('loot', it.rarity);
         UI.toast(`🧰 Mở Rương Mê Cung nhận [${RARITIES[it.rarity].name}] ${it.name}!`, 'text-amber-300');
@@ -3221,9 +3355,17 @@ const Game = {
   getSerializableDungeonState() {
     if (!this.dungeonState) return null;
     const ds = this.dungeonState;
+    const lockedIds = Object.keys(ds.lockedRooms || {}).filter(k => ds.lockedRooms[k]).map(Number);
+    let lm = null;
+    if (lockedIds.length > 0) {
+      const rmId = lockedIds[0];
+      const wave = (ds.lockdownWave && ds.lockdownWave[rmId]) || 1;
+      const aliveCnt = this.enemies ? this.enemies.filter(mob => mob.ownerRoomId === rmId && mob.hp > 0).length : 0;
+      lm = { id: rmId, w: wave, c: aliveCnt };
+    }
     return {
       sc: (ds.brokenSeals || [false, false, false]).map(b => b ? 1 : 0),
-      lk: Object.keys(ds.lockedRooms || {}).filter(k => ds.lockedRooms[k]).map(Number),
+      lk: lockedIds,
       cl: Object.keys(ds.clearedLockdowns || {}).filter(k => ds.clearedLockdowns[k]).map(Number),
       sw: Object.keys(ds.openedSecretWalls || {}).filter(k => ds.openedSecretWalls[k]),
       sh: ds.shortcutOpened ? 1 : 0,
@@ -3233,7 +3375,8 @@ const Game = {
       cs: Object.keys(ds.claimedSteles || {}).filter(k => ds.claimedSteles[k]),
       ch: Object.keys(ds.openedChests || {}).filter(k => ds.openedChests[k]),
       ap: (ds.arenaPillars || [true, true, true, true]).map(b => b ? 1 : 0),
-      ic: ds.iceCrystalsHp || []
+      ic: ds.iceCrystalsHp || [],
+      lm
     };
   },
 
@@ -3289,6 +3432,7 @@ const Game = {
       ds.iceCrystalsHp = [...dState.ic];
       if (dg.iceCrystals) dg.iceCrystals.forEach((c, i) => { if (dState.ic[i] !== undefined) c.hp = dState.ic[i]; });
     }
+    ds.activeLockdownInfo = dState.lm || null;
   },
 
   updateDungeon(dt) {
@@ -3310,9 +3454,12 @@ const Game = {
           const coopScale = this.getCoopScaling();
           const wtM = Math.pow(1.48, Account.worldTier - 1), lv = m.lvMax + (Account.worldTier - 1) * 18;
           const hp = Math.round((1850 + lv * 195) * wtM * coopScale.hpMult);
+          const bPos = (typeof DungeonGen !== 'undefined')
+            ? DungeonGen.findSafeSpawnPoint(dg, ds, dg.bossPos.x, dg.bossPos.y, 52, dg.bossRoom, { clearance: 28 })
+            : { x: dg.bossPos.x, y: dg.bossPos.y };
           const boss = {
             id: Math.random(), name: m.bossName, mType: m.bossType, bossSprite: m.bossSprite || null, mapId: m.id,
-            x: dg.bossPos.x, y: dg.bossPos.y, r: 52, level: lv, hp, maxHp: hp,
+            x: bPos.x, y: bPos.y, lastSafeX: bPos.x, lastSafeY: bPos.y, r: 52, level: lv, hp, maxHp: hp,
             atk: Math.round((22 + lv * 3.5) * wtM * coopScale.atkMult), def: Math.round(lv * 2),
             spd: 96, isBoss: true, phase: 1, atkCd: 1.5, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0,
             nextUltTimer: 16
@@ -3333,6 +3480,9 @@ const Game = {
     const actors = [p, ...(NetMgr.isHost() ? [...this.coopPlayers.values()] : [])];
     for (const a of actors) {
       if (!a) continue;
+      if (typeof DungeonGen !== 'undefined' && DungeonGen.isPointStuckInWall(dg, ds, a.x, a.y, Math.max(10, (a.r || 18) - 4))) {
+        this.moveActorClamped(a, a.x, a.y);
+      }
       const rm = DungeonGen.findRoomAt(dg, a.x, a.y);
       if (rm && (!rm.secret || ds.openedSecretWalls[`sec_${rm.id}`]) && !ds.discoveredRooms[rm.id]) {
         ds.discoveredRooms[rm.id] = true;
@@ -3359,16 +3509,93 @@ const Game = {
 
       for (const rm of dg.rooms) {
         if (rm.type !== 'lockdown' || ds.lockedRooms[rm.id] || ds.clearedLockdowns[rm.id]) continue;
-        if (actors.some(a => a && dist(a.x, a.y, rm.cx, rm.cy) < Math.min(rm.w, rm.h) * 0.28)) {
+        // Require deep entry (>= 70px away from all 4 doorway perimeters) before locking gates!
+        const deepTriggered = actors.some(a => a && !a.downed &&
+          a.x >= rm.x + 70 && a.x <= rm.x + rm.w - 70 &&
+          a.y >= rm.y + 70 && a.y <= rm.y + rm.h - 70);
+        if (deepTriggered) {
+          // Pull Co-op teammates hovering at doorway threshold safely inside before locking!
+          for (const a of actors) {
+            if (!a || a.downed) continue;
+            const nearDoorway = a.x >= rm.x - 45 && a.x <= rm.x + rm.w + 45 && a.y >= rm.y - 45 && a.y <= rm.y + rm.h + 45;
+            const deepInside = a.x >= rm.x + 56 && a.x <= rm.x + rm.w - 56 && a.y >= rm.y + 56 && a.y <= rm.y + rm.h - 56;
+            if (nearDoorway && !deepInside) {
+              const pullPos = (typeof DungeonGen !== 'undefined')
+                ? DungeonGen.findSafeSpawnPoint(dg, ds, rm.cx + rand(-36, 36), rm.cy + rand(-36, 36), a.r || 18, rm)
+                : { x: rm.cx, y: rm.cy };
+              a.x = pullPos.x; a.y = pullPos.y; a.lastSafeX = pullPos.x; a.lastSafeY = pullPos.y;
+              if (a !== p && NetMgr.isHost()) NetMgr.emitPlayerTeleport(a.id, m.id, a.x, a.y);
+            }
+          }
           ds.lockedRooms[rm.id] = true;
           ds.lockdownWave = ds.lockdownWave || {};
           ds.lockedRoomMobs = ds.lockedRoomMobs || {};
           ds.lockdownWave[rm.id] = 1;
           ds.lockedRoomMobs[rm.id] = this.spawnDungeonRoomWave(rm, 1, null);
+          ds.activeLockdownInfo = { id: rm.id, w: 1, c: ds.lockedRoomMobs[rm.id].length };
           stateDirty = true;
           SFX.play('boss');
           UI.toast('🚨 BẪY PHỤC KÍCH KÍCH HOẠT! Cửa cổ ngữ đã đóng, hạ 2 đợt quái để thoát!', 'text-rose-400');
         }
+      }
+
+      // Anti-Softlock Failsafe (runs every 0.5s on active locked rooms)
+      this._lockdownFailsafeT = (this._lockdownFailsafeT || 0) + dt;
+      if (this._lockdownFailsafeT >= 0.5) {
+        this._lockdownFailsafeT = 0;
+        let firstActiveLock = null;
+        for (const [rmIdStr, isLocked] of Object.entries(ds.lockedRooms || {})) {
+          if (!isLocked) continue;
+          const rmId = Number(rmIdStr);
+          const rm = dg.rooms[rmId];
+          const aliveRoomMobs = this.enemies.filter(mob => mob.ownerRoomId === rmId && mob.hp > 0);
+          for (const mob of aliveRoomMobs) {
+            const invalidPos = !isFinite(mob.x) || !isFinite(mob.y);
+            const stuckOrOut = !invalidPos && typeof DungeonGen !== 'undefined' && (
+              DungeonGen.isPointStuckInWall(dg, ds, mob.x, mob.y, Math.max(10, (mob.r || 16) - 3)) ||
+              (rm && !DungeonGen.isPointInsideRect(mob.x, mob.y, rm, -18))
+            );
+            if (invalidPos || stuckOrOut) {
+              mob.oobTime = (mob.oobTime || 0) + 0.5;
+              if (invalidPos || mob.oobTime >= 1.5) {
+                const safeM = (rm && typeof DungeonGen !== 'undefined')
+                  ? DungeonGen.findSafeSpawnPoint(dg, ds, rm.cx, rm.cy, mob.r || 16, rm, { clearance: 22 })
+                  : { x: rm ? rm.cx : mob.x, y: rm ? rm.cy : mob.y };
+                mob.x = safeM.x; mob.y = safeM.y; mob.lastSafeX = safeM.x; mob.lastSafeY = safeM.y; mob.oobTime = 0;
+              }
+            } else {
+              mob.oobTime = 0;
+            }
+          }
+          ds.lockedRoomMobs = ds.lockedRoomMobs || {};
+          ds.lockedRoomMobs[rmIdStr] = aliveRoomMobs.map(mob => mob.id);
+          const waveDone = (ds.lockdownWave && ds.lockdownWave[rmId]) || 1;
+          if (aliveRoomMobs.length === 0) {
+            if (waveDone === 1 && rm && this.spawnDungeonRoomWave) {
+              ds.lockdownWave[rmId] = 2;
+              ds.lockedRoomMobs[rmIdStr] = this.spawnDungeonRoomWave(rm, 2);
+              firstActiveLock = { id: rmId, w: 2, c: ds.lockedRoomMobs[rmIdStr].length };
+              stateDirty = true;
+              UI.toast('⚔️ ĐỢT PHỤC KÍCH THỨ 2! Hạ hết để phá phong ấn cửa!', 'text-orange-300');
+            } else {
+              ds.lockedRooms[rmId] = false;
+              ds.clearedLockdowns[rmId] = true;
+              delete ds.lockedRoomMobs[rmIdStr];
+              stateDirty = true;
+              SFX.play('lvl');
+              if (rm && dg.chests) {
+                const cPos = (typeof DungeonGen !== 'undefined')
+                  ? DungeonGen.findSafeSpawnPoint(dg, ds, rm.cx, rm.cy, 22, rm, { clearance: 26 })
+                  : { x: rm.cx, y: rm.cy };
+                dg.chests.push({ id: `lock_chest_${rmId}`, roomId: rmId, x: cPos.x, y: cPos.y, rarity: 3, opened: false });
+              }
+              UI.toast('🔓 Đã dọn sạch phòng phục kích! Cửa mở!', 'text-emerald-300');
+            }
+          } else if (!firstActiveLock) {
+            firstActiveLock = { id: rmId, w: waveDone, c: aliveRoomMobs.length };
+          }
+        }
+        ds.activeLockdownInfo = firstActiveLock;
       }
 
       p.hazardSlow = false; p.onIce = false;
@@ -3567,22 +3794,25 @@ const Game = {
     const a = rand(0, Math.PI * 2), d = rand(380, 620);
     let ex = clamp(p.x + Math.cos(a) * d, m.border + 60, m.w - m.border - 60);
     let ey = clamp(p.y + Math.sin(a) * d, m.border + 60, m.h - m.border - 60);
-    if (this.dungeon) {
+    const isElite = Math.random() < 0.17;
+    const mobR = isElite ? 22 : 16;
+    if (this.dungeon && typeof DungeonGen !== 'undefined') {
       const rm = DungeonGen.findRoomAt(this.dungeon, ex, ey);
       if (!rm || rm.type === 'entrance' || rm.type === 'campfire' || rm.type === 'boss' || rm.secret) return;
-      const safe = DungeonGen.resolveCircleCollision(this.dungeon, this.dungeonState, ex, ey, 22);
+      if (this.dungeonState && this.dungeonState.lockedRooms && this.dungeonState.lockedRooms[rm.id]) return;
+      const safe = DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, ex, ey, mobR, rm, { clearance: 26 });
       ex = safe.x; ey = safe.y;
+      if (!DungeonGen.isPointWalkable(this.dungeon, this.dungeonState, ex, ey, mobR, 20, rm, true)) return;
     }
     if (dist(ex, ey, m.spawn.x, m.spawn.y) < 300) return;
 
     const wtM = Math.pow(1.42, Account.worldTier - 1);
     const lv = randInt(m.lvMin, m.lvMax) + (Account.worldTier - 1) * 15;
-    const isElite = Math.random() < 0.17;
     const isBM = this.activeEvent && this.activeEvent.type === 'bloodmoon';
     const hp = Math.round((48 + lv * 18) * (isElite ? 3.2 : 1) * (isBM ? 1.25 : 1) * wtM * coopScale.hpMult);
     this.enemies.push({
       id: Math.random(), mType: m.mobTypes[randInt(0, m.mobTypes.length - 1)], mapId: m.id,
-      x: ex, y: ey, r: isElite ? 22 : 16, level: lv, hp, maxHp: hp,
+      x: ex, y: ey, lastSafeX: ex, lastSafeY: ey, r: mobR, level: lv, hp, maxHp: hp,
       atk: Math.round((8 + lv * 2.1) * (isElite ? 1.5 : 1) * (isBM ? 1.25 : 1) * wtM * coopScale.atkMult),
       def: Math.round(lv * 1.1),
       spd: rand(86, 122) * (isBM ? 1.35 : 1), isElite, isBoss: false,
@@ -3793,7 +4023,7 @@ const Game = {
         SFX.play('lvl');
         Account.essence += 140;
         const reward = LootSys.generate(Math.max(m.lvMin, hd.level), null, 3, 75, null, p.id);
-        this.loots.push({ x: ml.x, y: ml.y + 50, item: reward, life: 120 });
+        this.safeLootDrop(ml.x, ml.y + 50, reward, 120);
         if (ml.isRiftSurprise && this.riftState) {
           this.riftState.surpriseCleared = true;
           UI.toast('✅ Đã sống sót qua Bẫy Phong Ấn Lazer! Nhận trang bị Sử Thi+ & +140 Tinh Chất!', 'text-emerald-300');
@@ -3847,6 +4077,7 @@ const Game = {
               const pa = Math.atan2(act.y - e.y, act.x - e.x);
               const moved = this.moveEntityInWorld(e.x, e.y, e.x + Math.cos(pa) * 190 * dt, e.y + Math.sin(pa) * 190 * dt, e.r);
               e.x = moved.x; e.y = moved.y;
+              this.clampMobToOwnerRoom(e);
             }
           }
         } else if (act.whirlBranch === 'B') {
@@ -4032,6 +4263,7 @@ const Game = {
                 const a = Math.atan2(z.y - e.y, z.x - e.x);
                 const moved = this.moveEntityInWorld(e.x, e.y, e.x + Math.cos(a) * pull * dt, e.y + Math.sin(a) * pull * dt, e.r);
                 e.x = moved.x; e.y = moved.y;
+                this.clampMobToOwnerRoom(e);
               }
             }
           }
@@ -4156,6 +4388,7 @@ const Game = {
             const ka = Math.atan2(pr.vy, pr.vx);
             const moved = this.moveEntityInWorld(e.x, e.y, e.x + Math.cos(ka) * pr.knockback, e.y + Math.sin(ka) * pr.knockback, e.r);
             e.x = moved.x; e.y = moved.y;
+            this.clampMobToOwnerRoom(e);
           }
           if (--pr.pierce <= 0) { pr.life = 0; break; }
         }
@@ -4253,9 +4486,24 @@ const Game = {
       const a = Math.atan2(tp.y - e.y, tp.x - e.x);
       if (Math.abs(tp.x - e.x) > 4) e.facing = tp.x >= e.x ? 1 : -1;
       const prevEx = e.x, prevEy = e.y;
+      if (this.dungeon && typeof DungeonGen !== 'undefined' && isFinite(e.x) && isFinite(e.y)) {
+        if (!DungeonGen.isPointStuckInWall(this.dungeon, this.dungeonState, e.x, e.y, Math.max(10, e.r - 3))) {
+          e.lastSafeX = e.x; e.lastSafeY = e.y;
+        }
+      }
       if (d > e.r + tp.r + 4 && (!e.roomGuard || d < 720)) {
         const moved = this.moveEntityInWorld(e.x, e.y, e.x + Math.cos(a) * e.spd * slowMult * dt, e.y + Math.sin(a) * e.spd * slowMult * dt, e.r);
         e.x = moved.x; e.y = moved.y;
+        this.clampMobToOwnerRoom(e);
+        if (this.dungeon && typeof DungeonGen !== 'undefined' && DungeonGen.isPointStuckInWall(this.dungeon, this.dungeonState, e.x, e.y, Math.max(10, e.r - 3))) {
+          if (isFinite(e.lastSafeX) && isFinite(e.lastSafeY) && !DungeonGen.isPointStuckInWall(this.dungeon, this.dungeonState, e.lastSafeX, e.lastSafeY, Math.max(10, e.r - 3))) {
+            e.x = e.lastSafeX; e.y = e.lastSafeY;
+          } else {
+            const escRm = (e.ownerRoomId !== undefined && this.dungeon.rooms) ? this.dungeon.rooms[e.ownerRoomId] : null;
+            const esc = DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, e.x, e.y, e.r, escRm, { clearance: 20 });
+            e.x = esc.x; e.y = esc.y; e.lastSafeX = esc.x; e.lastSafeY = esc.y;
+          }
+        }
         if (e.isBoss && this.dungeon && this.dungeon.bossRoom) {
           const br = this.dungeon.bossRoom;
           e.x = clamp(e.x, br.x + e.r + 24, br.x + br.w - e.r - 24);
@@ -4371,6 +4619,8 @@ const Game = {
     const camX = this.camX - w / 2 + (Math.random() - 0.5) * shakeAmt;
     const camY = this.camY - h / 2 + (Math.random() - 0.5) * shakeAmt;
     const zm = this.camZoom || 1;
+    const halfW = (w / 2) / zm + 180, halfH = (h / 2) / zm + 180;
+    const viewRect = { left: this.camX - halfW, right: this.camX + halfW, top: this.camY - halfH, bottom: this.camY + halfH };
 
     ctx.save();
     ctx.translate(w / 2, h / 2);
@@ -4381,16 +4631,17 @@ const Game = {
     ctx.fillRect(0, 0, m.w, m.h);
     drawMapBorders(ctx, m, this.time);
 
-    if (this.dungeon && typeof drawDungeonWorld === 'function') {
-      drawDungeonWorld(ctx, this, this.time);
+    if (this.dungeon) {
+      if (typeof drawDungeonFloorObjects === 'function') drawDungeonFloorObjects(ctx, this, viewRect, this.time);
+      else if (typeof drawDungeonWorld === 'function') drawDungeonWorld(ctx, this, this.time);
     }
 
     if (m.isHub && m.waystone) drawWaystone(ctx, m.waystone.x, m.waystone.y, this.time);
     if (m.returnPortal) drawPortal(ctx, m.returnPortal.x, m.returnPortal.y, '🏛️ Cổng Về Thánh Địa', true, '#38bdf8', this.time);
     if (m.nextPortal) {
-      const unl = Account.isMapUnlocked(m.nextPortal.targetMapId);
-      const tMap = getMapDef(m.nextPortal.targetMapId);
-      const lockMsg = unl ? '' : `Hạ ${m.bossName} hoặc đạt Lv.${tMap.unlockLv}`;
+      const bossDead = m.isHub || !!(Account.defeatedBossMaps && Account.defeatedBossMaps[m.id]) || !!(this.dungeonState && this.dungeonState.bossRitualState === 'defeated');
+      const unl = bossDead && Account.isMapUnlocked(m.nextPortal.targetMapId);
+      const lockMsg = unl ? '' : `Hạ gục ${m.bossName} để mở khóa`;
       drawPortal(ctx, m.nextPortal.x, m.nextPortal.y, m.nextPortal.label, unl, '#fbbf24', this.time, lockMsg);
     }
 
@@ -4534,6 +4785,9 @@ const Game = {
         }
       }
     });
+    if (this.dungeon && typeof collectDungeonRenderables === 'function') {
+      collectDungeonRenderables(ctx, this, renderList, viewRect, this.time);
+    }
     renderList.sort((a, b) => a.y - b.y);
     for (const r of renderList) r.fn();
 
@@ -4585,6 +4839,24 @@ const Game = {
     ctx.restore();
 
     if (downedTeammates.length > 0) drawOffscreenDownedArrows(ctx, camX, camY, w, h, downedTeammates, this.time);
+    if (this.dungeon && this.dungeonState && typeof drawOffscreenLockdownArrows === 'function') {
+      const ds = this.dungeonState;
+      const lockMobs = [];
+      for (const [rmIdStr, isLocked] of Object.entries(ds.lockedRooms || {})) {
+        if (!isLocked) continue;
+        const rmId = Number(rmIdStr), rm = this.dungeon.rooms[rmId];
+        if (isCliRender) {
+          for (const em of enemiesToDraw) {
+            if (rm && DungeonGen.isPointInsideRect(em.x, em.y, rm, 32)) lockMobs.push(em);
+          }
+        } else {
+          for (const em of this.enemies) {
+            if (em.ownerRoomId === rmId && em.hp > 0) lockMobs.push(em);
+          }
+        }
+      }
+      if (lockMobs.length > 0) drawOffscreenLockdownArrows(ctx, this.camX, this.camY, w, h, zm, lockMobs, this.time);
+    }
     drawWeatherScreen(ctx, m, this.weatherPts, w, h);
 
     const isBloodMoonNow = (this.activeEvent && this.activeEvent.type === 'bloodmoon') || (cEvView && cEvView.k === 'bloodmoon');

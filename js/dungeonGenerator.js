@@ -411,7 +411,7 @@ const DungeonGen = (() => {
     connectRooms(entRoom, vestRoom, 'shortcut');
     connectRooms(vestRoom, bossRoom, 'boss_door');
 
-    // Greedy merge solid wall cells into larger AABB blocks for crisp rendering!
+    // Greedy merge solid wall cells into larger AABB blocks for collision & fast fallback rendering
     const wallBlocks = [];
     const visitedWall = new Uint8Array(GRID_N * GRID_N);
     for (let gy = 3; gy < GRID_N - 3; gy++) {
@@ -432,6 +432,53 @@ const DungeonGen = (() => {
           for (let dx = 0; dx < w; dx++) visitedWall[(gy + dy) * GRID_N + (gx + dx)] = 1;
         }
         wallBlocks.push({ x: gx * CELL, y: gy * CELL, w: w * CELL, h: h * CELL });
+      }
+    }
+
+    // Build per-row 2.5D Auto-Tiling strips (contiguous horizontal runs + south front faces + floor-edge outlines)
+    const wallRows = [];
+    for (let gy = 2; gy < GRID_N - 2; gy++) {
+      const topRuns = [];
+      const southFaces = [];
+      const northEdges = [];
+      const leftEdges = [];
+      const rightEdges = [];
+
+      let runStart = -1;
+      let sfStart = -1;
+      let neStart = -1;
+      for (let gx = 2; gx <= GRID_N - 2; gx++) {
+        const inBounds = gx < GRID_N - 2;
+        const isW = inBounds && grid[gy * GRID_N + gx] === TILE_WALL;
+        const nFloor = isW && gy > 0 && grid[(gy - 1) * GRID_N + gx] === TILE_FLOOR;
+        const sFloor = isW && gy + 1 < GRID_N && grid[(gy + 1) * GRID_N + gx] === TILE_FLOOR;
+
+        if (isW && runStart < 0) runStart = gx;
+        else if (!isW && runStart >= 0) {
+          topRuns.push({ x: runStart * CELL, y: gy * CELL, w: (gx - runStart) * CELL, h: CELL, gx: runStart, cells: gx - runStart });
+          runStart = -1;
+        }
+
+        if (sFloor && sfStart < 0) sfStart = gx;
+        else if (!sFloor && sfStart >= 0) {
+          southFaces.push({ x: sfStart * CELL, y: gy * CELL, w: (gx - sfStart) * CELL, gx: sfStart, cells: gx - sfStart });
+          sfStart = -1;
+        }
+
+        if (nFloor && neStart < 0) neStart = gx;
+        else if (!nFloor && neStart >= 0) {
+          northEdges.push({ x: neStart * CELL, y: gy * CELL, w: (gx - neStart) * CELL });
+          neStart = -1;
+        }
+
+        if (isW) {
+          if (gx > 0 && grid[gy * GRID_N + (gx - 1)] === TILE_FLOOR) leftEdges.push({ x: gx * CELL, y: gy * CELL, h: CELL });
+          if (gx + 1 < GRID_N && grid[gy * GRID_N + (gx + 1)] === TILE_FLOOR) rightEdges.push({ x: (gx + 1) * CELL, y: gy * CELL, h: CELL });
+        }
+      }
+
+      if (topRuns.length || southFaces.length || leftEdges.length || rightEdges.length) {
+        wallRows.push({ gy, y: gy * CELL, baseY: (gy + 1) * CELL, topRuns, southFaces, northEdges, leftEdges, rightEdges });
       }
     }
 
@@ -514,38 +561,8 @@ const DungeonGen = (() => {
       }
     }
 
-    // Place Special Objects in Rooms
-    const sealPillars = [];
-    for (const rm of rooms) {
-      if (rm.type === 'seal') {
-        sealPillars.push({
-          index: rm.sealIndex, roomId: rm.id,
-          x: rm.cx, y: rm.cy, broken: false, spawned: false, mobIds: []
-        });
-      }
-    }
-    sealPillars.sort((a, b) => a.index - b.index);
-
-    const campfireRoom = rooms.find(r => r.type === 'campfire') || entRoom;
-    const campfire = { roomId: campfireRoom.id, x: campfireRoom.cx, y: campfireRoom.cy, lit: false };
-
-    // Secret Room Treasures: First Secret Room gets Ancient Stele (+1 SP) + Epic Chest; second gets Shade / Chest
-    const secretSteles = [];
-    const chests = [];
-    let shadeRoomPos = null;
-    const secretRooms = rooms.filter(r => r.type === 'secret');
-    secretRooms.forEach((srm, idx) => {
-      if (idx === 0) {
-        secretSteles.push({ id: `stele_${mapId}`, roomId: srm.id, x: srm.cx - 60, y: srm.cy, claimed: false });
-        chests.push({ id: `chest_sec_${idx}`, roomId: srm.id, x: srm.cx + 70, y: srm.cy, rarity: 3, opened: false });
-      } else {
-        shadeRoomPos = { x: srm.cx - 60, y: srm.cy };
-        chests.push({ id: `chest_sec_${idx}`, roomId: srm.id, x: srm.cx + 70, y: srm.cy, rarity: 4, opened: false });
-      }
-    });
-
-    // Place 4 Symmetrical Stone Pillars in Boss Chamber + Ritual Object + Ice Shards (for Ch.V)
-    const pOff = 210;
+    // Place Arena Stone Pillars first in Boss Chamber (symmetric corners well away from outer walls)
+    const pOff = 205;
     const arenaPillars = [
       { id: 0, x: bossRoom.cx - pOff, y: bossRoom.cy - pOff, r: 34, intact: true },
       { id: 1, x: bossRoom.cx + pOff, y: bossRoom.cy - pOff, r: 34, intact: true },
@@ -553,29 +570,7 @@ const DungeonGen = (() => {
       { id: 3, x: bossRoom.cx + pOff, y: bossRoom.cy + pOff, r: 34, intact: true }
     ];
 
-    const iceCrystals = mapId === 5 ? [
-      { id: 0, x: bossRoom.cx - 150, y: bossRoom.cy + 120, hp: 3, maxHp: 3 },
-      { id: 1, x: bossRoom.cx + 150, y: bossRoom.cy + 120, hp: 3, maxHp: 3 },
-      { id: 2, x: bossRoom.cx,       y: bossRoom.cy - 170, hp: 3, maxHp: 3 }
-    ] : [];
-
-    // Place Return Portal in Entrance & Next Chapter Portal safely inside Boss Chamber (back wall opposite door)
-    const dirFromDoorX = Math.sign(bossRoom.cx - bossDoor.cx);
-    const dirFromDoorY = Math.sign(bossRoom.cy - bossDoor.cy);
-    const returnPortal = { x: entRoom.cx - 120, y: entRoom.cy };
-    const spawn = { x: entRoom.cx + 40, y: entRoom.cy };
-    const nextPortalPos = {
-      x: Math.round(bossRoom.cx + dirFromDoorX * 300),
-      y: Math.round(bossRoom.cy + dirFromDoorY * 300)
-    };
-
-    // Place Devil Shrine & Monolith & Lost Knight cleanly in Combat/Hazard rooms so they never sit inside walls!
-    const combatRooms = rooms.filter(r => r.type === 'combat' || r.type === 'hazard');
-    const monolithRoom = combatRooms[0] || vestRoom;
-    const shrineRoom = combatRooms[1] || campfireRoom;
-    const knightRoom = combatRooms[2] || sealPillars[0] || vestRoom;
-
-    return {
+    const dgBase = {
       mapId,
       seed: cleanSeed,
       cellSize: CELL,
@@ -585,35 +580,113 @@ const DungeonGen = (() => {
       border: BORDER,
       grid,
       wallBlocks,
+      wallRows,
       rooms,
       corridors,
       entRoom,
       vestRoom,
       bossRoom,
-      spawn,
-      returnPortal,
-      nextPortalPos,
-      bossPos: { x: bossRoom.cx, y: bossRoom.cy },
-      sealPillars,
+      sealPillars: [],
       secretWalls,
       lockdownGates,
       shortcutGate,
-      shortcutLever,
+      shortcutLever: null,
       bossDoor,
-      campfire,
-      secretSteles,
-      chests,
+      campfire: null,
+      secretSteles: [],
+      chests: [],
       hazards,
       arenaPillars,
-      iceCrystals,
-      shadeRoomPos,
-      monolithPos: { x: monolithRoom.cx, y: monolithRoom.cy },
-      shrinePos: { x: shrineRoom.cx, y: shrineRoom.cy },
-      knightPos: { x: knightRoom.cx, y: knightRoom.cy }
+      iceCrystals: [],
+      bossPos: { x: bossRoom.cx, y: bossRoom.cy }
     };
+
+    const placedAvoid = [];
+    const safePlace = (tx, ty, rad, rmObj, seedRng = rng) => {
+      const res = findSafeSpawnPoint(dgBase, null, tx, ty, rad, rmObj || null, {
+        clearance: 24,
+        avoidPoints: placedAvoid,
+        rng: seedRng
+      });
+      placedAvoid.push({ x: res.x, y: res.y, r: Math.max(24, rad + 12) });
+      return res;
+    };
+
+    // Place Return Portal, Player Spawn & 3 Seal Pillars safely inside their rooms
+    const retPos = safePlace(entRoom.cx - 120, entRoom.cy, 22, entRoom);
+    const spawnPos = safePlace(entRoom.cx + 50, entRoom.cy, 20, entRoom);
+    dgBase.returnPortal = retPos;
+    dgBase.spawn = spawnPos;
+
+    if (shortcutLever) {
+      const lvPos = safePlace(shortcutLever.x, shortcutLever.y, 16, vestRoom);
+      shortcutLever.x = lvPos.x; shortcutLever.y = lvPos.y;
+      dgBase.shortcutLever = shortcutLever;
+    }
+
+    for (const rm of rooms) {
+      if (rm.type === 'seal') {
+        const pPos = safePlace(rm.cx, rm.cy, 22, rm);
+        dgBase.sealPillars.push({
+          index: rm.sealIndex, roomId: rm.id,
+          x: pPos.x, y: pPos.y, broken: false, spawned: false, mobIds: []
+        });
+      }
+    }
+    dgBase.sealPillars.sort((a, b) => a.index - b.index);
+
+    const campfireRoom = rooms.find(r => r.type === 'campfire') || entRoom;
+    const cfPos = safePlace(campfireRoom.cx, campfireRoom.cy, 22, campfireRoom);
+    dgBase.campfire = { roomId: campfireRoom.id, x: cfPos.x, y: cfPos.y, lit: false };
+
+    let shadeRoomPos = null;
+    const secretRooms = rooms.filter(r => r.type === 'secret');
+    secretRooms.forEach((srm, idx) => {
+      if (idx === 0) {
+        const stPos = safePlace(srm.cx - 60, srm.cy, 22, srm);
+        const chPos = safePlace(srm.cx + 70, srm.cy, 20, srm);
+        dgBase.secretSteles.push({ id: `stele_${mapId}`, roomId: srm.id, x: stPos.x, y: stPos.y, claimed: false });
+        dgBase.chests.push({ id: `chest_sec_${idx}`, roomId: srm.id, x: chPos.x, y: chPos.y, rarity: 3, opened: false });
+      } else {
+        shadeRoomPos = safePlace(srm.cx - 60, srm.cy, 20, srm);
+        const chPos = safePlace(srm.cx + 70, srm.cy, 20, srm);
+        dgBase.chests.push({ id: `chest_sec_${idx}`, roomId: srm.id, x: chPos.x, y: chPos.y, rarity: 4, opened: false });
+      }
+    });
+    dgBase.shadeRoomPos = shadeRoomPos;
+
+    if (mapId === 5) {
+      const crystalTargets = [
+        [bossRoom.cx - 150, bossRoom.cy + 120],
+        [bossRoom.cx + 150, bossRoom.cy + 120],
+        [bossRoom.cx, bossRoom.cy - 170]
+      ];
+      crystalTargets.forEach(([cx0, cy0], i) => {
+        const cPos = safePlace(cx0, cy0, 22, bossRoom);
+        dgBase.iceCrystals.push({ id: i, x: cPos.x, y: cPos.y, hp: 3, maxHp: 3 });
+      });
+    }
+
+    const dirFromDoorX = Math.sign(bossRoom.cx - bossDoor.cx);
+    const dirFromDoorY = Math.sign(bossRoom.cy - bossDoor.cy);
+    dgBase.nextPortalPos = safePlace(
+      Math.round(bossRoom.cx + dirFromDoorX * 290),
+      Math.round(bossRoom.cy + dirFromDoorY * 290),
+      26, bossRoom
+    );
+
+    const combatRooms = rooms.filter(r => r.type === 'combat' || r.type === 'hazard');
+    const monolithRoom = combatRooms[0] || vestRoom;
+    const shrineRoom = combatRooms[1] || campfireRoom;
+    const knightRoom = combatRooms[2] || rooms.find(r => r.type === 'seal') || vestRoom;
+
+    dgBase.monolithPos = safePlace(monolithRoom.cx, monolithRoom.cy, 24, monolithRoom);
+    dgBase.shrinePos = safePlace(shrineRoom.cx, shrineRoom.cy, 22, shrineRoom);
+    dgBase.knightPos = safePlace(knightRoom.cx, knightRoom.cy, 22, knightRoom);
+    return dgBase;
   }
 
-  /** Fast check if world coordinate (x, y) is inside a solid static maze cell */
+  /** Fast check if grid cell (gx, gy) is solid static maze wall */
   function isSolidCell(dungeon, gx, gy) {
     if (gx < 0 || gy < 0 || gx >= dungeon.gridN || gy >= dungeon.gridN) return true;
     return dungeon.grid[gy * dungeon.gridN + gx] === TILE_WALL;
@@ -650,19 +723,249 @@ const DungeonGen = (() => {
     if (dungeon.bossDoor) {
       const brokenCount = state && state.brokenSeals ? state.brokenSeals.filter(Boolean).length : 0;
       const lockedBySeals = brokenCount < 3;
-      const lockedByFight = state && state.bossRitualState === 'cutscene' || state && state.bossRitualState === 'active';
+      const lockedByFight = state && (state.bossRitualState === 'cutscene' || state.bossRitualState === 'active');
       if (lockedBySeals || lockedByFight) out.push(dungeon.bossDoor);
     }
-    for (const sw of dungeon.secretWalls) {
-      const isOpen = sw.opened || (state && state.openedSecretWalls && state.openedSecretWalls[sw.id]);
-      if (!isOpen) out.push(sw);
+    if (dungeon.secretWalls) {
+      for (const sw of dungeon.secretWalls) {
+        const isOpen = sw.opened || (state && state.openedSecretWalls && state.openedSecretWalls[sw.id]);
+        if (!isOpen) out.push(sw);
+      }
     }
-    if (state && state.lockedRooms) {
+    if (state && state.lockedRooms && dungeon.lockdownGates) {
       for (const g of dungeon.lockdownGates) {
         if (state.lockedRooms[g.roomId]) out.push(g);
       }
     }
     return out;
+  }
+
+  /**
+   * Checks whether (x, y) lies strictly inside walkable floor (rooms/corridors) with full clearance
+   * (radius + clearance px from every static wall AABB, dynamic barrier, solid object & lava pools).
+   */
+  function isPointWalkable(dungeon, state, x, y, radius = 16, clearance = 24, roomRestriction = null, skipObjects = false) {
+    if (!dungeon) return true;
+    if (typeof x !== 'number' || typeof y !== 'number' || isNaN(x) || isNaN(y)) return false;
+    const minDist = radius + clearance;
+    const pad = dungeon.border + minDist;
+    if (x < pad || x > dungeon.w - pad || y < pad || y > dungeon.h - pad) return false;
+
+    if (roomRestriction) {
+      const rm = roomRestriction;
+      if (x < rm.x + minDist || x > rm.x + rm.w - minDist || y < rm.y + minDist || y > rm.y + rm.h - minDist) {
+        return false;
+      }
+    }
+
+    const cs = dungeon.cellSize;
+    const centerGX = Math.floor(x / cs), centerGY = Math.floor(y / cs);
+    if (isSolidCell(dungeon, centerGX, centerGY)) return false;
+
+    const minGX = Math.max(0, Math.floor((x - minDist) / cs));
+    const maxGX = Math.min(dungeon.gridN - 1, Math.floor((x + minDist) / cs));
+    const minGY = Math.max(0, Math.floor((y - minDist) / cs));
+    const maxGY = Math.min(dungeon.gridN - 1, Math.floor((y + minDist) / cs));
+    const minDistSq = minDist * minDist;
+
+    for (let gy = minGY; gy <= maxGY; gy++) {
+      for (let gx = minGX; gx <= maxGX; gx++) {
+        if (!isSolidCell(dungeon, gx, gy)) continue;
+        const rx = gx * cs, ry = gy * cs;
+        const cx = Math.max(rx, Math.min(x, rx + cs));
+        const cy = Math.max(ry, Math.min(y, ry + cs));
+        const dx = x - cx, dy = y - cy;
+        if (dx * dx + dy * dy < minDistSq) return false;
+      }
+    }
+
+    for (const b of getDynamicBarriers(dungeon, state)) {
+      const cx = Math.max(b.x, Math.min(x, b.x + b.w));
+      const cy = Math.max(b.y, Math.min(y, b.y + b.h));
+      const dx = x - cx, dy = y - cy;
+      if (dx * dx + dy * dy < minDistSq) return false;
+    }
+
+    if (!skipObjects) {
+      if (dungeon.arenaPillars) {
+        const pState = state && state.arenaPillars ? state.arenaPillars : null;
+        for (let i = 0; i < dungeon.arenaPillars.length; i++) {
+          const pl = dungeon.arenaPillars[i];
+          const intact = pState ? pState[i] !== false : pl.intact;
+          if (intact && Math.hypot(x - pl.x, y - pl.y) < radius + pl.r + 12) return false;
+        }
+      }
+      if (dungeon.iceCrystals) {
+        for (let i = 0; i < dungeon.iceCrystals.length; i++) {
+          const ic = dungeon.iceCrystals[i];
+          const hp = state && state.iceCrystalsHp ? state.iceCrystalsHp[i] : ic.hp;
+          if (hp > 0 && Math.hypot(x - ic.x, y - ic.y) < radius + 28) return false;
+        }
+      }
+      if (dungeon.sealPillars) {
+        for (const sp of dungeon.sealPillars) {
+          if (Math.hypot(x - sp.x, y - sp.y) < radius + 24) return false;
+        }
+      }
+      if (dungeon.campfire && Math.hypot(x - dungeon.campfire.x, y - dungeon.campfire.y) < radius + 22) return false;
+      if (dungeon.secretSteles) {
+        for (const stObj of dungeon.secretSteles) {
+          if (Math.hypot(x - stObj.x, y - stObj.y) < radius + 24) return false;
+        }
+      }
+      if (dungeon.chests) {
+        for (const ch of dungeon.chests) {
+          if (Math.hypot(x - ch.x, y - ch.y) < radius + 22) return false;
+        }
+      }
+      if (dungeon.hazards) {
+        for (const hz of dungeon.hazards) {
+          if (hz.kind === 'lava_pool') {
+            const inPool = Math.abs(x - hz.x) < hz.w / 2 + radius && Math.abs(y - hz.y) < hz.h / 2 + radius;
+            const onBridge = hz.bridges && hz.bridges.some(br => x >= br.x && x <= br.x + br.w && y >= br.y && y <= br.y + br.h);
+            if (inPool && !onBridge) return false;
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  /** Fast check if runtime entity has been clipped inside a solid wall or active barrier */
+  function isPointStuckInWall(dungeon, state, x, y, radius = 14) {
+    if (!dungeon) return false;
+    if (typeof x !== 'number' || typeof y !== 'number' || isNaN(x) || isNaN(y)) return true;
+    const cs = dungeon.cellSize;
+    if (isSolidCell(dungeon, Math.floor(x / cs), Math.floor(y / cs))) return true;
+    const minGX = Math.max(0, Math.floor((x - radius) / cs));
+    const maxGX = Math.min(dungeon.gridN - 1, Math.floor((x + radius) / cs));
+    const minGY = Math.max(0, Math.floor((y - radius) / cs));
+    const maxGY = Math.min(dungeon.gridN - 1, Math.floor((y + radius) / cs));
+    const r2 = radius * radius;
+    for (let gy = minGY; gy <= maxGY; gy++) {
+      for (let gx = minGX; gx <= maxGX; gx++) {
+        if (!isSolidCell(dungeon, gx, gy)) continue;
+        const rx = gx * cs, ry = gy * cs;
+        const cx = Math.max(rx, Math.min(x, rx + cs));
+        const cy = Math.max(ry, Math.min(y, ry + cs));
+        if ((x - cx) ** 2 + (y - cy) ** 2 < r2) return true;
+      }
+    }
+    for (const b of getDynamicBarriers(dungeon, state)) {
+      const cx = Math.max(b.x, Math.min(x, b.x + b.w));
+      const cy = Math.max(b.y, Math.min(y, b.y + b.h));
+      if ((x - cx) ** 2 + (y - cy) ** 2 < r2) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Unified safe-spawn finder used for Players, Teammates, Mobs, Elites, Bosses,
+   * Seal Pillars, Chests, NPCs, Shade, Traps, Drops, Campfire & Portals.
+   * Never returns a coordinate overlapping walls or closer than (radius + 24px) where room permits.
+   */
+  function findSafeSpawnPoint(dungeon, targetX, targetY, radius = 16, roomRestriction = null, opts = null) {
+    // Allow both signatures:
+    // findSafeSpawnPoint(dungeon, targetX, targetY, radius, roomRestriction, opts)
+    // AND legacy/internal findSafeSpawnPoint(dungeon, state, targetX, targetY, radius, roomRestriction, opts)
+    let state = null;
+    if (arguments.length >= 4 && (targetX === null || typeof targetX === 'object')) {
+      // Called as (dungeon, state, targetX, targetY, ...)
+      state = targetX;
+      targetX = arguments[2];
+      targetY = arguments[3];
+      radius = arguments[4] !== undefined ? arguments[4] : 16;
+      roomRestriction = arguments[5] !== undefined ? arguments[5] : null;
+      opts = arguments[6] !== undefined ? arguments[6] : null;
+    }
+    const defX = (dungeon && dungeon.w) ? Math.round(dungeon.w / 2) : 2240;
+    const defY = (dungeon && dungeon.h) ? Math.round(dungeon.h / 2) : 2240;
+    if (typeof targetX !== 'number' || !isFinite(targetX)) targetX = defX;
+    if (typeof targetY !== 'number' || !isFinite(targetY)) targetY = defY;
+    if (!dungeon) return { x: targetX, y: targetY };
+
+    const strictClr = (opts && opts.clearance !== undefined) ? opts.clearance : 24;
+    const skipObjs = !!(opts && opts.skipObjects);
+    const avoid = opts && Array.isArray(opts.avoidPoints) ? opts.avoidPoints : null;
+    const rngFn = (opts && opts.rng) ? opts.rng : Math.random;
+
+    const isAcceptable = (x, y, clr) => {
+      if (!isPointWalkable(dungeon, state, x, y, radius, clr, roomRestriction, skipObjs)) return false;
+      if (avoid) {
+        for (const ap of avoid) {
+          if (Math.hypot(x - ap.x, y - ap.y) < radius + (ap.r || 26)) return false;
+        }
+      }
+      return true;
+    };
+
+    for (const clr of [strictClr, Math.min(strictClr, 14)]) {
+      if (isAcceptable(targetX, targetY, clr)) return { x: Math.round(targetX), y: Math.round(targetY) };
+
+      // 1. Expanding spiral around targetX, targetY
+      for (let radStep = 32; radStep <= 320; radStep += 36) {
+        for (let ai = 0; ai < 12; ai++) {
+          const ang = (Math.PI * 2 / 12) * ai;
+          const cx = targetX + Math.cos(ang) * radStep;
+          const cy = targetY + Math.sin(ang) * radStep;
+          if (isAcceptable(cx, cy, clr)) return { x: Math.round(cx), y: Math.round(cy) };
+        }
+      }
+
+      // 2. Up to 30 random candidate probes inside roomRestriction (or nearest non-secret room)
+      let probeRm = roomRestriction || findRoomAt(dungeon, targetX, targetY);
+      if (!probeRm && dungeon.rooms && dungeon.rooms.length > 0) {
+        let bestD = Infinity;
+        for (const rm of dungeon.rooms) {
+          if (rm.secret) continue;
+          const d = Math.hypot(rm.cx - targetX, rm.cy - targetY);
+          if (d < bestD) { bestD = d; probeRm = rm; }
+        }
+      }
+      if (probeRm) {
+        const margin = radius + clr + 6;
+        const bw = Math.max(20, probeRm.w - margin * 2);
+        const bh = Math.max(20, probeRm.h - margin * 2);
+        for (let t = 0; t < 30; t++) {
+          const rx = probeRm.x + margin + rngFn() * bw;
+          const ry = probeRm.y + margin + rngFn() * bh;
+          if (isAcceptable(rx, ry, clr)) return { x: Math.round(rx), y: Math.round(ry) };
+        }
+        // Fallback center of probeRm
+        if (isPointWalkable(dungeon, state, probeRm.cx, probeRm.cy, radius, clr, roomRestriction, true)) {
+          return { x: probeRm.cx, y: probeRm.cy };
+        }
+      }
+    }
+
+    // Ultimate fallback: nearest walkable room center resolved cleanly away from walls
+    const fallbackRm = roomRestriction || (dungeon.rooms && dungeon.rooms.find(r => !r.secret)) || { cx: dungeon.w / 2, cy: dungeon.h / 2 };
+    return resolveCircleCollision(dungeon, state, fallbackRm.cx, fallbackRm.cy, radius + 8);
+  }
+
+  /** Verification helper confirming 100% static spawns in dungeon clear isPointWalkable */
+  function verifyDungeonSpawns(dungeon, state = null) {
+    if (!dungeon) return { ok: true, failures: [] };
+    const checks = [];
+    const testPt = (label, pt, rad, rm = null, skipObjects = false) => {
+      if (!pt) return;
+      const ok = isPointWalkable(dungeon, state, pt.x, pt.y, rad, 24, rm, skipObjects);
+      if (!ok) checks.push({ label, x: pt.x, y: pt.y, rm: rm ? rm.id : null });
+    };
+    testPt('spawn', dungeon.spawn, 18, dungeon.entRoom, true);
+    testPt('returnPortal', dungeon.returnPortal, 20, dungeon.entRoom, true);
+    testPt('bossPos', dungeon.bossPos, 24, dungeon.bossRoom, true);
+    testPt('nextPortalPos', dungeon.nextPortalPos, 24, dungeon.bossRoom, true);
+    testPt('campfire', dungeon.campfire, 20, null, true);
+    testPt('shortcutLever', dungeon.shortcutLever, 14, dungeon.vestRoom, true);
+    testPt('monolithPos', dungeon.monolithPos, 22, null, true);
+    testPt('shrinePos', dungeon.shrinePos, 20, null, true);
+    testPt('knightPos', dungeon.knightPos, 20, null, true);
+    if (dungeon.shadeRoomPos) testPt('shadeRoomPos', dungeon.shadeRoomPos, 18, null, true);
+    for (const sp of (dungeon.sealPillars || [])) testPt(`seal_${sp.index}`, sp, 20, dungeon.rooms[sp.roomId], true);
+    for (const st of (dungeon.secretSteles || [])) testPt(`stele_${st.id}`, st, 20, dungeon.rooms[st.roomId], true);
+    for (const ch of (dungeon.chests || [])) testPt(`chest_${ch.id}`, ch, 18, dungeon.rooms[ch.roomId], true);
+    return { ok: checks.length === 0, failures: checks };
   }
 
   /**
@@ -787,7 +1090,7 @@ const DungeonGen = (() => {
       const intact = pillarsState ? pillarsState[i] !== false : pl.intact;
       if (!intact) continue;
       const t = ((pl.x - bx) * dx + (pl.y - by) * dy) / len2;
-      if (t <= 0.05 || t >= 0.98) continue; // Pillar must lie between Boss and Player
+      if (t <= 0.05 || t >= 0.98) continue;
       const projX = bx + t * dx, projY = by + t * dy;
       const perpDist = Math.hypot(pl.x - projX, pl.y - projY);
       if (perpDist <= pl.r + 16) return i;
@@ -809,6 +1112,11 @@ const DungeonGen = (() => {
     ROOM_TYPE_META,
     mulberry32,
     generate,
+    isSolidCell,
+    isPointWalkable,
+    isPointStuckInWall,
+    findSafeSpawnPoint,
+    verifyDungeonSpawns,
     resolveCircleCollision,
     moveWithSliding,
     checkProjectileCollision,
