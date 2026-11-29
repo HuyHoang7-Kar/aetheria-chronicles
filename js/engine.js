@@ -17,9 +17,14 @@ const Game = {
   mapNpcs: [], monolith: null, devilShrine: null, rescueState: null, riftState: null,
   activeEvent: null, activeBoss: null,
   BOSS_RESPAWN_SEC: 180,  // Boss spawns / respawns every 3 minutes (180s)
-  mapBossCooldowns: {},   // mapId -> remaining seconds until next Boss spawn
+  bossWaitingRespawn: {}, // mapId -> true while waiting for 3-minute timer to finish
   bossReadyAutoSpawn: {}, // mapId -> true when 3-minute timer just completed
   nearbyInteract: null,
+
+  getBossCooldownSec(mapId) {
+    const until = (Account.bossRespawnAt && Account.bossRespawnAt[mapId]) || 0;
+    return Math.max(0, (until - Date.now()) / 1000);
+  },
   coopPlayers: new Map(), // Host authoritative remote client hero entities
   portalVote: null,       // { targetMapId, count, total, countdown }
 
@@ -355,6 +360,7 @@ const Game = {
     const hd = Account.heroes[this.p.id];
     if (!hd) return;
     hd.hp = Math.max(1, Math.round(this.p.hp));
+    hd.mp = Math.max(0, Math.round(this.p.mp || 0));
     Account.save(false);
   },
 
@@ -365,14 +371,15 @@ const Game = {
     const hd = Account.heroes[heroId];
     Account.computeHeroStats(heroId);
     if (hd.hp <= 0) hd.hp = hd.stats.maxHp;
+    if (typeof hd.mp !== 'number' || isNaN(hd.mp)) hd.mp = hd.stats.maxMp;
 
     Input.keys = {}; Input.atk = false; Input.joyX = 0; Input.joyY = 0;
 
     this.p = {
       id: heroId, x: 900, y: 1020, r: 18,
       facing: 1, aimAngle: 0, moving: false,
-      hp: hd.hp, shield: 0, downed: false, downedTimer: 0, reviveProg: 0,
-      atkCd: 0, swing: 0, dashCd: 0, dashT: 0, potCd: 0, iFrame: 0, hitFlash: 0,
+      hp: hd.hp, mp: Math.min(hd.stats.maxMp, hd.mp), shield: 0, downed: false, downedTimer: 0, reviveProg: 0,
+      atkCd: 0, swing: 0, dashCd: 0, dashT: 0, potCd: 0, iFrame: 0, hitFlash: 0, noMpCd: 0,
       atkCount: 0, qiStacks: 0, qiTimer: 0,
       combo: 0, comboTimer: 0, holyShieldCd: 6,
       cd: { Q: 0, E: 0, R: 0 },
@@ -412,12 +419,13 @@ const Game = {
     const hd = Account.heroes[this.p.id];
     Account.computeHeroStats(this.p.id);
     this.p.hp = hd.stats.maxHp;
+    this.p.mp = hd.stats.maxMp;
     this.p.shield = 0;
     this.p.combo = 0;
     document.getElementById('deathOverlay').classList.add('hidden');
     this.state = 'PLAYING';
     this.loadMapInstance(0, true);
-    UI.toast('🏛️ Nữ Tu Sĩ Seraphina đã hồi sinh bạn tại Thánh Địa!', 'text-pink-300');
+    UI.toast('🏛️ Nữ Tu Sĩ Seraphina đã hồi sinh đầy HP & Mana tại Thánh Địa!', 'text-pink-300');
   },
 
   toggleAutoAim() {
@@ -474,10 +482,15 @@ const Game = {
 
   usePotion() {
     const p = this.p, st = Account.heroes[p.id].stats;
-    if (p.potCd > 0 || Account.potions <= 0 || p.hp >= st.maxHp) return;
+    if (p.potCd > 0 || Account.potions <= 0 || (p.hp >= st.maxHp && p.mp >= st.maxMp)) return;
     Account.potions--;
     p.potCd = 4.8;
     this.healPlayer(Math.round(st.maxHp * 0.48));
+    const mpGain = Math.min(st.maxMp - p.mp, Math.round(st.maxMp * 0.45));
+    if (mpGain > 0) {
+      p.mp = Math.min(st.maxMp, p.mp + mpGain);
+      Pools.spawnFloat(p.x, p.y - 52, `+${Math.round(mpGain)} MP`, '#38bdf8', 14, 0.78, false);
+    }
     SFX.play('equip');
   },
 
@@ -599,6 +612,8 @@ const Game = {
     p.atkCd = 1 / (st.atkSpd * qiSpd * bloodSpd);
     p.swing = 1.0;
     p.atkCount++;
+    // Đánh thường hồi nhẹ +4 Mana trong giao tranh
+    if (!this.currentMap.isHub) p.mp = Math.min(st.maxMp, (p.mp || 0) + 4);
     const aim = this.getAim();
     p.aimAngle = aim;
     p.facing = Math.cos(aim) >= 0 ? 1 : -1;
@@ -769,6 +784,17 @@ const Game = {
   castSkill(k) {
     const p = this.p, def = getHeroDef(p.id), st = Account.heroes[p.id].stats;
     if (p.cd[k] > 0) return;
+    const mpCost = (def.skills[k] && def.skills[k].mp) ? def.skills[k].mp : 20;
+    if ((p.mp || 0) < mpCost) {
+      if ((p.noMpCd || 0) <= 0) {
+        p.noMpCd = 0.7;
+        SFX.play('blip');
+        Pools.spawnFloat(p.x, p.y - 40, `💧 Thiếu Mana (${mpCost} MP)`, '#38bdf8', 14, 0.85, false);
+        UI.toast(`💧 Không đủ Mana để dùng [${k}] ${def.skills[k].name} (Cần ${mpCost} MP)!`, 'text-sky-300');
+      }
+      return;
+    }
+    p.mp = Math.max(0, p.mp - mpCost);
     NetMgr.queueClientAction(k.toLowerCase());
     p.cd[k] = def.skills[k].cd * (1 - st.cdr / 100);
     const aim = this.getAim();
@@ -1140,8 +1166,8 @@ const Game = {
       }
     }
 
-    // Gem Drop Chance (Elites 28%, Bosses 100%)
-    if ((e.isBoss || (e.isElite && Math.random() < 0.28)) && Account.gems.length < 40) {
+    // Gem Drop Chance (Bosses 100%, Elites 15%)
+    if ((e.isBoss || (e.isElite && Math.random() < 0.15)) && Account.gems.length < MAX_GEM_BAG) {
       const gt = GEM_TYPES[randInt(0, GEM_TYPES.length - 1)];
       const tier = e.isBoss ? (e.level >= 90 ? 3 : e.level >= 35 ? 2 : 1) : 1;
       Account.gems.push({ uid: 'gem_' + Date.now() + '_' + randInt(1, 9999), type: gt.id, tier });
@@ -1183,24 +1209,29 @@ const Game = {
 
     this.gainExp(hd, Math.round((25 + e.level * 6.8) * (e.isBoss ? 18 : e.isElite ? 3.5 : 1) * wtM * fortuneMult));
 
-    const drops = e.isBoss ? 3 : e.isCaravan ? 2 : 1;
     const coopScale = this.getCoopScaling();
     const expGain = Math.round((25 + e.level * 6.8) * (e.isBoss ? 18 : e.isElite ? 3.5 : 1) * wtM * fortuneMult);
-    const goldGain = Math.round((14 + e.level * 3.5) * (e.isBoss ? 22 : e.isElite ? 4 : 1) * wtM * fortuneMult);
-    const essGain = Math.round((2 + e.level * 0.5) * (e.isBoss ? 18 : e.isElite ? 3 : 1) * wtM);
+    const goldGain = Math.round((14 + e.level * 3.5) * (e.isBoss ? 22 : e.isCaravan ? 10 : e.isElite ? 4 : 1) * wtM * fortuneMult);
+    const essGain = Math.round((2 + e.level * 0.5) * (e.isBoss ? 18 : e.isCaravan ? 8 : e.isElite ? 3 : 1) * wtM);
 
-    // Emit Personal Smart Loot to all Co-op Clients (everyone gets own hero-class drops, zero stealing!)
+    // Emit Personal Smart Loot to all Co-op Clients: Bosses 100%, Mobs ultra-rare 0.01% (0.0001)!
     if (NetMgr.isHost()) {
-      const clientGetsItem = Math.random() < (e.isBoss ? 1 : e.isCaravan ? 1 : e.isElite ? 0.78 : 0.28);
+      const clientGetsItem = e.isBoss ? true : (Math.random() < 0.0001);
       NetMgr.emitPersonalLoot(e, expGain, goldGain, essGain, clientGetsItem);
     }
 
-    for (let i = 0; i < drops; i++) {
-      if (Math.random() < (e.isBoss ? 1 : e.isCaravan ? 1 : e.isElite ? 0.75 : 0.25)) {
-        const it = LootSys.generate(e.level, null, e.isBoss ? 3 : e.isCaravan ? 2 : e.isElite ? 1 : 0, (Account.worldTier - 1) * 28 + coopScale.mfBonus, null, p.id);
-        this.loots.push({ x: e.x + rand(-30, 30), y: e.y + rand(-30, 30), item: it, life: 75 });
+    // Boss-Focused Loot Economy: Bosses guaranteed 3 items; normal/elite mobs ultra-rare 0.01% miracle drop!
+    if (e.isBoss) {
+      for (let i = 0; i < 3; i++) {
+        const it = LootSys.generate(e.level, null, 3, (Account.worldTier - 1) * 28 + coopScale.mfBonus, null, p.id);
+        this.loots.push({ x: e.x + rand(-34, 34), y: e.y + rand(-34, 34), item: it, life: 95 });
         SFX.play('loot', it.rarity);
       }
+    } else if (Math.random() < 0.0001) {
+      const it = LootSys.generate(e.level + 2, null, 4, (Account.worldTier - 1) * 28 + coopScale.mfBonus + 80, null, p.id);
+      this.loots.push({ x: e.x + rand(-20, 20), y: e.y + rand(-20, 20), item: it, life: 120 });
+      SFX.play('lvl');
+      UI.toast(`🌟 KỲ TÍCH 0.01%! Quái thường vừa đánh rơi [${RARITIES[it.rarity].name}] ${it.name}!`, 'text-amber-300');
     }
 
     // Boss Defeated!
@@ -1233,14 +1264,16 @@ const Game = {
         return;
       }
 
-      // Chapter Boss Defeated -> Start 3-Minute (180s) Respawn Cooldown + Drop Boss Material + Unlock Next Chapter Portal!
-      this.mapBossCooldowns[m.id] = this.BOSS_RESPAWN_SEC;
+      // Chapter Boss Defeated -> Persist STRICT 3-Minute (180s) Wall-Clock Respawn Lock in Account!
+      Account.bossRespawnAt = Account.bossRespawnAt || {};
+      Account.bossRespawnAt[m.id] = Date.now() + BOSS_RESPAWN_MS;
+      this.bossWaitingRespawn[m.id] = true;
       this.bossReadyAutoSpawn[m.id] = false;
       const wasFirst = !Account.defeatedBossMaps[m.id];
       Account.defeatedBossMaps[m.id] = true;
       if (m.bossMat) {
         Account.bossMats[m.bossMat.id] = (Account.bossMats[m.bossMat.id] || 0) + 1;
-        UI.toast(`🏆 Hạ ${e.name}! Nhận ${m.bossMat.icon} ${m.bossMat.name} • Boss tái xuất sau 3 phút (03:00)!`, 'text-amber-300');
+        UI.toast(`🏆 Hạ ${e.name}! Nhận ${m.bossMat.icon} ${m.bossMat.name} • Boss sẽ hồi sinh sau đúng 3 phút (03:00)!`, 'text-amber-300');
       }
       if (m.id === 4 && Math.random() < 0.65) {
         this.loots.push({ x: e.x, y: e.y, item: LootSys.createUnique('inferno_blade', e.level), life: 120 });
@@ -1269,6 +1302,7 @@ const Game = {
       hd.statPts += 4;
       Account.computeHeroStats(hd.id);
       this.p.hp = hd.stats.maxHp;
+      this.p.mp = hd.stats.maxMp;
       SFX.play('lvl');
       Pools.spawnFloat(this.p.x, this.p.y - 42, `LÊN CẤP ${hd.level}!`, '#fde047', 22, 1.15, true);
     }
@@ -1645,8 +1679,8 @@ const Game = {
     }
 
     const coopScale = this.getCoopScaling();
-    // Chapter Boss Arena Check — Respects 3-Minute (180s) Respawn Cooldown!
-    const bossCd = this.mapBossCooldowns[m.id] || 0;
+    // Chapter Boss Arena Check — Strictly enforces persisted 3-Minute (180s) Respawn Cooldown!
+    const bossCd = this.getBossCooldownSec(m.id);
     const nearArena = m.bossPos && (
       dist(p.x, p.y, m.bossPos.x, m.bossPos.y) < 480 ||
       (NetMgr.isHost() && [...this.coopPlayers.values()].some(cp => !cp.downed && dist(cp.x, cp.y, m.bossPos.x, m.bossPos.y) < 480))
@@ -1743,10 +1777,12 @@ const Game = {
         this.moveHeroClamped(p.x + mx * spd * dt, p.y + my * spd * dt);
       }
       p.dashCd = Math.max(0, p.dashCd - dt); p.dashT = Math.max(0, p.dashT - dt);
-      p.atkCd = Math.max(0, p.atkCd - dt);
+      p.atkCd = Math.max(0, p.atkCd - dt); p.noMpCd = Math.max(0, (p.noMpCd || 0) - dt);
       p.swing = Math.max(0, p.swing - dt * 5);
+      p.mp = Math.min(st.maxMp, (p.mp || 0) + (m.isHub ? st.maxMp * 0.45 : st.mpRegen) * dt);
       if (!p.downed && !m.isHub && (Input.atk || Input.keys['j'] || this.autoAtk) && p.atkCd <= 0) {
         p.atkCd = 0.45; p.swing = 1.0;
+        p.mp = Math.min(st.maxMp, p.mp + 4);
         const aim = this.getAim();
         p.aimAngle = aim; p.facing = Math.cos(aim) >= 0 ? 1 : -1;
       }
@@ -1762,18 +1798,28 @@ const Game = {
       return;
     }
 
-    // Tick 3-Minute Boss Respawn Cooldowns across all maps!
-    for (const midStr of Object.keys(this.mapBossCooldowns)) {
-      const mid = Number(midStr);
-      if (this.mapBossCooldowns[mid] > 0) {
-        this.mapBossCooldowns[mid] = Math.max(0, this.mapBossCooldowns[mid] - dt);
-        if (this.mapBossCooldowns[mid] <= 0) {
+    // Monitor Wall-Clock 3-Minute Boss Respawn Timers across all Campaign Maps!
+    if (Account.bossRespawnAt) {
+      for (const midStr of Object.keys(Account.bossRespawnAt)) {
+        const mid = Number(midStr);
+        const rem = this.getBossCooldownSec(mid);
+        if (rem > 0) {
+          this.bossWaitingRespawn[mid] = true;
+        } else if (this.bossWaitingRespawn[mid]) {
+          this.bossWaitingRespawn[mid] = false;
+          delete Account.bossRespawnAt[mid];
           this.bossReadyAutoSpawn[mid] = true;
           if (m.id !== mid) {
             UI.toast(`☠️ Boss Chương tại ${getMapDef(mid).name} đã hồi sinh sau 3 phút!`, 'text-amber-300');
           }
         }
       }
+    }
+
+    // Passive Mana Regeneration (faster in Sanctuary Hub)
+    p.noMpCd = Math.max(0, (p.noMpCd || 0) - dt);
+    if (!p.downed) {
+      p.mp = Math.min(st.maxMp, (p.mp || 0) + (m.isHub ? st.maxMp * 0.45 : st.mpRegen) * dt);
     }
 
     // Update Seraphina Blessing & Devil's Bargain timers!
@@ -2168,8 +2214,8 @@ const Game = {
       const l = this.loots[i]; l.life -= dt;
       if (l.life <= 0) { this.loots.splice(i, 1); continue; }
       const ld = dist(p.x, p.y, l.x, l.y);
-      if (ld < 145 && Account.bag.length < 60) { const la = Math.atan2(p.y - l.y, p.x - l.x); l.x += Math.cos(la)*320*dt; l.y += Math.sin(la)*320*dt; }
-      if (ld < 48 && Account.bag.length < 60) {
+      if (ld < 145 && Account.bag.length < MAX_BAG_SIZE) { const la = Math.atan2(p.y - l.y, p.x - l.x); l.x += Math.cos(la)*320*dt; l.y += Math.sin(la)*320*dt; }
+      if (ld < 48 && Account.bag.length < MAX_BAG_SIZE) {
         Account.bag.push(l.item);
         Pools.spawnFloat(p.x, p.y - 34, `+ ${l.item.name}`, RARITIES[l.item.rarity].color, 14, 0.95, false);
         this.loots.splice(i, 1);
@@ -2238,10 +2284,10 @@ const Game = {
       drawPortal(ctx, m.nextPortal.x, m.nextPortal.y, m.nextPortal.label, unl, '#fbbf24', this.time, lockMsg);
     }
 
-    // Boss Arena Marker on Combat Maps (with live 3-Minute Respawn Countdown!)
+    // Boss Arena Marker on Combat Maps (with live persisted 3-Minute Respawn Countdown!)
     if (!m.isHub && !m.isRift && m.bossPos) {
       const snapBc = NetMgr.isClient() && NetInterpolator.getLastSnapshot() ? (NetInterpolator.getLastSnapshot().bc || 0) : 0;
-      const bossCd = NetMgr.isClient() ? snapBc : Math.ceil(this.mapBossCooldowns[m.id] || 0);
+      const bossCd = NetMgr.isClient() ? snapBc : Math.ceil(this.getBossCooldownSec(m.id));
       ctx.beginPath(); ctx.arc(m.bossPos.x, m.bossPos.y, 235, 0, Math.PI * 2);
       ctx.strokeStyle = bossCd > 0 ? 'rgba(251, 191, 36, 0.35)' : 'rgba(239, 68, 68, 0.38)';
       ctx.lineWidth = 3; ctx.setLineDash([12, 10]); ctx.stroke(); ctx.setLineDash([]);

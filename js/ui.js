@@ -48,7 +48,7 @@ const UI = {
       selGold.textContent = fmt(Account.gold);
       document.getElementById('selEss').textContent = fmt(Account.essence);
       document.getElementById('selKeys').textContent = Account.goldenKeys;
-      document.getElementById('selBag').textContent = `${Account.bag.length}/60`;
+      document.getElementById('selBag').textContent = `${Account.bag.length}/${MAX_BAG_SIZE}`;
       document.getElementById('selWT').textContent = Account.worldTier;
       const qDot = document.getElementById('selQuestDot');
       if (qDot) qDot.classList.toggle('hidden', !Account.hasClaimableStory());
@@ -99,9 +99,9 @@ const UI = {
       </div>
       <div class="text-[11px] font-extrabold text-yellow-300 mb-1.5">★ ${h.signatureDesc}</div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
-        <div class="bg-slate-950/85 p-2 rounded-xl border border-[#372d52]"><b class="text-amber-300">[Q] ${h.skills.Q.icon} ${h.skills.Q.name}:</b> ${h.skills.Q.desc}</div>
-        <div class="bg-slate-950/85 p-2 rounded-xl border border-[#372d52]"><b class="text-emerald-300">[E] ${h.skills.E.icon} ${h.skills.E.name}:</b> ${h.skills.E.desc}</div>
-        <div class="bg-slate-950/85 p-2 rounded-xl border border-[#372d52]"><b class="text-rose-300">[R] ${h.skills.R.icon} ${h.skills.R.name}:</b> ${h.skills.R.desc}</div>
+        <div class="bg-slate-950/85 p-2 rounded-xl border border-[#372d52]"><b class="text-amber-300">[Q] ${h.skills.Q.icon} ${h.skills.Q.name} <span class="text-sky-300">(💧${h.skills.Q.mp})</span>:</b> ${h.skills.Q.desc}</div>
+        <div class="bg-slate-950/85 p-2 rounded-xl border border-[#372d52]"><b class="text-emerald-300">[E] ${h.skills.E.icon} ${h.skills.E.name} <span class="text-sky-300">(💧${h.skills.E.mp})</span>:</b> ${h.skills.E.desc}</div>
+        <div class="bg-slate-950/85 p-2 rounded-xl border border-[#372d52]"><b class="text-rose-300">[R] ${h.skills.R.icon} ${h.skills.R.name} <span class="text-sky-300">(💧${h.skills.R.mp})</span>:</b> ${h.skills.R.desc}</div>
       </div>
     `;
   },
@@ -148,6 +148,10 @@ const UI = {
     document.getElementById('icQ').textContent = def.skills.Q.icon;
     document.getElementById('icE').textContent = def.skills.E.icon;
     document.getElementById('icR').textContent = def.skills.R.icon;
+    const mpQ = document.getElementById('mpQ'), mpE = document.getElementById('mpE'), mpR = document.getElementById('mpR');
+    if (mpQ) mpQ.textContent = '💧' + (def.skills.Q.mp || 20);
+    if (mpE) mpE.textContent = '💧' + (def.skills.E.mp || 32);
+    if (mpR) mpR.textContent = '💧' + (def.skills.R.mp || 55);
     const c = Game.pCtx; c.clearRect(0, 0, 58, 58);
     drawHeroVisual(c, Game.p.id, { x: 29, y: 42, time: 0, moving: false, facing: 1, showWeapon: false, scale: 0.75 });
     this.updateHUD();
@@ -159,6 +163,12 @@ const UI = {
     document.getElementById('hudHpBar').style.width = clamp(p.hp / st.maxHp * 100, 0, 100) + '%';
     document.getElementById('hudShieldBar').style.width = clamp(p.shield / st.maxHp * 100, 0, 100) + '%';
     document.getElementById('hudHpText').textContent = `${fmt(p.hp)} / ${fmt(st.maxHp)}`;
+    const mpBar = document.getElementById('hudMpBar'), mpTxt = document.getElementById('hudMpText');
+    if (mpBar && mpTxt) {
+      const curMp = Math.max(0, Math.round(p.mp || 0));
+      mpBar.style.width = clamp(curMp / (st.maxMp || 100) * 100, 0, 100) + '%';
+      mpTxt.textContent = `${curMp} / ${st.maxMp || 100} MP`;
+    }
     document.getElementById('hudExpBar').style.width = clamp(hd.exp / hd.expNext * 100, 0, 100) + '%';
     document.getElementById('hudLvBadge').textContent = `Lv.${hd.level}`;
     document.getElementById('hudCP').textContent = `⚔️${fmt(st.cp)}`;
@@ -180,8 +190,11 @@ const UI = {
     document.getElementById('cdPot').style.height = clamp(p.potCd / 4.8 * 100, 0, 100) + '%';
     for (const k of ['Q', 'E', 'R']) {
       const mCd = def.skills[k].cd * (1 - st.cdr / 100);
+      const mpNeed = def.skills[k].mp || 20;
       document.getElementById('cd' + k).style.height = clamp(p.cd[k] / mCd * 100, 0, 100) + '%';
       document.getElementById('txt' + k).textContent = p.cd[k] > 0 ? p.cd[k].toFixed(1) : '';
+      const skBtn = document.getElementById('btnSkill' + k);
+      if (skBtn) skBtn.style.opacity = (p.mp || 0) < mpNeed ? '0.52' : '1';
     }
 
     // Floating [F] Interact Prompt
@@ -224,12 +237,20 @@ const UI = {
     }
     const cSnap = NetMgr.isClient() ? NetInterpolator.getLastSnapshot() : null;
     const bossCd = !m.isHub && !m.isRift
-      ? (NetMgr.isClient() ? (cSnap && cSnap.bc ? cSnap.bc : 0) : Math.ceil(Game.mapBossCooldowns[m.id] || 0))
+      ? (NetMgr.isClient() ? (cSnap && cSnap.bc ? cSnap.bc : 0) : Math.ceil(Game.getBossCooldownSec(m.id)))
       : 0;
+    const brBox = document.getElementById('hudBossRespawn');
+    const brTxt = document.getElementById('hudBossRespawnText');
     if (bossCd > 0) {
       const mm = String(Math.floor(bossCd / 60)).padStart(2, '0');
       const ss = String(bossCd % 60).padStart(2, '0');
-      buffs.push(`⏳ Boss tái xuất: ${mm}:${ss}`);
+      buffs.push(`⏳ Boss hồi sinh: ${mm}:${ss}`);
+      if (brBox && brTxt) {
+        brBox.classList.remove('hidden');
+        brTxt.textContent = `⏳ ${m.bossName} đang hồi sinh — Còn ${mm}:${ss} (Chu kỳ 3 phút/lần)`;
+      }
+    } else if (brBox) {
+      brBox.classList.add('hidden');
     }
     if (p.combo >= 25) buffs.push('🔥 FEVER');
     if (p.id === 'ryujin' && p.qiStacks > 0) buffs.push(`🐉 Long Khí x${p.qiStacks}`);
@@ -528,9 +549,10 @@ const UI = {
       if (Game.p) {
         const st = Account.heroes[Game.p.id].stats;
         Game.p.hp = st.maxHp;
+        Game.p.mp = st.maxMp;
         SFX.play('lvl');
       }
-      text = 'Ta đã hồi đầy 100% sinh lực cho ngươi miễn phí! Hãy chọn Phước Lành Chuyến Đi (10 phút) hoặc Tẩy Điểm Tiềm Năng bên dưới.';
+      text = 'Ta đã hồi đầy 100% Máu & Mana cho ngươi miễn phí! Hãy chọn Phước Lành Chuyến Đi (10 phút) hoặc Tẩy Điểm Tiềm Năng bên dưới.';
       actions.push({ label: '✨ Chọn Phước Lành (10 Phút) & Tẩy Điểm', cls: 'bg-pink-400 text-slate-950', fn: () => { UI.closeDialogue(); UI.openSeraphinaModal(); } });
       actions.push({ label: '💬 Hỏi về Thánh Địa', cls: 'bg-slate-700 text-slate-100', fn: () => UI.startTypewriter('Thánh Địa Aetheria được bao bọc bởi kết giới Ánh Sáng nên quái vật không thể xâm nhập. Hãy luôn ghé Bàn Đá Dịch Chuyển ở trung tâm để bay tới bất kỳ chương nào ngươi đã mở khóa!') });
     } else if (npcId === 'shade') {
@@ -600,7 +622,7 @@ const UI = {
 
   useGoldenKey() {
     if (Account.goldenKeys <= 0) return this.toast('Bạn chưa có Chìa Khóa Rương Vàng!', 'text-rose-400');
-    if (Account.bag.length >= 60) return this.toast('Túi đồ đã đầy (60/60)!', 'text-rose-400');
+    if (Account.bag.length >= MAX_BAG_SIZE) return this.toast(`Túi đồ đã đầy (${MAX_BAG_SIZE}/${MAX_BAG_SIZE})!`, 'text-rose-400');
     Account.goldenKeys--;
     Account.gold += 850;
     const lv = Account.heroes[Account.activeHeroId] ? Account.heroes[Account.activeHeroId].level : 1;
@@ -639,7 +661,7 @@ const UI = {
   openInventory(heroId = Account.activeHeroId) {
     this.invHeroId = heroId || Account.activeHeroId;
     this.selectedItemRef = null;
-    this.openModalShell('inv', `🎒 KHO ĐỒ & TRANG BỊ 12 TƯỚNG`, 'max-w-6xl');
+    this.openModalShell('inv', `🎒 KHO ĐỒ MỞ RỘNG (${MAX_BAG_SIZE} Ô) & TRANG BỊ 12 TƯỚNG`, 'max-w-7xl');
     this.renderInventoryModal();
   },
 
@@ -729,6 +751,7 @@ const UI = {
             </div>
             <div class="grid grid-cols-3 gap-x-2 gap-y-1 text-[11px] bg-slate-950/75 p-2 rounded-xl border border-slate-800">
               <span>❤️ HP: <b class="text-rose-400">${fmt(st.maxHp)}</b></span>
+              <span>💧 MP: <b class="text-sky-400">${fmt(st.maxMp)}</b> <span class="text-[9px] text-cyan-300">(+${st.mpRegen}/s)</span></span>
               <span>⚔️ Công: <b class="text-amber-300">${fmt(st.atk)}</b></span>
               <span>🛡️ Thủ: <b class="text-sky-300">${fmt(st.def)}</b></span>
               <span>⚡ TĐánh: <b class="text-emerald-300">${st.atkSpd}/s</b></span>
@@ -739,7 +762,7 @@ const UI = {
               <span>⏳ GHChiêu: <b class="text-purple-300">${st.cdr}%</b></span>
             </div>
             <div class="grid grid-cols-2 gap-1.5 mt-2 text-[11px]">
-              ${[['str','STR (+ATK/+STCM)'],['agi','AGI (+TĐánh/+CM)'],['int','INT (+ATK/+GHC)'],['vit','VIT (+HP/+DEF)']].map(([k, lbl]) => `
+              ${[['str','STR (+ATK/+STCM)'],['agi','AGI (+TĐánh/+CM)'],['int','INT (+ATK/+MP/+GHC)'],['vit','VIT (+HP/+DEF)']].map(([k, lbl]) => `
                 <div class="flex items-center justify-between bg-slate-950/75 px-2.5 py-1 rounded-lg border border-slate-800">
                   <span>${lbl}: <b class="text-amber-300">${hd.alloc[k]}</b></span>
                   <button onclick="UI.allocStat('${k}')" ${hd.statPts <= 0 ? 'disabled' : ''} class="rpg-btn px-2 py-0.2 rounded bg-emerald-500 text-slate-950 font-black">+</button>
@@ -767,7 +790,7 @@ const UI = {
         <div class="lg:col-span-7 flex flex-col gap-3">
           <div class="rpg-card p-3 flex flex-col">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <div class="font-cartoon text-base font-extrabold text-purple-300">🎒 TÚI ĐỒ DÙNG CHUNG (${Account.bag.length}/60)</div>
+              <div class="font-cartoon text-base font-extrabold text-purple-300">🎒 KHO ĐỒ MỞ RỘNG DÙNG CHUNG (${Account.bag.length}/${MAX_BAG_SIZE})</div>
               <div class="flex flex-wrap items-center gap-1.5">
                 ${Account.goldenKeys > 0 ? `<button onclick="UI.useGoldenKey(); UI.renderInventoryModal();" class="rpg-btn px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-extrabold">🗝️ Mở Rương Vàng (${Account.goldenKeys})</button>` : ''}
                 <button onclick="UI.setInvSort('${this.invSort === 'cp' ? 'rar' : 'cp'}')" class="rpg-btn px-2.5 py-1 rounded-lg bg-slate-700 text-slate-100 text-[11px] font-extrabold">🔃 Xếp: ${this.invSort === 'cp' ? 'Lực Chiến' : 'Độ Hiếm'}</button>
@@ -783,7 +806,7 @@ const UI = {
                 </button>`).join('')}
             </div>
 
-            <div class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2 max-h-[245px] overflow-y-auto pr-1">
+            <div class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-6 gap-2 max-h-[340px] overflow-y-auto pr-1">
               ${bagItems.length === 0
                 ? `<div class="col-span-full text-center py-8 text-xs text-slate-400">Không có trang bị nào trong mục này.</div>`
                 : bagItems.map(it => {
@@ -930,7 +953,7 @@ const UI = {
 
   unequipSelected() {
     const it = this.getSelectedItemObj(); if (!it) return;
-    if (Account.bag.length >= 60) return this.toast('Túi đồ đã đầy (60/60)!', 'text-rose-400');
+    if (Account.bag.length >= MAX_BAG_SIZE) return this.toast(`Túi đồ đã đầy (${MAX_BAG_SIZE}/${MAX_BAG_SIZE})!`, 'text-rose-400');
     const hd = Account.heroes[this.invHeroId]; hd.equip[it.slot] = null; Account.bag.push(it);
     this.selectedItemRef = { source: 'bag', uid: it.uid, slot: it.slot };
     Account.computeHeroStats(this.invHeroId); SFX.play('equip'); this.renderInventoryModal();
@@ -956,7 +979,7 @@ const UI = {
 
   unequipAll() {
     const hd = Account.heroes[this.invHeroId]; let count = 0;
-    for (const sl of EQUIP_SLOTS) if (hd.equip[sl.key] && Account.bag.length < 60) { Account.bag.push(hd.equip[sl.key]); hd.equip[sl.key] = null; count++; }
+    for (const sl of EQUIP_SLOTS) if (hd.equip[sl.key] && Account.bag.length < MAX_BAG_SIZE) { Account.bag.push(hd.equip[sl.key]); hd.equip[sl.key] = null; count++; }
     Account.computeHeroStats(this.invHeroId); this.selectedItemRef = null;
     if (count) SFX.play('equip'); this.renderInventoryModal();
   },
@@ -1121,7 +1144,7 @@ const UI = {
 
   craftBossRecipe(rid) {
     const r = BOSS_CRAFT_RECIPES.find(x => x.id === rid); if (!r) return;
-    if (Account.bag.length >= 60) return this.toast('Túi đồ đã đầy (60/60)!', 'text-rose-400');
+    if (Account.bag.length >= MAX_BAG_SIZE) return this.toast(`Túi đồ đã đầy (${MAX_BAG_SIZE}/${MAX_BAG_SIZE})!`, 'text-rose-400');
     if ((Account.bossMats[r.matId] || 0) < r.matNeed || Account.gold < r.gold || Account.essence < r.ess) return this.toast('Chưa đủ nguyên liệu Boss hoặc Vàng/Tinh Chất!', 'text-rose-400');
     Account.bossMats[r.matId] -= r.matNeed; Account.gold -= r.gold; Account.essence -= r.ess;
     const lv = Math.max(15, Account.heroes[Account.activeHeroId].level);
@@ -1170,7 +1193,10 @@ const UI = {
     const bl = BLESSINGS.find(b => b.id === bid); if (!bl) return;
     Account.blessing = { id: bl.id, rem: bl.dur };
     Account.computeHeroStats(Account.activeHeroId);
-    if (Game.p) Game.p.hp = Account.heroes[Game.p.id].stats.maxHp;
+    if (Game.p) {
+      Game.p.hp = Account.heroes[Game.p.id].stats.maxHp;
+      Game.p.mp = Account.heroes[Game.p.id].stats.maxMp;
+    }
     SFX.play('lvl'); Account.save(false);
     this.toast(`✨ Đã nhận ${bl.name} trong 10 phút!`, 'text-pink-300');
     this.openSeraphinaModal();
@@ -1215,14 +1241,14 @@ const UI = {
   buyShade(kind) {
     const lv = Math.max(Game.currentMap.lvMin || 3, Account.heroes[Account.activeHeroId].level);
     if (kind === 'epic') {
-      if (Account.bag.length >= 60) return this.toast('Túi đồ đầy!', 'text-rose-400');
+      if (Account.bag.length >= MAX_BAG_SIZE) return this.toast('Túi đồ đầy!', 'text-rose-400');
       if (Account.gold < 850) return this.toast('Cần 850 Vàng!', 'text-rose-400');
       Account.gold -= 850;
       const it = LootSys.generate(lv, null, 3, 60, null, Account.activeHeroId);
       Account.bag.push(it); SFX.play('loot', it.rarity);
       this.toast(`🎁 Nhận được: [${RARITIES[it.rarity].name}] ${it.name}!`, 'text-purple-300');
     } else if (kind === 'relic') {
-      if (Account.bag.length >= 60) return this.toast('Túi đồ đầy!', 'text-rose-400');
+      if (Account.bag.length >= MAX_BAG_SIZE) return this.toast('Túi đồ đầy!', 'text-rose-400');
       if (Account.essence < 180) return this.toast('Cần 180 Tinh Chất!', 'text-rose-400');
       Account.essence -= 180;
       const it = LootSys.generate(lv, Math.random() < 0.5 ? 'amulet' : 'ring', 4, 120);
@@ -1317,6 +1343,8 @@ const UI = {
             const unl = Account.isMapUnlocked(m.id);
             const cur = Game.currentMap && Game.currentMap.id === m.id;
             const prev = m.id > 1 ? getMapDef(m.id - 1) : null;
+            const bCd = (!m.isHub && !m.isRift && typeof Game.getBossCooldownSec === 'function') ? Math.ceil(Game.getBossCooldownSec(m.id)) : 0;
+            const bCdStr = bCd > 0 ? ` • ⏳ Hồi sinh ${String(Math.floor(bCd / 60)).padStart(2, '0')}:${String(bCd % 60).padStart(2, '0')}` : '';
             return `
               <div class="flex items-center justify-between bg-slate-950/85 p-2.5 rounded-xl border ${cur ? 'border-amber-400' : 'border-slate-800'} gap-2 ${!unl ? 'opacity-65' : ''}">
                 <div class="flex items-center gap-2.5 min-w-0">
@@ -1326,7 +1354,7 @@ const UI = {
                       ${m.chapter} — ${m.name} ${cur ? '(ĐANG Ở ĐÂY)' : ''}
                     </div>
                     <div class="text-[11px] text-slate-400 truncate">
-                      ${m.isHub ? 'An toàn • 3 NPC (Eldrin, Borin, Seraphina) & Bàn Đá Dịch Chuyển' : m.isRift ? `Diệt sạch 100% quái + Vượt Sự Kiện Bất Ngờ + Hạ Hộ Vệ • Kỷ lục: Tầng ${Account.maxRiftFloor || 0}` : `Lv ${m.lvMin}–${m.lvMax} • Boss (3p/lần): ${m.bossName} ${Account.defeatedBossMaps[m.id] ? '✓' : ''}`}
+                      ${m.isHub ? 'An toàn • 3 NPC (Eldrin, Borin, Seraphina) & Bàn Đá Dịch Chuyển' : m.isRift ? `Diệt sạch 100% quái + Vượt Sự Kiện Bất Ngờ + Hạ Hộ Vệ • Kỷ lục: Tầng ${Account.maxRiftFloor || 0}` : `Lv ${m.lvMin}–${m.lvMax} • Boss (3p/lần): ${m.bossName} ${Account.defeatedBossMaps[m.id] ? '✓' : ''}${bCdStr}`}
                     </div>
                     ${!unl && prev ? `<div class="text-[10px] text-rose-400 font-bold">🔒 Hạ ${prev.bossName} hoặc đạt Lv.${m.unlockLv}</div>` : ''}
                   </div>

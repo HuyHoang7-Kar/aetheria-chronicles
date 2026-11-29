@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <meta name="description" content="Aetheria Chronicles v6.2: Co-op Online 2-4 Người, 7 Vùng Đất + Hầm Ngục Vô Tận, 12 Tướng, 6/6 Boss PNG (3 phút/lần), Vũ Khí Trấn Phái & Sự Kiện Bất Ngờ.">
-  <title>AETHERIA CHRONICLES: BIÊN NIÊN SỬ 7 THÁNH VỰC (v6.2)</title>
+  <meta name="description" content="Aetheria Chronicles v6.3: Thanh Mana, Boss 3 phút/lần, Kho Đồ 200 ô, Loot chuẩn săn Boss (quái 0.01%), Co-op Online 2-4 Người & Hầm Ngục Vô Tận.">
+  <title>AETHERIA CHRONICLES: BIÊN NIÊN SỬ 7 THÁNH VỰC (v6.3)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=6.2">
+  <link rel="stylesheet" href="css/style.css?v=6.3">
 </head>
 <body>
 
@@ -36,7 +36,7 @@
   <div class="w-full max-w-7xl flex flex-col lg:flex-row items-center justify-between gap-2">
     <div class="text-center lg:text-left">
       <div class="inline-flex items-center gap-2 px-3 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/45 text-amber-300 text-[11px] font-extrabold tracking-wider uppercase">
-        ⚔️ v6.2 • Co-op Online 2–4 Người • 6/6 Boss PNG (3 Phút/Lần) • Hầm Vô Tận Full-Clear & Sự Kiện Bất Ngờ
+        ⚔️ v6.3 • Thanh Mana • Boss Hồi Sinh 3 Phút • Kho Đồ 200 Ô • Săn Boss Rơi Đồ (Quái 0.01%) • Co-op 2–4 Người
       </div>
       <h1 class="font-cartoon text-2xl md:text-4xl font-extrabold tracking-wide text-amber-300 drop-shadow-[0_3px_0_#14101f]">
         AETHERIA CHRONICLES: BIÊN NIÊN SỬ 7 THÁNH VỰC
@@ -64,7 +64,7 @@
       <span class="text-amber-400">🪙 <span id="selGold">0</span></span>
       <span class="text-cyan-300">✨ <span id="selEss">0</span></span>
       <span class="text-yellow-300">🗝️ <span id="selKeys">0</span></span>
-      <span class="text-purple-300">🎒 <span id="selBag">0/60</span></span>
+      <span class="text-purple-300">🎒 <span id="selBag">0/200</span></span>
       <span class="text-emerald-300">🌌 WT <span id="selWT">1</span></span>
     </div>
   </div>
@@ -131,6 +131,10 @@
           <div id="hudShieldBar" class="absolute top-0 left-0 h-full bg-sky-400/65" style="width:0%"></div>
           <span id="hudHpText" class="absolute inset-0 text-[10px] font-extrabold flex items-center justify-center text-white drop-shadow-[0_1px_1px_#000]">100/100</span>
         </div>
+        <div class="relative w-full h-3.5 bg-slate-950 rounded-full overflow-hidden border-2 border-[#14101f] mt-1">
+          <div id="hudMpBar" class="h-full bg-gradient-to-r from-blue-700 via-sky-500 to-cyan-300 transition-all duration-75" style="width:100%"></div>
+          <span id="hudMpText" class="absolute inset-0 text-[9px] font-extrabold flex items-center justify-center text-white drop-shadow-[0_1px_1px_#000]">120/120 MP</span>
+        </div>
         <div class="relative w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-[#14101f] mt-1">
           <div id="hudExpBar" class="h-full bg-gradient-to-r from-amber-400 to-yellow-200 transition-all duration-100" style="width:0%"></div>
         </div>
@@ -194,6 +198,10 @@
         <span id="hudEventTimer" class="text-amber-300">45s</span>
       </div>
       <div id="hudEventDesc" class="text-[11px] text-fuchsia-100"></div>
+    </div>
+
+    <div id="hudBossRespawn" class="hidden rpg-panel px-4 py-1 bg-amber-950/92 border-amber-400/80 text-xs font-extrabold text-amber-200 flex items-center gap-2">
+      <span id="hudBossRespawnText">⏳ Boss hồi sinh sau: 03:00</span>
     </div>
 
     <div id="hudBoss" class="hidden rpg-panel p-2.5 w-full bg-red-950/95 border-red-500">
@@ -281,20 +289,23 @@
       </button>
       <div class="w-0.5 h-8 bg-slate-700"></div>
       <button onclick="Game.castSkill('Q')" class="rpg-btn relative w-11 h-11 md:w-12 md:h-12 rounded-xl bg-amber-900/90 flex flex-col items-center justify-center overflow-hidden" id="btnSkillQ">
-        <span id="icQ" class="text-lg">⚔️</span>
-        <span class="text-[9px] font-extrabold text-amber-200">Q</span>
+        <span id="icQ" class="text-base leading-none">⚔️</span>
+        <span class="text-[9px] font-extrabold text-amber-200 leading-tight">Q</span>
+        <span id="mpQ" class="text-[8px] font-black text-sky-300 leading-none">💧20</span>
         <div id="cdQ" class="cd-mask" style="height:0%"></div>
         <span id="txtQ" class="absolute inset-0 flex items-center justify-center text-xs font-extrabold text-white drop-shadow"></span>
       </button>
       <button onclick="Game.castSkill('E')" class="rpg-btn relative w-11 h-11 md:w-12 md:h-12 rounded-xl bg-emerald-900/90 flex flex-col items-center justify-center overflow-hidden" id="btnSkillE">
-        <span id="icE" class="text-lg">🛡️</span>
-        <span class="text-[9px] font-extrabold text-emerald-200">E</span>
+        <span id="icE" class="text-base leading-none">🛡️</span>
+        <span class="text-[9px] font-extrabold text-emerald-200 leading-tight">E</span>
+        <span id="mpE" class="text-[8px] font-black text-sky-300 leading-none">💧32</span>
         <div id="cdE" class="cd-mask" style="height:0%"></div>
         <span id="txtE" class="absolute inset-0 flex items-center justify-center text-xs font-extrabold text-white drop-shadow"></span>
       </button>
       <button onclick="Game.castSkill('R')" class="rpg-btn relative w-11 h-11 md:w-12 md:h-12 rounded-xl bg-rose-900/90 flex flex-col items-center justify-center overflow-hidden" id="btnSkillR">
-        <span id="icR" class="text-lg">☄️</span>
-        <span class="text-[9px] font-extrabold text-rose-200">R</span>
+        <span id="icR" class="text-base leading-none">☄️</span>
+        <span class="text-[9px] font-extrabold text-rose-200 leading-tight">R</span>
+        <span id="mpR" class="text-[8px] font-black text-sky-300 leading-none">💧55</span>
         <div id="cdR" class="cd-mask" style="height:0%"></div>
         <span id="txtR" class="absolute inset-0 flex items-center justify-center text-xs font-extrabold text-white drop-shadow"></span>
       </button>
@@ -358,18 +369,18 @@
   </div>
 </div>
 
-<!-- ==================== MODULAR GAME SCRIPTS (CACHE-BUSTED v6.2) ==================== -->
-<script src="js/security.js?v=6.2"></script>
-<script src="js/data.js?v=6.2"></script>
-<script src="js/audio.js?v=6.2"></script>
-<script src="js/pool.js?v=6.2"></script>
-<script src="js/sprites.js?v=6.2"></script>
-<script src="js/state.js?v=6.2"></script>
-<script src="net/syncProtocol.js?v=6.2"></script>
-<script src="net/interpolator.js?v=6.2"></script>
-<script src="net/networkManager.js?v=6.2"></script>
-<script src="js/renderer.js?v=6.2"></script>
-<script src="js/engine.js?v=6.2"></script>
-<script src="js/ui.js?v=6.2"></script>
+<!-- ==================== MODULAR GAME SCRIPTS (CACHE-BUSTED v6.3) ==================== -->
+<script src="js/security.js?v=6.3"></script>
+<script src="js/data.js?v=6.3"></script>
+<script src="js/audio.js?v=6.3"></script>
+<script src="js/pool.js?v=6.3"></script>
+<script src="js/sprites.js?v=6.3"></script>
+<script src="js/state.js?v=6.3"></script>
+<script src="net/syncProtocol.js?v=6.3"></script>
+<script src="net/interpolator.js?v=6.3"></script>
+<script src="net/networkManager.js?v=6.3"></script>
+<script src="js/renderer.js?v=6.3"></script>
+<script src="js/engine.js?v=6.3"></script>
+<script src="js/ui.js?v=6.3"></script>
 </body>
 </html>

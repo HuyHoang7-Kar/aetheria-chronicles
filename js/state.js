@@ -168,6 +168,7 @@ const Account = {
   currentMapId: 0,
   unlockedMaps: { 0: true, 1: true },
   defeatedBossMaps: {},
+  bossRespawnAt: {}, // mapId -> Unix timestamp (ms) when Chapter Boss may respawn (3 minutes = 180s after death)
   gold: 900,
   essence: 180,
   potions: 6,
@@ -197,6 +198,7 @@ const Account = {
       id: h.id, level: 1, exp: 0, expNext: 100, statPts: 3,
       alloc: { str: 0, agi: 0, int: 0, vit: 0 },
       hp: h.base.hp + 100,
+      mp: h.roleKey === 'mage' ? 155 : h.roleKey === 'summoner' ? 140 : h.roleKey === 'fighter' ? 110 : 120,
       equip: { weapon: startWep, armor: startArm, helmet: null, boots: null, ring: null, amulet: null }
     };
   },
@@ -206,6 +208,7 @@ const Account = {
     this.currentMapId = 0;
     this.unlockedMaps = { 0: true, 1: true };
     this.defeatedBossMaps = {};
+    this.bossRespawnAt = {};
     this.gold = 900;
     this.essence = 180;
     this.potions = 6;
@@ -234,6 +237,7 @@ const Account = {
       this.heroes[h.id] = this.createHeroRecord(h);
       this.computeHeroStats(h.id);
       this.heroes[h.id].hp = this.heroes[h.id].stats.maxHp;
+      this.heroes[h.id].mp = this.heroes[h.id].stats.maxMp;
     }
 
     // Starter Shared Bag showing Weapon Restrictions & Signature Weapons across classes!
@@ -380,9 +384,16 @@ const Account = {
       else if (this.devilPact.id === 'berserk_pact') { atk *= 1.65; cdr += 25; }
     }
 
+    const baseMp = def.roleKey === 'mage' ? 155 : def.roleKey === 'summoner' ? 140 : def.roleKey === 'fighter' ? 110 : 120;
+    const baseMpRegen = def.roleKey === 'mage' ? 9.2 : def.roleKey === 'summoner' ? 7.8 : 6.8;
+    const maxMp = Math.round(baseMp + (hd.level - 1) * 6 + hd.alloc.int * 12 + (sets.void2 ? 30 : 0) + (sets.storm2 ? 20 : 0));
+    const mpRegen = Math.round((baseMpRegen + hd.alloc.int * 0.45 + (sets.storm4 ? 2.5 : 0)) * 10) / 10;
+
     const atkSpd = Math.round(def.base.atkSpd * weaponMeta.spd * (1 + atkSpdPct / 100) * 100) / 100;
     const stats = {
       maxHp: Math.max(50, Math.round(hp)),
+      maxMp: Math.max(60, maxMp),
+      mpRegen,
       atk: Math.round(atk),
       def: Math.round(defVal),
       crit: Math.min(100, Math.round(crit * 10) / 10),
@@ -402,6 +413,8 @@ const Account = {
     stats.cp = Math.round(stats.atk * 5 + stats.maxHp * 0.55 + stats.def * 6 + stats.crit * 14 + stats.critDmg * 2.5 + stats.atkSpd * 90 + stats.lifesteal * 18 + stats.cdr * 10);
     hd.stats = stats;
     if (hd.hp > stats.maxHp) hd.hp = stats.maxHp;
+    if (typeof hd.mp !== 'number' || isNaN(hd.mp)) hd.mp = stats.maxMp;
+    if (hd.mp > stats.maxMp) hd.mp = stats.maxMp;
     return stats;
   },
 
@@ -423,8 +436,8 @@ const Account = {
   claimStoryQuest(qid) {
     const q = STORY_QUESTS.find(x => x.id === qid);
     if (!q || this.storyClaimed[qid] || !this.isStoryQuestComplete(q)) return false;
-    if ((q.rewardItem || q.rewardUnique || q.rewardSignature) && this.bag.length >= 60) {
-      UI.toast('Túi đồ đã đầy (60/60), hãy dọn bớt trước khi nhận thưởng!', 'text-rose-400');
+    if ((q.rewardItem || q.rewardUnique || q.rewardSignature) && this.bag.length >= MAX_BAG_SIZE) {
+      UI.toast(`Túi đồ đã đầy (${MAX_BAG_SIZE}/${MAX_BAG_SIZE}), hãy dọn bớt trước khi nhận thưởng!`, 'text-rose-400');
       return false;
     }
     this.storyClaimed[qid] = true;
@@ -472,6 +485,7 @@ const Account = {
         currentMapId: this.currentMapId,
         unlockedMaps: this.unlockedMaps,
         defeatedBossMaps: this.defeatedBossMaps,
+        bossRespawnAt: this.bossRespawnAt,
         gold: this.gold, essence: this.essence, potions: this.potions, goldenKeys: this.goldenKeys,
         worldTier: this.worldTier, maxWorldTier: this.maxWorldTier,
         bag: this.bag, bossMats: this.bossMats, bestiary: this.bestiary,
@@ -483,7 +497,7 @@ const Account = {
           const hd = this.heroes[h.id];
           return [h.id, {
             id: hd.id, level: hd.level, exp: hd.exp, expNext: hd.expNext,
-            statPts: hd.statPts, alloc: hd.alloc, hp: hd.hp, equip: hd.equip
+            statPts: hd.statPts, alloc: hd.alloc, hp: hd.hp, mp: hd.mp, equip: hd.equip
           }];
         }))
       };
@@ -527,6 +541,7 @@ const Account = {
       this.currentMapId = typeof d.currentMapId === 'number' && MAPS[d.currentMapId] ? d.currentMapId : 0;
       if (d.unlockedMaps) this.unlockedMaps = { 0: true, 1: true, ...d.unlockedMaps };
       if (d.defeatedBossMaps) this.defeatedBossMaps = { ...d.defeatedBossMaps };
+      if (d.bossRespawnAt) this.bossRespawnAt = { ...d.bossRespawnAt };
       this.gold = d.gold ?? 900;
       this.essence = d.essence ?? 180;
       this.potions = d.potions ?? 6;
@@ -555,7 +570,7 @@ const Account = {
                 merged.equip[sl.key] = this.normalizeItem(merged.equip[sl.key]);
                 // If migrated weapon is incompatible with hero, safely move to bag & give starter signature weapon
                 if (sl.key === 'weapon' && !canHeroEquip(h.id, merged.equip.weapon)) {
-                  if (this.bag.length < 60) this.bag.push(merged.equip.weapon);
+                  if (this.bag.length < MAX_BAG_SIZE) this.bag.push(merged.equip.weapon);
                   merged.equip.weapon = LootSys.generate(merged.level || 1, 'weapon', 1, 0, h.signatureWeapon);
                 }
               }

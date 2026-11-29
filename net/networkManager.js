@@ -483,8 +483,8 @@ const NetMgr = (() => {
       Account.gold += msg.g || 0;
       Account.essence += msg.es || 0;
       if (typeof Game !== 'undefined' && Game.gainExp) Game.gainExp(hd, msg.exp || 0);
-      if (msg.drop && Account.bag.length < 60) {
-        const it = LootSys.generate(msg.lv || hd.level, null, msg.isBoss ? 3 : msg.isElite ? 1 : 0, (Account.worldTier - 1) * 28 + 25, null, Account.activeHeroId);
+      if (msg.drop && Account.bag.length < MAX_BAG_SIZE) {
+        const it = LootSys.generate(msg.lv || hd.level, null, msg.isBoss ? 3 : 4, (Account.worldTier - 1) * 28 + 25, null, Account.activeHeroId);
         Account.bag.push(it);
         if (typeof Pools !== 'undefined') Pools.spawnFloat(Game.p ? Game.p.x : 0, (Game.p ? Game.p.y : 0) - 36, `+ ${it.name}`, RARITIES[it.rarity].color, 15, 1.0, false);
         SFX.play('loot', it.rarity);
@@ -582,7 +582,7 @@ const NetMgr = (() => {
         const playersList = game.collectHostPlayersForSnap();
         const snap = SyncProtocol.encodeSnapshot({
           mapId: game.currentMap.id,
-          bossCooldown: game.mapBossCooldowns ? (game.mapBossCooldowns[game.currentMap.id] || 0) : 0,
+          bossCooldown: game.getBossCooldownSec ? game.getBossCooldownSec(game.currentMap.id) : 0,
           riftState: game.riftState,
           players: playersList,
           enemies: game.enemies,

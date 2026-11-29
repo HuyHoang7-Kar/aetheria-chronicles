@@ -1,5 +1,13 @@
 # 📜 CHANGELOG — AETHERIA CHRONICLES
 
+## [v6.3] — Hệ Thống Thanh Mana, Khóa Hồi Sinh Boss 3 Phút Theo Thời Gian Thực, Kho Đồ 200 Ô & Săn Boss Rơi Đồ
+- **Khóa hồi sinh Boss đúng 3 phút (`180s`) chống spam triệt để:** Lưu mốc thời gian thực `Account.bossRespawnAt[mapId] = Date.now() + 180000` trực tiếp vào Save (`localStorage`), đảm bảo Boss **không thể** hồi sinh lại sớm dù thoát map, đổi tướng, đổi World Tier hay tải lại trang. Hiển thị đồng hồ đếm ngược `MM:SS` nổi bật ngay giữa màn hình HUD, tại Sào Huyệt Boss và trong Bản Đồ 7 Vùng Đất.
+- **Hệ thống Thanh Mana (`MP`) & Tiêu Hao Mana khi dùng chiêu:**
+  - Bổ sung thanh Mana xanh dương ngay dưới thanh Máu trên HUD cùng nhãn chi phí `💧 MP` trên 3 nút kỹ năng `Q / E / R` (mờ đi khi thiếu Mana, chặn thi triển khi không đủ MP).
+  - Cân bằng Mana tối đa & tốc độ hồi Mana theo hệ tướng và điểm `INT`, đánh thường hồi `+4 MP`, bình máu (`H`) hồi kèm `+45% MP`, về Thánh Địa / gặp Seraphina / Lên Cấp hồi đầy `100% HP & MP`.
+- **Mở rộng Kho Đồ lên 200 ô (`MAX_BAG_SIZE = 200`)** (gấp 3,3 lần trước đây) cùng lưới hiển thị rộng 6 cột thoáng mắt và mở rộng túi Ngọc lên 120 viên.
+- **Cân bằng tỷ lệ rơi trang bị chuẩn săn Boss:** Đánh **Boss** chắc chắn rơi trang bị chất lượng cao (`3 món Sử Thi+`, Nguyên liệu Boss & Ngọc Khảm); đánh **quái thường / Tinh Anh** giảm tỷ lệ rơi đồ xuống cực hiếm **`0.01%`** (khi nổ kỳ tích `0.01%` rơi ngay đồ **Huyền Thoại+**), tránh tràn rác kho đồ mà vẫn giữ đầy đủ Vàng, EXP & Tinh Chất.
+
 ## [v6.2] — Sửa Triệt Để Co-op Online, Chu Kỳ Boss 3 Phút & Hầm Ngục Vô Tận Full-Clear + Sự Kiện Bất Ngờ
 - **Chống cache trình duyệt (`?v=6.2`):** Thêm tham số phiên bản cho toàn bộ CSS/JS và cập nhật nhãn hiển thị `v6.2` ngoài màn hình chọn tướng để mọi thay đổi hiển thị ngay trên GitHub Pages mà không bị kẹt cache cũ.
 - **Sửa triệt để Chế độ Co-op Online:**
