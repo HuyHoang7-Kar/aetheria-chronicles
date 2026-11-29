@@ -1,5 +1,14 @@
 # 📜 CHANGELOG — AETHERIA CHRONICLES
 
+## [v6.2] — Sửa Triệt Để Co-op Online, Chu Kỳ Boss 3 Phút & Hầm Ngục Vô Tận Full-Clear + Sự Kiện Bất Ngờ
+- **Chống cache trình duyệt (`?v=6.2`):** Thêm tham số phiên bản cho toàn bộ CSS/JS và cập nhật nhãn hiển thị `v6.2` ngoài màn hình chọn tướng để mọi thay đổi hiển thị ngay trên GitHub Pages mà không bị kẹt cache cũ.
+- **Sửa triệt để Chế độ Co-op Online:**
+  - Sửa lỗi nghiêm trọng khiến `UI.closeModal()` ghi đè `Game.state = 'SELECT'` sau khi bấm **Bắt Đầu Phiêu Lưu Co-op** từ màn hình chính (làm đơ điều khiển Host/Client).
+  - Sửa lỗi race-condition PeerJS khiến gói `HELLO` của Client đến trước sự kiện `open` bị rớt, bổ sung bắt tay 2 chiều (`W` ↔ `H` + tự gửi lại).
+  - Thêm chuỗi dự phòng 3 CDN (`jsDelivr`, `cdnjs`, `unpkg`), máy chủ STUN + TURN OpenRelay xuyên tường lửa/NAT, mã hóa `json` ổn định, thông báo trạng thái trực tiếp (`#coopStatusBanner`), đồng bộ thanh máu Boss & điều hướng mục tiêu gần nhất cho đồng đội.
+- **Chu kỳ hồi sinh Boss 3 phút/lần (`180s`):** Sửa lỗi Boss hồi sinh tức thì ngay khi vừa chết; áp dụng bộ đếm ngược **03:00 (180 giây)** cho từng map chiến đấu (hiển thị trực tiếp tại Sào Huyệt Boss & trên thanh Buff HUD, tự động triệu hồi lại khi hết 3 phút).
+- **Cải tổ Hầm Ngục Vô Tận (`Map 7`):** Để mở Cổng lên tầng kế tiếp, người chơi bắt buộc phải **quét sạch 100% quái vật của tầng**, **vượt qua Sự Kiện Bất Ngờ bắt buộc giữa tầng** (Bẫy Phong Ấn Lazer 18s, Bão 3 Tinh Thể Hư Không, Phục Kích Vua Mimic & Đoàn Goblin, hoặc Lời Nguyền Huyết Nguyệt Song Lang) và **hạ gục Hộ Vệ Tầng**; bổ sung chấm đỏ quái còn sót trên Minimap.
+
 ## [v6.1] — Nâng Cấp Đồ Họa Dark Fantasy Chibi, Bộ Sprite PNG & Universal Asset Loader
 - Tạo, tách nền trong suốt RGBA (khử viền trắng & cắt khít) và tích hợp 15 tài nguyên đồ họa mới vào `assets/`:
   - 4 Boss chương mới (`slime_king.png`, `bone_dragon.png`, `frost_dragon.png`, `void_lord.png`) — hoàn thiện **6/6 Boss chương chính** có ảnh riêng (cùng `treant.png`, `magma.png`).

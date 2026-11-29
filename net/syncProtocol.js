@@ -144,7 +144,21 @@ const SyncProtocol = (() => {
       cd: Math.ceil(state.portalVote.countdown)
     } : null;
 
-    return { t: 'N', ts: Date.now(), m: state.mapId, p: players, e: enemies, sm: summons, pr: projs, ep: eProjs, tg: telegraphs, ev, pv };
+    const bc = Math.ceil(state.bossCooldown || 0);
+    const rs = state.riftState ? {
+      fl: state.riftState.floor,
+      rem: (state.enemies || []).length + Math.max(0, (state.riftState.totalMobs || 0) - (state.riftState.spawnedMobs || 0)),
+      tot: state.riftState.totalMobs || 0,
+      sn: state.riftState.surpriseName || '',
+      st: state.riftState.surpriseTriggered ? 1 : 0,
+      sc: state.riftState.surpriseCleared ? 1 : 0,
+      gs: state.riftState.guardianSpawned ? 1 : 0,
+      gk: state.riftState.guardianKilled ? 1 : 0,
+      op: state.riftState.nextPortalOpen ? 1 : 0,
+      t: Math.ceil(state.riftState.timer || 0)
+    } : null;
+
+    return { t: 'N', ts: Date.now(), m: state.mapId, bc, rs, p: players, e: enemies, sm: summons, pr: projs, ep: eProjs, tg: telegraphs, ev, pv };
   }
 
   function encodeInput(inp) {

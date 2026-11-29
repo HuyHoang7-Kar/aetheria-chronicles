@@ -222,15 +222,39 @@ const UI = {
       const dp = DEVIL_PACTS.find(d => d.id === Account.devilPact.id);
       if (dp) buffs.push(`😈 ${dp.name} (${Math.ceil(Account.devilPact.rem)}s)`);
     }
+    const cSnap = NetMgr.isClient() ? NetInterpolator.getLastSnapshot() : null;
+    const bossCd = !m.isHub && !m.isRift
+      ? (NetMgr.isClient() ? (cSnap && cSnap.bc ? cSnap.bc : 0) : Math.ceil(Game.mapBossCooldowns[m.id] || 0))
+      : 0;
+    if (bossCd > 0) {
+      const mm = String(Math.floor(bossCd / 60)).padStart(2, '0');
+      const ss = String(bossCd % 60).padStart(2, '0');
+      buffs.push(`⏳ Boss tái xuất: ${mm}:${ss}`);
+    }
     if (p.combo >= 25) buffs.push('🔥 FEVER');
     if (p.id === 'ryujin' && p.qiStacks > 0) buffs.push(`🐉 Long Khí x${p.qiStacks}`);
     if (p.buffs.skelFrenzy > 0) buffs.push('🦴 Đệ Xương Cuồng Nộ!');
     document.getElementById('hudBuffs').innerHTML = buffs.map(t => `<span class="px-2 py-0.5 rounded-lg bg-slate-900/90 border border-amber-400/50 text-[10px] font-extrabold text-amber-200">${t}</span>`).join('');
 
-    // Event Banner (Portal Ready Vote / Endless Rift / Monolith / Random Event)
+    // Event Banner (Portal Ready Vote / Endless Rift Full-Clear + Surprise / Monolith / Random Event)
     const evEl = document.getElementById('hudEvent');
-    const cSnap = NetMgr.isClient() ? NetInterpolator.getLastSnapshot() : null;
     const pVote = NetMgr.isClient() ? (cSnap && cSnap.pv ? { count: cSnap.pv.c, total: cSnap.pv.tot, countdown: cSnap.pv.cd, targetMapId: cSnap.pv.tm } : null) : Game.portalVote;
+    const riftView = m.isRift ? (NetMgr.isClient() && cSnap && cSnap.rs ? {
+      floor: cSnap.rs.fl, remMobs: cSnap.rs.rem, totalMobs: cSnap.rs.tot,
+      surpriseName: cSnap.rs.sn, surpriseTriggered: !!cSnap.rs.st, surpriseCleared: !!cSnap.rs.sc,
+      guardianSpawned: !!cSnap.rs.gs, guardianKilled: !!cSnap.rs.gk, nextPortalOpen: !!cSnap.rs.op, timer: cSnap.rs.t
+    } : Game.riftState ? {
+      floor: Game.riftState.floor,
+      remMobs: Game.enemies.length + Math.max(0, Game.riftState.totalMobs - Game.riftState.spawnedMobs),
+      totalMobs: Game.riftState.totalMobs + (Game.riftState.guardianSpawned ? 1 : 0),
+      surpriseName: Game.riftState.surpriseName,
+      surpriseTriggered: Game.riftState.surpriseTriggered,
+      surpriseCleared: Game.riftState.surpriseCleared,
+      guardianSpawned: Game.riftState.guardianSpawned,
+      guardianKilled: Game.riftState.guardianKilled,
+      nextPortalOpen: Game.riftState.nextPortalOpen,
+      timer: Game.riftState.timer
+    } : null) : null;
 
     if (pVote) {
       const tm = getMapDef(pVote.targetMapId);
@@ -238,15 +262,19 @@ const UI = {
       document.getElementById('hudEventTitle').textContent = `🌀 ĐỘI ĐANG VÀO CỔNG: ${tm.name}`;
       document.getElementById('hudEventDesc').textContent = `${pVote.count}/${pVote.total} người tại cổng — Cả đội sẽ tự chuyển map đồng thời!`;
       document.getElementById('hudEventTimer').textContent = Math.ceil(pVote.countdown) + 's';
-    } else if (m.isRift && Game.riftState) {
-      const rs = Game.riftState;
+    } else if (m.isRift && riftView) {
       evEl.classList.remove('hidden');
-      document.getElementById('hudEventTitle').textContent = `🌀 VẾT NỨT VÔ CỰC — TẦNG ${rs.floor} (Kỷ lục: Tầng ${Account.maxRiftFloor})`;
-      document.getElementById('hudEventDesc').textContent = rs.nextPortalOpen
-        ? `✓ Đã hạ Hộ Vệ! Vào Cổng trung tâm [F] để lên Tầng ${rs.floor + 1}!`
-        : rs.guardianSpawned ? '☠️ HỘ VỆ TẦNG ĐÃ XUẤT HIỆN! Hạ gục trước khi hết giờ!'
-        : `Tiến độ gọi Hộ Vệ Tầng: ${rs.kills}/${rs.target} quái (${Math.min(100, Math.round(rs.kills / rs.target * 100))}%)`;
-      document.getElementById('hudEventTimer').textContent = rs.nextPortalOpen ? '✓' : Math.ceil(rs.timer) + 's';
+      document.getElementById('hudEventTitle').textContent = `🌀 HẦM VÔ TẬN — TẦNG ${riftView.floor} (Kỷ lục: Tầng ${Account.maxRiftFloor || 0})`;
+      const evTag = riftView.surpriseCleared
+        ? '✓ Sự kiện: Xong'
+        : riftView.surpriseTriggered
+          ? `⚡ Đang diễn ra: ${riftView.surpriseName}`
+          : '⏳ Sự kiện bất ngờ: Chờ kích hoạt';
+      const bossTag = riftView.guardianKilled ? '✓ Hộ Vệ: Đã hạ' : riftView.guardianSpawned ? '☠️ Hộ Vệ: Đang chiến đấu' : '☠️ Hộ Vệ: Chờ';
+      document.getElementById('hudEventDesc').textContent = riftView.nextPortalOpen
+        ? `✅ ĐÃ QUÉT SẠCH QUÁI & VƯỢT SỰ KIỆN! Vào Cổng trung tâm [F] lên Tầng ${riftView.floor + 1}!`
+        : `⚔️ Quái còn: ${riftView.remMobs} (Cần diệt hết) • ${evTag} • ${bossTag}`;
+      document.getElementById('hudEventTimer').textContent = riftView.nextPortalOpen ? '✓' : Math.ceil(riftView.timer) + 's';
     } else if (Game.monolith && Game.monolith.active) {
       evEl.classList.remove('hidden');
       document.getElementById('hudEventTitle').textContent = `⛓️ ĐẤU TRƯỜNG PHONG ẤN (Đợt ${Game.monolith.wave}/3)`;
@@ -261,14 +289,17 @@ const UI = {
       document.getElementById('hudEventTimer').textContent = Math.ceil(Game.activeEvent.timer) + 's';
     } else evEl.classList.add('hidden');
 
-    // Boss HP Bar
+    // Boss HP Bar (Host & Co-op Client!)
     const bb = document.getElementById('hudBoss');
-    if (Game.activeBoss && Game.activeBoss.hp > 0) {
+    const bossEntity = NetMgr.isClient()
+      ? [...NetInterpolator.getRemoteEnemies().values()].find(e => e.isBoss && e.hp > 0)
+      : (Game.activeBoss && Game.activeBoss.hp > 0 ? Game.activeBoss : null);
+    if (bossEntity) {
       bb.classList.remove('hidden');
-      document.getElementById('hudBossName').textContent = `☠️ ${Game.activeBoss.name} (Lv.${Game.activeBoss.level})`;
-      document.getElementById('hudBossPhase').textContent = `Giai đoạn ${Game.activeBoss.phase}/3${Game.activeBoss.phase === 3 ? ' 🔥 CUỒNG NỘ' : ''}`;
-      document.getElementById('hudBossBar').style.width = clamp(Game.activeBoss.hp / Game.activeBoss.maxHp * 100, 0, 100) + '%';
-      document.getElementById('hudBossHp').textContent = `${fmt(Game.activeBoss.hp)} / ${fmt(Game.activeBoss.maxHp)}`;
+      document.getElementById('hudBossName').textContent = `☠️ ${bossEntity.name || m.bossName} (Lv.${bossEntity.level || 1})`;
+      document.getElementById('hudBossPhase').textContent = `Giai đoạn ${bossEntity.phase || 1}/3${bossEntity.phase === 3 ? ' 🔥 CUỒNG NỘ' : ''}`;
+      document.getElementById('hudBossBar').style.width = clamp(bossEntity.hp / (bossEntity.maxHp || 1) * 100, 0, 100) + '%';
+      document.getElementById('hudBossHp').textContent = `${fmt(bossEntity.hp)} / ${fmt(bossEntity.maxHp)}`;
     } else bb.classList.add('hidden');
 
     this.updatePartyHUD();
@@ -351,11 +382,16 @@ const UI = {
     const hDef = getHeroDef(Account.activeHeroId);
     const body = document.getElementById('modalBody');
 
+    const stInfo = NetMgr.getStatus ? NetMgr.getStatus() : { msg: '', err: false };
+    const stBanner = `<div id="coopStatusBanner" class="${stInfo.msg ? `p-2.5 rounded-xl border text-xs font-extrabold ${stInfo.err ? 'bg-rose-950/90 border-rose-500 text-rose-200' : 'bg-cyan-950/80 border-cyan-400 text-cyan-200'}` : 'hidden'}">${stInfo.msg || ''}</div>`;
+
     if (role === 'solo') {
       body.innerHTML = `
         <div class="space-y-4 text-xs">
+          ${stBanner}
           <div class="rpg-card p-3 bg-cyan-950/35 border-cyan-400/50 text-cyan-100">
-            ✨ <b>Co-op PeerJS không cần server:</b> Chơi tối đa <b>4 người/phòng</b>, tự cân bằng độ khó theo số người sống, <b>Personal Smart Loot</b> rơi đồ riêng từng máy, có cơ chế <b>Trọng Thương & Giữ [F] cứu đồng đội</b>, Chat (<b>Enter</b>) & Ping nhanh (<b>T</b>)!
+            ✨ <b>Co-op PeerJS không cần server:</b> Chơi tối đa <b>4 người/phòng</b>, tự cân bằng độ khó theo số người sống, <b>Personal Smart Loot</b> rơi đồ riêng từng máy, có cơ chế <b>Trọng Thương & Giữ [F] cứu đồng đội</b>, Chat (<b>Enter</b>) & Ping nhanh (<b>T</b>)!<br>
+            💡 <i>Mẹo thử nhanh trên 1 máy:</i> Mở link GitHub Pages ở <b>2 tab trình duyệt</b>, Tab 1 bấm <b>Tạo Phòng</b> rồi <b>Bắt Đầu</b>, Tab 2 dán mã <code>AETH-XXXX</code> bấm <b>Tham Gia</b>!
           </div>
           <div class="rpg-card p-3">
             <label class="font-extrabold text-amber-300 block mb-1">Tên hiển thị của bạn (Tướng đang chọn: ${hDef.name})</label>
@@ -375,8 +411,8 @@ const UI = {
             <div class="rpg-card p-4 flex flex-col justify-between gap-3 border-sky-400/60">
               <div>
                 <div class="font-cartoon text-xl font-extrabold text-sky-300">🔗 Vào Phòng Bạn Bè (Client)</div>
-                <p class="text-slate-300 mt-1">Nhập mã phòng 6 ký tự (ví dụ <code>AETH-7K2M</code>) để tham gia ngay.</p>
-                <input id="coopCodeInput" type="text" maxlength="12" value="${this.coopPrefill || ''}" placeholder="Nhập mã AETH-XXXX..."
+                <p class="text-slate-300 mt-1">Nhập mã <code>AETH-XXXX</code>, 4 ký tự cuối hoặc dán thẳng Link mời để vào ngay.</p>
+                <input id="coopCodeInput" type="text" maxlength="120" value="${this.coopPrefill || ''}" placeholder="Nhập mã AETH-XXXX hoặc Link mời..."
                        class="w-full mt-2 bg-slate-950 border-2 border-sky-500/60 rounded-xl px-3 py-2 text-sm text-amber-300 font-black uppercase">
               </div>
               <button onclick="UI.coopJoin()" class="rpg-btn py-2.5 rounded-xl bg-gradient-to-b from-sky-400 to-blue-600 text-slate-950 font-cartoon font-extrabold text-base">
@@ -389,6 +425,7 @@ const UI = {
       const invite = NetMgr.getInviteLink();
       body.innerHTML = `
         <div class="space-y-3 text-xs">
+          ${stBanner}
           <div class="rpg-card p-3.5 border-amber-400/80 flex flex-col sm:flex-row items-center justify-between gap-3 bg-indigo-950/60">
             <div>
               <div class="text-slate-300 font-bold">MÃ PHÒNG CO-OP (${role === 'host' ? 'BẠN LÀ CHỦ PHÒNG' : 'ĐÃ KẾT NỐI'})</div>
@@ -1289,7 +1326,7 @@ const UI = {
                       ${m.chapter} — ${m.name} ${cur ? '(ĐANG Ở ĐÂY)' : ''}
                     </div>
                     <div class="text-[11px] text-slate-400 truncate">
-                      ${m.isHub ? 'An toàn • 3 NPC (Eldrin, Borin, Seraphina) & Bàn Đá Dịch Chuyển' : m.isRift ? `Leo tầng vô hạn • Kỷ lục hiện tại: Tầng ${Account.maxRiftFloor || 0} • Rơi Ngọc Khảm & Đồ Bộ` : `Lv ${m.lvMin}–${m.lvMax} • Boss: ${m.bossName} ${Account.defeatedBossMaps[m.id] ? '✓' : ''}`}
+                      ${m.isHub ? 'An toàn • 3 NPC (Eldrin, Borin, Seraphina) & Bàn Đá Dịch Chuyển' : m.isRift ? `Diệt sạch 100% quái + Vượt Sự Kiện Bất Ngờ + Hạ Hộ Vệ • Kỷ lục: Tầng ${Account.maxRiftFloor || 0}` : `Lv ${m.lvMin}–${m.lvMax} • Boss (3p/lần): ${m.bossName} ${Account.defeatedBossMaps[m.id] ? '✓' : ''}`}
                     </div>
                     ${!unl && prev ? `<div class="text-[10px] text-rose-400 font-bold">🔒 Hạ ${prev.bossName} hoặc đạt Lv.${m.unlockLv}</div>` : ''}
                   </div>

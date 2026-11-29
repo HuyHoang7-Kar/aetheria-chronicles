@@ -16,6 +16,9 @@ const Game = {
   slashArcs: [], beams: [], weatherPts: [],
   mapNpcs: [], monolith: null, devilShrine: null, rescueState: null, riftState: null,
   activeEvent: null, activeBoss: null,
+  BOSS_RESPAWN_SEC: 180,  // Boss spawns / respawns every 3 minutes (180s)
+  mapBossCooldowns: {},   // mapId -> remaining seconds until next Boss spawn
+  bossReadyAutoSpawn: {}, // mapId -> true when 3-minute timer just completed
   nearbyInteract: null,
   coopPlayers: new Map(), // Host authoritative remote client hero entities
   portalVote: null,       // { targetMapId, count, total, countdown }
@@ -82,10 +85,10 @@ const Game = {
       if (k === 'enter') { e.preventDefault(); UI.toggleChatBar(); return; }
       if (k === 't') { e.preventDefault(); UI.togglePingWheel(); return; }
       if (k === 'f') { NetMgr.queueClientAction('f'); this.triggerInteract(); }
-      else if (k === ' ' || k === 'shift') { e.preventDefault(); NetMgr.queueClientAction('d'); this.tryDash(); }
-      else if (k === 'q') { NetMgr.queueClientAction('q'); this.castSkill('Q'); }
-      else if (k === 'e') { NetMgr.queueClientAction('e'); this.castSkill('E'); }
-      else if (k === 'r') { NetMgr.queueClientAction('r'); this.castSkill('R'); }
+      else if (k === ' ' || k === 'shift') { e.preventDefault(); this.tryDash(); }
+      else if (k === 'q') { this.castSkill('Q'); }
+      else if (k === 'e') { this.castSkill('E'); }
+      else if (k === 'r') { this.castSkill('R'); }
       else if (k === 'h') this.usePotion();
       else if (k === 'i' || k === 'b' || k === 'c') UI.openInventory(Account.activeHeroId);
       else if (k === 'k') UI.openBestiaryModal();
@@ -190,10 +193,34 @@ const Game = {
     this.monolith = null; this.devilShrine = null; this.rescueState = null;
     this.eventTimer = 28;
 
-    // Endless Rift initialization (Map 7)
+    // Endless Rift initialization (Map 7): Full-Clear All Monsters + Mandatory Surprise Event + Guardian!
     if (m.isRift) {
       const nextFloor = (this.riftState && this.riftState.advanceTo) ? this.riftState.advanceTo : Math.max(1, (Account.maxRiftFloor || 0) + 1);
-      this.riftState = { floor: nextFloor, kills: 0, target: 12 + Math.min(20, nextFloor * 2), timer: 90, guardianSpawned: false, nextPortalOpen: false, advanceTo: null };
+      const coopScale = this.getCoopScaling();
+      const totalMobs = Math.round((16 + Math.min(28, nextFloor * 3)) * coopScale.mobCountMult);
+      const surprisePool = ['laser_monolith', 'void_crystals', 'mimic_ambush', 'blood_frenzy'];
+      const surpriseKind = surprisePool[(nextFloor - 1 + randInt(0, 3)) % surprisePool.length];
+      const surpriseLabels = {
+        laser_monolith: '⛓️ Bẫy Phong Ấn Lazer (18s)',
+        void_crystals: '☄️ Bão 3 Tinh Thể Hư Không',
+        mimic_ambush: '🧰 Phục Kích Vua Mimic & Đoàn Goblin',
+        blood_frenzy: '🩸 Lời Nguyền Huyết Nguyệt Song Lang'
+      };
+      this.riftState = {
+        floor: nextFloor,
+        totalMobs,
+        spawnedMobs: 0,
+        killedMobs: 0,
+        timer: 180,
+        surpriseKind,
+        surpriseName: surpriseLabels[surpriseKind],
+        surpriseTriggered: false,
+        surpriseCleared: false,
+        guardianSpawned: false,
+        guardianKilled: false,
+        nextPortalOpen: false,
+        advanceTo: null
+      };
     } else {
       this.riftState = null;
     }
@@ -309,7 +336,7 @@ const Game = {
     if (m.isRift && this.riftState) {
       document.getElementById('chapterNum').textContent = `HẦM NGỤC VÔ TẬN — TẦNG ${this.riftState.floor}`;
       document.getElementById('chapterName').textContent = 'VẾT NỨT VÔ CỰC';
-      document.getElementById('chapterSub').textContent = `Tiêu diệt ${this.riftState.target} quái trong 90s để gọi Hộ Vệ Tầng • Thưởng Ngọc Khảm & Đồ Bộ`;
+      document.getElementById('chapterSub').textContent = `Điều kiện qua tầng: Diệt sạch 100% quái + Vượt Sự Kiện Bất Ngờ + Hạ Hộ Vệ Tầng!`;
     } else {
       document.getElementById('chapterNum').textContent = m.chapter;
       document.getElementById('chapterName').textContent = m.name.toUpperCase();
@@ -439,6 +466,7 @@ const Game = {
       return;
     }
     if (p.dashCd > 0) return;
+    NetMgr.queueClientAction('d');
     p.dashCd = 1.8 * (1 - st.cdr / 100);
     p.dashT = 0.19; p.iFrame = 0.36;
     SFX.play('dash');
@@ -526,6 +554,11 @@ const Game = {
     }
 
     // 7. Endless Rift Next Floor Portal
+    const cSnap = NetMgr.isClient() ? NetInterpolator.getLastSnapshot() : null;
+    if (NetMgr.isClient() && cSnap && cSnap.rs && cSnap.rs.op && dist(p.x, p.y, 1200, 1200) <= 95) {
+      this.nearbyInteract = { kind: 'info', label: `🌀 Chờ Chủ phòng bước vào Cổng lên Tầng ${cSnap.rs.fl + 1}!` };
+      return;
+    }
     if (this.riftState && this.riftState.nextPortalOpen && dist(p.x, p.y, 1200, 1200) <= 95) {
       this.nearbyInteract = { kind: 'rift_next', label: `Bước vào Tầng ${this.riftState.floor + 1} (Vết Nứt Vô Cực)` };
       return;
@@ -736,6 +769,7 @@ const Game = {
   castSkill(k) {
     const p = this.p, def = getHeroDef(p.id), st = Account.heroes[p.id].stats;
     if (p.cd[k] > 0) return;
+    NetMgr.queueClientAction(k.toLowerCase());
     p.cd[k] = def.skills[k].cd * (1 - st.cdr / 100);
     const aim = this.getAim();
     p.aimAngle = aim; p.facing = Math.cos(aim) >= 0 ? 1 : -1;
@@ -916,6 +950,168 @@ const Game = {
     if (e.hp <= 0) this.killEnemy(e);
   },
 
+  triggerRiftSurpriseEvent() {
+    const rs = this.riftState, m = this.currentMap, p = this.p;
+    if (!rs || rs.surpriseTriggered || !m.isRift) return;
+    rs.surpriseTriggered = true;
+    const fl = rs.floor;
+    const lv = 15 + fl * 8;
+    const coopScale = this.getCoopScaling();
+    const wtM = Math.pow(1.22, fl) * Math.pow(1.35, Account.worldTier - 1);
+
+    if (rs.surpriseKind === 'laser_monolith') {
+      this.monolith = {
+        x: 1200, y: 1200, radius: 520, active: true, done: false,
+        timer: 18, wave: 1, laserAngle: 0, isRiftSurprise: true
+      };
+      for (let i = 0; i < 4; i++) {
+        const a = (Math.PI / 2) * i + 0.4;
+        const hp = Math.round((80 + lv * 24) * wtM * coopScale.hpMult);
+        this.enemies.push({
+          id: Math.random(), mType: 'voidknight', mapId: 7, isRiftSurpriseMob: true,
+          x: 1200 + Math.cos(a) * 280, y: 1200 + Math.sin(a) * 280, r: 21, level: lv,
+          hp, maxHp: hp, atk: Math.round((12 + lv * 2.6) * wtM * coopScale.atkMult), def: Math.round(lv * 1.3),
+          spd: 112, isElite: true, isBoss: false, atkCd: 1.8, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
+        });
+        rs.totalMobs++; rs.spawnedMobs++;
+      }
+      SFX.play('boss');
+      UI.toast(`⚡ SỰ KIỆN BẤT NGỜ: ${rs.surpriseName}! Sống sót né 2 tia Lazer 18s & diệt 4 Hộ Vệ!`, 'text-fuchsia-300');
+    } else if (rs.surpriseKind === 'void_crystals') {
+      const crystals = [];
+      for (let i = 0; i < 3; i++) {
+        const a = (Math.PI * 2 / 3) * i + 0.3;
+        const cx = clamp(1200 + Math.cos(a) * 390, m.border + 120, m.w - m.border - 120);
+        const cy = clamp(1200 + Math.sin(a) * 390, m.border + 120, m.h - m.border - 120);
+        const maxHp = Math.round((320 + lv * 28) * coopScale.hpMult);
+        crystals.push({ x: cx, y: cy, hp: maxHp, maxHp });
+      }
+      this.activeEvent = {
+        type: 'meteor_storm', isRiftSurprise: true,
+        title: '☄️ SỰ KIỆN BẤT NGỜ: BÃO TINH THỂ HƯ KHÔNG',
+        desc: 'Phá hủy cả 3 Tinh Thể Vết Nứt giữa mưa thiên thạch để mở khóa tầng!',
+        timer: 999, meteorCd: 0.9, crystals
+      };
+      SFX.play('boss');
+      UI.toast('⚡ SỰ KIỆN BẤT NGỜ: Phá hủy toàn bộ 3 Tinh Thể Vết Nứt để dừng Mưa Thiên Thạch!', 'text-fuchsia-300');
+    } else if (rs.surpriseKind === 'mimic_ambush') {
+      const mHp = Math.round((650 + lv * 85) * wtM * coopScale.hpMult);
+      this.enemies.push({
+        id: Math.random(), name: 'Rương Ác Ma Hư Không', mType: 'mimic', bossSprite: 'mimic_king',
+        mapId: 7, isRiftSurpriseMob: true,
+        x: clamp(p.x + 220, m.border + 90, m.w - m.border - 90),
+        y: clamp(p.y - 120, m.border + 90, m.h - m.border - 90),
+        r: 30, level: lv + 2, hp: mHp, maxHp: mHp,
+        atk: Math.round((15 + lv * 2.8) * wtM * coopScale.atkMult), def: Math.round(lv * 1.5),
+        spd: 118, isElite: true, isBoss: false, atkCd: 1.6, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
+      });
+      rs.totalMobs++; rs.spawnedMobs++;
+      for (let i = 0; i < 3; i++) {
+        const gHp = Math.round((110 + lv * 26) * wtM * coopScale.hpMult);
+        this.enemies.push({
+          id: Math.random(), mType: 'goblin', isRiftSurpriseMob: true, mapId: 7,
+          x: clamp(p.x + rand(-240, 240), m.border + 80, m.w - m.border - 80),
+          y: clamp(p.y + rand(-240, 240), m.border + 80, m.h - m.border - 80),
+          r: 19, level: lv, hp: gHp, maxHp: gHp,
+          atk: Math.round((10 + lv * 2.1) * wtM), def: Math.round(lv * 1.1),
+          spd: 132, isElite: true, isBoss: false, atkCd: 1.8, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
+        });
+        rs.totalMobs++; rs.spawnedMobs++;
+      }
+      SFX.play('boss');
+      UI.toast('⚡ SỰ KIỆN BẤT NGỜ: Phục Kích Vua Mimic & Đoàn Goblin Tinh Anh! Tiêu diệt sạch chúng!', 'text-amber-300');
+    } else {
+      // blood_frenzy
+      this.activeEvent = {
+        type: 'bloodmoon', isRiftSurprise: true,
+        title: '🩸 SỰ KIỆN BẤT NGỜ: HUYẾT NGUYỆT CUỒNG SÁT',
+        desc: 'Tầm nhìn bị phong ấn! Hạ gục 2 Huyết Lang Hộ Pháp để phá giải lời nguyền!',
+        timer: 999, altar: null, gems: 0, bossSpawned: true
+      };
+      for (let i = 0; i < 2; i++) {
+        const wHp = Math.round((480 + lv * 65) * wtM * coopScale.hpMult);
+        const side = i === 0 ? -240 : 240;
+        this.enemies.push({
+          id: Math.random(), name: 'Huyết Lang Hộ Pháp', mType: 'bloodwolf', mapId: 7, isRiftSurpriseMob: true,
+          x: clamp(p.x + side, m.border + 90, m.w - m.border - 90),
+          y: clamp(p.y + rand(-140, 140), m.border + 90, m.h - m.border - 90),
+          r: 28, level: lv + 2, hp: wHp, maxHp: wHp,
+          atk: Math.round((16 + lv * 2.9) * wtM * coopScale.atkMult), def: Math.round(lv * 1.4),
+          spd: 134, isElite: true, isBoss: false, atkCd: 1.5, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
+        });
+        rs.totalMobs++; rs.spawnedMobs++;
+      }
+      SFX.play('curse');
+      UI.toast('⚡ SỰ KIỆN BẤT NGỜ: Huyết Nguyệt bao trùm! Hạ gục Song Lang Hộ Pháp!', 'text-rose-400');
+    }
+  },
+
+  spawnRiftGuardian() {
+    const rs = this.riftState;
+    if (!rs || rs.guardianSpawned || !this.currentMap.isRift) return;
+    rs.guardianSpawned = true;
+    const fl = rs.floor;
+    const lv = 18 + fl * 9;
+    const coopScale = this.getCoopScaling();
+    const wtM = Math.pow(1.22, fl) * Math.pow(1.35, Account.worldTier - 1);
+    const gHp = Math.round((1800 + lv * 170) * wtM * coopScale.hpMult);
+    const riftPool = [
+      { mType: 'slime', bossSprite: 'slime_king' },
+      { mType: 'treant', bossSprite: 'treant' },
+      { mType: 'skeleton', bossSprite: 'bone_dragon' },
+      { mType: 'magma', bossSprite: 'magma' },
+      { mType: 'frostgolem', bossSprite: 'frost_dragon' },
+      { mType: 'voidknight', bossSprite: 'void_lord' }
+    ];
+    const rf = riftPool[(fl - 1) % riftPool.length];
+    const guard = {
+      id: Math.random(), name: `Hộ Vệ Vết Nứt [Tầng ${fl}]`, mType: rf.mType,
+      bossSprite: rf.bossSprite, mapId: 7, isRiftGuardian: true,
+      x: 1200, y: 780, r: 52, level: lv, hp: gHp, maxHp: gHp,
+      atk: Math.round((20 + lv * 3.2) * wtM * coopScale.atkMult), def: Math.round(lv * 1.9),
+      spd: 102, isBoss: true, phase: 1, atkCd: 1.5, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
+    };
+    this.enemies.push(guard); this.activeBoss = guard;
+    SFX.play('boss');
+    UI.toast(`🌀 HỘ VỆ VẾT NỨT TẦNG ${fl} ĐÃ XUẤT HIỆN!`, 'text-sky-300');
+  },
+
+  checkRiftFloorClear() {
+    const rs = this.riftState;
+    if (!rs || rs.nextPortalOpen || !this.currentMap.isRift) return;
+
+    if (!rs.surpriseTriggered && rs.spawnedMobs >= rs.totalMobs) {
+      this.triggerRiftSurpriseEvent();
+    }
+    if (!rs.guardianSpawned && rs.spawnedMobs >= rs.totalMobs && rs.surpriseTriggered && this.enemies.filter(e => !e.isBoss).length <= 4) {
+      this.spawnRiftGuardian();
+    }
+    if (rs.surpriseTriggered && !rs.surpriseCleared && (rs.surpriseKind === 'mimic_ambush' || rs.surpriseKind === 'blood_frenzy')) {
+      if (!this.enemies.some(e => e.isRiftSurpriseMob)) {
+        rs.surpriseCleared = true;
+        if (this.activeEvent && this.activeEvent.isRiftSurprise) this.activeEvent = null;
+        SFX.play('lvl');
+        UI.toast(`✅ Đã vượt qua Sự Kiện Bất Ngờ: ${rs.surpriseName}!`, 'text-emerald-300');
+      }
+    }
+
+    // Strict progression rule: 100% floor monsters spawned & wiped out + Surprise Event overcome + Floor Guardian defeated!
+    if (rs.spawnedMobs >= rs.totalMobs && rs.surpriseCleared && rs.guardianKilled && this.enemies.length === 0) {
+      rs.nextPortalOpen = true;
+      const fl = rs.floor;
+      if (fl > (Account.maxRiftFloor || 0)) Account.maxRiftFloor = fl;
+      Account.essence += 120 + fl * 40;
+      const p = this.p;
+      if (p) {
+        this.loots.push({ x: p.x, y: p.y - 24, item: LootSys.generate(18 + fl * 9, null, 4, 110 + fl * 15, null, p.id), life: 120 });
+      }
+      SFX.play('lvl');
+      UI.toast(`🌀 QUÉT SẠCH 100% QUÁI & VƯỢT SỰ KIỆN TẦNG ${fl}! Cổng sang Tầng ${fl + 1} đã mở tại trung tâm!`, 'text-sky-300');
+      Account.checkAchievements();
+      Account.save(false);
+    }
+  },
+
   killEnemy(e) {
     const idx = this.enemies.indexOf(e);
     if (idx < 0) return;
@@ -932,34 +1128,15 @@ const Game = {
       p.buffs.bloodRush = 4.0;
     }
 
-    // Endless Rift Floor Progress & Guardian Spawn!
-    if (m.isRift && this.riftState && !this.riftState.guardianSpawned && !e.isBoss) {
-      this.riftState.kills++;
-      if (this.riftState.kills >= this.riftState.target) {
-        this.riftState.guardianSpawned = true;
-        const fl = this.riftState.floor;
-        const lv = 18 + fl * 9;
-        const wtM = Math.pow(1.22, fl) * Math.pow(1.35, Account.worldTier - 1);
-        const gHp = Math.round((1800 + lv * 170) * wtM);
-        const riftPool = [
-          { mType: 'slime', bossSprite: 'slime_king' },
-          { mType: 'treant', bossSprite: 'treant' },
-          { mType: 'skeleton', bossSprite: 'bone_dragon' },
-          { mType: 'magma', bossSprite: 'magma' },
-          { mType: 'frostgolem', bossSprite: 'frost_dragon' },
-          { mType: 'voidknight', bossSprite: 'void_lord' }
-        ];
-        const rf = riftPool[(fl - 1) % riftPool.length];
-        const guard = {
-          id: Math.random(), name: `Hộ Vệ Vết Nứt [Tầng ${fl}]`, mType: rf.mType,
-          bossSprite: rf.bossSprite, mapId: 7, isRiftGuardian: true,
-          x: 1200, y: 780, r: 52, level: lv, hp: gHp, maxHp: gHp,
-          atk: Math.round((20 + lv * 3.2) * wtM), def: Math.round(lv * 1.9),
-          spd: 102, isBoss: true, phase: 1, atkCd: 1.5, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
-        };
-        this.enemies.push(guard); this.activeBoss = guard;
-        SFX.play('boss');
-        UI.toast(`🌀 HỘ VỆ VẾT NỨT TẦNG ${fl} ĐÃ XUẤT HIỆN!`, 'text-sky-300');
+    // Endless Rift Floor Progress: Trigger Surprise Event at 35%, Guardian at 75%!
+    if (m.isRift && this.riftState && !e.isBoss) {
+      const rs = this.riftState;
+      rs.killedMobs++;
+      if (!rs.surpriseTriggered && rs.killedMobs >= Math.ceil(rs.totalMobs * 0.35)) {
+        this.triggerRiftSurpriseEvent();
+      }
+      if (!rs.guardianSpawned && rs.killedMobs >= Math.ceil(rs.totalMobs * 0.72)) {
+        this.spawnRiftGuardian();
       }
     }
 
@@ -1047,23 +1224,23 @@ const Game = {
       }
 
       if (e.isRiftGuardian && this.riftState) {
-        const fl = this.riftState.floor;
-        if (fl > (Account.maxRiftFloor || 0)) Account.maxRiftFloor = fl;
-        this.riftState.nextPortalOpen = true;
-        Account.essence += 100 + fl * 35;
-        this.loots.push({ x: e.x, y: e.y, item: LootSys.generate(e.level + 2, null, 4, 100 + fl * 15, null, p.id), life: 120 });
-        UI.toast(`🌀 HOÀN THÀNH TẦNG ${fl}! Cổng sang Tầng ${fl + 1} đã mở tại trung tâm!`, 'text-sky-300');
-        Account.checkAchievements();
-        Account.save(false);
+        this.riftState.guardianKilled = true;
+        this.checkRiftFloorClear();
+        if (!this.riftState.nextPortalOpen) {
+          const remMobs = this.enemies.length + Math.max(0, this.riftState.totalMobs - this.riftState.spawnedMobs);
+          UI.toast(`☠️ Đã hạ Hộ Vệ Tầng! Hãy quét sạch ${remMobs} quái còn lại${!this.riftState.surpriseCleared ? ' & hoàn tất Sự Kiện Bất Ngờ' : ''} để mở Cổng!`, 'text-amber-300');
+        }
         return;
       }
 
-      // Chapter Boss Defeated -> Drop Boss Material + Unlock Next Chapter Portal!
+      // Chapter Boss Defeated -> Start 3-Minute (180s) Respawn Cooldown + Drop Boss Material + Unlock Next Chapter Portal!
+      this.mapBossCooldowns[m.id] = this.BOSS_RESPAWN_SEC;
+      this.bossReadyAutoSpawn[m.id] = false;
       const wasFirst = !Account.defeatedBossMaps[m.id];
       Account.defeatedBossMaps[m.id] = true;
       if (m.bossMat) {
         Account.bossMats[m.bossMat.id] = (Account.bossMats[m.bossMat.id] || 0) + 1;
-        UI.toast(`🏆 Hạ ${e.name}! Nhận nguyên liệu: ${m.bossMat.icon} ${m.bossMat.name}`, 'text-amber-300');
+        UI.toast(`🏆 Hạ ${e.name}! Nhận ${m.bossMat.icon} ${m.bossMat.name} • Boss tái xuất sau 3 phút (03:00)!`, 'text-amber-300');
       }
       if (m.id === 4 && Math.random() < 0.65) {
         this.loots.push({ x: e.x, y: e.y, item: LootSys.createUnique('inferno_blade', e.level), life: 120 });
@@ -1079,6 +1256,7 @@ const Game = {
       Account.checkAchievements();
       Account.save(false);
     }
+    if (m.isRift && this.riftState) this.checkRiftFloorClear();
     Account.checkAchievements();
   },
 
@@ -1377,11 +1555,19 @@ const Game = {
 
   finishMeteorStorm() {
     if (!this.activeEvent || this.activeEvent.type !== 'meteor_storm') return;
+    const wasRiftSurprise = !!this.activeEvent.isRiftSurprise;
     Account.essence += 160;
     const it = LootSys.generate(Math.max(this.currentMap.lvMin, Account.heroes[this.p.id].level), null, 3, 60, null, this.p.id);
     this.loots.push({ x: this.p.x, y: this.p.y - 30, item: it, life: 90 });
-    UI.toast('✨ Đã đóng Vết Nứt Hư Không! Nhận +160 Tinh Chất & Trang bị Sử Thi+!', 'text-fuchsia-300');
     this.activeEvent = null;
+    if (wasRiftSurprise && this.riftState) {
+      this.riftState.surpriseCleared = true;
+      SFX.play('lvl');
+      UI.toast('✅ Đã phá hủy cả 3 Tinh Thể & vượt qua Sự Kiện Bất Ngờ!', 'text-emerald-300');
+      this.checkRiftFloorClear();
+    } else {
+      UI.toast('✨ Đã đóng Vết Nứt Hư Không! Nhận +160 Tinh Chất & Trang bị Sử Thi+!', 'text-fuchsia-300');
+    }
   },
 
   openCaravanChest() {
@@ -1418,34 +1604,58 @@ const Game = {
     }
   },
 
+  getNearestTargetPlayer(x, y) {
+    let best = this.p;
+    let bestD = (this.p && !this.p.downed) ? dist(x, y, this.p.x, this.p.y) : 999999;
+    if (NetMgr.isHost()) {
+      for (const cp of this.coopPlayers.values()) {
+        if (cp.downed) continue;
+        const d = dist(x, y, cp.x, cp.y);
+        if (d < bestD) { bestD = d; best = cp; }
+      }
+    }
+    return best || this.p;
+  },
+
   spawnLoop() {
     const m = this.currentMap, p = this.p;
     if (m.isHub) return;
 
-    // Endless Rift Spawner (Map 7)
+    // Endless Rift Spawner (Map 7): Finite Floor Monster Army!
     if (m.isRift && this.riftState) {
-      if (this.riftState.nextPortalOpen || this.enemies.length >= 18) return;
-      const fl = this.riftState.floor;
-      const a = rand(0, Math.PI * 2), d = rand(380, 640);
+      const rs = this.riftState;
+      if (rs.nextPortalOpen || rs.spawnedMobs >= rs.totalMobs || this.enemies.length >= 16) return;
+      const fl = rs.floor;
+      const coopScale = this.getCoopScaling();
+      const a = rand(0, Math.PI * 2), d = rand(340, 620);
       const ex = clamp(p.x + Math.cos(a) * d, m.border + 60, m.w - m.border - 60);
       const ey = clamp(p.y + Math.sin(a) * d, m.border + 60, m.h - m.border - 60);
       const wtM = Math.pow(1.22, fl) * Math.pow(1.35, Account.worldTier - 1);
       const lv = 14 + fl * 8;
-      const isElite = Math.random() < 0.28;
-      const hp = Math.round((56 + lv * 19) * (isElite ? 3.1 : 1) * wtM);
+      const isElite = Math.random() < 0.26;
+      const hp = Math.round((56 + lv * 19) * (isElite ? 3.1 : 1) * wtM * coopScale.hpMult);
       this.enemies.push({
         id: Math.random(), mType: m.mobTypes[randInt(0, m.mobTypes.length - 1)], mapId: 7,
         x: ex, y: ey, r: isElite ? 22 : 16, level: lv, hp, maxHp: hp,
-        atk: Math.round((9 + lv * 2.2) * (isElite ? 1.45 : 1) * wtM), def: Math.round(lv * 1.15),
+        atk: Math.round((9 + lv * 2.2) * (isElite ? 1.45 : 1) * wtM * coopScale.atkMult), def: Math.round(lv * 1.15),
         spd: rand(94, 130), isElite, isBoss: false, atkCd: rand(1.3, 2.2), hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
       });
+      rs.spawnedMobs++;
       return;
     }
 
     const coopScale = this.getCoopScaling();
-    // Chapter Boss Arena Check
-    if (!this.activeBoss && m.bossPos && dist(p.x, p.y, m.bossPos.x, m.bossPos.y) < 480) {
+    // Chapter Boss Arena Check — Respects 3-Minute (180s) Respawn Cooldown!
+    const bossCd = this.mapBossCooldowns[m.id] || 0;
+    const nearArena = m.bossPos && (
+      dist(p.x, p.y, m.bossPos.x, m.bossPos.y) < 480 ||
+      (NetMgr.isHost() && [...this.coopPlayers.values()].some(cp => !cp.downed && dist(cp.x, cp.y, m.bossPos.x, m.bossPos.y) < 480))
+    );
+    const shouldSpawnBoss = !this.activeBoss && m.bossPos && bossCd <= 0 && (nearArena || this.bossReadyAutoSpawn[m.id]);
+    if (shouldSpawnBoss) {
       if (!this.enemies.find(e => e.isBoss && e.name === m.bossName)) {
+        const wasTimerRespawn = !!this.bossReadyAutoSpawn[m.id];
+        this.bossReadyAutoSpawn[m.id] = false;
         const wtM = Math.pow(1.48, Account.worldTier - 1), lv = m.lvMax + (Account.worldTier - 1) * 18;
         const hp = Math.round((1650 + lv * 185) * wtM * coopScale.hpMult);
         const boss = {
@@ -1456,7 +1666,9 @@ const Game = {
         };
         this.enemies.push(boss); this.activeBoss = boss;
         SFX.play('boss');
-        UI.toast(`☠️ BOSS CHƯƠNG XUẤT HIỆN: ${boss.name} (Lv.${lv})!`, 'text-rose-400');
+        UI.toast(wasTimerRespawn
+          ? `☠️ ĐÃ ĐỦ 3 PHÚT! BOSS CHƯƠNG ${boss.name} (Lv.${lv}) ĐÃ TÁI XUẤT TẠI SÀO HUYỆT!`
+          : `☠️ BOSS CHƯƠNG XUẤT HIỆN: ${boss.name} (Lv.${lv})!`, 'text-rose-400');
       }
     }
 
@@ -1531,7 +1743,13 @@ const Game = {
         this.moveHeroClamped(p.x + mx * spd * dt, p.y + my * spd * dt);
       }
       p.dashCd = Math.max(0, p.dashCd - dt); p.dashT = Math.max(0, p.dashT - dt);
+      p.atkCd = Math.max(0, p.atkCd - dt);
       p.swing = Math.max(0, p.swing - dt * 5);
+      if (!p.downed && !m.isHub && (Input.atk || Input.keys['j'] || this.autoAtk) && p.atkCd <= 0) {
+        p.atkCd = 0.45; p.swing = 1.0;
+        const aim = this.getAim();
+        p.aimAngle = aim; p.facing = Math.cos(aim) >= 0 ? 1 : -1;
+      }
       for (const k of ['Q', 'E', 'R']) p.cd[k] = Math.max(0, p.cd[k] - dt);
       this.camX += (p.x - this.camX) * Math.min(1, dt * 10);
       this.camY += (p.y - this.camY) * Math.min(1, dt * 10);
@@ -1542,6 +1760,20 @@ const Game = {
       NetMgr.tick(dt, this);
       UI.updateHUD();
       return;
+    }
+
+    // Tick 3-Minute Boss Respawn Cooldowns across all maps!
+    for (const midStr of Object.keys(this.mapBossCooldowns)) {
+      const mid = Number(midStr);
+      if (this.mapBossCooldowns[mid] > 0) {
+        this.mapBossCooldowns[mid] = Math.max(0, this.mapBossCooldowns[mid] - dt);
+        if (this.mapBossCooldowns[mid] <= 0) {
+          this.bossReadyAutoSpawn[mid] = true;
+          if (m.id !== mid) {
+            UI.toast(`☠️ Boss Chương tại ${getMapDef(mid).name} đã hồi sinh sau 3 phút!`, 'text-amber-300');
+          }
+        }
+      }
     }
 
     // Update Seraphina Blessing & Devil's Bargain timers!
@@ -1609,15 +1841,21 @@ const Game = {
         Account.essence += 140;
         const reward = LootSys.generate(Math.max(m.lvMin, hd.level), null, 3, 75, null, p.id);
         this.loots.push({ x: ml.x, y: ml.y + 50, item: reward, life: 120 });
-        UI.toast('⛓️ PHÁ VỠ PHONG ẤN! Nhận chắc chắn trang bị Sử Thi+ & +140 Tinh Chất!', 'text-purple-300');
+        if (ml.isRiftSurprise && this.riftState) {
+          this.riftState.surpriseCleared = true;
+          UI.toast('✅ Đã sống sót qua Bẫy Phong Ấn Lazer! Nhận trang bị Sử Thi+ & +140 Tinh Chất!', 'text-emerald-300');
+          this.checkRiftFloorClear();
+        } else {
+          UI.toast('⛓️ PHÁ VỠ PHONG ẤN! Nhận chắc chắn trang bị Sử Thi+ & +140 Tinh Chất!', 'text-purple-300');
+        }
       }
     }
 
-    // Update Active Random Events (Blood Moon / Void Meteor Storm / Treasure Caravan)
+    // Update Active Random Events (Campaign Maps 1..6 + Rift Surprise Events)
     if (!m.isHub) {
       if (this.activeEvent) {
         const ev = this.activeEvent;
-        ev.timer -= dt;
+        if (!ev.isRiftSurprise) ev.timer -= dt;
         if (ev.type === 'meteor_storm') {
           ev.meteorCd -= dt;
           if (ev.meteorCd <= 0) {
@@ -1635,12 +1873,13 @@ const Game = {
             UI.toast('👑 Rương Khổng Lồ đã xuất hiện tại Cổng Thoát! (50% Kho báu / 50% Mimic)', 'text-amber-300');
           }
         }
-        if (ev.timer <= 0) this.activeEvent = null;
-      } else if (!(this.monolith && this.monolith.active)) {
+        if (!ev.isRiftSurprise && ev.timer <= 0) this.activeEvent = null;
+      } else if (!m.isRift && !(this.monolith && this.monolith.active)) {
         this.eventTimer -= dt;
         if (this.eventTimer <= 0) { this.eventTimer = 55; this.triggerRandomEvent(); }
       }
     }
+    if (m.isRift && this.riftState) this.checkRiftFloorClear();
 
     // Cooldowns & Buffs
     p.atkCd = Math.max(0, p.atkCd - dt); p.swing = Math.max(0, p.swing - dt * 5);
@@ -1824,8 +2063,13 @@ const Game = {
     this.spawnLoop();
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i]; if (!e) continue;
-      const d = dist(e.x, e.y, p.x, p.y);
-      if (!e.isBoss && !e.isCaravan && !(this.rescueState && this.rescueState.ambushIds.includes(e.id)) && d > 1350) { this.enemies.splice(i, 1); continue; }
+      const tp = this.getNearestTargetPlayer(e.x, e.y);
+      const d = dist(e.x, e.y, tp.x, tp.y);
+      // Never distance-despawn inside Endless Rift (so 100% monster wipeout is fair & exact!)
+      if (!m.isRift && !e.isBoss && !e.isCaravan && !(this.rescueState && this.rescueState.ambushIds.includes(e.id)) && dist(e.x, e.y, p.x, p.y) > 1350) {
+        this.enemies.splice(i, 1);
+        continue;
+      }
       e.hitFlash = Math.max(0, e.hitFlash - dt); e.slow = Math.max(0, (e.slow || 0) - dt);
       e.armorBreak = Math.max(0, (e.armorBreak || 0) - dt);
 
@@ -1853,13 +2097,13 @@ const Game = {
         continue;
       }
 
-      const a = Math.atan2(p.y - e.y, p.x - e.x);
-      if (Math.abs(p.x - e.x) > 4) e.facing = p.x >= e.x ? 1 : -1;
-      if (d > e.r + p.r + 4) {
+      const a = Math.atan2(tp.y - e.y, tp.x - e.x);
+      if (Math.abs(tp.x - e.x) > 4) e.facing = tp.x >= e.x ? 1 : -1;
+      if (d > e.r + tp.r + 4) {
         e.x = clamp(e.x + Math.cos(a)*e.spd*slowMult*dt, m.border + e.r, m.w - m.border - e.r);
         e.y = clamp(e.y + Math.sin(a)*e.spd*slowMult*dt, m.border + e.r, m.h - m.border - e.r);
       }
-      if (d < e.r + p.r + 4) this.hitPlayer(e.atk * dt * 2.2);
+      if (tp === p && d < e.r + p.r + 4) this.hitPlayer(e.atk * dt * 2.2);
 
       e.atkCd -= dt * slowMult;
       if (e.atkCd <= 0 && d < 660) {
@@ -1994,12 +2238,22 @@ const Game = {
       drawPortal(ctx, m.nextPortal.x, m.nextPortal.y, m.nextPortal.label, unl, '#fbbf24', this.time, lockMsg);
     }
 
-    // Boss Arena Marker on Combat Maps
-    if (!m.isHub && m.bossPos) {
+    // Boss Arena Marker on Combat Maps (with live 3-Minute Respawn Countdown!)
+    if (!m.isHub && !m.isRift && m.bossPos) {
+      const snapBc = NetMgr.isClient() && NetInterpolator.getLastSnapshot() ? (NetInterpolator.getLastSnapshot().bc || 0) : 0;
+      const bossCd = NetMgr.isClient() ? snapBc : Math.ceil(this.mapBossCooldowns[m.id] || 0);
       ctx.beginPath(); ctx.arc(m.bossPos.x, m.bossPos.y, 235, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(239, 68, 68, 0.38)'; ctx.lineWidth = 3; ctx.setLineDash([12, 10]); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = '#fca5a5'; ctx.font = '800 13px Nunito'; ctx.textAlign = 'center';
-      ctx.fillText(`☠️ Sào Huyệt ${m.bossName}`, m.bossPos.x, m.bossPos.y - 245);
+      ctx.strokeStyle = bossCd > 0 ? 'rgba(251, 191, 36, 0.35)' : 'rgba(239, 68, 68, 0.38)';
+      ctx.lineWidth = 3; ctx.setLineDash([12, 10]); ctx.stroke(); ctx.setLineDash([]);
+      ctx.font = '800 13px Nunito'; ctx.textAlign = 'center'; ctx.strokeStyle = INK; ctx.lineWidth = 4;
+      const mm = String(Math.floor(bossCd / 60)).padStart(2, '0');
+      const ss = String(bossCd % 60).padStart(2, '0');
+      const arenaLbl = bossCd > 0
+        ? `⏳ ${m.bossName} tái xuất sau: ${mm}:${ss}`
+        : `☠️ Sào Huyệt ${m.bossName}`;
+      ctx.strokeText(arenaLbl, m.bossPos.x, m.bossPos.y - 245);
+      ctx.fillStyle = bossCd > 0 ? '#fde047' : '#fca5a5';
+      ctx.fillText(arenaLbl, m.bossPos.x, m.bossPos.y - 245);
     }
 
     // Special Event World Objects
@@ -2160,9 +2414,11 @@ const Game = {
       ctx.stroke(); ctx.restore();
     }
 
-    // Endless Rift Next Floor Portal
-    if (this.riftState && this.riftState.nextPortalOpen) {
-      drawPortal(ctx, 1200, 1200, `🌀 Sang Tầng ${this.riftState.floor + 1} [F]`, true, '#38bdf8', this.time);
+    // Endless Rift Next Floor Portal (Host & Co-op Client)
+    const riftOpen = (this.riftState && this.riftState.nextPortalOpen) || (clientSnap && clientSnap.rs && clientSnap.rs.op);
+    if (riftOpen) {
+      const flNum = (this.riftState && this.riftState.floor) || (clientSnap && clientSnap.rs ? clientSnap.rs.fl : 1);
+      drawPortal(ctx, 1200, 1200, `🌀 Sang Tầng ${flNum + 1} [F]`, true, '#38bdf8', this.time);
     }
 
     // Projectiles, Pooled Particles & Bouncy Floating Numbers
@@ -2214,6 +2470,14 @@ const Game = {
     if (m.bossPos) { mc.fillStyle = '#ef4444'; mc.beginPath(); mc.arc(m.bossPos.x * sx, m.bossPos.y * sy, 4, 0, Math.PI * 2); mc.fill(); }
     if (this.monolith && !this.monolith.done) { mc.fillStyle = '#c084fc'; mc.fillRect(this.monolith.x * sx - 2.5, this.monolith.y * sy - 2.5, 5, 5); }
     if (this.devilShrine && !this.devilShrine.used) { mc.fillStyle = '#f43f5e'; mc.fillRect(this.devilShrine.x * sx - 2.5, this.devilShrine.y * sy - 2.5, 5, 5); }
+    // On Endless Rift, show remaining monster dots on minimap so 100% wipeout is easy to track!
+    if (m.isRift) {
+      const mList = NetMgr.isClient() ? [...NetInterpolator.getRemoteEnemies().values()] : this.enemies;
+      for (const e of mList) {
+        mc.fillStyle = e.isBoss ? '#ef4444' : '#fb7185';
+        mc.fillRect(e.x * sx - 2, e.y * sy - 2, e.isBoss ? 5 : 3.5, e.isBoss ? 5 : 3.5);
+      }
+    }
     for (const npc of this.mapNpcs) { mc.fillStyle = npc.color; mc.fillRect(npc.x * sx - 2.5, npc.y * sy - 2.5, 5, 5); }
     mc.fillStyle = '#fde047'; mc.beginPath(); mc.arc(this.p.x * sx, this.p.y * sy, 3.5, 0, Math.PI * 2); mc.fill();
   }

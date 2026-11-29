@@ -6,12 +6,32 @@
      Personal Smart Loot, Chat/Quick Pings, Portal Ready Vote & Safe Disconnects.
    ============================================================================ */
 const NetMgr = (() => {
-  const PEERJS_CDN = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
+  const PEERJS_CDNS = [
+    'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js',
+    'https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js',
+    'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'
+  ];
   const ICE_CONFIG = {
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
-      { urls: 'stun:stun2.l.google.com:19302' }
+      { urls: 'stun:stun.cloudflare.com:3478' },
+      { urls: 'stun:openrelay.metered.ca:80' },
+      {
+        urls: 'turn:openrelay.metered.ca:80',
+        username: 'openrelayproject',
+        credential: 'openrelayproject'
+      },
+      {
+        urls: 'turn:openrelay.metered.ca:443',
+        username: 'openrelayproject',
+        credential: 'openrelayproject'
+      },
+      {
+        urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+        username: 'openrelayproject',
+        credential: 'openrelayproject'
+      }
     ]
   };
 
@@ -21,6 +41,9 @@ const NetMgr = (() => {
   let localId = 'local';
   let localName = 'Đấu Sĩ';
   let started = false;
+  let connecting = false;
+  let statusMsg = '';
+  let statusErr = false;
   let pingMs = 0;
 
   // Host state: peerId -> { conn, id, name, heroId, lv, cp, ready, avatarImg, avatarUrl, input, entity }
@@ -33,26 +56,68 @@ const NetMgr = (() => {
   let snapAccum = 0;
   let inputAccum = 0;
   let pingTimer = null;
+  let helloRetryTimer = null;
   let pendingClientActions = { q: 0, e: 0, r: 0, d: 0, f: 0 };
 
   function isCoop() { return role === 'host' || role === 'client'; }
   function isHost() { return role === 'host'; }
   function isClient() { return role === 'client'; }
 
-  /** Lazy-load PeerJS library from CDN only when user chooses Co-op */
-  function ensurePeerJS() {
-    if (typeof window !== 'undefined' && typeof window.Peer === 'function') return Promise.resolve();
+  function setStatus(msg, isError = false) {
+    statusMsg = msg || '';
+    statusErr = !!isError;
+    if (typeof document !== 'undefined') {
+      const el = document.getElementById('coopStatusBanner');
+      if (el) {
+        el.textContent = statusMsg;
+        el.className = statusMsg
+          ? `p-2.5 rounded-xl border text-xs font-extrabold ${statusErr ? 'bg-rose-950/90 border-rose-500 text-rose-200' : 'bg-cyan-950/80 border-cyan-400 text-cyan-200'}`
+          : 'hidden';
+      }
+    }
+  }
+
+  function loadScriptWithTimeout(url, timeoutMs = 6500) {
     return new Promise((res, rej) => {
-      if (typeof document === 'undefined') return rej(new Error('No DOM'));
-      const existing = document.getElementById('peerjs-cdn-script');
-      if (existing) { existing.addEventListener('load', res); existing.addEventListener('error', rej); return; }
       const s = document.createElement('script');
-      s.id = 'peerjs-cdn-script';
-      s.src = PEERJS_CDN;
-      s.onload = () => res();
-      s.onerror = () => rej(new Error('Không thể tải thư viện PeerJS từ mạng!'));
+      let done = false;
+      const timer = setTimeout(() => {
+        if (done) return;
+        done = true;
+        s.remove();
+        rej(new Error('Timeout: ' + url));
+      }, timeoutMs);
+      s.src = url;
+      s.async = true;
+      s.onload = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        res();
+      };
+      s.onerror = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        s.remove();
+        rej(new Error('Failed: ' + url));
+      };
       document.head.appendChild(s);
     });
+  }
+
+  /** Lazy-load PeerJS library with multi-CDN fallback */
+  async function ensurePeerJS() {
+    if (typeof window !== 'undefined' && typeof window.Peer === 'function') return;
+    if (typeof document === 'undefined') throw new Error('No DOM');
+    setStatus('⏳ Đang tải mô-đun mạng PeerJS WebRTC...', false);
+    for (const url of PEERJS_CDNS) {
+      try {
+        await loadScriptWithTimeout(url, 6500);
+        if (typeof window.Peer === 'function') return;
+      } catch (e) {}
+    }
+    throw new Error('Không thể tải thư viện PeerJS! Hãy kiểm tra kết nối Internet (Co-op cần mở qua mạng/GitHub Pages).');
   }
 
   function getLocalAvatarCompressed() {
@@ -88,49 +153,97 @@ const NetMgr = (() => {
 
   /* ==================== CREATE ROOM (HOST) ==================== */
   async function createRoom(playerName) {
-    await ensurePeerJS();
-    disconnect(true);
-    localName = (playerName || '').trim() || getHeroDef(Account.activeHeroId).name;
-    roomCode = SyncProtocol.generateRoomCode();
-    const peerId = SyncProtocol.roomCodeToPeerId(roomCode);
+    if (connecting) return;
+    connecting = true;
+    try {
+      await ensurePeerJS();
+      disconnect(true);
+      localName = (playerName || '').trim() || getHeroDef(Account.activeHeroId).name;
+      roomCode = SyncProtocol.generateRoomCode();
+      const peerId = SyncProtocol.roomCodeToPeerId(roomCode);
+      setStatus(`⏳ Đang đăng ký phòng ${roomCode} lên máy chủ tín hiệu...`, false);
 
-    return new Promise((res, rej) => {
-      peer = new window.Peer(peerId, { config: ICE_CONFIG, debug: 0 });
-      peer.on('open', id => {
-        role = 'host';
-        localId = id;
-        started = false;
-        pingMs = 0;
-        const prof = getMyProfile();
-        lobbyRoster = [{ id, n: prof.n, h: prof.h, lv: prof.lv, r: true, host: true, av: prof.av }];
-        startPingLoop();
-        UI.toast(`🌐 Đã tạo phòng ${roomCode}! Chia sẻ mã hoặc Link mời bạn bè.`, 'text-emerald-300');
-        if (UI.currentModal === 'coop') UI.renderCoopModal();
-        res(roomCode);
+      return await new Promise((res, rej) => {
+        let settled = false;
+        const timeout = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          connecting = false;
+          disconnect(true);
+          const msg = 'Quá thời gian kết nối máy chủ tín hiệu (12s)! Hãy thử bấm Tạo Phòng lại.';
+          setStatus(`❌ ${msg}`, true);
+          UI.toast(`⚠️ ${msg}`, 'text-rose-400');
+          rej(new Error(msg));
+        }, 12000);
+
+        peer = new window.Peer(peerId, { config: ICE_CONFIG, debug: 0 });
+        peer.on('open', id => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timeout);
+          connecting = false;
+          role = 'host';
+          localId = id;
+          started = false;
+          pingMs = 0;
+          const prof = getMyProfile();
+          lobbyRoster = [{ id, n: prof.n, h: prof.h, lv: prof.lv, r: true, host: true, av: prof.av }];
+          startPingLoop();
+          setStatus(`✅ Phòng ${roomCode} đã sẵn sàng! Gửi mã hoặc Link mời bạn bè, hoặc bấm Bắt Đầu ngay.`, false);
+          UI.toast(`🌐 Đã tạo phòng ${roomCode}! Chia sẻ mã hoặc Link mời bạn bè.`, 'text-emerald-300');
+          if (UI.currentModal === 'coop') UI.renderCoopModal();
+          res(roomCode);
+        });
+        peer.on('connection', conn => handleIncomingClient(conn));
+        peer.on('error', err => {
+          clearTimeout(timeout);
+          connecting = false;
+          const reason = err && err.type === 'unavailable-id'
+            ? 'Mã phòng trùng ngẫu nhiên, hãy bấm Tạo Phòng lại!'
+            : (err.type || err.message || 'Không xác định');
+          setStatus(`❌ Lỗi mạng Co-op: ${reason}`, true);
+          UI.toast(`⚠️ Lỗi mạng Co-op: ${reason}`, 'text-rose-400');
+          if (!settled) { settled = true; rej(err); }
+        });
       });
-      peer.on('connection', conn => handleIncomingClient(conn));
-      peer.on('error', err => {
-        UI.toast(`⚠️ Lỗi mạng Co-op: ${err.type || err.message}`, 'text-rose-400');
-        rej(err);
-      });
-    });
+    } catch (err) {
+      connecting = false;
+      setStatus(`❌ ${err.message || 'Không thể khởi tạo Co-op'}`, true);
+      UI.toast(`❌ ${err.message || 'Không thể khởi tạo Co-op'}`, 'text-rose-400');
+      throw err;
+    }
   }
 
   function handleIncomingClient(conn) {
-    conn.on('open', () => {
-      if (peers.size >= SyncProtocol.MAX_PLAYERS - 1) {
-        conn.send({ t: 'ERR', msg: 'Phòng đã đầy (tối đa 4 người)!' });
-        setTimeout(() => conn.close(), 200);
-        return;
-      }
-      peers.set(conn.peer, {
-        conn, id: conn.peer, name: 'Đấu Sĩ', heroId: 'kael', lv: 1, cp: 100,
-        ready: false, avatarUrl: null,
-        input: { mx: 0, my: 0, a: 0, atk: 0, q: 0, e: 0, r: 0, d: 0, f: 0 },
-        entity: null
-      });
+    if (peers.size >= SyncProtocol.MAX_PLAYERS - 1) {
+      const rejectFull = () => {
+        try { conn.send({ t: 'ERR', msg: 'Phòng đã đầy (tối đa 4 người)!' }); } catch (e) {}
+        setTimeout(() => { try { conn.close(); } catch (e) {} }, 200);
+      };
+      if (conn.open) rejectFull();
+      else conn.on('open', rejectFull);
+      return;
+    }
+
+    // Register immediately BEFORE data/open events to prevent PeerJS race condition dropping HELLO packet!
+    peers.set(conn.peer, {
+      conn, id: conn.peer, name: 'Đấu Sĩ', heroId: 'kael', lv: 1, cp: 100,
+      ready: false, avatarUrl: null, welcomed: false,
+      input: { mx: 0, my: 0, a: 0, atk: 0, q: 0, e: 0, r: 0, d: 0, f: 0 },
+      entity: null
     });
+
+    const sendWelcome = () => {
+      const p = peers.get(conn.peer);
+      if (!p || p.welcomed) return;
+      p.welcomed = true;
+      try { conn.send({ t: 'W', rc: roomCode }); } catch (e) {}
+      broadcastLobby();
+    };
+
     conn.on('data', msg => onHostReceive(conn.peer, msg));
+    conn.on('open', sendWelcome);
+    if (conn.open) sendWelcome();
     conn.on('close', () => handleClientLeft(conn.peer));
     conn.on('error', () => handleClientLeft(conn.peer));
   }
@@ -205,56 +318,131 @@ const NetMgr = (() => {
     broadcast({ t: 'L', rc: roomCode, st: started, m: (typeof Game !== 'undefined' && Game.currentMap) ? Game.currentMap.id : 0, p: lobbyRoster });
   }
 
+  function closeCoopModalSafely() {
+    if (typeof document !== 'undefined') {
+      const bd = document.getElementById('modalBackdrop');
+      if (bd) bd.classList.add('hidden');
+    }
+    if (typeof UI !== 'undefined' && UI.currentModal === 'coop') {
+      UI.currentModal = null;
+    }
+  }
+
   function hostStartGame() {
     if (!isHost()) return;
     started = true;
     Account.progress.coopGames = (Account.progress.coopGames || 0) + 1;
     Account.checkAchievements();
-    const targetMap = (typeof Game !== 'undefined' && Game.state === 'PLAYING') ? Game.currentMap.id : 0;
+
+    // IMPORTANT: Close modal BEFORE entering battle so UI.closeModal() never resets Game.state back to 'SELECT'!
+    const wasPlaying = (typeof Game !== 'undefined') && (Game.state === 'PLAYING' || (Game.state === 'MODAL' && Game.prevStateBeforeModal === 'PLAYING'));
+    closeCoopModalSafely();
+
+    let targetMap = 0;
     if (typeof Game !== 'undefined') {
-      if (Game.state !== 'PLAYING') Game.enterBattle(Account.activeHeroId);
+      if (!wasPlaying || !Game.p) {
+        Account.currentMapId = Account.currentMapId || 0;
+        Game.enterBattle(Account.activeHeroId);
+      } else {
+        Game.state = 'PLAYING';
+      }
+      targetMap = Game.currentMap ? Game.currentMap.id : 0;
       Game.coopPlayers.clear();
       for (const p of peers.values()) Game.spawnCoopClientHero(p);
+      if (typeof UI !== 'undefined') UI.syncHeroHUD();
     }
     broadcastLobby();
     broadcast({ t: 'S', m: targetMap });
-    if (UI.currentModal === 'coop') UI.closeModal();
+    UI.toast(`⚔️ Đã bắt đầu phiên Co-op (${peers.size + 1}/4 người)! Bạn bè vẫn có thể dùng mã ${roomCode} để vào tiếp!`, 'text-emerald-300');
   }
 
   /* ==================== JOIN ROOM (CLIENT) ==================== */
   async function joinRoom(codeInput, playerName) {
-    await ensurePeerJS();
-    disconnect(true);
-    localName = (playerName || '').trim() || getHeroDef(Account.activeHeroId).name;
-    roomCode = String(codeInput || '').trim().toUpperCase();
-    if (!roomCode.startsWith('AETH-') && roomCode.length === 4) roomCode = 'AETH-' + roomCode;
-    const targetPeerId = SyncProtocol.roomCodeToPeerId(roomCode);
+    if (connecting) return;
+    connecting = true;
+    try {
+      await ensurePeerJS();
+      disconnect(true);
+      localName = (playerName || '').trim() || getHeroDef(Account.activeHeroId).name;
+      roomCode = String(codeInput || '').trim().toUpperCase().replace(/\s+/g, '');
+      // Support pasting full invite URL or raw 4-char / AETH-XXXX code!
+      if (roomCode.includes('ROOM=')) {
+        const m = roomCode.match(/ROOM=([A-Z0-9-]+)/);
+        if (m && m[1]) roomCode = m[1];
+      }
+      if (!roomCode.startsWith('AETH-') && roomCode.length === 4) roomCode = 'AETH-' + roomCode;
+      const targetPeerId = SyncProtocol.roomCodeToPeerId(roomCode);
+      setStatus(`⏳ Đang kết nối tới phòng ${roomCode}...`, false);
 
-    return new Promise((res, rej) => {
-      peer = new window.Peer(undefined, { config: ICE_CONFIG, debug: 0 });
-      peer.on('open', myId => {
-        localId = myId;
-        const conn = peer.connect(targetPeerId, { reliable: true });
-        hostConn = conn;
-        conn.on('open', () => {
-          role = 'client';
-          started = false;
-          const prof = getMyProfile();
-          conn.send({ t: 'H', ...prof });
-          startPingLoop();
-          UI.toast(`🌐 Đã kết nối vào phòng ${roomCode}!`, 'text-emerald-300');
-          if (UI.currentModal === 'coop') UI.renderCoopModal();
-          res(roomCode);
+      return await new Promise((res, rej) => {
+        let settled = false;
+        const timeout = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          connecting = false;
+          disconnect(true);
+          const msg = `Không tìm thấy phòng ${roomCode} hoặc mạng bị tường lửa chặn (quá 12s). Hãy kiểm tra lại mã phòng với Chủ phòng!`;
+          setStatus(`❌ ${msg}`, true);
+          UI.toast(`❌ Không kết nối được phòng ${roomCode}!`, 'text-rose-400');
+          rej(new Error(msg));
+        }, 12000);
+
+        peer = new window.Peer(undefined, { config: ICE_CONFIG, debug: 0 });
+        peer.on('open', myId => {
+          localId = myId;
+          const conn = peer.connect(targetPeerId, { reliable: true, serialization: 'json' });
+          hostConn = conn;
+
+          const onConnected = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timeout);
+            connecting = false;
+            role = 'client';
+            started = false;
+            const prof = getMyProfile();
+            try { conn.send({ t: 'H', ...prof }); } catch (e) {}
+            // 2-way handshake retry until Host sends Lobby ('L') or Start ('S')
+            if (helloRetryTimer) clearInterval(helloRetryTimer);
+            helloRetryTimer = setInterval(() => {
+              if (!isClient() || !hostConn || !hostConn.open || lobbyRoster.length > 0 || started) {
+                clearInterval(helloRetryTimer);
+                helloRetryTimer = null;
+                return;
+              }
+              try { hostConn.send({ t: 'H', ...getMyProfile() }); } catch (e) {}
+            }, 1200);
+            startPingLoop();
+            setStatus(`✅ Đã kết nối vào phòng ${roomCode}! Chờ Chủ phòng bắt đầu...`, false);
+            UI.toast(`🌐 Đã kết nối vào phòng ${roomCode}!`, 'text-emerald-300');
+            if (UI.currentModal === 'coop') UI.renderCoopModal();
+            res(roomCode);
+          };
+
+          conn.on('open', onConnected);
+          if (conn.open) onConnected();
+          conn.on('data', msg => onClientReceive(msg));
+          conn.on('close', () => handleHostDisconnected());
+          conn.on('error', () => handleHostDisconnected());
         });
-        conn.on('data', msg => onClientReceive(msg));
-        conn.on('close', () => handleHostDisconnected());
-        conn.on('error', () => handleHostDisconnected());
+        peer.on('error', err => {
+          clearTimeout(timeout);
+          connecting = false;
+          const reason = err && err.type === 'peer-unavailable'
+            ? `Phòng ${roomCode} không tồn tại hoặc Chủ phòng đã đóng phòng!`
+            : (err.type || err.message || 'Lỗi kết nối');
+          setStatus(`❌ ${reason}`, true);
+          UI.toast(`❌ ${reason}`, 'text-rose-400');
+          disconnect(true);
+          setStatus(`❌ ${reason}`, true);
+          if (!settled) { settled = true; rej(err); }
+        });
       });
-      peer.on('error', err => {
-        UI.toast(`❌ Không thể vào phòng ${roomCode}: ${err.type || err.message}`, 'text-rose-400');
-        rej(err);
-      });
-    });
+    } catch (err) {
+      connecting = false;
+      setStatus(`❌ ${err.message || 'Không thể vào phòng'}`, true);
+      throw err;
+    }
   }
 
   function onClientReceive(msg) {
@@ -262,6 +450,11 @@ const NetMgr = (() => {
     if (msg.t === 'ERR') {
       UI.toast(`❌ ${msg.msg}`, 'text-rose-400');
       disconnect(true);
+      setStatus(`❌ ${msg.msg}`, true);
+    } else if (msg.t === 'W') {
+      if (hostConn && hostConn.open && lobbyRoster.length === 0) {
+        try { hostConn.send({ t: 'H', ...getMyProfile() }); } catch (e) {}
+      }
     } else if (msg.t === 'L') {
       roomCode = msg.rc || roomCode;
       lobbyRoster = msg.p || [];
@@ -272,7 +465,8 @@ const NetMgr = (() => {
       Account.progress.coopGames = (Account.progress.coopGames || 0) + 1;
       Account.checkAchievements();
       Account.currentMapId = msg.m || 0;
-      if (UI.currentModal === 'coop') UI.closeModal();
+      // Close modal BEFORE enterBattle so Game.state stays 'PLAYING'!
+      closeCoopModalSafely();
       if (typeof Game !== 'undefined') Game.enterBattle(Account.activeHeroId);
     } else if (msg.t === 'M') {
       if (typeof Game !== 'undefined') Game.teleportToMap(msg.m, true);
@@ -388,6 +582,8 @@ const NetMgr = (() => {
         const playersList = game.collectHostPlayersForSnap();
         const snap = SyncProtocol.encodeSnapshot({
           mapId: game.currentMap.id,
+          bossCooldown: game.mapBossCooldowns ? (game.mapBossCooldowns[game.currentMap.id] || 0) : 0,
+          riftState: game.riftState,
           players: playersList,
           enemies: game.enemies,
           summons: game.summons,
@@ -426,6 +622,8 @@ const NetMgr = (() => {
 
   function disconnect(silent = false) {
     if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+    if (helloRetryTimer) { clearInterval(helloRetryTimer); helloRetryTimer = null; }
+    connecting = false;
     for (const p of peers.values()) try { p.conn.close(); } catch (e) {}
     peers.clear();
     if (hostConn) { try { hostConn.close(); } catch (e) {} hostConn = null; }
@@ -434,7 +632,10 @@ const NetMgr = (() => {
     remoteAvatars.clear(); chatBubbles.clear();
     NetInterpolator.reset();
     if (typeof Game !== 'undefined' && Game.coopPlayers) Game.coopPlayers.clear();
-    if (!silent && typeof UI !== 'undefined') UI.toast('🔌 Đã thoát phòng Co-op, trở về chế độ Chơi Đơn (Solo).', 'text-slate-300');
+    if (!silent) {
+      setStatus('', false);
+      if (typeof UI !== 'undefined') UI.toast('🔌 Đã thoát phòng Co-op, trở về chế độ Chơi Đơn (Solo).', 'text-slate-300');
+    }
   }
 
   function getInviteLink() {
@@ -467,6 +668,7 @@ const NetMgr = (() => {
     getLobbyRoster: () => lobbyRoster,
     getRemoteAvatars: () => remoteAvatars,
     getChatBubbles: () => chatBubbles,
+    getStatus: () => ({ msg: statusMsg, err: statusErr }),
     isStarted: () => started
   };
 })();
