@@ -1,5 +1,16 @@
 # 📜 CHANGELOG — AETHERIA CHRONICLES
 
+## [v6.1] — Nâng Cấp Đồ Họa Dark Fantasy Chibi, Bộ Sprite PNG & Universal Asset Loader
+- Tạo, tách nền trong suốt RGBA (khử viền trắng & cắt khít) và tích hợp 15 tài nguyên đồ họa mới vào `assets/`:
+  - 3 Boss chương mới (`slime_king.png`, `bone_dragon.png`, `frost_dragon.png`) — hoàn thiện 5/6 Boss chương chính có ảnh riêng (cùng `treant.png`, `magma.png`).
+  - 4 Quái vật (`slime.png`, `goblin.png`, `goblin_caravan.png`, `bat.png`) với chuyển động nhún/vỗ cánh & tự quay hướng theo mục tiêu.
+  - 2 NPC Thánh Địa (`eldrin.png`, `borin.png`) hiển thị cả ngoài bản đồ lẫn chân dung hộp thoại RPG.
+  - 3 Vật thể Bản đồ (`waypoint_hub.png`, `portal_locked.png`, `portal_open.png`) kèm hào quang động.
+  - 1 Ngọc Khảm (`gem_ruby.png`) và 2 Nền gạch lặp liền mạch 256×256 (`tile_hub.png`, `tile_ch1_meadow.png`).
+- Nâng cấp `js/sprites.js` với `ASSET_MANIFEST` chống lỗi 404, hỗ trợ sẵn toàn bộ 67+ slot tài nguyên từ `ART_AND_GAMEPLAY_BIBLE.md` (chỉ cần thêm PNG mới và khai báo tên vào manifest là game tự hiển thị, chưa có sẽ tự dùng đồ họa Canvas dự phòng mượt mà).
+- Cập nhật `js/renderer.js`, `js/data.js`, `js/engine.js`, `js/ui.js`, `net/syncProtocol.js`, `net/interpolator.js` (xoay vòng cả 6 Boss tại Endless Rift, hiển thị ảnh trong Bản Đồ 7 Vùng Đất, Sổ Tay Quái Vật & Khảm Ngọc, đồng bộ hướng quái + Goblin Kho Báu trong Co-op).
+- Bổ sung tài liệu thiết kế tổng thể `GAME_DESIGN_DOCUMENT.md` và `ART_AND_GAMEPLAY_BIBLE.md`.
+
 ## [v6.0] — Chế Độ Co-op Online 2–4 Người Chơi (PeerJS WebRTC — Giai đoạn 7)
 - Tách toàn bộ logic mạng vào thư mục `net/` (`syncProtocol.js`, `interpolator.js`, `networkManager.js`), nạp lười PeerJS từ CDN + Google STUN để chế độ Solo chạy 100% offline.
 - Thêm Phòng Chờ Co-op (`🌐 Chơi Co-op`) với mã phòng 6 ký tự (`AETH-XXXX`), link mời `?room=AETH-XXXX` tự mở phòng, đồng bộ ảnh tùy chỉnh 128×128 WebP.

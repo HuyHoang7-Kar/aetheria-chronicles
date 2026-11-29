@@ -1,16 +1,43 @@
 /* ============================================================================
-   SPRITE MANAGER — PRE-CUT BUILT-IN PNG ASSETS + CUSTOM SKIN UPLOADER
-   Automatically loads all 12 heroes, 2 epic bosses, and Mythic Inferno Blade!
+   SPRITE MANAGER — UNIVERSAL ASSET LOADER + CUSTOM SKIN UPLOADER
+   Loads built-in Heroes, Bosses, Mobs, NPCs, Map Props, Weapons, Gems & Ground Tiles
+   with zero-404 manifest guarding and automatic procedural Canvas fallback!
    ============================================================================ */
 const SpriteMgr = {
   DB_NAME: 'AetheriaSpritesDB_v4',
   STORE: 'sprites',
   db: null,
-  sprites: {},      // heroId -> HTMLImageElement
-  customFlags: {},  // heroId -> true if user uploaded custom skin
-  bossSprites: {},  // 'treant' | 'magma' -> HTMLImageElement
-  weaponSprites: {},// 'inferno_blade' -> HTMLImageElement
+  sprites: {},       // heroId -> HTMLImageElement
+  customFlags: {},   // heroId -> true if user uploaded custom skin
+  bossSprites: {},   // bossKey -> HTMLImageElement
+  mobSprites: {},    // mobKey -> HTMLImageElement
+  npcSprites: {},    // npcId -> HTMLImageElement
+  propSprites: {},   // propKey -> HTMLImageElement
+  weaponSprites: {}, // weaponKey -> HTMLImageElement
+  itemSprites: {},   // itemKey -> HTMLImageElement
+  tileSprites: {},   // mapId -> HTMLImageElement
   targetHeroId: null,
+
+  // Only list PNG files present in assets/ to prevent 404 console spam on static hosting.
+  // Adding any future PNG to assets/ and listing its key here enables it automatically!
+  ASSET_MANIFEST: {
+    bosses:  ['slime_king', 'treant', 'bone_dragon', 'magma', 'frost_dragon'],
+    mobs:    ['slime', 'goblin', 'goblin_caravan', 'bat'],
+    npcs:    ['eldrin', 'borin'],
+    props:   ['waypoint_hub', 'portal_locked', 'portal_open'],
+    weapons: ['inferno_blade'],
+    items:   ['gem_ruby'],
+    tiles:   {
+      0: 'assets/tiles/tile_hub.png',
+      1: 'assets/tiles/tile_ch1_meadow.png'
+    }
+  },
+
+  hasAsset(category, key) {
+    if (!key || !this.ASSET_MANIFEST[category]) return false;
+    const entry = this.ASSET_MANIFEST[category];
+    return Array.isArray(entry) ? entry.includes(key) : Boolean(entry[key]);
+  },
 
   async init() {
     try {
@@ -27,10 +54,32 @@ const SpriteMgr = {
       this.db = null;
     }
 
-    // Load built-in Boss & Mythic Weapon transparent PNGs in parallel
-    this.preloadImage('assets/bosses/treant.png', img => { this.bossSprites.treant = img; });
-    this.preloadImage('assets/bosses/magma.png', img => { this.bossSprites.magma = img; });
-    this.preloadImage('assets/weapons/inferno_blade.png', img => { this.weaponSprites.inferno_blade = img; });
+    // Preload all built-in PNG sprites in parallel from ASSET_MANIFEST
+    this.ASSET_MANIFEST.bosses.forEach(k => {
+      this.preloadImage(`assets/bosses/${k}.png`, img => { this.bossSprites[k] = img; });
+    });
+    this.ASSET_MANIFEST.mobs.forEach(k => {
+      this.preloadImage(`assets/mobs/${k}.png`, img => { this.mobSprites[k] = img; });
+    });
+    this.ASSET_MANIFEST.npcs.forEach(k => {
+      this.preloadImage(`assets/npcs/${k}.png`, img => { this.npcSprites[k] = img; });
+    });
+    this.ASSET_MANIFEST.props.forEach(k => {
+      this.preloadImage(`assets/props/${k}.png`, img => { this.propSprites[k] = img; });
+    });
+    this.ASSET_MANIFEST.weapons.forEach(k => {
+      this.preloadImage(`assets/weapons/${k}.png`, img => { this.weaponSprites[k] = img; });
+    });
+    this.ASSET_MANIFEST.items.forEach(k => {
+      this.preloadImage(`assets/items/${k}.png`, img => { this.itemSprites[k] = img; });
+    });
+    Object.entries(this.ASSET_MANIFEST.tiles).forEach(([mapIdStr, src]) => {
+      const mapId = Number(mapIdStr);
+      this.preloadImage(src, img => {
+        this.tileSprites[mapId] = img;
+        if (typeof applyTilePattern === 'function') applyTilePattern(mapId, img);
+      });
+    });
 
     // Load all 12 Heroes (Custom skin from IndexedDB takes priority, else built-in transparent PNG)
     const loaders = HEROES.map(async h => {

@@ -832,8 +832,8 @@ const UI = {
                   const gm = (item.gems || [])[si];
                   if (gm) {
                     const gd = getGemDef(gm.type);
-                    return `<button onclick="UI.unsocketGem(${si})" class="rpg-btn px-2 py-0.5 rounded-lg bg-indigo-900 text-white text-[10px] font-extrabold" title="Click để tháo ngọc về túi">
-                      ${gd.icon} ${gd.name} Lv.${gm.tier} (+${getGemVal(gm)}${gd.sfx}) ✕
+                    return `<button onclick="UI.unsocketGem(${si})" class="rpg-btn px-2 py-0.5 rounded-lg bg-indigo-900 text-white text-[10px] font-extrabold inline-flex items-center gap-1" title="Click để tháo ngọc về túi">
+                      ${getGemVisualHTML(gm.type, 15)} ${gd.name} Lv.${gm.tier} (+${getGemVal(gm)}${gd.sfx}) ✕
                     </button>`;
                   }
                   return `<span class="px-2 py-0.5 rounded-lg border border-dashed border-slate-600 text-slate-400 text-[10px]">○ Lỗ Trống</span>`;
@@ -843,7 +843,7 @@ const UI = {
                 <div class="flex flex-wrap gap-1 mt-1.5">
                   ${Account.gems.slice(0, 6).map(g => {
                     const gd = getGemDef(g.type);
-                    return `<button onclick="UI.socketGem('${g.uid}')" class="rpg-btn px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-extrabold">+ Khảm ${gd.icon}Lv.${g.tier}</button>`;
+                    return `<button onclick="UI.socketGem('${g.uid}')" class="rpg-btn px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-extrabold inline-flex items-center gap-1">+ Khảm ${getGemVisualHTML(g.type, 14)}Lv.${g.tier}</button>`;
                   }).join('')}
                 </div>` : ''}
             </div>` : ''}
@@ -1027,10 +1027,15 @@ const UI = {
           const kills = Account.bestiary[entry.id] || 0;
           const done = kills >= entry.target;
           const pct = Math.min(100, Math.round((kills / entry.target) * 100));
+          const bestImg = SpriteMgr.hasAsset('mobs', entry.id)
+            ? `<img src="assets/mobs/${entry.id}.png" alt="${entry.name}" class="w-9 h-9 object-contain rounded-lg bg-slate-900/90 p-0.5 border border-slate-700 shrink-0">`
+            : SpriteMgr.hasAsset('bosses', entry.id === 'mimic' ? 'mimic_king' : entry.id)
+              ? `<img src="assets/bosses/${entry.id === 'mimic' ? 'mimic_king' : entry.id}.png" alt="${entry.name}" class="w-9 h-9 object-contain rounded-lg bg-slate-900/90 p-0.5 border border-slate-700 shrink-0">`
+              : `<span class="text-xl">${entry.icon}</span>`;
           return `
             <div class="rpg-card p-3 ${done ? 'border-emerald-400 bg-emerald-950/30' : ''}">
               <div class="flex items-center justify-between gap-2">
-                <span class="font-cartoon text-base font-extrabold text-amber-300">${entry.icon} ${entry.name}</span>
+                <span class="font-cartoon text-base font-extrabold text-amber-300 flex items-center gap-2">${bestImg} ${entry.name}</span>
                 <span class="font-extrabold ${done ? 'text-emerald-400' : 'text-sky-300'}">${done ? '✓ HOÀN THÀNH' : `${kills} / ${entry.target}`}</span>
               </div>
               <p class="text-slate-300 mt-1">${entry.bio}</p>
@@ -1060,7 +1065,7 @@ const UI = {
           return `
             <div class="rpg-card p-3 flex flex-col justify-between gap-2 ${r.unique ? 'rar-5' : 'border-amber-400/50'}">
               <div class="flex items-center gap-3">
-                ${r.unique ? `<img src="assets/weapons/inferno_blade.png" class="w-14 h-14 object-contain shrink-0">` : `<div class="p-2 rounded-xl bg-slate-950 border border-amber-400/60">${getSlotVisualHTML('weapon', '#fbbf24', 32)}</div>`}
+                <div class="p-1.5 rounded-xl bg-slate-950 border border-amber-400/60 shrink-0">${getSlotVisualHTML({ slot: 'weapon', subType: r.subType, customSprite: r.unique || null, name: r.name }, '#fbbf24', 44)}</div>
                 <div>
                   <div class="font-cartoon text-lg font-extrabold text-amber-300">${r.name} <span class="text-xs text-cyan-300">(${r.subType})</span></div>
                   <div class="text-slate-300">${r.desc}</div>
@@ -1278,7 +1283,7 @@ const UI = {
             return `
               <div class="flex items-center justify-between bg-slate-950/85 p-2.5 rounded-xl border ${cur ? 'border-amber-400' : 'border-slate-800'} gap-2 ${!unl ? 'opacity-65' : ''}">
                 <div class="flex items-center gap-2.5 min-w-0">
-                  ${m.bossSprite ? `<img src="assets/bosses/${m.bossSprite}.png" class="w-10 h-10 object-contain rounded bg-slate-900 p-0.5 shrink-0">` : `<div class="w-10 h-10 rounded bg-slate-900 flex items-center justify-center text-xl shrink-0">${m.icon}</div>`}
+                  ${m.bossSprite && SpriteMgr.hasAsset('bosses', m.bossSprite) ? `<img src="assets/bosses/${m.bossSprite}.png" class="w-11 h-11 object-contain rounded-lg bg-slate-900 p-0.5 shrink-0">` : `<div class="w-11 h-11 rounded-lg bg-slate-900 flex items-center justify-center text-xl shrink-0">${m.icon}</div>`}
                   <div class="min-w-0">
                     <div class="font-extrabold truncate" style="color:${m.accent}">
                       ${m.chapter} — ${m.name} ${cur ? '(ĐANG Ở ĐÂY)' : ''}

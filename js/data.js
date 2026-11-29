@@ -26,7 +26,7 @@ const MAPS = [
     returnPortal: { x: 260, y: 1700 },
     bossPos: { x: 2560, y: 1700 },
     nextPortal: { x: 3120, y: 1700, targetMapId: 2, label: 'Cổng Chương II: Đầm Lầy Nấm' },
-    bossName: 'Vua Slime Hoàng Kim', bossType: 'slime', bossSprite: null,
+    bossName: 'Vua Slime Hoàng Kim', bossType: 'slime', bossSprite: 'slime_king',
     bossMat: { id: 'mat_slime', name: 'Tinh Hạch Hoàng Kim', icon: '💛' },
     lore: 'Đồng cỏ trù phú phía Đông Thánh Địa. Vết nứt Hư Không đầu tiên đã khiến đàn Slime hợp nhất thành Vua Slime Hoàng Kim hung dữ.',
     rescueLore: 'Ta thấy những tia sét tím xé toạc bầu trời ngay trước khi lũ Slime hóa khổng lồ... Hãy cẩn trọng với nguồn độc từ Đầm Lầy Nấm phía trước!',
@@ -56,7 +56,7 @@ const MAPS = [
     returnPortal: { x: 260, y: 1800 },
     bossPos: { x: 2720, y: 1800 },
     nextPortal: { x: 3320, y: 1800, targetMapId: 4, label: 'Cổng Chương IV: Vùng Núi Hỏa Ngục' },
-    bossName: 'Rồng Xương Sa Mạc', bossType: 'skeleton', bossSprite: null,
+    bossName: 'Rồng Xương Sa Mạc', bossType: 'skeleton', bossSprite: 'bone_dragon',
     bossMat: { id: 'mat_bone', name: 'Long Cốt Pharaoh', icon: '🦴' },
     lore: 'Vương quốc kim tự tháp cổ đại chôn vùi dưới bão cát. Hắc khí đánh thức đội quân Khô Lâu và Rồng Xương Sa Mạc bảo vệ lăng mộ.',
     rescueLore: 'Các Pharaoh cổ từng phong ấn một mảnh Lõi Hư Không dưới đền cát. Kẻ nào phá phong ấn đã mở đường tới Núi Hỏa Ngục!',
@@ -86,7 +86,7 @@ const MAPS = [
     returnPortal: { x: 260, y: 1800 },
     bossPos: { x: 2720, y: 1800 },
     nextPortal: { x: 3320, y: 1800, targetMapId: 6, label: 'Cổng Chương VI: Vực Hư Không' },
-    bossName: 'Băng Long Hoàng Đế', bossType: 'frostgolem', bossSprite: null,
+    bossName: 'Băng Long Hoàng Đế', bossType: 'frostgolem', bossSprite: 'frost_dragon',
     bossMat: { id: 'mat_frost', name: 'Tinh Thể Băng Tâm', icon: '💎' },
     lore: 'Đỉnh núi lạnh giá chạm tầng mây, nơi bão tuyết che phủ cánh cổng dẫn thẳng tới Vực Hư Không. Băng Long Hoàng Đế đóng băng mọi kẻ xâm nhập.',
     rescueLore: 'Trên đỉnh tuyết này không khí loãng đến mức pháp lực đóng băng. Chỉ khi diệt Băng Long mới mở được ấn phong ấn Vực Hư Không!',
@@ -101,7 +101,7 @@ const MAPS = [
     returnPortal: { x: 260, y: 1800 },
     bossPos: { x: 2720, y: 1800 },
     nextPortal: null,
-    bossName: 'Chúa Tể Hư Không', bossType: 'voidknight', bossSprite: null,
+    bossName: 'Chúa Tể Hư Không', bossType: 'voidknight', bossSprite: 'void_lord',
     bossMat: { id: 'mat_void', name: 'Mảnh Hư Không Tối Thượng', icon: '🌌' },
     lore: 'Tâm điểm của mọi tai ương — không gian vỡ vụn trôi nổi giữa tinh vân. Đánh bại Chúa Tể Hư Không sẽ thanh tẩy lục địa và mở World Tier mới!',
     rescueLore: 'Ngươi đã đi tới tận cùng thế giới! Chúa Tể Hư Không không thể bị tiêu diệt hoàn toàn, nhưng mỗi lần hạ hắn sẽ mở ra Cấp Thế Giới cao hơn!',
@@ -587,11 +587,55 @@ function getCompatibleHeroesLabel(weaponSubType) {
   return names.length ? names.join(', ') : 'Mọi lớp';
 }
 
+const WEAPON_SPRITE_MAP = {
+  'Kiếm Đơn': 'sword',
+  'Đại Kiếm': 'greatsword',
+  'Thương': 'spear',
+  'Song Đao': 'daggers',
+  'Katana': 'katana',
+  'Phi Tiêu': 'shuriken',
+  'Trượng Phép': 'staff',
+  'Sách Ma Thuật': 'grimoire',
+  'Cầu Pha Lê': 'orb',
+  'Cung Trường': 'longbow',
+  'Nỏ Liên Thanh': 'crossbow',
+  'Lưỡi Hái': 'scythe',
+  'Trượng Xương': 'bone_staff',
+  'Lư Hương Linh Hồn': 'censer',
+  'Rìu Chiến': 'battle_axe',
+  'Chùy Khổng Lồ': 'warhammer',
+  'Quyền Thủ': 'gauntlets',
+  'Súng Lục': 'revolver',
+  'Súng Plasma': 'plasma_gun'
+};
+
+function getGemVisualHTML(gemId, size = 18) {
+  const gd = getGemDef(gemId);
+  const key = 'gem_' + gd.id;
+  if (typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('items', key)) {
+    return `<img src="assets/items/${key}.png" alt="${gd.name}" style="width:${size}px;height:${size}px;object-fit:contain;display:inline-block;vertical-align:middle;filter:drop-shadow(0 0 4px rgba(251,191,36,0.45))">`;
+  }
+  return gd.icon;
+}
+
 function getSlotVisualHTML(itemOrSlot, color = '#fbbf24', size = 28) {
-  if (itemOrSlot && typeof itemOrSlot === 'object' && itemOrSlot.customSprite === 'inferno_blade') {
-    return `<img src="assets/weapons/inferno_blade.png" alt="Hỏa Ngục Đại Kiếm" style="width:${size + 6}px;height:${size + 6}px;object-fit:contain;filter:drop-shadow(0 0 6px #fb923c)">`;
+  const hasMgr = typeof SpriteMgr !== 'undefined';
+  if (itemOrSlot && typeof itemOrSlot === 'object') {
+    if (itemOrSlot.customSprite && hasMgr && SpriteMgr.hasAsset('weapons', itemOrSlot.customSprite)) {
+      return `<img src="assets/weapons/${itemOrSlot.customSprite}.png" alt="${itemOrSlot.name || 'Vũ khí'}" style="width:${size + 6}px;height:${size + 6}px;object-fit:contain;filter:drop-shadow(0 0 6px ${color})">`;
+    }
+    if (itemOrSlot.slot === 'weapon' && itemOrSlot.subType) {
+      const wk = WEAPON_SPRITE_MAP[itemOrSlot.subType];
+      if (wk && hasMgr && SpriteMgr.hasAsset('weapons', wk)) {
+        return `<img src="assets/weapons/${wk}.png" alt="${itemOrSlot.subType}" style="width:${size + 4}px;height:${size + 4}px;object-fit:contain;filter:drop-shadow(0 0 5px ${color})">`;
+      }
+    }
   }
   const slot = typeof itemOrSlot === 'string' ? itemOrSlot : itemOrSlot.slot;
+  const itemKey = slot === 'amulet' ? 'relic' : slot;
+  if (slot !== 'weapon' && hasMgr && SpriteMgr.hasAsset('items', itemKey)) {
+    return `<img src="assets/items/${itemKey}.png" alt="${slot}" style="width:${size + 4}px;height:${size + 4}px;object-fit:contain;filter:drop-shadow(0 0 4px ${color})">`;
+  }
   const s = `<svg width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">`;
   if (slot === 'weapon') return `${s}<path d="M24 4L28 8L15 21L11 17L24 4Z" fill="${color}" stroke="#14101f" stroke-width="2"/><path d="M8 15L17 24M10 22L5 27" stroke="#fbbf24" stroke-width="3" stroke-linecap="round"/></svg>`;
   if (slot === 'armor')  return `${s}<path d="M7 7L12 5H20L25 7L27 13L23 15V26H9V15L5 13L7 7Z" fill="${color}" stroke="#14101f" stroke-width="2"/><path d="M16 9V22" stroke="#14101f" stroke-width="2" opacity="0.45"/></svg>`;

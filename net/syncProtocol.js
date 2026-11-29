@@ -94,6 +94,8 @@ const SyncProtocol = (() => {
       lv: e.level || 1,
       b: e.isBoss ? 1 : 0,
       el: e.isElite ? 1 : 0,
+      cv: e.isCaravan ? 1 : 0,
+      f: e.facing === -1 ? -1 : 1,
       ph: e.phase || 1,
       st: packStatus(e)
     }));

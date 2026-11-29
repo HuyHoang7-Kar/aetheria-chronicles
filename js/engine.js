@@ -941,9 +941,18 @@ const Game = {
         const lv = 18 + fl * 9;
         const wtM = Math.pow(1.22, fl) * Math.pow(1.35, Account.worldTier - 1);
         const gHp = Math.round((1800 + lv * 170) * wtM);
+        const riftPool = [
+          { mType: 'slime', bossSprite: 'slime_king' },
+          { mType: 'treant', bossSprite: 'treant' },
+          { mType: 'skeleton', bossSprite: 'bone_dragon' },
+          { mType: 'magma', bossSprite: 'magma' },
+          { mType: 'frostgolem', bossSprite: 'frost_dragon' },
+          { mType: 'voidknight', bossSprite: 'void_lord' }
+        ];
+        const rf = riftPool[(fl - 1) % riftPool.length];
         const guard = {
-          id: Math.random(), name: `Hộ Vệ Vết Nứt [Tầng ${fl}]`, mType: fl % 2 === 0 ? 'magma' : 'voidknight',
-          bossSprite: fl % 2 === 0 ? 'magma' : null, mapId: 7, isRiftGuardian: true,
+          id: Math.random(), name: `Hộ Vệ Vết Nứt [Tầng ${fl}]`, mType: rf.mType,
+          bossSprite: rf.bossSprite, mapId: 7, isRiftGuardian: true,
           x: 1200, y: 780, r: 52, level: lv, hp: gHp, maxHp: gHp,
           atk: Math.round((20 + lv * 3.2) * wtM), def: Math.round(lv * 1.9),
           spd: 102, isBoss: true, phase: 1, atkCd: 1.5, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
@@ -1397,7 +1406,7 @@ const Game = {
       const wtM = Math.pow(1.45, Account.worldTier - 1);
       const hp = Math.round((1300 + lv * 145) * wtM);
       const mimic = {
-        id: Math.random(), name: 'Vua Rương Quái Vật (Mimic King)', mType: 'mimic', mapId: this.currentMap.id,
+        id: Math.random(), name: 'Vua Rương Quái Vật (Mimic King)', mType: 'mimic', bossSprite: 'mimic_king', mapId: this.currentMap.id,
         x: cx, y: cy, r: 44, level: lv + 4, hp, maxHp: hp,
         atk: Math.round((20 + lv * 3.1) * wtM), def: Math.round(lv * 1.8),
         spd: 112, isBoss: true, phase: 1, atkCd: 1.5, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0
@@ -1831,6 +1840,7 @@ const Game = {
         // Treasure Caravan Goblin sprints toward Exit Portal & drops Gold Coins!
         const ex = this.activeEvent.exitPortal.x, ey = this.activeEvent.exitPortal.y;
         const ga = Math.atan2(ey - e.y, ex - e.x);
+        e.facing = Math.cos(ga) >= 0 ? 1 : -1;
         e.x += Math.cos(ga) * e.spd * slowMult * dt;
         e.y += Math.sin(ga) * e.spd * slowMult * dt;
         e.coinCd -= dt;
@@ -1844,6 +1854,7 @@ const Game = {
       }
 
       const a = Math.atan2(p.y - e.y, p.x - e.x);
+      if (Math.abs(p.x - e.x) > 4) e.facing = p.x >= e.x ? 1 : -1;
       if (d > e.r + p.r + 4) {
         e.x = clamp(e.x + Math.cos(a)*e.spd*slowMult*dt, m.border + e.r, m.w - m.border - e.r);
         e.y = clamp(e.y + Math.sin(a)*e.spd*slowMult*dt, m.border + e.r, m.h - m.border - e.r);
@@ -1865,7 +1876,7 @@ const Game = {
           e.pat = (e.pat + 1) % (e.phase === 3 ? 4 : 3);
           if (e.pat === 0) {
             const cnt = e.phase === 3 ? 18 : e.phase === 2 ? 14 : 9;
-            const bCol = e.bossSprite === 'treant' ? '#4ade80' : e.mType === 'frostgolem' ? '#38bdf8' : '#fb923c';
+            const bCol = (typeof BOSS_AURA_COLORS !== 'undefined' && BOSS_AURA_COLORS[e.bossSprite]) || (e.mType === 'frostgolem' ? '#38bdf8' : '#fb923c');
             for (let k = 0; k < cnt; k++) { const ba = (Math.PI*2/cnt)*k + this.time; this.eProjs.push({ x: e.x, y: e.y, vx: Math.cos(ba)*240, vy: Math.sin(ba)*240, r: 8.5, life: 3, dmg: e.atk, color: bCol }); }
           } else if (e.pat === 1) {
             for (let k = 0; k < e.phase + 2; k++) this.telegraphs.push({ x: p.x + rand(-120,120), y: p.y + rand(-120,120), r: 74, t: 0, dur: 1.05, dmg: e.atk * 1.5 });
@@ -1940,7 +1951,7 @@ const Game = {
     const wtM = Math.pow(1.48, Account.worldTier - 1);
     const hp = Math.round((1900 + lv * 180) * wtM);
     const wolf = {
-      id: Math.random(), name: 'Huyết Lang Ma Vương', mType: 'bloodwolf', mapId: m.id,
+      id: Math.random(), name: 'Huyết Lang Ma Vương', mType: 'bloodwolf', bossSprite: 'bloodwolf', mapId: m.id,
       x: ev.altar.x, y: ev.altar.y, r: 46, level: lv, hp, maxHp: hp,
       atk: Math.round((24 + lv * 3.5) * wtM), def: Math.round(lv * 1.9),
       spd: 124, isBoss: true, phase: 1, atkCd: 1.4, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0

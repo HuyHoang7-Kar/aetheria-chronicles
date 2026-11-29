@@ -55,12 +55,14 @@ const NetInterpolator = (() => {
           id: re.id, mType: re.mt, bossSprite: re.bs || null, name: re.nm || '',
           x: re.x, y: re.y, tx: re.x, ty: re.y, r: re.r,
           hp: re.hp, maxHp: re.mh, level: re.lv,
-          isBoss: !!re.b, isElite: !!re.el, phase: re.ph
+          isBoss: !!re.b, isElite: !!re.el, isCaravan: !!re.cv, facing: re.f || 1, phase: re.ph
         };
         if (typeof SyncProtocol !== 'undefined') SyncProtocol.unpackStatus(re.st, cur);
         remoteEnemies.set(re.id, cur);
       } else {
         cur.tx = re.x; cur.ty = re.y; cur.hp = re.hp; cur.maxHp = re.mh;
+        cur.facing = re.f || cur.facing || 1;
+        cur.isCaravan = !!re.cv;
         cur.phase = re.ph; cur.r = re.r;
         if (typeof SyncProtocol !== 'undefined') SyncProtocol.unpackStatus(re.st, cur);
         if (Math.hypot(cur.tx - cur.x, cur.ty - cur.y) > 300) { cur.x = cur.tx; cur.y = cur.ty; }

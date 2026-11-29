@@ -2,9 +2,25 @@
    2D CARTOON RENDERER v5 — 7 INSTANCED MAPS, NATURAL BORDERS, PORTALS, 5 NPCS & 5 EVENTS
    ============================================================================ */
 const MapPatterns = {};
+let _mapPatternCtx = null;
+
+function applyTilePattern(mapId, img) {
+  if (!_mapPatternCtx || !img || !img.complete || !img.naturalWidth) return;
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const g = c.getContext('2d');
+  g.drawImage(img, 0, 0, 256, 256);
+  MapPatterns[mapId] = _mapPatternCtx.createPattern(c, 'repeat');
+}
 
 function buildMapPatterns(mainCtx) {
+  _mapPatternCtx = mainCtx;
   MAPS.forEach(m => {
+    const preTile = typeof SpriteMgr !== 'undefined' && SpriteMgr.tileSprites ? SpriteMgr.tileSprites[m.id] : null;
+    if (preTile && preTile.complete && preTile.naturalWidth > 0) {
+      applyTilePattern(m.id, preTile);
+      return;
+    }
     const c = document.createElement('canvas');
     c.width = 256; c.height = 256;
     const g = c.getContext('2d');
@@ -133,7 +149,46 @@ function drawPortal(ctx, x, y, label, unlocked, color, time, lockReason = '') {
   ctx.save();
   ctx.translate(x, y);
 
-  // Outer runic circle
+  const pImg = typeof SpriteMgr !== 'undefined' && SpriteMgr.propSprites
+    ? (unlocked ? SpriteMgr.propSprites.portal_open : SpriteMgr.propSprites.portal_locked)
+    : null;
+
+  if (pImg && pImg.complete && pImg.naturalWidth > 0) {
+    const pulse = Math.sin(time * 4) * 5;
+    // Glowing ground runic halo beneath archway
+    ctx.fillStyle = unlocked ? (color + '33') : 'rgba(127, 29, 29, 0.36)';
+    ctx.beginPath(); ctx.ellipse(0, 22, 58 + pulse * 0.6, 20 + pulse * 0.25, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = unlocked ? color : '#ef4444';
+    ctx.lineWidth = 3;
+    ctx.globalAlpha = 0.55 + Math.sin(time * 5) * 0.2;
+    ctx.beginPath(); ctx.ellipse(0, 22, 54, 18, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    const targetH = 118;
+    const targetW = targetH * (pImg.naturalWidth / pImg.naturalHeight);
+    ctx.save();
+    if (unlocked) { ctx.shadowColor = color; ctx.shadowBlur = 14 + pulse; }
+    else { ctx.shadowColor = '#dc2626'; ctx.shadowBlur = 10; }
+    ctx.drawImage(pImg, -targetW / 2, -targetH + 34, targetW, targetH);
+    ctx.restore();
+
+    ctx.textAlign = 'center';
+    ctx.font = '800 13px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 4;
+    ctx.strokeText(label, 0, -targetH + 22);
+    ctx.fillStyle = unlocked ? '#fef08a' : '#fca5a5';
+    ctx.fillText(label, 0, -targetH + 22);
+
+    if (!unlocked && lockReason) {
+      ctx.font = '700 11px Nunito';
+      ctx.strokeText(lockReason, 0, 52);
+      ctx.fillStyle = '#f87171';
+      ctx.fillText(lockReason, 0, 52);
+    }
+    ctx.restore();
+    return;
+  }
+
+  // Fallback procedural portal
   const pulse = Math.sin(time * 4) * 5;
   ctx.fillStyle = unlocked ? (color + '33') : 'rgba(127, 29, 29, 0.32)';
   ctx.beginPath(); ctx.arc(0, 0, 48 + pulse * 0.5, 0, Math.PI * 2); ctx.fill();
@@ -145,7 +200,6 @@ function drawPortal(ctx, x, y, label, unlocked, color, time, lockReason = '') {
   ctx.beginPath(); ctx.arc(0, 0, 46, 0, Math.PI * 2); ctx.stroke();
   ctx.restore(); ctx.setLineDash([]);
 
-  // Swirling inner vortex
   const grd = ctx.createRadialGradient(0, 0, 4, 0, 0, 38);
   if (unlocked) {
     grd.addColorStop(0, '#ffffff'); grd.addColorStop(0.5, color); grd.addColorStop(1, 'rgba(0,0,0,0)');
@@ -155,7 +209,6 @@ function drawPortal(ctx, x, y, label, unlocked, color, time, lockReason = '') {
   ctx.fillStyle = grd;
   ctx.beginPath(); ctx.arc(0, 0, 36, 0, Math.PI * 2); ctx.fill();
 
-  // Iron Chains + Padlock if LOCKED!
   if (!unlocked) {
     ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 6; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(-36, -36); ctx.lineTo(36, 36); ctx.moveTo(36, -36); ctx.lineTo(-36, 36); ctx.stroke();
@@ -167,7 +220,6 @@ function drawPortal(ctx, x, y, label, unlocked, color, time, lockReason = '') {
     ctx.fillText('🔒', 0, 6);
   }
 
-  // Labels
   ctx.textAlign = 'center';
   ctx.font = '800 13px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 4;
   ctx.strokeText(label, 0, -58);
@@ -186,12 +238,46 @@ function drawPortal(ctx, x, y, label, unlocked, color, time, lockReason = '') {
 function drawWaystone(ctx, x, y, time) {
   ctx.save();
   ctx.translate(x, y);
+
+  const wImg = typeof SpriteMgr !== 'undefined' && SpriteMgr.propSprites ? SpriteMgr.propSprites.waypoint_hub : null;
+  if (wImg && wImg.complete && wImg.naturalWidth > 0) {
+    const pulse = Math.sin(time * 3.5) * 4;
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.2)';
+    ctx.beginPath(); ctx.ellipse(0, 18, 72 + pulse, 28 + pulse * 0.4, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.6;
+    ctx.globalAlpha = 0.6 + Math.sin(time * 4) * 0.25;
+    ctx.beginPath(); ctx.ellipse(0, 18, 64, 24, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    const targetH = 122;
+    const targetW = targetH * (wImg.naturalWidth / wImg.naturalHeight);
+    ctx.save();
+    ctx.shadowColor = '#38bdf8'; ctx.shadowBlur = 14 + pulse;
+    ctx.drawImage(wImg, -targetW / 2, -targetH + 46, targetW, targetH);
+    ctx.restore();
+
+    // Subtle orbiting rune motes around crystal
+    for (let i = 0; i < 4; i++) {
+      const a = time * 1.8 + i * Math.PI * 0.5;
+      ctx.fillStyle = '#bae6fd';
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * 34, -34 + Math.sin(a) * 10 + Math.sin(time * 5 + i) * 3, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.textAlign = 'center'; ctx.font = '800 13px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 4;
+    ctx.strokeText('🌀 Bàn Đá Dịch Chuyển (7 Vùng Đất)', 0, -targetH + 34);
+    ctx.fillStyle = '#7dd3fc';
+    ctx.fillText('🌀 Bàn Đá Dịch Chuyển (7 Vùng Đất)', 0, -targetH + 34);
+    ctx.restore();
+    return;
+  }
+
   ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
   ctx.beginPath(); ctx.arc(0, 0, 64, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.arc(0, 0, 56, 0, Math.PI * 2); ctx.stroke();
 
-  // Floating glowing crystal obelisk
   const floatY = Math.sin(time * 3) * 6;
   ctx.fillStyle = '#1e293b'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
   ctx.beginPath(); ctx.ellipse(0, 14, 34, 12, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -213,6 +299,43 @@ function drawNPCVisual(ctx, npcId, x, y, time, scale = 1, marker = null) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(scale, scale);
+
+  const nImg = typeof SpriteMgr !== 'undefined' && SpriteMgr.npcSprites ? SpriteMgr.npcSprites[npcId] : null;
+  if (nImg && nImg.complete && nImg.naturalWidth > 0) {
+    const bob = Math.sin(time * 3 + x * 0.01) * 2;
+    const breathe = 1 + Math.sin(time * 3) * 0.018;
+    // Soft ground shadow (skip or soften when used inside dialogue portrait scale > 1.2)
+    ctx.fillStyle = 'rgba(10,7,20,0.42)';
+    ctx.beginPath(); ctx.ellipse(0, 22, 22, 7.5, 0, 0, Math.PI * 2); ctx.fill();
+
+    // Subtle forge glow behind Borin in the Hub
+    if (npcId === 'borin' && scale <= 1.05) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(249, 115, 22, 0.22)';
+      ctx.beginPath(); ctx.arc(0, -14, 34 + Math.sin(time * 8) * 3, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
+    const targetH = scale > 1.2 ? 58 : 78;
+    const targetW = targetH * (nImg.naturalWidth / nImg.naturalHeight);
+    ctx.save();
+    ctx.translate(0, -bob);
+    ctx.scale(1 / breathe, breathe);
+    ctx.drawImage(nImg, -targetW / 2, -targetH + 24, targetW, targetH);
+    ctx.restore();
+
+    if (marker && scale === 1) {
+      const my = -targetH + 8 + Math.sin(time * 6) * 4;
+      ctx.fillStyle = marker === '?' ? '#22c55e' : '#facc15';
+      ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(0, my, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = INK; ctx.font = '900 16px "Baloo 2"'; ctx.textAlign = 'center';
+      ctx.fillText(marker, 0, my + 6);
+    }
+    ctx.restore();
+    return;
+  }
+
   ctx.lineWidth = 2.4; ctx.strokeStyle = INK; ctx.lineJoin = 'round';
 
   // Ground shadow
@@ -285,13 +408,19 @@ function drawWeaponProp(ctx, type, rarityId, angle, customSprite = null) {
   ctx.save();
   ctx.rotate(angle);
 
-  if (customSprite === 'inferno_blade' && SpriteMgr.weaponSprites.inferno_blade) {
-    const img = SpriteMgr.weaponSprites.inferno_blade;
-    ctx.shadowColor = '#f97316'; ctx.shadowBlur = 16;
-    ctx.rotate(-Math.PI * 0.25);
-    ctx.drawImage(img, -28, -56, 58, 58);
-    ctx.restore();
-    return;
+  const wMap = typeof WEAPON_SPRITE_MAP !== 'undefined' ? WEAPON_SPRITE_MAP : {};
+  const wKey = (customSprite && SpriteMgr.weaponSprites[customSprite]) ? customSprite : (wMap[type] && SpriteMgr.weaponSprites[wMap[type]] ? wMap[type] : null);
+  if (wKey && SpriteMgr.weaponSprites[wKey]) {
+    const img = SpriteMgr.weaponSprites[wKey];
+    if (img.complete && img.naturalWidth > 0) {
+      ctx.shadowColor = wKey === 'inferno_blade' ? '#f97316' : (rarityId >= 3 ? col : 'transparent');
+      ctx.shadowBlur = wKey === 'inferno_blade' ? 16 : (rarityId >= 3 ? 10 + rarityId * 2 : 0);
+      ctx.rotate(-Math.PI * 0.25);
+      const sz = wKey === 'inferno_blade' ? 58 : 46;
+      ctx.drawImage(img, -sz * 0.48, -sz * 0.96, sz, sz);
+      ctx.restore();
+      return;
+    }
   }
 
   ctx.lineWidth = 2.2; ctx.strokeStyle = INK; ctx.lineJoin = 'round';
@@ -437,18 +566,50 @@ function drawHeroVisual(ctx, heroId, opts) {
 
 function drawTurret(ctx, sm, time) {
   ctx.save(); ctx.translate(sm.x, sm.y);
-  ctx.lineWidth = 2.4; ctx.strokeStyle = INK;
-  ctx.fillStyle = 'rgba(10,7,20,0.4)'; ctx.beginPath(); ctx.ellipse(0, 14, 18, 6, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#475569'; ctx.beginPath(); ctx.roundRect(-14, -4, 28, 16, 5); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(0, -10, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  const pulse = 4 + Math.sin(time * 12) * 1.2;
-  ctx.fillStyle = '#22d3ee';
-  ctx.beginPath(); ctx.arc(Math.cos(sm.aim || 0) * 5, -10 + Math.sin(sm.aim || 0) * 5, pulse, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
+  const tImg = typeof SpriteMgr !== 'undefined' && SpriteMgr.mobSprites ? SpriteMgr.mobSprites.turret : null;
+  if (tImg && tImg.complete && tImg.naturalWidth > 0) {
+    ctx.fillStyle = 'rgba(10,7,20,0.42)'; ctx.beginPath(); ctx.ellipse(0, 16, 20, 7, 0, 0, Math.PI * 2); ctx.fill();
+    const targetH = 54;
+    const targetW = targetH * (tImg.naturalWidth / tImg.naturalHeight);
+    ctx.scale(Math.cos(sm.aim || 0) >= 0 ? 1 : -1, 1);
+    ctx.drawImage(tImg, -targetW / 2, -targetH + 20, targetW, targetH);
+    ctx.restore();
+  } else {
+    ctx.lineWidth = 2.4; ctx.strokeStyle = INK;
+    ctx.fillStyle = 'rgba(10,7,20,0.4)'; ctx.beginPath(); ctx.ellipse(0, 14, 18, 6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#475569'; ctx.beginPath(); ctx.roundRect(-14, -4, 28, 16, 5); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(0, -10, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    const pulse = 4 + Math.sin(time * 12) * 1.2;
+    ctx.fillStyle = '#22d3ee';
+    ctx.beginPath(); ctx.arc(Math.cos(sm.aim || 0) * 5, -10 + Math.sin(sm.aim || 0) * 5, pulse, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
   const bw = 34;
-  ctx.fillStyle = INK; ctx.fillRect(sm.x - bw / 2 - 1, sm.y - 30, bw + 2, 6);
-  ctx.fillStyle = '#38bdf8'; ctx.fillRect(sm.x - bw / 2, sm.y - 29, bw * clamp(sm.life / 20, 0, 1), 4);
+  ctx.fillStyle = INK; ctx.fillRect(sm.x - bw / 2 - 1, sm.y - 38, bw + 2, 6);
+  ctx.fillStyle = '#38bdf8'; ctx.fillRect(sm.x - bw / 2, sm.y - 37, bw * clamp(sm.life / 20, 0, 1), 4);
 }
+
+const BOSS_AURA_COLORS = {
+  slime_king: '#facc15',
+  treant: '#4ade80',
+  bone_dragon: '#eab308',
+  magma: '#fb923c',
+  frost_dragon: '#38bdf8',
+  void_lord: '#c084fc',
+  bloodwolf: '#f43f5e',
+  mimic_king: '#fbbf24'
+};
+
+const MOB_SPRITE_HEIGHTS = {
+  slime: 44,
+  goblin: 54,
+  goblin_caravan: 58,
+  bat: 50,
+  skeleton: 56,
+  skeleton_ally: 54,
+  golem: 64,
+  voidknight: 62
+};
 
 function drawMonster(ctx, e, time) {
   if (e.isTurret) { drawTurret(ctx, e, time); return; }
@@ -456,25 +617,84 @@ function drawMonster(ctx, e, time) {
   ctx.save();
   ctx.translate(e.x, e.y);
 
-  // Built-in Transparent Boss PNGs
-  const bSprite = e.isBoss && e.bossSprite ? SpriteMgr.bossSprites[e.bossSprite] : null;
+  // 1) Built-in Transparent Boss PNGs
+  const bKey = e.isBoss ? (e.bossSprite || (e.mType === 'mimic' ? 'mimic_king' : e.mType)) : null;
+  const bSprite = bKey && typeof SpriteMgr !== 'undefined' && SpriteMgr.bossSprites ? SpriteMgr.bossSprites[bKey] : null;
   if (bSprite && bSprite.complete && bSprite.naturalWidth > 0) {
-    const hop = Math.abs(Math.sin(time * 4.5 + e.id * 10)) * 6;
-    const targetH = 158;
+    const hop = e.freeze > 0 ? 0 : Math.abs(Math.sin(time * 4.5 + e.id * 10)) * 6;
+    const breathe = 1 + Math.sin(time * 3.8 + e.id) * 0.025;
+    const targetH = bKey === 'slime_king' ? 148 : 162;
     const targetW = targetH * (bSprite.naturalWidth / bSprite.naturalHeight);
-    ctx.fillStyle = 'rgba(10, 7, 20, 0.5)'; ctx.beginPath(); ctx.ellipse(0, 48, 54, 18, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = e.phase >= 2 ? '#ef4444' : (e.bossSprite === 'treant' ? '#4ade80' : '#fb923c');
-    ctx.lineWidth = 4; ctx.globalAlpha = 0.55 + Math.sin(time * 6) * 0.2;
-    ctx.beginPath(); ctx.ellipse(0, 48, 66, 22, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = 'rgba(10, 7, 20, 0.5)'; ctx.beginPath(); ctx.ellipse(0, 48, 56, 18, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = e.phase >= 2 ? '#ef4444' : (BOSS_AURA_COLORS[bKey] || '#fb923c');
+    ctx.lineWidth = e.phase >= 3 ? 5 : 4;
+    ctx.globalAlpha = 0.55 + Math.sin(time * (e.phase >= 3 ? 11 : 6)) * 0.22;
+    ctx.beginPath(); ctx.ellipse(0, 48, 68, 22, 0, 0, Math.PI * 2); ctx.stroke();
     ctx.globalAlpha = 1;
 
+    ctx.save();
     ctx.translate(0, -hop);
+    ctx.scale((e.facing || 1) / breathe, breathe);
     if (e.hitFlash > 0) ctx.filter = 'brightness(2.2) saturate(0.25)';
     else if (e.freeze > 0) ctx.filter = 'hue-rotate(175deg) brightness(1.25)';
     ctx.drawImage(bSprite, -targetW / 2, -targetH + 54, targetW, targetH);
     ctx.filter = 'none';
     ctx.restore();
+    ctx.restore();
     drawStatusOverlays(ctx, e, time, 2.6);
+    return;
+  }
+
+  // 2) Built-in Transparent Mob / Summon PNGs
+  const mobKey = !e.isBoss
+    ? (e.isCaravan ? 'goblin_caravan' : (e.isAlly && e.mType === 'skeleton') ? 'skeleton_ally' : e.mType)
+    : null;
+  const mSprite = mobKey && typeof SpriteMgr !== 'undefined' && SpriteMgr.mobSprites ? SpriteMgr.mobSprites[mobKey] : null;
+  if (mSprite && mSprite.complete && mSprite.naturalWidth > 0) {
+    const s = e.isElite ? 1.38 : 1.0;
+    const targetH = (MOB_SPRITE_HEIGHTS[mobKey] || 54) * s;
+    const targetW = targetH * (mSprite.naturalWidth / mSprite.naturalHeight);
+    const isBat = mobKey === 'bat';
+    const isSlime = mobKey === 'slime';
+    const hop = e.freeze > 0 ? 0 : isBat
+      ? 6 + Math.sin(time * 9 + e.id * 10) * 5
+      : Math.abs(Math.sin(time * 8 + e.id * 10)) * 4.5;
+    const sqX = isSlime && e.freeze <= 0 ? 1 + Math.sin(time * 8 + e.id * 10) * 0.08 : 1;
+    const tilt = (!isSlime && !isBat && e.freeze <= 0) ? Math.sin(time * 11 + e.id * 10) * 0.06 : 0;
+    // goblin_caravan art faces left natively; all other sprites face 3/4 front-right
+    const nativeDir = mobKey === 'goblin_caravan' ? -1 : 1;
+    const flipX = (e.facing || 1) * nativeDir;
+
+    ctx.fillStyle = 'rgba(10, 7, 20, 0.38)';
+    ctx.beginPath(); ctx.ellipse(0, 16 * s, 16 * s, 6 * s, 0, 0, Math.PI * 2); ctx.fill();
+
+    if (e.isElite || e.isCaravan) {
+      ctx.strokeStyle = e.isCaravan ? '#facc15' : '#f59e0b';
+      ctx.lineWidth = 2.6;
+      ctx.globalAlpha = 0.65 + Math.sin(time * 7) * 0.2;
+      ctx.beginPath(); ctx.ellipse(0, 16 * s, 22 * s, 8 * s, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.save();
+    ctx.translate(0, -hop);
+    ctx.scale(flipX * sqX, 1 / sqX);
+    ctx.rotate(tilt);
+    if (e.hitFlash > 0) ctx.filter = 'brightness(2.2) saturate(0.2)';
+    else if (e.freeze > 0) ctx.filter = 'hue-rotate(175deg) brightness(1.25)';
+    ctx.drawImage(mSprite, -targetW / 2, -targetH + 19 * s, targetW, targetH);
+    ctx.filter = 'none';
+    ctx.restore();
+    ctx.restore();
+
+    drawStatusOverlays(ctx, e, time, s);
+    if (e.hp < e.maxHp || e.isAlly || e.isCaravan) {
+      const bw = 38 * s;
+      const by = e.y - targetH + 8 * s;
+      ctx.fillStyle = INK; ctx.fillRect(e.x - bw / 2 - 1, by - 1, bw + 2, 7);
+      ctx.fillStyle = e.isAlly ? '#4ade80' : e.isCaravan ? '#facc15' : '#ef4444';
+      ctx.fillRect(e.x - bw / 2, by, bw * clamp(e.hp / e.maxHp, 0, 1), 5);
+    }
     return;
   }
 
@@ -642,20 +862,33 @@ function drawProp(ctx, pr, time) {
 }
 
 /* ==================== SPECIAL EVENT OBJECTS & AMBIENT WEATHER ==================== */
+function drawPropSpriteIfReady(ctx, propKey, targetH, anchorOffsetY = 24, glowCol = null) {
+  const img = typeof SpriteMgr !== 'undefined' && SpriteMgr.propSprites ? SpriteMgr.propSprites[propKey] : null;
+  if (!img || !img.complete || !img.naturalWidth) return false;
+  const w = targetH * (img.naturalWidth / img.naturalHeight);
+  ctx.save();
+  if (glowCol) { ctx.shadowColor = glowCol; ctx.shadowBlur = 14; }
+  ctx.drawImage(img, -w / 2, -targetH + anchorOffsetY, w, targetH);
+  ctx.restore();
+  return true;
+}
+
 function drawSpecialEventObjects(ctx, game, time) {
   // 1. Cursed Monolith (always placed on combat maps as an interactive trigger, or active arena!)
   if (game.monolith) {
     const ml = game.monolith;
     ctx.save(); ctx.translate(ml.x, ml.y);
-    ctx.fillStyle = ml.active ? '#7e22ce' : (ml.done ? '#475569' : '#312e81');
-    ctx.strokeStyle = INK; ctx.lineWidth = 2.6;
-    ctx.beginPath(); ctx.moveTo(-18, 16); ctx.lineTo(-12, -42); ctx.lineTo(0, -54); ctx.lineTo(12, -42); ctx.lineTo(18, 16); ctx.closePath();
-    ctx.fill(); ctx.stroke();
-    ctx.fillStyle = ml.active ? '#f43f5e' : (ml.done ? '#94a3b8' : '#c084fc');
-    ctx.beginPath(); ctx.arc(0, -20, 7 + Math.sin(time * 6) * 2, 0, Math.PI * 2); ctx.fill();
+    if (!drawPropSpriteIfReady(ctx, 'cursed_monolith', 94, 24, ml.active ? '#f43f5e' : '#c084fc')) {
+      ctx.fillStyle = ml.active ? '#7e22ce' : (ml.done ? '#475569' : '#312e81');
+      ctx.strokeStyle = INK; ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.moveTo(-18, 16); ctx.lineTo(-12, -42); ctx.lineTo(0, -54); ctx.lineTo(12, -42); ctx.lineTo(18, 16); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = ml.active ? '#f43f5e' : (ml.done ? '#94a3b8' : '#c084fc');
+      ctx.beginPath(); ctx.arc(0, -20, 7 + Math.sin(time * 6) * 2, 0, Math.PI * 2); ctx.fill();
+    }
     ctx.textAlign = 'center'; ctx.font = '800 12px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
     const lbl = ml.active ? `⛓️ Đấu Trường (${Math.ceil(ml.timer)}s)` : (ml.done ? '✓ Cột Đá Đã Phá' : '⛓️ Cột Đá Cổ [F]');
-    ctx.strokeText(lbl, 0, -62); ctx.fillStyle = '#e9d5ff'; ctx.fillText(lbl, 0, -62);
+    ctx.strokeText(lbl, 0, -68); ctx.fillStyle = '#e9d5ff'; ctx.fillText(lbl, 0, -68);
 
     if (ml.active) {
       // 500px Energy Barrier Wall
@@ -681,12 +914,14 @@ function drawSpecialEventObjects(ctx, game, time) {
     const ds = game.devilShrine;
     ctx.save(); ctx.translate(ds.x, ds.y);
     ctx.fillStyle = 'rgba(185, 28, 28, 0.2)'; ctx.beginPath(); ctx.arc(0, 0, 42, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#1c1917'; ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2.6;
-    ctx.beginPath(); ctx.roundRect(-20, -26, 40, 38, 6); ctx.fill(); ctx.stroke();
-    ctx.font = '22px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('😈', 0, -2);
+    if (!drawPropSpriteIfReady(ctx, 'devil_shrine', 90, 24, '#ef4444')) {
+      ctx.fillStyle = '#1c1917'; ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.roundRect(-20, -26, 40, 38, 6); ctx.fill(); ctx.stroke();
+      ctx.font = '22px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('😈', 0, -2);
+    }
     ctx.font = '800 12px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
     const t = ds.used ? '😈 Đã Ký Khế Ước' : '😈 Đền Giao Kèo Ác Quỷ [F]';
-    ctx.strokeText(t, 0, -36); ctx.fillStyle = '#fca5a5'; ctx.fillText(t, 0, -36);
+    ctx.strokeText(t, 0, -48); ctx.fillStyle = '#fca5a5'; ctx.fillText(t, 0, -48);
     ctx.restore();
   }
 
@@ -696,11 +931,13 @@ function drawSpecialEventObjects(ctx, game, time) {
     ctx.save(); ctx.translate(ev.altar.x, ev.altar.y);
     ctx.fillStyle = 'rgba(225, 29, 72, 0.25)'; ctx.beginPath(); ctx.arc(0, 0, 56, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#f43f5e'; ctx.lineWidth = 3; ctx.stroke();
-    ctx.fillStyle = '#4c0519'; ctx.strokeStyle = INK;
-    ctx.beginPath(); ctx.roundRect(-22, -16, 44, 28, 6); ctx.fill(); ctx.stroke();
+    if (!drawPropSpriteIfReady(ctx, 'blood_altar', 86, 22, '#f43f5e')) {
+      ctx.fillStyle = '#4c0519'; ctx.strokeStyle = INK;
+      ctx.beginPath(); ctx.roundRect(-22, -16, 44, 28, 6); ctx.fill(); ctx.stroke();
+    }
     ctx.font = '800 13px Nunito'; ctx.textAlign = 'center'; ctx.strokeStyle = INK; ctx.lineWidth = 4;
     const txt = ev.bossSpawned ? '🐺 HUYẾT LANG ĐÃ THỨC TỈNH!' : `🩸 Bàn Thờ Máu (${ev.gems}/20)`;
-    ctx.strokeText(txt, 0, -28); ctx.fillStyle = '#fda4af'; ctx.fillText(txt, 0, -28);
+    ctx.strokeText(txt, 0, -44); ctx.fillStyle = '#fda4af'; ctx.fillText(txt, 0, -44);
     ctx.restore();
   }
 
@@ -709,12 +946,14 @@ function drawSpecialEventObjects(ctx, game, time) {
     for (const cr of ev.crystals) {
       if (cr.hp <= 0) continue;
       ctx.save(); ctx.translate(cr.x, cr.y);
-      ctx.fillStyle = '#c084fc'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
-      ctx.shadowColor = '#e879f9'; ctx.shadowBlur = 14;
-      ctx.beginPath(); ctx.moveTo(0, -38); ctx.lineTo(18, -8); ctx.lineTo(10, 16); ctx.lineTo(-10, 16); ctx.lineTo(-18, -8); ctx.closePath();
-      ctx.fill(); ctx.stroke(); ctx.shadowBlur = 0;
-      ctx.fillStyle = INK; ctx.fillRect(-26, -50, 52, 7);
-      ctx.fillStyle = '#e879f9'; ctx.fillRect(-25, -49, 50 * clamp(cr.hp / cr.maxHp, 0, 1), 5);
+      if (!drawPropSpriteIfReady(ctx, 'void_crystal', 78, 22, '#e879f9')) {
+        ctx.fillStyle = '#c084fc'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
+        ctx.shadowColor = '#e879f9'; ctx.shadowBlur = 14;
+        ctx.beginPath(); ctx.moveTo(0, -38); ctx.lineTo(18, -8); ctx.lineTo(10, 16); ctx.lineTo(-10, 16); ctx.lineTo(-18, -8); ctx.closePath();
+        ctx.fill(); ctx.stroke(); ctx.shadowBlur = 0;
+      }
+      ctx.fillStyle = INK; ctx.fillRect(-26, -56, 52, 7);
+      ctx.fillStyle = '#e879f9'; ctx.fillRect(-25, -55, 50 * clamp(cr.hp / cr.maxHp, 0, 1), 5);
       ctx.restore();
     }
   }
@@ -726,14 +965,16 @@ function drawSpecialEventObjects(ctx, game, time) {
     }
     if (ev.chest && !ev.chest.opened) {
       ctx.save(); ctx.translate(ev.chest.x, ev.chest.y);
-      ctx.fillStyle = '#d97706'; ctx.strokeStyle = INK; ctx.lineWidth = 2.8;
-      ctx.shadowColor = '#fbbf24'; ctx.shadowBlur = 16;
-      ctx.beginPath(); ctx.roundRect(-24, -18, 48, 34, 6); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#fde047'; ctx.fillRect(-24, -4, 48, 7); ctx.strokeRect(-24, -4, 48, 7);
-      ctx.shadowBlur = 0;
+      if (!drawPropSpriteIfReady(ctx, 'giant_chest', 76, 22, '#fbbf24')) {
+        ctx.fillStyle = '#d97706'; ctx.strokeStyle = INK; ctx.lineWidth = 2.8;
+        ctx.shadowColor = '#fbbf24'; ctx.shadowBlur = 16;
+        ctx.beginPath(); ctx.roundRect(-24, -18, 48, 34, 6); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fde047'; ctx.fillRect(-24, -4, 48, 7); ctx.strokeRect(-24, -4, 48, 7);
+        ctx.shadowBlur = 0;
+      }
       ctx.font = '800 13px Nunito'; ctx.textAlign = 'center'; ctx.strokeStyle = INK; ctx.lineWidth = 4;
-      ctx.strokeText('👑 Rương Khổng Lồ [F] (50% Bẫy Mimic!)', 0, -28);
-      ctx.fillStyle = '#fef08a'; ctx.fillText('👑 Rương Khổng Lồ [F] (50% Bẫy Mimic!)', 0, -28);
+      ctx.strokeText('👑 Rương Khổng Lồ [F] (50% Bẫy Mimic!)', 0, -40);
+      ctx.fillStyle = '#fef08a'; ctx.fillText('👑 Rương Khổng Lồ [F] (50% Bẫy Mimic!)', 0, -40);
       ctx.restore();
     }
   }
