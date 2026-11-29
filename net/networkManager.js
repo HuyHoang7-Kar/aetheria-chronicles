@@ -380,23 +380,46 @@ const NetMgr = (() => {
   function getMyProfile(includeAvatar = false) {
     const hId = Account.activeHeroId || 'kael';
     const hd = Account.heroes[hId];
-    const st = hd ? (hd.stats || Account.computeHeroStats(hId)) : { cp: 100, maxHp: 220, atk: 24, spd: 215, atkSpd: 1.6, ranged: false, range: 95, weaponShape: 'arc', weaponType: 'Kiếm Đơn' };
+    const st = hd ? (hd.stats || Account.computeHeroStats(hId)) : {
+      cp: 100, maxHp: 220, maxMp: 120, mpRegen: 6.8, atk: 24, def: 10,
+      crit: 14, critDmg: 170, spd: 215, atkSpd: 1.6, cdr: 0, lifesteal: 0,
+      ranged: false, range: 95, weaponShape: 'arc', weaponType: 'Kiếm Đơn', hasSignature: false, sets: {}
+    };
     const wep = hd && hd.equip ? hd.equip.weapon : null;
     const out = {
+      peerId: localId,
       n: localName || getHeroDef(hId).name,
       h: hId,
+      heroId: hId,
       lv: hd ? hd.level : 1,
       cp: st.cp || 100,
       hp: Math.round(st.maxHp || 220),
+      maxHp: Math.round(st.maxHp || 220),
+      maxMp: Math.round(st.maxMp || 120),
+      mpRegen: st.mpRegen || 6.8,
       atk: Math.round(st.atk || 24),
+      def: Math.round(st.def || 10),
+      critRate: st.crit ?? 14,
+      critDmg: st.critDmg ?? 170,
       spd: Math.round(st.spd || 215),
+      moveSpd: Math.round(st.spd || 215),
       as: Math.round((st.atkSpd || 1.6) * 100),
+      atkSpd: st.atkSpd || 1.6,
+      cdr: st.cdr || 0,
+      lifesteal: st.lifesteal || 0,
       rg: st.ranged ? 1 : 0,
       rng: Math.round(st.range || 95),
       sh: st.weaponShape || 'arc',
       wt: st.weaponType || 'Kiếm Đơn',
+      weaponType: st.weaponType || 'Kiếm Đơn',
+      weaponId: wep ? wep.uid : '',
       wr: wep ? wep.rarity : 0,
-      ws: wep ? (wep.customSprite || '') : ''
+      ws: wep ? (wep.customSprite || '') : '',
+      wu: wep ? (wep.uniqueEffect || '') : '',
+      hasSignature: !!st.hasSignature,
+      sets: st.sets || {},
+      skillLevels: hd && hd.skillLevels ? { ...hd.skillLevels } : { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0 },
+      skillBranches: hd && hd.skillBranches ? { ...hd.skillBranches } : { BASIC: null, Q: null, E: null, R: null, DASH: null }
     };
     // Avatar ONLY sent once on join/explicit sync, NEVER in snapshots or frequent broadcasts!
     if (includeAvatar) {
@@ -546,19 +569,37 @@ const NetMgr = (() => {
 
   function applyPeerProfileFields(p, msg) {
     if (msg.n) p.name = msg.n;
-    if (msg.h) p.heroId = msg.h;
+    const hId = msg.heroId || msg.h;
+    if (hId) p.heroId = hId;
     if (msg.lv) p.lv = msg.lv;
     if (msg.cp) p.cp = msg.cp;
-    if (msg.hp) p.maxHp = msg.hp;
-    if (msg.atk) p.atk = msg.atk;
-    if (msg.spd) p.spd = msg.spd;
-    if (msg.as) p.atkSpd = msg.as / 100;
+    if (msg.maxHp || msg.hp) p.maxHp = msg.maxHp || msg.hp;
+    if (msg.maxMp) p.maxMp = msg.maxMp;
+    if (msg.mpRegen !== undefined) p.mpRegen = msg.mpRegen;
+    if (msg.atk !== undefined) p.atk = msg.atk;
+    if (msg.def !== undefined) p.def = msg.def;
+    if (msg.critRate !== undefined) p.critRate = msg.critRate;
+    if (msg.critDmg !== undefined) p.critDmg = msg.critDmg;
+    if (msg.moveSpd || msg.spd) p.spd = msg.moveSpd || msg.spd;
+    if (msg.atkSpd !== undefined) p.atkSpd = msg.atkSpd;
+    else if (msg.as) p.atkSpd = msg.as / 100;
+    if (msg.cdr !== undefined) p.cdr = msg.cdr;
+    if (msg.lifesteal !== undefined) p.lifesteal = msg.lifesteal;
     if (msg.rg !== undefined) p.ranged = !!msg.rg;
     if (msg.rng) p.range = msg.rng;
     if (msg.sh) p.weaponShape = msg.sh;
-    if (msg.wt) p.weaponType = msg.wt;
+    if (msg.weaponType || msg.wt) p.weaponType = msg.weaponType || msg.wt;
+    if (msg.weaponId !== undefined) p.weaponId = msg.weaponId;
     if (msg.wr !== undefined) p.weaponRarity = msg.wr;
+    if (msg.weaponRarity !== undefined) p.weaponRarity = msg.weaponRarity;
     if (msg.ws !== undefined) p.weaponSprite = msg.ws;
+    if (msg.weaponSprite !== undefined) p.weaponSprite = msg.weaponSprite;
+    if (msg.wu !== undefined) p.weaponUnique = msg.wu;
+    if (msg.weaponUnique !== undefined) p.weaponUnique = msg.weaponUnique;
+    if (msg.hasSignature !== undefined) p.hasSignature = !!msg.hasSignature;
+    if (msg.sets) p.sets = msg.sets;
+    if (msg.skillLevels) p.skillLevels = { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0, ...msg.skillLevels };
+    if (msg.skillBranches) p.skillBranches = { BASIC: null, Q: null, E: null, R: null, DASH: null, ...msg.skillBranches };
     if (msg.av) {
       p.avatarUrl = msg.av;
       registerRemoteAvatar(p.id, msg.av);
@@ -582,13 +623,19 @@ const NetMgr = (() => {
         return;
       }
       p = {
-        id: pid, name: msg.n || 'Đấu Sĩ', heroId: msg.h || 'kael', lv: msg.lv || 1, cp: msg.cp || 100,
-        maxHp: msg.hp || 0, atk: msg.atk || 0, spd: msg.spd || 0, atkSpd: msg.as ? msg.as / 100 : 1.7,
+        id: pid, peerId: pid, name: msg.n || 'Đấu Sĩ', heroId: msg.h || 'kael', lv: msg.lv || 1, cp: msg.cp || 100,
+        maxHp: msg.hp || 220, maxMp: msg.maxMp || 120, mpRegen: msg.mpRegen || 6.8,
+        atk: msg.atk || 24, def: msg.def || 10, critRate: msg.critRate ?? 14, critDmg: msg.critDmg ?? 170,
+        spd: msg.spd || 215, atkSpd: msg.as ? msg.as / 100 : 1.7, cdr: msg.cdr || 0, lifesteal: msg.lifesteal || 0,
         ranged: !!msg.rg, range: msg.rng || 95, weaponShape: msg.sh || 'arc',
         ready: false, avatarUrl: null, via: via || 'wss', lastSeen: Date.now(), ping: 0,
         mapReady: !started, mapWaitStart: Date.now(),
-        weaponType: msg.wt || 'Kiếm Đơn', weaponRarity: msg.wr || 0, weaponSprite: msg.ws || '',
-        input: { mx: 0, my: 0, a: 0, atk: false, q: false, e: false, r: false, d: false, f: false, cx: 0, cy: 0, hasPos: false }
+        weaponType: msg.wt || 'Kiếm Đơn', weaponId: msg.weaponId || '', weaponRarity: msg.wr || 0,
+        weaponSprite: msg.ws || '', weaponUnique: msg.wu || '', hasSignature: !!msg.hasSignature,
+        sets: msg.sets || {},
+        skillLevels: { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0 },
+        skillBranches: { BASIC: null, Q: null, E: null, R: null, DASH: null },
+        input: { mx: 0, my: 0, a: 0, atk: false, atkHeld: false, q: false, e: false, r: false, d: false, f: false, cx: 0, cy: 0, hasPos: false }
       };
       applyPeerProfileFields(p, msg);
       peers.set(pid, p);
@@ -633,17 +680,40 @@ const NetMgr = (() => {
       broadcastLobby();
       if (UI.currentModal === 'coop') UI.renderCoopModal();
     } else if (msg.t === 'MRDY') {
-      if (msg.m === curMapId || msg.m === pendingHostMapId) p.mapReady = true;
+      if (msg.m === curMapId || msg.m === pendingHostMapId) {
+        p.mapReady = true;
+        if (typeof Game !== 'undefined' && Game.getSerializableDungeonState) {
+          const dState = Game.getSerializableDungeonState();
+          if (dState) hostSend(SyncProtocol.encodeEvent('DUNGEON_STATE', dState), pid);
+        }
+      }
+    } else if (msg.t === 'E') {
+      const ev = msg.ev, d = msg.d || {};
+      if (ev === 'SYNC_HERO_STATS') {
+        applyPeerProfileFields(p, d);
+        if (typeof Game !== 'undefined') {
+          if (started && Game.p && !Game.coopPlayers.has(pid)) Game.spawnCoopClientHero(p);
+          else if (Game.updateCoopClientHeroStats) Game.updateCoopClientHeroStats(p);
+        }
+        broadcastLobby();
+        if (UI.currentModal === 'coop') UI.renderCoopModal();
+      } else if (ev === 'CLIENT_ACTION') {
+        if (typeof Game !== 'undefined' && Game.handleRemoteClientAction) {
+          Game.handleRemoteClientAction(pid, d);
+        }
+      }
     } else if (msg.t === 'I') {
       const prev = p.input || {};
       const k = msg.k || 0;
       const sk = msg.sk || 0;
+      const atkHeld = !!(msg.ah || (k & 1) || msg.atk || msg.atkHeld);
       p.input = {
         mx: ((msg.dx !== undefined ? msg.dx : msg.mx) || 0) / 100,
         my: ((msg.dy !== undefined ? msg.dy : msg.my) || 0) / 100,
         a: (msg.a || 0) / 100,
-        atk: !!(k & 1) || !!msg.atk,
-        // OR-latch discrete triggers so no skill or dash is ever dropped between Host ticks!
+        atk: atkHeld,
+        atkHeld,
+        // OR-latch discrete triggers as backup while reliable CLIENT_ACTION handles instant execution
         d: !!(prev.d || (k & 2) || msg.d),
         q: !!(prev.q || (sk & 1) || msg.q),
         e: !!(prev.e || (sk & 2) || msg.e),
@@ -799,9 +869,10 @@ const NetMgr = (() => {
     }
   }
 
-  function syncMyProfile(includeAvatar = false) {
+  function syncHeroStats(includeAvatar = false) {
     if (isClient()) {
-      clientSend({ t: 'U', _dir: 'c2h', ...getMyProfile(includeAvatar) });
+      const prof = getMyProfile(includeAvatar);
+      clientSend({ t: 'E', ev: 'SYNC_HERO_STATS', _dir: 'c2h', d: prof });
     } else if (isHost()) {
       if (includeAvatar) {
         const av = getLocalAvatarCompressed();
@@ -809,6 +880,31 @@ const NetMgr = (() => {
       }
       broadcastLobby();
     }
+  }
+
+  function syncMyProfile(includeAvatar = false) {
+    if (isClient()) {
+      const prof = getMyProfile(includeAvatar);
+      clientSend({ t: 'U', _dir: 'c2h', ...prof });
+      clientSend({ t: 'E', ev: 'SYNC_HERO_STATS', _dir: 'c2h', d: prof });
+    } else if (isHost()) {
+      if (includeAvatar) {
+        const av = getLocalAvatarCompressed();
+        if (av) hostSend({ t: 'AV', id: localId, av });
+      }
+      broadcastLobby();
+    }
+  }
+
+  function sendClientAction(action) {
+    if (!isClient() || !started || !action) return;
+    if (typeof console !== 'undefined') console.log('[COOP-CLIENT] send action:', action.type);
+    clientSend({
+      t: 'E',
+      ev: 'CLIENT_ACTION',
+      _dir: 'c2h',
+      d: { peerId: localId, ...action }
+    });
   }
 
   function notifyClientHeal(hpAmt, full = false) {
@@ -967,9 +1063,44 @@ const NetMgr = (() => {
     } else if (evName === 'BOSS_SPAWN') {
       if (typeof SFX !== 'undefined') SFX.play('boss');
       if (typeof UI !== 'undefined') UI.toast(`☠️ BOSS XUẤT HIỆN: ${d.nm || 'BOSS'} (Lv.${d.lv || 1})!`, 'text-rose-400');
+    } else if (evName === 'COMBAT_VFX') {
+      if (typeof Game !== 'undefined' && Game.onNetCombatVfx) {
+        Game.onNetCombatVfx(d);
+      }
+    } else if (evName === 'DMG_POPUP' || evName === 'VFX_HIT') {
+      // Client locally spawns floating damage numbers & impact sparks from compact hit event!
+      if (typeof Pools !== 'undefined') {
+        const isOwn = d.oid && d.oid === localId;
+        const lbl = (typeof fmt === 'function' ? fmt(d.dmg) : String(d.dmg)) + (d.cr ? '!' : '');
+        const col = d.c || (d.cr ? '#fde047' : isOwn ? '#fef08a' : '#ffffff');
+        Pools.spawnFloat(d.x, d.y - 26, lbl, col, d.cr ? 20 : (isOwn ? 16 : 13), 0.78, !!d.cr);
+        const spCnt = d.cr ? 5 : 2;
+        for (let k = 0; k < spCnt; k++) {
+          const pa = Math.random() * 6.28, ps = 45 + Math.random() * 110;
+          Pools.spawnParticle(d.x, d.y - 8, Math.cos(pa) * ps, Math.sin(pa) * ps, 0.22, col, d.cr ? 4 : 3);
+        }
+      }
+    } else if (evName === 'DUNGEON_STATE') {
+      if (typeof Game !== 'undefined' && Game.applyNetDungeonState) {
+        Game.applyNetDungeonState(d);
+      }
+    } else if (evName === 'BOSS_FORESHADOW') {
+      if (typeof Game !== 'undefined' && Game.triggerBossForeshadowUI) {
+        Game.triggerBossForeshadowUI(d.m, d.sc, d.q);
+      }
+    } else if (evName === 'BOSS_RITUAL') {
+      if (typeof Game !== 'undefined' && Game.onNetBossRitual) {
+        Game.onNetBossRitual(d);
+      }
+    } else if (evName === 'PLAYER_TELEPORT') {
+      if (typeof Game !== 'undefined' && Game.p && (!d.m || (Game.currentMap && Game.currentMap.id === d.m))) {
+        Game.p.x = d.x; Game.p.y = d.y;
+        Game.camX = d.x; Game.camY = d.y;
+        Game.p.iFrame = Math.max(Game.p.iFrame || 0, 1.5);
+      }
     } else if (evName === 'SKILL_CAST') {
-      // Client reconstructs local skill VFX ring + particles from event coordinates (zero particle stream!)
-      if (d.id === localId) return; // local player already rendered instant predicted VFX
+      // Legacy fallback if emitted
+      if (d.id === localId) return;
       if (typeof Game !== 'undefined' && Game.p) {
         const col = (typeof getHeroDef === 'function' ? getHeroDef(d.h).accent : '#fbbf24');
         const r = d.k === 'R' ? 175 : d.k === 'E' ? 140 : 115;
@@ -979,17 +1110,6 @@ const NetMgr = (() => {
             const pa = Math.random() * 6.28, ps = 65 + Math.random() * 140;
             Pools.spawnParticle(d.x, d.y, Math.cos(pa) * ps, Math.sin(pa) * ps, 0.3, col, 4.5);
           }
-        }
-      }
-    } else if (evName === 'VFX_HIT') {
-      // Client locally spawns floating damage numbers & impact sparks from compact hit event!
-      if (typeof Pools !== 'undefined') {
-        const lbl = (typeof fmt === 'function' ? fmt(d.dmg) : String(d.dmg)) + (d.cr ? '!' : '');
-        Pools.spawnFloat(d.x, d.y - 26, lbl, d.c || (d.cr ? '#fde047' : '#ffffff'), d.cr ? 20 : 14, 0.75, !!d.cr);
-        const spCnt = d.cr ? 5 : 2;
-        for (let k = 0; k < spCnt; k++) {
-          const pa = Math.random() * 6.28, ps = 45 + Math.random() * 110;
-          Pools.spawnParticle(d.x, d.y - 8, Math.cos(pa) * ps, Math.sin(pa) * ps, 0.22, d.c || '#fde047', d.cr ? 4 : 3);
         }
       }
     } else if (evName === 'VFX_AOE') {
@@ -1018,9 +1138,11 @@ const NetMgr = (() => {
       Account.save(false);
     } else if (evName === 'TEAM_BUFF') {
       if (typeof Game !== 'undefined' && Game.p) {
-        if (d.hp) Game.healPlayer(d.hp);
+        if (d.hp) Game.healActor(Game.p, d.hp);
         if (d.sh) Game.p.shield = Math.min(Account.heroes[Game.p.id].stats.maxHp, Game.p.shield + d.sh);
-        UI.toast(`✨ ${d.by} hỗ trợ hồi phục / tạo khiên cho cả đội!`, 'text-sky-300');
+        if (d.atkSpdDur) Game.p.buffs.bloodRush = Math.max(Game.p.buffs.bloodRush || 0, d.atkSpdDur);
+        if (d.atkDur) Game.p.buffs.atk = Math.max(Game.p.buffs.atk || 0, d.atkDur);
+        UI.toast(`✨ ${d.by} hỗ trợ hồi phục / tăng sức mạnh cho cả đội!`, 'text-sky-300');
       }
     } else if (evName === 'DOWNED') {
       UI.toast(`🩸 ${d.n} bị TRỌNG THƯƠNG! Lại gần giữ [F] để cứu (25s)!`, 'text-rose-400');
@@ -1067,9 +1189,9 @@ const NetMgr = (() => {
       NetInterpolator.applySnapshot(msg, localId);
       if (typeof Game !== 'undefined') {
         if (!started || !Game.p || Game.state === 'TITLE' || Game.state === 'SELECT' || (Game.state === 'MODAL' && UI.currentModal === 'coop')) {
-          enterClientBattle(msg.m || 0, 1);
+          enterClientBattle(msg.m || 0, msg.sd || 1);
         } else if (Game.currentMap && Game.currentMap.id !== msg.m && !Game.transitioning) {
-          Game.loadMapInstance(msg.m, true, 1);
+          Game.loadMapInstance(msg.m, true, msg.sd || 1);
           clientSend({ t: 'MRDY', _dir: 'c2h', m: msg.m });
         }
       }
@@ -1136,18 +1258,58 @@ const NetMgr = (() => {
     hostSend(SyncProtocol.encodeEvent('BOSS_SPAWN', { nm: name, lv: level, m: mapId }));
   }
 
-  function emitSkillCast(peerId, heroId, key, x, y, aim) {
+  function emitCombatVfx(actorId, action, slot, x, y, aim, weaponType, heroId, branch = null, lv = 0) {
     if (!isHost() || peers.size === 0) return;
-    hostSend(SyncProtocol.encodeEvent('SKILL_CAST', { id: peerId, h: heroId, k: key, x: Math.round(x), y: Math.round(y), a: Math.round((aim || 0) * 100) }));
+    hostSend(SyncProtocol.encodeEvent('COMBAT_VFX', {
+      actorId, action, slot: slot || '',
+      x: Math.round(x), y: Math.round(y),
+      a: Math.round((aim || 0) * 100),
+      weaponType: weaponType || '',
+      heroId: heroId || 'kael',
+      branch: branch || '',
+      lv: lv || 0
+    }));
   }
 
-  function emitVfxHit(x, y, dmg, isCrit, color) {
+  function emitDmgPopup(x, y, dmg, isCrit, color, ownerId = '') {
     if (!isHost() || peers.size === 0) return;
     const now = Date.now();
     if (now - vfxBudgetResetAt >= 200) { vfxBudgetResetAt = now; vfxHitBudget = 0; }
-    if (vfxHitBudget >= 8) return; // Cap at 40 hit popups/sec to prevent congestion in huge AoE packs
+    if (vfxHitBudget >= 14) return;
     vfxHitBudget++;
-    hostSend(SyncProtocol.encodeEvent('VFX_HIT', { x: Math.round(x), y: Math.round(y), dmg: Math.round(dmg), cr: isCrit ? 1 : 0, c: color || '#fff' }));
+    hostSend(SyncProtocol.encodeEvent('DMG_POPUP', {
+      x: Math.round(x), y: Math.round(y),
+      dmg: Math.round(dmg), cr: isCrit ? 1 : 0,
+      c: color || '#fff', oid: ownerId || ''
+    }));
+  }
+
+  function emitDungeonState(dState) {
+    if (!isHost() || peers.size === 0 || !dState) return;
+    hostSend(SyncProtocol.encodeEvent('DUNGEON_STATE', dState));
+  }
+
+  function emitBossForeshadow(mapId, sealCount, quote) {
+    if (!isHost() || peers.size === 0) return;
+    hostSend(SyncProtocol.encodeEvent('BOSS_FORESHADOW', { m: mapId, sc: sealCount, q: quote }));
+  }
+
+  function emitBossRitual(mapId, phase, bossName, tx = 0, ty = 0) {
+    if (!isHost() || peers.size === 0) return;
+    hostSend(SyncProtocol.encodeEvent('BOSS_RITUAL', { m: mapId, ph: phase, nm: bossName || '', tx: Math.round(tx), ty: Math.round(ty) }));
+  }
+
+  function emitPlayerTeleport(peerId, mapId, x, y) {
+    if (!isHost() || peers.size === 0) return;
+    hostSend(SyncProtocol.encodeEvent('PLAYER_TELEPORT', { m: mapId, x: Math.round(x), y: Math.round(y) }), peerId);
+  }
+
+  function emitSkillCast(peerId, heroId, key, x, y, aim) {
+    emitCombatVfx(peerId, 'SKILL', key, x, y, aim, '', heroId);
+  }
+
+  function emitVfxHit(x, y, dmg, isCrit, color, ownerId = '') {
+    emitDmgPopup(x, y, dmg, isCrit, color, ownerId);
   }
 
   function emitVfxAoe(x, y, r, color) {
@@ -1163,9 +1325,14 @@ const NetMgr = (() => {
     }));
   }
 
-  function emitTeamBuff(hpAmt, shieldAmt, casterName) {
+  function emitTeamBuff(hpAmt, shieldAmt, casterName, extra = null) {
     if (!isHost() || peers.size === 0) return;
-    hostSend(SyncProtocol.encodeEvent('TEAM_BUFF', { hp: Math.round(hpAmt || 0), sh: Math.round(shieldAmt || 0), by: casterName }));
+    hostSend(SyncProtocol.encodeEvent('TEAM_BUFF', {
+      hp: Math.round(hpAmt || 0),
+      sh: Math.round(shieldAmt || 0),
+      by: casterName,
+      ...(extra || {})
+    }));
   }
 
   function emitDowned(peerId, name) {
@@ -1238,6 +1405,7 @@ const NetMgr = (() => {
         const snap = SyncProtocol.encodeSnapshot({
           seq: snapSeqCounter,
           mapId: game.currentMap.id,
+          seed: game.mapSeed || 1,
           bossCooldown: game.getBossCooldownSec ? game.getBossCooldownSec(game.currentMap.id) : 0,
           riftState: game.riftState,
           players: playersList,
@@ -1246,6 +1414,7 @@ const NetMgr = (() => {
           projs: game.projs,
           eProjs: game.eProjs,
           telegraphs: game.telegraphs,
+          zones: game.zones,
           monolith: game.monolith,
           activeEvent: game.activeEvent,
           portalVote: game.portalVote
@@ -1262,18 +1431,18 @@ const NetMgr = (() => {
       if (Input.keys['s'] || Input.keys['arrowdown']) my += 1;
       if (Input.keys['a'] || Input.keys['arrowleft']) mx -= 1;
       if (Input.keys['d'] || Input.keys['arrowright']) mx += 1;
-      const atkOn = Input.atk || Input.keys['j'] || (game.autoAtk && game.hasClientAutoAtkTarget && game.hasClientAutoAtkTarget());
+      const atkOn = !!(Input.atk || Input.keys['j'] || (game.autoAtk && game.hasClientAutoAtkTarget && game.hasClientAutoAtkTarget()));
       const fOn = !!(Input.keys['f'] || pendingClientActions.f);
       const hasAction = !!(pendingClientActions.q || pendingClientActions.e || pendingClientActions.r || pendingClientActions.d);
       const sig = `${Math.round(mx * 10)},${Math.round(my * 10)},${atkOn ? 1 : 0},${fOn ? 1 : 0}`;
       const changed = sig !== lastInputSig;
 
-      if (inputAccum >= INPUT_INTERVAL_MS || hasAction || (changed && inputAccum >= 16)) {
+      if (inputAccum >= INPUT_INTERVAL_MS || hasAction || changed) {
         inputAccum = 0;
         lastInputSig = sig;
         const pkt = SyncProtocol.encodeInput({
           dx: mx, dy: my, aim: game.getAim(),
-          atk: atkOn, dash: pendingClientActions.d,
+          atkHeld: atkOn, atk: atkOn, dash: pendingClientActions.d,
           q: pendingClientActions.q, e: pendingClientActions.e, r: pendingClientActions.r,
           f: fOn,
           cx: game.p ? game.p.x : 0, cy: game.p ? game.p.y : 0
@@ -1360,9 +1529,10 @@ const NetMgr = (() => {
     SNAP_INTERVAL_MS,
     isCoop, isHost, isClient,
     createRoom, joinRoom, hostStartGame, markHostStartedFromBattle,
-    clientSetReady, reenterClientBattle, syncMyProfile, notifyClientHeal, notifyMapReady, requestMapChange,
+    clientSetReady, reenterClientBattle, syncMyProfile, syncHeroStats, sendClientAction, notifyClientHeal, notifyMapReady, requestMapChange,
     disconnect, tick, recordFrameForFps, sendChat, showChatBubble, queueClientAction,
-    emitChangeMap, emitMapChange, emitBossSpawn, emitSkillCast, emitVfxHit, emitVfxAoe,
+    emitChangeMap, emitMapChange, emitBossSpawn, emitSkillCast, emitCombatVfx, emitDmgPopup, emitVfxHit, emitVfxAoe,
+    emitDungeonState, emitBossForeshadow, emitBossRitual, emitPlayerTeleport,
     emitPersonalLoot, emitTeamBuff, emitDowned, emitRevived,
     getInviteLink, getAutoJoinRoomFromURL, getDiagnostics,
     getRole: () => role,

@@ -52,7 +52,13 @@ const SyncProtocol = (() => {
     { c: '#60a5fa', r: 15 }, // 10 holy wave (Kael)
     { c: '#fde047', r: 12 }, // 11 crit gold bolt
     { c: '#e879f9', r: 11 }, // 12 void energy
-    { c: '#ffffff', r: 9  }  // 13 neutral fallback
+    { c: '#ffffff', r: 9  }, // 13 neutral fallback
+    { c: '#06b6d4', r: 10 }, // 14 aqua shadow
+    { c: '#be123c', r: 12 }, // 15 dark crimson
+    { c: '#a855f7', r: 12 }, // 16 violet arcane
+    { c: '#9333ea', r: 13 }, // 17 deep void
+    { c: '#f59e0b', r: 11 }, // 18 amber fire
+    { c: '#ef4444', r: 11 }  // 19 red boss
   ];
 
   const PROJ_COLOR_INDEX = new Map(PROJ_STYLES.map((s, i) => [s.c.toLowerCase(), i]));
@@ -299,10 +305,22 @@ const SyncProtocol = (() => {
     ]);
 
     const out = { t: 'N', sq: state.seq || 0, m: state.mapId, p: players };
+    if (state.seed) out.sd = state.seed;
     if (enemies.length) out.e = enemies;
     if (projs.length) out.pr = projs;
     if (summons.length) out.sm = summons;
     if (telegraphs.length) out.tg = telegraphs;
+
+    if (Array.isArray(state.zones) && state.zones.length > 0) {
+      out.zn = state.zones.slice(0, 14).map(z => [
+        Math.round(z.x),
+        Math.round(z.y),
+        Math.round(z.r),
+        projToStyleIdx(z.color, z.r),
+        z.type === 'blackhole' ? 1 : z.type === 'orbital' ? 2 : z.type === 'meteor' ? 3 : 0,
+        z.type === 'meteor' ? Math.round(Math.min(1, (z.t || 0) / (z.delay || 1)) * 100) : 100
+      ]);
+    }
 
     const bc = Math.ceil(state.bossCooldown || 0);
     if (bc > 0) out.bc = bc;
@@ -346,12 +364,14 @@ const SyncProtocol = (() => {
     if (inp.e) sk |= 2;
     if (inp.r) sk |= 4;
     if (inp.f) sk |= 8;
+    const atkHeld = !!(inp.atkHeld !== undefined ? inp.atkHeld : inp.atk);
     return {
       t: 'I',
       dx: Math.round((inp.dx ?? inp.mx ?? 0) * 100),
       dy: Math.round((inp.dy ?? inp.my ?? 0) * 100),
       a: Math.round((inp.aim ?? inp.a ?? 0) * 100),
-      k: (inp.atk ? 1 : 0) | ((inp.dash || inp.d) ? 2 : 0),
+      k: (atkHeld ? 1 : 0) | ((inp.dash || inp.d) ? 2 : 0),
+      ah: atkHeld ? 1 : 0,
       sk,
       cx: Math.round(inp.cx || 0),
       cy: Math.round(inp.cy || 0)

@@ -187,6 +187,7 @@ const Account = {
   gems: [],        // { uid, type, tier }
   maxRiftFloor: 0,
   achievements: {},
+  steleClaimed: {}, // mapId -> true when Ancient Stele (+1 SP for all heroes) has been claimed in Secret Room
   progress: { kills: 0, bossKills: 0, enhances: 0, maxCombo: 0, coopGames: 0 },
   hasExistingSave: false,
   onboardingDismissed: false,
@@ -197,9 +198,13 @@ const Account = {
     startWep.name = `${h.signatureWeapon} Khởi Nguyên`;
     const startArm = LootSys.generate(1, 'armor', 0, 0);
     startArm.name = `Giáp Tập Sự`;
+    const steleBonus = Object.keys(this.steleClaimed || {}).length;
     return {
-      id: h.id, level: 1, exp: 0, expNext: 100, statPts: 3,
+      id: h.id, level: 1, exp: 0, expNext: 100, statPts: 0,
       alloc: { str: 0, agi: 0, int: 0, vit: 0 },
+      skillPoints: steleBonus,
+      skillLevels: { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0 },
+      skillBranches: { BASIC: null, Q: null, E: null, R: null, DASH: null },
       hp: h.base.hp + 100,
       mp: h.roleKey === 'mage' ? 155 : h.roleKey === 'summoner' ? 140 : h.roleKey === 'fighter' ? 110 : 120,
       equip: { weapon: startWep, armor: startArm, helmet: null, boots: null, ring: null, amulet: null }
@@ -236,6 +241,7 @@ const Account = {
     ];
     this.maxRiftFloor = 0;
     this.achievements = {};
+    this.steleClaimed = {};
     this.progress = { kills: 0, bossKills: 0, enhances: 0, maxCombo: 0, coopGames: 0 };
 
     for (const h of HEROES) {
@@ -328,15 +334,28 @@ const Account = {
     const ach = this.getAchievementBonuses();
     const setCounts = this.getHeroSetCounts(heroId);
 
-    let hp = def.base.hp + (hd.level - 1) * 26 + hd.alloc.vit * 32 + best.hp + ach.hp;
-    let atk = def.base.atk + (hd.level - 1) * 4.3 + hd.alloc.str * 4.6 + hd.alloc.int * 3.6 + best.atk + ach.atk;
-    let defVal = def.base.def + (hd.level - 1) * 1.45 + hd.alloc.vit * 1.6 + best.def + ach.def;
-    let crit = def.base.crit + hd.alloc.agi * 0.65 + (heroId === 'vesper' ? 10 : 0) + best.crit + ach.crit;
-    let critDmg = def.base.critDmg + hd.alloc.str * 1.5 + best.critDmg + ach.critDmg;
-    let atkSpdPct = hd.alloc.agi * 1.4 + (heroId === 'sylvan' ? 12 : 0);
-    let spd = def.base.spd + hd.alloc.agi * 1.3 + (heroId === 'sylvan' ? 22 : 0) + best.spd + ach.spd;
+    let hp = def.base.hp + (hd.level - 1) * 26 + best.hp + ach.hp;
+    let atk = def.base.atk + (hd.level - 1) * 4.3 + best.atk + ach.atk;
+    let defVal = def.base.def + (hd.level - 1) * 1.45 + best.def + ach.def;
+    let crit = def.base.crit + (heroId === 'vesper' ? 10 : 0) + best.crit + ach.crit;
+    let critDmg = def.base.critDmg + best.critDmg + ach.critDmg;
+    let atkSpdPct = (heroId === 'sylvan' ? 12 : 0);
+    let spd = def.base.spd + (heroId === 'sylvan' ? 22 : 0) + best.spd + ach.spd;
     let lifesteal = (heroId === 'vlad' ? 12 : 0) + best.lifesteal + ach.lifesteal;
-    let cdr = hd.alloc.int * 0.9 + (heroId === 'lyra' ? 10 : 0) + (heroId === 'nova' ? 15 : 0);
+    let cdr = (heroId === 'lyra' ? 10 : 0) + (heroId === 'nova' ? 15 : 0);
+
+    // Skill Evolution Tree Passive Stat Bonuses (BASIC branch perks)
+    if (typeof SkillTreeSys !== 'undefined' && hd.skillLevels) {
+      const bm = SkillTreeSys.getSkillMods(heroId, hd.skillLevels, hd.skillBranches, 'BASIC');
+      if (bm.branch === 'A') {
+        if (heroId === 'kael' || heroId === 'sylvan' || heroId === 'vance') atkSpdPct += 18 * bm.branchPower;
+        if (heroId === 'vesper') crit += 15 * bm.branchPower;
+        if (heroId === 'ragnar') lifesteal += 8 * bm.branchPower;
+        if (heroId === 'vlad') lifesteal += 6 * bm.branchPower;
+      } else if (bm.branch === 'B') {
+        if (heroId === 'vance') critDmg += 45 * bm.branchPower;
+      }
+    }
 
     let weaponMeta = getWeaponMeta(def.signatureWeapon);
     let hasSignature = false;
@@ -391,8 +410,8 @@ const Account = {
 
     const baseMp = def.roleKey === 'mage' ? 155 : def.roleKey === 'summoner' ? 140 : def.roleKey === 'fighter' ? 110 : 120;
     const baseMpRegen = def.roleKey === 'mage' ? 9.2 : def.roleKey === 'summoner' ? 7.8 : 6.8;
-    const maxMp = Math.round(baseMp + (hd.level - 1) * 6 + hd.alloc.int * 12 + (sets.void2 ? 30 : 0) + (sets.storm2 ? 20 : 0));
-    const mpRegen = Math.round((baseMpRegen + hd.alloc.int * 0.45 + (sets.storm4 ? 2.5 : 0)) * 10) / 10;
+    const maxMp = Math.round(baseMp + (hd.level - 1) * 6 + (sets.void2 ? 30 : 0) + (sets.storm2 ? 20 : 0));
+    const mpRegen = Math.round((baseMpRegen + (sets.storm4 ? 2.5 : 0)) * 10) / 10;
 
     const atkSpd = Math.round(def.base.atkSpd * weaponMeta.spd * (1 + atkSpdPct / 100) * 100) / 100;
     const stats = {
@@ -483,6 +502,69 @@ const Account = {
     return it;
   },
 
+  /* ==================== SKILL EVOLUTION TREE HELPERS ==================== */
+  upgradeHeroSkill(heroId, slot, chosenBranch = null) {
+    const hd = this.heroes[heroId];
+    if (!hd || typeof SkillTreeSys === 'undefined') return false;
+    if (!SkillTreeSys.SLOTS.includes(slot) || (hd.skillPoints || 0) <= 0) return false;
+    hd.skillLevels = hd.skillLevels || { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0 };
+    hd.skillBranches = hd.skillBranches || { BASIC: null, Q: null, E: null, R: null, DASH: null };
+
+    const curLv = hd.skillLevels[slot] || 0;
+    const maxLv = SkillTreeSys.getMaxLv(slot);
+    if (curLv >= maxLv) return false;
+
+    const nextLv = curLv + 1;
+    const branchAt = SkillTreeSys.getBranchMilestone(slot);
+    if (nextLv === branchAt) {
+      if (chosenBranch !== 'A' && chosenBranch !== 'B') return false;
+      hd.skillBranches[slot] = chosenBranch;
+    }
+
+    hd.skillLevels[slot] = nextLv;
+    hd.skillPoints = Math.max(0, (hd.skillPoints || 0) - 1);
+    this.computeHeroStats(heroId);
+    this.save(false);
+    if (typeof NetMgr !== 'undefined' && NetMgr.isCoop && NetMgr.isCoop() && NetMgr.syncHeroStats) {
+      NetMgr.syncHeroStats();
+    }
+    return true;
+  },
+
+  respecHeroSkills(heroId) {
+    const hd = this.heroes[heroId];
+    if (!hd || typeof SkillTreeSys === 'undefined') return 0;
+    const spent = SkillTreeSys.getSpentPoints(hd.skillLevels);
+    hd.alloc = { str: 0, agi: 0, int: 0, vit: 0 };
+    hd.statPts = 0;
+    if (spent <= 0) return 0;
+    hd.skillLevels = { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0 };
+    hd.skillBranches = { BASIC: null, Q: null, E: null, R: null, DASH: null };
+    hd.skillPoints = (hd.skillPoints || 0) + spent;
+    this.computeHeroStats(heroId);
+    this.save(false);
+    if (typeof NetMgr !== 'undefined' && NetMgr.isCoop && NetMgr.isCoop() && NetMgr.syncHeroStats) {
+      NetMgr.syncHeroStats();
+    }
+    return spent;
+  },
+
+  grantSteleSkillPoint(mapId) {
+    this.steleClaimed = this.steleClaimed || {};
+    if (this.steleClaimed[mapId]) return false;
+    this.steleClaimed[mapId] = true;
+    for (const h of HEROES) {
+      if (this.heroes[h.id]) {
+        this.heroes[h.id].skillPoints = (this.heroes[h.id].skillPoints || 0) + 1;
+      }
+    }
+    this.save(false);
+    if (typeof NetMgr !== 'undefined' && NetMgr.isCoop && NetMgr.isCoop() && NetMgr.syncHeroStats) {
+      NetMgr.syncHeroStats();
+    }
+    return true;
+  },
+
   save(notify = false) {
     try {
       const payload = {
@@ -497,6 +579,7 @@ const Account = {
         storyClaimed: this.storyClaimed, storyAccepted: this.storyAccepted,
         rescuedLore: this.rescuedLore, blessing: this.blessing, devilPact: this.devilPact,
         gems: this.gems, maxRiftFloor: this.maxRiftFloor, achievements: this.achievements,
+        steleClaimed: this.steleClaimed,
         progress: this.progress,
         onboardingDismissed: !!this.onboardingDismissed,
         settings: this.settings,
@@ -504,7 +587,11 @@ const Account = {
           const hd = this.heroes[h.id];
           return [h.id, {
             id: hd.id, level: hd.level, exp: hd.exp, expNext: hd.expNext,
-            statPts: hd.statPts, alloc: hd.alloc, hp: hd.hp, mp: hd.mp, equip: hd.equip
+            statPts: hd.statPts || 0, alloc: hd.alloc || { str: 0, agi: 0, int: 0, vit: 0 },
+            skillPoints: hd.skillPoints || 0,
+            skillLevels: hd.skillLevels || { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0 },
+            skillBranches: hd.skillBranches || { BASIC: null, Q: null, E: null, R: null, DASH: null },
+            hp: hd.hp, mp: hd.mp, equip: hd.equip
           }];
         }))
       };
@@ -576,12 +663,29 @@ const Account = {
       if (Array.isArray(d.gems)) this.gems = d.gems;
       if (typeof d.maxRiftFloor === 'number') this.maxRiftFloor = d.maxRiftFloor;
       if (d.achievements) this.achievements = { ...d.achievements };
+      if (d.steleClaimed) this.steleClaimed = { ...d.steleClaimed };
       if (d.progress) this.progress = { ...this.progress, ...d.progress };
 
+      const steleBonus = Object.keys(this.steleClaimed || {}).length;
       if (d.heroes) {
         for (const h of HEROES) {
           if (d.heroes[h.id]) {
-            const merged = { ...this.heroes[h.id], ...d.heroes[h.id] };
+            const rawHero = d.heroes[h.id];
+            const merged = { ...this.heroes[h.id], ...rawHero };
+            // Backward-compatible migration: convert hero level into Skill Points if save lacks Skill Tree!
+            if (!rawHero.skillLevels) {
+              merged.skillLevels = { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0 };
+              merged.skillBranches = { BASIC: null, Q: null, E: null, R: null, DASH: null };
+              merged.skillPoints = Math.max(0, (merged.level || 1) - 1) + steleBonus;
+              merged.alloc = { str: 0, agi: 0, int: 0, vit: 0 };
+              merged.statPts = 0;
+            } else {
+              merged.skillLevels = { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0, ...rawHero.skillLevels };
+              merged.skillBranches = { BASIC: null, Q: null, E: null, R: null, DASH: null, ...rawHero.skillBranches };
+              merged.skillPoints = typeof rawHero.skillPoints === 'number'
+                ? rawHero.skillPoints
+                : Math.max(0, (merged.level || 1) - 1) + steleBonus;
+            }
             for (const sl of EQUIP_SLOTS) {
               if (merged.equip && merged.equip[sl.key]) {
                 merged.equip[sl.key] = this.normalizeItem(merged.equip[sl.key]);

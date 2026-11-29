@@ -15,6 +15,7 @@ const NetInterpolator = (() => {
   let snapSeq = 0;
   let lastReconciledSeq = -1;
   let telegraphsCache = [];
+  let zonesCache = [];
 
   function setPeerName(peerId, name) {
     if (peerId && name) peerNames.set(peerId, name);
@@ -161,6 +162,16 @@ const NetInterpolator = (() => {
     telegraphsCache = (snap.tg || []).map(row => ({
       x: row[0], y: row[1], r: row[2], t: row[3], dur: 100, friendlyFire: !!row[4]
     }));
+
+    // 6. Active Ground Zones: [x, y, r, styleIdx, typeCode, pct]
+    zonesCache = (snap.zn || []).map(row => {
+      const st = SyncProtocol.styleIdxToProj(row[3]);
+      return {
+        x: row[0], y: row[1], r: row[2], color: st.c,
+        type: row[4] === 1 ? 'blackhole' : row[4] === 2 ? 'orbital' : row[4] === 3 ? 'meteor' : 'field',
+        t: row[5] ?? 100, delay: 100
+      };
+    });
   }
 
   /** Step 60 FPS Exponential Frame-Rate-Independent Interpolation: alpha = 1 - Math.exp(-14 * dt) */
@@ -279,6 +290,7 @@ const NetInterpolator = (() => {
     remoteSummons.clear();
     remoteProjs.clear();
     telegraphsCache = [];
+    zonesCache = [];
     lastSnapshot = null;
     lastReconciledSeq = -1;
   }
@@ -290,6 +302,7 @@ const NetInterpolator = (() => {
     remoteProjs.clear();
     peerNames.clear();
     telegraphsCache = [];
+    zonesCache = [];
     lastSnapshot = null;
     snapSeq = 0;
     lastReconciledSeq = -1;
@@ -308,6 +321,7 @@ const NetInterpolator = (() => {
     getRemoteSummons: () => remoteSummons,
     getRemoteProjs: () => remoteProjs,
     getTelegraphsView: () => telegraphsCache,
+    getZonesView: () => zonesCache,
     getEventView,
     getPortalVoteView,
     getRiftView,

@@ -1076,3 +1076,327 @@ function drawOffscreenDownedArrows(ctx, camX, camY, w, h, downedList, time) {
     ctx.restore();
   }
 }
+
+/* ==================== PROCEDURAL DUNGEON MAZE, BOSS RITUALS & ARENA PILLARS ==================== */
+const DUNGEON_BIOME_PALETTES = {
+  1: { wall: '#3f5135', wallTop: '#5b7548', crack: '#bef264', trim: '#1f291a', rune: '#fde047' },
+  2: { wall: '#2c223e', wallTop: '#473663', crack: '#86efac', trim: '#140f1e', rune: '#4ade80' },
+  3: { wall: '#784824', wallTop: '#a16232', crack: '#fed7aa', trim: '#3b210e', rune: '#f59e0b' },
+  4: { wall: '#3b1512', wallTop: '#5c211b', crack: '#fb923c', trim: '#170706', rune: '#ef4444' },
+  5: { wall: '#284560', wallTop: '#47769e', crack: '#e0f2fe', trim: '#102030', rune: '#38bdf8' },
+  6: { wall: '#1f1035', wallTop: '#3c1e66', crack: '#f0abfc', trim: '#0b0514', rune: '#c084fc' }
+};
+
+function drawDungeonWorld(ctx, game, time) {
+  const dg = game.dungeon, ds = game.dungeonState;
+  if (!dg || !ds) return;
+  const pal = DUNGEON_BIOME_PALETTES[dg.mapId] || DUNGEON_BIOME_PALETTES[1];
+
+  if (dg.hazards) {
+    for (const hz of dg.hazards) {
+      if (hz.kind === 'bramble') {
+        ctx.save(); ctx.fillStyle = 'rgba(22, 101, 52, 0.55)'; ctx.strokeStyle = '#14532d'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.roundRect(hz.x - hz.w / 2, hz.y - hz.h / 2, hz.w, hz.h, 14); ctx.fill(); ctx.stroke(); ctx.restore();
+      } else if (hz.kind === 'spikes') {
+        ctx.save();
+        ctx.fillStyle = hz.active ? 'rgba(239, 68, 68, 0.5)' : 'rgba(100, 116, 139, 0.35)';
+        ctx.beginPath(); ctx.arc(hz.x, hz.y, hz.r, 0, Math.PI * 2); ctx.fill();
+        if (hz.active) {
+          ctx.fillStyle = '#e2e8f0';
+          for (let i = 0; i < 6; i++) {
+            const a = (Math.PI * 2 / 6) * i;
+            ctx.beginPath(); ctx.moveTo(hz.x + Math.cos(a) * 18, hz.y + Math.sin(a) * 18); ctx.lineTo(hz.x + Math.cos(a) * 8 - 5, hz.y + Math.sin(a) * 8); ctx.lineTo(hz.x + Math.cos(a) * 8 + 5, hz.y + Math.sin(a) * 8); ctx.closePath(); ctx.fill();
+          }
+        }
+        ctx.restore();
+      } else if (hz.kind === 'mud') {
+        ctx.save(); ctx.fillStyle = 'rgba(74, 4, 78, 0.42)'; ctx.strokeStyle = '#701a75'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(hz.x, hz.y, hz.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
+      } else if (hz.kind === 'spore_bomb') {
+        ctx.save(); ctx.fillStyle = hz.armed ? '#facc15' : '#84cc16'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(hz.x, hz.y, hz.armed ? 16 + Math.sin(time * 24) * 3 : 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
+      } else if (hz.kind === 'lava_pool') {
+        ctx.save();
+        ctx.fillStyle = '#dc2626'; ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.roundRect(hz.x - hz.w / 2, hz.y - hz.h / 2, hz.w, hz.h, 16); ctx.fill(); ctx.stroke();
+        if (hz.bridges) {
+          for (const br of hz.bridges) {
+            ctx.fillStyle = '#57534e'; ctx.strokeStyle = '#1c1917'; ctx.lineWidth = 3;
+            ctx.fillRect(br.x, br.y, br.w, br.h); ctx.strokeRect(br.x, br.y, br.w, br.h);
+          }
+        }
+        ctx.restore();
+      } else if (hz.kind === 'ice_patch') {
+        ctx.save(); ctx.fillStyle = 'rgba(186, 230, 253, 0.42)'; ctx.strokeStyle = '#bae6fd'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(hz.x, hz.y, hz.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
+      } else if (hz.kind === 'void_crack') {
+        ctx.save(); ctx.strokeStyle = '#c084fc'; ctx.lineWidth = 3; ctx.fillStyle = 'rgba(88, 28, 135, 0.5)';
+        ctx.beginPath(); ctx.arc(hz.x, hz.y, hz.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
+      }
+    }
+  }
+
+  if (dg.wallBlocks) {
+    ctx.save();
+    for (const wb of dg.wallBlocks) {
+      ctx.fillStyle = pal.wall; ctx.fillRect(wb.x, wb.y, wb.w, wb.h);
+      ctx.fillStyle = pal.wallTop; ctx.fillRect(wb.x + 2, wb.y + 2, wb.w - 4, Math.min(12, wb.h - 4));
+      ctx.strokeStyle = pal.trim; ctx.lineWidth = 2; ctx.strokeRect(wb.x, wb.y, wb.w, wb.h);
+    }
+    ctx.restore();
+  }
+
+  if (dg.secretWalls) {
+    for (const sw of dg.secretWalls) {
+      if (sw.opened) continue;
+      ctx.save();
+      ctx.fillStyle = pal.wall; ctx.strokeStyle = pal.trim; ctx.lineWidth = 2.5;
+      ctx.fillRect(sw.x, sw.y, sw.w, sw.h); ctx.strokeRect(sw.x, sw.y, sw.w, sw.h);
+      ctx.strokeStyle = pal.crack; ctx.globalAlpha = 0.55 + Math.sin(time * 4) * 0.25; ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(sw.cx - 14, sw.cy - 12); ctx.lineTo(sw.cx - 2, sw.cy); ctx.lineTo(sw.cx + 12, sw.cy - 8);
+      ctx.moveTo(sw.cx - 2, sw.cy); ctx.lineTo(sw.cx + 6, sw.cy + 14);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  if (dg.lockdownGates) {
+    for (const g of dg.lockdownGates) {
+      if (!ds.lockedRooms[g.roomId]) continue;
+      ctx.save();
+      ctx.fillStyle = 'rgba(244, 63, 94, 0.38)'; ctx.strokeStyle = '#fb7185'; ctx.lineWidth = 3;
+      ctx.fillRect(g.x, g.y, g.w, g.h); ctx.strokeRect(g.x, g.y, g.w, g.h);
+      ctx.restore();
+    }
+  }
+
+  if (dg.shortcutGate && !dg.shortcutGate.opened) {
+    const sg = dg.shortcutGate;
+    ctx.save();
+    ctx.fillStyle = '#334155'; ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 3;
+    ctx.fillRect(sg.x, sg.y, sg.w, sg.h); ctx.strokeRect(sg.x, sg.y, sg.w, sg.h);
+    ctx.restore();
+  }
+  if (dg.shortcutLever) {
+    const lv = dg.shortcutLever;
+    ctx.save(); ctx.translate(lv.x, lv.y);
+    ctx.fillStyle = '#475569'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
+    ctx.fillRect(-14, -4, 28, 12); ctx.strokeRect(-14, -4, 28, 12);
+    ctx.strokeStyle = lv.pulled ? '#4ade80' : '#fbbf24'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(0, -2); ctx.lineTo(lv.pulled ? 12 : -12, -24); ctx.stroke();
+    ctx.fillStyle = lv.pulled ? '#22c55e' : '#ef4444'; ctx.beginPath(); ctx.arc(lv.pulled ? 12 : -12, -24, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  if (dg.bossDoor) {
+    const bd = dg.bossDoor;
+    const locked = !bd.unlocked || bd.arenaLocked;
+    if (locked) {
+      ctx.save();
+      ctx.fillStyle = bd.arenaLocked ? 'rgba(220, 38, 38, 0.45)' : 'rgba(15, 23, 42, 0.85)';
+      ctx.strokeStyle = bd.arenaLocked ? '#ef4444' : '#fbbf24'; ctx.lineWidth = 3.5;
+      ctx.fillRect(bd.x, bd.y, bd.w, bd.h); ctx.strokeRect(bd.x, bd.y, bd.w, bd.h);
+      const brokenCount = (ds.brokenSeals || []).filter(Boolean).length;
+      ctx.textAlign = 'center'; ctx.font = '900 12px Nunito'; ctx.fillStyle = '#fef08a';
+      ctx.fillText(bd.arenaLocked ? '⚔️ Đang Chiến Boss!' : `🔒 Cổng Boss (${brokenCount}/3)`, bd.cx, bd.cy - 10);
+      ctx.restore();
+    }
+  }
+
+  if (dg.sealPillars) {
+    for (const sp of dg.sealPillars) {
+      ctx.save(); ctx.translate(sp.x, sp.y);
+      ctx.fillStyle = sp.broken ? '#334155' : '#4c1d95'; ctx.strokeStyle = sp.broken ? '#64748b' : '#c084fc'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.roundRect(-18, -32, 36, 48, 8); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = sp.broken ? '#475569' : '#fde047';
+      ctx.beginPath(); ctx.arc(0, -14 + Math.sin(time * 4) * 3, 9, 0, Math.PI * 2); ctx.fill();
+      ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.fillStyle = sp.broken ? '#94a3b8' : '#fef08a';
+      ctx.fillText(sp.broken ? '✓ Phong Ấn Đã Vỡ' : `🔮 Phong Ấn ${sp.index + 1}/3`, 0, 32);
+      ctx.restore();
+    }
+  }
+
+  if (dg.campfire) {
+    const cf = dg.campfire;
+    ctx.save(); ctx.translate(cf.x, cf.y);
+    if (cf.lit) {
+      ctx.fillStyle = 'rgba(251, 146, 60, 0.16)'; ctx.beginPath(); ctx.arc(0, 0, 125, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = '#57534e'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
+    for (let k = 0; k < 5; k++) { const a = (Math.PI * 2 / 5) * k; ctx.beginPath(); ctx.arc(Math.cos(a) * 14, Math.sin(a) * 10 + 4, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    if (cf.lit) {
+      ctx.fillStyle = '#f97316'; ctx.beginPath(); ctx.arc(0, -4 + Math.sin(time * 14) * 2, 13, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(0, -2, 7, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.fillStyle = cf.lit ? '#fde047' : '#fed7aa';
+    ctx.fillText(cf.lit ? '🔥 Lửa Trại (Điểm Lưu)' : '🔥 Lửa Trại [F]', 0, 28);
+    ctx.restore();
+  }
+
+  if (dg.secretSteles) {
+    for (const stObj of dg.secretSteles) {
+      ctx.save(); ctx.translate(stObj.x, stObj.y);
+      ctx.fillStyle = stObj.claimed ? '#334155' : '#1e1b4b'; ctx.strokeStyle = stObj.claimed ? '#64748b' : '#fde047'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.roundRect(-18, -36, 36, 52, 6); ctx.fill(); ctx.stroke();
+      ctx.textAlign = 'center'; ctx.font = '900 12px Nunito'; ctx.fillStyle = stObj.claimed ? '#94a3b8' : '#fde047';
+      ctx.fillText(stObj.claimed ? '🪨 Bia Đá (Đã Nhận)' : '✨ Bia Cổ (+1 SP) [F]', 0, 34);
+      ctx.restore();
+    }
+  }
+
+  if (dg.chests) {
+    for (const ch of dg.chests) {
+      ctx.save(); ctx.translate(ch.x, ch.y);
+      ctx.fillStyle = ch.opened ? '#475569' : '#d97706'; ctx.strokeStyle = ch.opened ? '#64748b' : '#fef08a'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.roundRect(-16, -12, 32, 24, 5); ctx.fill(); ctx.stroke();
+      ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.fillStyle = '#fde047';
+      if (!ch.opened) ctx.fillText('🧰 Rương [F]', 0, 26);
+      ctx.restore();
+    }
+  }
+
+  if (dg.bossPos && ds.bossRitualState === 'idle') {
+    const bp = dg.bossPos;
+    const rm = dg.bossRoom;
+    ctx.save(); ctx.translate(bp.x, bp.y);
+    ctx.strokeStyle = 'rgba(244, 63, 94, 0.5)'; ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
+    ctx.beginPath(); ctx.arc(0, 0, 72, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = pal.rune; ctx.strokeStyle = INK; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(0, Math.sin(time * 3.5) * 6, 20, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.textAlign = 'center'; ctx.font = '900 13px Nunito'; ctx.fillStyle = '#fecaca';
+    const ritualLabel = dg.mapId === 1 ? '🗿 Tượng Thần [F]' : dg.mapId === 2 ? '🍄 Kén Nấm Đỏ [F]' : dg.mapId === 3 ? '🏺 Quách Vua [F]' : dg.mapId === 4 ? '🔥 Đỉnh Dung Nham [F]' : dg.mapId === 5 ? '❄️ Khối Băng Cổ [F]' : '🕳️ Lõi Hư Không [F]';
+    ctx.fillText(ritualLabel, 0, 42);
+    ctx.restore();
+    if (rm) {
+      ctx.save(); ctx.strokeStyle = 'rgba(239, 68, 68, 0.25)'; ctx.lineWidth = 2;
+      ctx.strokeRect(rm.x + 12, rm.y + 12, rm.w - 24, rm.h - 24); ctx.restore();
+    }
+  }
+  if (game.bossCutscene && dg.bossPos) {
+    const prog = clamp(game.bossCutscene.t / game.bossCutscene.dur, 0, 1);
+    const bp = dg.bossPos;
+    ctx.save(); ctx.translate(bp.x, bp.y);
+    ctx.strokeStyle = pal.rune; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.arc(0, 0, 30 + prog * 185, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = pal.rune + '55';
+    ctx.beginPath(); ctx.arc(0, 0, 26 + Math.sin(prog * 18) * 10, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  if (dg.arenaPillars) {
+    for (let i = 0; i < dg.arenaPillars.length; i++) {
+      const pl = dg.arenaPillars[i];
+      const intact = ds.arenaPillars ? ds.arenaPillars[i] : pl.intact;
+      ctx.save(); ctx.translate(pl.x, pl.y);
+      if (intact) {
+        ctx.fillStyle = pal.wallTop; ctx.strokeStyle = INK; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(0, 0, pl.r || 34, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = pal.wall; ctx.beginPath(); ctx.arc(0, -10, (pl.r || 34) * 0.72, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      } else {
+        ctx.fillStyle = 'rgba(71, 85, 105, 0.45)';
+        ctx.beginPath(); ctx.arc(0, 0, 24, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+  if (dg.iceCrystals && dg.iceCrystals.length > 0) {
+    for (let i = 0; i < dg.iceCrystals.length; i++) {
+      const ic = dg.iceCrystals[i];
+      const hp = ds.iceCrystalsHp ? ds.iceCrystalsHp[i] : ic.hp;
+      if (hp <= 0) continue;
+      ctx.save(); ctx.translate(ic.x, ic.y);
+      ctx.fillStyle = '#38bdf8'; ctx.strokeStyle = '#e0f2fe'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(0, -28); ctx.lineTo(18, 0); ctx.lineTo(0, 22); ctx.lineTo(-18, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.fillStyle = '#e0f2fe';
+      ctx.fillText(`❄️ Pha Lê (${hp}/3)`, 0, 38);
+      ctx.restore();
+    }
+  }
+}
+
+function drawDungeonForeground(ctx, game, time) {
+  const dg = game.dungeon, ds = game.dungeonState;
+  if (!dg || !ds) return;
+
+  if (game.bossUlt) {
+    const bu = game.bossUlt;
+    const prog = clamp(bu.t / bu.chargeDur, 0, 1);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.75)'; ctx.lineWidth = 5;
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.12)';
+    ctx.beginPath(); ctx.arc(bu.bx, bu.by, 560, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(bu.bx, bu.by, 560 * prog, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.25)'; ctx.fill();
+
+    if (dg.arenaPillars) {
+      for (let i = 0; i < dg.arenaPillars.length; i++) {
+        if (ds.arenaPillars && !ds.arenaPillars[i]) continue;
+        const pl = dg.arenaPillars[i];
+        const a = Math.atan2(pl.y - bu.by, pl.x - bu.bx);
+        const span = 0.28;
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.34)';
+        ctx.beginPath();
+        ctx.moveTo(pl.x, pl.y);
+        ctx.arc(pl.x, pl.y, 175, a - span, a + span);
+        ctx.closePath(); ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+}
+
+function drawDungeonMinimap(mc, game) {
+  const dg = game.dungeon, ds = game.dungeonState, m = game.currentMap;
+  if (!dg || !ds) return;
+  const sx = 144 / m.w, sy = 144 / m.h;
+  mc.fillStyle = '#07050f'; mc.fillRect(0, 0, 144, 144);
+
+  if (dg.corridors) {
+    for (const cor of dg.corridors) {
+      const aDisc = ds.discoveredRooms[cor.a], bDisc = ds.discoveredRooms[cor.b];
+      if (!aDisc && !bDisc) continue;
+      if (cor.secret && !ds.openedSecretWalls[`sec_${cor.b}`]) continue;
+      mc.fillStyle = '#334155';
+      mc.fillRect(cor.x * sx, cor.y * sy, Math.max(2, cor.w * sx), Math.max(2, cor.h * sy));
+    }
+  }
+
+  for (const rm of dg.rooms) {
+    const disc = !!ds.discoveredRooms[rm.id];
+    if (rm.secret && !ds.openedSecretWalls[`sec_${rm.id}`]) continue;
+    mc.fillStyle = disc ? (m.ground || '#1e293b') : '#141122';
+    mc.strokeStyle = disc ? '#64748b' : '#1e1b2e';
+    mc.lineWidth = 1;
+    mc.fillRect(rm.x * sx, rm.y * sy, Math.max(3, rm.w * sx), Math.max(3, rm.h * sy));
+    if (disc) {
+      mc.strokeRect(rm.x * sx, rm.y * sy, Math.max(3, rm.w * sx), Math.max(3, rm.h * sy));
+      const meta = (typeof DungeonGen !== 'undefined' && DungeonGen.ROOM_TYPE_META[rm.type]) || null;
+      if (meta && meta.icon) {
+        mc.font = '9px sans-serif'; mc.textAlign = 'center'; mc.fillStyle = meta.color || '#fff';
+        mc.fillText(meta.icon, rm.cx * sx, rm.cy * sy + 3);
+      }
+    }
+  }
+
+  if (dg.sealPillars) {
+    for (const sp of dg.sealPillars) {
+      if (!sp.broken && ds.discoveredRooms[sp.roomId]) {
+        mc.fillStyle = '#fbbf24'; mc.beginPath(); mc.arc(sp.x * sx, sp.y * sy, 3.2, 0, Math.PI * 2); mc.fill();
+      }
+    }
+  }
+  if (dg.campfire) { mc.fillStyle = dg.campfire.lit ? '#f97316' : '#fdba74'; mc.fillRect(dg.campfire.x * sx - 2, dg.campfire.y * sy - 2, 4, 4); }
+  if (dg.bossPos) { mc.fillStyle = '#ef4444'; mc.beginPath(); mc.arc(dg.bossPos.x * sx, dg.bossPos.y * sy, 3.8, 0, Math.PI * 2); mc.fill(); }
+
+  if (NetMgr.isCoop()) {
+    const mates = NetMgr.isHost()
+      ? [...game.coopPlayers.values()]
+      : [...NetInterpolator.getRemotePlayers().values()].filter(rp => rp.id !== NetMgr.getLocalId());
+    for (const tm of mates) {
+      mc.fillStyle = tm.downed ? '#f43f5e' : '#22d3ee';
+      mc.beginPath(); mc.arc(tm.x * sx, tm.y * sy, 3, 0, Math.PI * 2); mc.fill();
+    }
+  }
+  mc.fillStyle = '#fde047'; mc.beginPath(); mc.arc(game.p.x * sx, game.p.y * sy, 3.5, 0, Math.PI * 2); mc.fill();
+}

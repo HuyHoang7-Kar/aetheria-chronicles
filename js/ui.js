@@ -173,6 +173,15 @@ const UI = {
       document.getElementById('selWT').textContent = Account.worldTier;
       const qDot = document.getElementById('selQuestDot');
       if (qDot) qDot.classList.toggle('hidden', !Account.hasClaimableStory());
+      const curHd = Account.heroes[Account.activeHeroId];
+      const hasSp = !!(curHd && (curHd.skillPoints || 0) > 0);
+      const spDot = document.getElementById('selSkillDot');
+      if (spDot) spDot.classList.toggle('hidden', !hasSp);
+      const spFooterDot = document.getElementById('selFooterSkillDot');
+      if (spFooterDot) {
+        spFooterDot.classList.toggle('hidden', !hasSp);
+        if (hasSp) spFooterDot.textContent = curHd.skillPoints;
+      }
     }
 
     const roleMeta = Object.fromEntries(ROLE_GROUPS.map(g => [g.key, g]));
@@ -401,24 +410,65 @@ const UI = {
     document.getElementById('hudEss').textContent = fmt(Account.essence);
     document.getElementById('hudKeys').textContent = Account.goldenKeys;
     document.getElementById('hudPot').textContent = Account.potions;
-    document.getElementById('hudPtsDot').classList.toggle('hidden', hd.statPts <= 0);
+    const curSp = hd.skillPoints || 0;
+    const ptsDot = document.getElementById('hudPtsDot');
+    if (ptsDot) { ptsDot.textContent = `+${curSp} SP!`; ptsDot.classList.toggle('hidden', curSp <= 0); }
+    const skDot = document.getElementById('hudSkillDot');
+    if (skDot) { skDot.textContent = curSp > 9 ? '!' : String(curSp); skDot.classList.toggle('hidden', curSp <= 0); }
     document.getElementById('hudCoords').textContent = `${Math.round(p.x)}, ${Math.round(p.y)}`;
 
     document.getElementById('hudBiome').textContent = m.isHub
       ? `${m.icon} ${m.name} (An Toàn)`
       : `${m.icon} ${m.chapter}: ${m.name} (Lv ${m.lvMin}–${m.lvMax})`;
 
-    // Dash locked visual if Devil's Bargain no_dash_crit active
+    const dTracker = document.getElementById('hudDungeonTracker');
+    if (dTracker) {
+      if (Game.dungeon && Game.dungeonState && !m.isHub && !m.isRift) {
+        const ds = Game.dungeonState;
+        const seals = ds.brokenSeals ? ds.brokenSeals.filter(Boolean).length : 0;
+        const doorMsg = ds.bossRitualState === 'defeated' ? '🏆 Boss Đã Hạ' : ds.bossRitualState === 'active' ? '⚔️ Đang Chiến Boss' : seals >= 3 ? '🗝️ Cửa Boss Đã Mở!' : '🔒 Cửa Boss Khóa';
+        const cfMsg = ds.campfireLit ? '🔥 Lửa Trại: Đã Lưu' : '🔥 Lửa Trại: Chưa thắp';
+        dTracker.innerHTML = `<span class="${seals >= 3 ? 'text-emerald-300' : 'text-amber-300'}">🔮 Phong Ấn: ${seals}/3</span><span>•</span><span>${doorMsg}</span><span>•</span><span>${cfMsg}</span>`;
+        dTracker.classList.remove('hidden');
+      } else {
+        dTracker.classList.add('hidden');
+      }
+    }
+
+    const setBranchBadge = (elId, br) => {
+      const bEl = document.getElementById(elId);
+      if (!bEl) return;
+      if (!br) { bEl.classList.add('hidden'); return; }
+      bEl.textContent = br;
+      bEl.className = `branch-badge ${br === 'A' ? 'branch-badge-a' : 'branch-badge-b'}`;
+    };
+
+    const dashMod = (typeof SkillTreeSys !== 'undefined' && hd.skillLevels)
+      ? SkillTreeSys.getSkillMods(p.id, hd.skillLevels, hd.skillBranches, 'DASH')
+      : { cdMult: 1, maxCharges: 1, branch: null };
+    const dashMaxCd = Math.max(0.4, 1.8 * (1 - st.cdr / 100) * (dashMod.cdMult || 1));
     const dashLocked = Account.devilPact && Account.devilPact.id === 'no_dash_crit' && Account.devilPact.rem > 0;
-    document.getElementById('cdDash').style.height = dashLocked ? '100%' : clamp(p.dashCd / 1.8 * 100, 0, 100) + '%';
+    document.getElementById('cdDash').style.height = dashLocked ? '100%' : clamp((p.dashCd || 0) / dashMaxCd * 100, 0, 100) + '%';
+    const dBadge = document.getElementById('dashChargesBadge');
+    if (dBadge) {
+      const maxCh = p.dashMaxCharges || dashMod.maxCharges || 1;
+      if (maxCh > 1) { dBadge.textContent = `x${p.dashCharges ?? maxCh}`; dBadge.classList.remove('hidden'); }
+      else dBadge.classList.add('hidden');
+    }
+    setBranchBadge('brDASH', dashMod.branch);
+
     document.getElementById('cdPot').style.height = clamp(p.potCd / 4.8 * 100, 0, 100) + '%';
     for (const k of ['Q', 'E', 'R']) {
-      const mCd = def.skills[k].cd * (1 - st.cdr / 100);
+      const skMod = (typeof SkillTreeSys !== 'undefined' && hd.skillLevels)
+        ? SkillTreeSys.getSkillMods(p.id, hd.skillLevels, hd.skillBranches, k)
+        : { cdMult: 1, branch: null };
+      const mCd = Math.max(0.5, def.skills[k].cd * (1 - st.cdr / 100) * (skMod.cdMult || 1));
       const mpNeed = def.skills[k].mp || 20;
       document.getElementById('cd' + k).style.height = clamp(p.cd[k] / mCd * 100, 0, 100) + '%';
       document.getElementById('txt' + k).textContent = p.cd[k] > 0 ? p.cd[k].toFixed(1) : '';
       const skBtn = document.getElementById('btnSkill' + k);
       if (skBtn) skBtn.style.opacity = (p.mp || 0) < mpNeed ? '0.52' : '1';
+      setBranchBadge('br' + k, skMod.branch);
     }
 
     // Floating [F] Interact Prompt
@@ -1120,7 +1170,7 @@ const UI = {
           <div class="rpg-card p-3">
             <div class="flex items-center justify-between mb-2">
               <span class="font-cartoon text-sm font-extrabold text-amber-300">📊 CHỈ SỐ THỰC TẾ</span>
-              <span class="text-xs font-extrabold ${hd.statPts > 0 ? 'text-emerald-400' : 'text-slate-400'}">Điểm Tiềm Năng: ${hd.statPts}</span>
+              <span class="text-xs font-extrabold ${(hd.skillPoints || 0) > 0 ? 'text-amber-300 animate-pulse' : 'text-slate-400'}">✨ Điểm Kỹ Năng (SP): ${hd.skillPoints || 0}</span>
             </div>
             <div class="grid grid-cols-3 gap-x-2 gap-y-1 text-[11px] bg-slate-950/75 p-2 rounded-xl border border-slate-800">
               <span>❤️ HP: <b class="text-rose-400">${fmt(st.maxHp)}</b></span>
@@ -1134,12 +1184,17 @@ const UI = {
               <span>🩸 HMáu: <b class="text-red-400">${st.lifesteal}%</b></span>
               <span>⏳ GHChiêu: <b class="text-purple-300">${st.cdr}%</b></span>
             </div>
-            <div class="grid grid-cols-2 gap-1.5 mt-2 text-[11px]">
-              ${[['str','STR (+ATK/+STCM)'],['agi','AGI (+TĐánh/+CM)'],['int','INT (+ATK/+MP/+GHC)'],['vit','VIT (+HP/+DEF)']].map(([k, lbl]) => `
-                <div class="flex items-center justify-between bg-slate-950/75 px-2.5 py-1 rounded-lg border border-slate-800">
-                  <span>${lbl}: <b class="text-amber-300">${hd.alloc[k]}</b></span>
-                  <button onclick="UI.allocStat('${k}')" ${hd.statPts <= 0 ? 'disabled' : ''} class="rpg-btn px-2 py-0.2 rounded bg-emerald-500 text-slate-950 font-black">+</button>
-                </div>`).join('')}
+            <div class="mt-2 bg-slate-950/75 p-2 rounded-xl border border-amber-400/35 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px]">
+              <div class="flex flex-wrap items-center gap-1.5 font-extrabold">
+                ${(['BASIC', 'Q', 'E', 'R', 'DASH']).map(sl => {
+                  const lv = (hd.skillLevels && hd.skillLevels[sl]) || 0;
+                  const br = hd.skillBranches && hd.skillBranches[sl];
+                  return `<span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700">${sl === 'BASIC' ? '⚔️' : sl === 'DASH' ? '💨' : sl}: <b class="text-amber-300">${lv}</b>${br ? `<b class="${br === 'A' ? 'text-sky-300' : 'text-orange-400'}">·${br}</b>` : ''}</span>`;
+                }).join('')}
+              </div>
+              <button onclick="UI.openSkillTreeModal('${hd.id}')" class="rpg-btn px-3 py-1 rounded-lg bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 font-black shrink-0">
+                ✨ Cây Kỹ Năng [K]
+              </button>
             </div>
 
             <!-- Active Equipment Set Bonuses (2/4/6 Pieces) -->
@@ -1529,11 +1584,11 @@ const UI = {
     this.openForgeModal();
   },
 
-  /* ==================== SERAPHINA SANCTUARY (3 BLESSINGS + RESPEC) ==================== */
+  /* ==================== SERAPHINA SANCTUARY (3 BLESSINGS + SKILL TREE RESPEC) ==================== */
   openSeraphinaModal() {
-    this.openModalShell('seraphina', '✨ PHƯỚC LÀNH NỮ TU SĨ SERAPHINA (10 PHÚT) & TẨY ĐIỂM', 'max-w-4xl');
+    this.openModalShell('seraphina', '✨ PHƯỚC LÀNH NỮ TU SĨ SERAPHINA (10 PHÚT) & TẨY CÂY KỸ NĂNG', 'max-w-4xl');
     const hd = Account.heroes[Account.activeHeroId];
-    const spent = hd.alloc.str + hd.alloc.agi + hd.alloc.int + hd.alloc.vit;
+    const spent = (typeof SkillTreeSys !== 'undefined' && hd.skillLevels) ? SkillTreeSys.getSpentPoints(hd.skillLevels) : 0;
     document.getElementById('modalBody').innerHTML = `
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs mb-4">
         ${BLESSINGS.map(bl => {
@@ -1553,11 +1608,11 @@ const UI = {
       </div>
       <div class="rpg-card p-3.5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
         <div>
-          <div class="font-cartoon text-lg font-extrabold text-sky-300">🔄 Tẩy Điểm Tiềm Năng (${getHeroDef(hd.id).name})</div>
-          <p class="text-slate-300">Hoàn trả toàn bộ <b>${spent} điểm</b> STR / AGI / INT / VIT đã cộng để xây dựng lại lối đánh mới.</p>
+          <div class="font-cartoon text-lg font-extrabold text-sky-300">🔄 Tẩy Cây Tiến Hóa Kỹ Năng (${getHeroDef(hd.id).name})</div>
+          <p class="text-slate-300">Hoàn trả toàn bộ <b>${spent} Điểm Kỹ Năng (SP)</b> &amp; reset nhánh A/B để thử hướng tiến hóa khác.</p>
         </div>
         <button onclick="UI.respecHeroStats()" ${spent <= 0 ? 'disabled' : ''} class="rpg-btn px-4 py-2 rounded-xl bg-sky-400 text-slate-950 font-extrabold shrink-0">
-          🔄 Tẩy Điểm (Miễn Phí)
+          🔄 Tẩy Kỹ Năng (Miễn Phí)
         </button>
       </div>`;
   },
@@ -1578,13 +1633,16 @@ const UI = {
 
   respecHeroStats() {
     const hd = Account.heroes[Account.activeHeroId];
-    const total = hd.alloc.str + hd.alloc.agi + hd.alloc.int + hd.alloc.vit;
-    if (total <= 0) return;
-    hd.alloc = { str: 0, agi: 0, int: 0, vit: 0 };
-    hd.statPts += total;
-    Account.computeHeroStats(hd.id);
-    SFX.play('lvl'); Account.save(false);
-    this.toast(`🔄 Đã hoàn trả ${total} Điểm Tiềm Năng cho ${getHeroDef(hd.id).name}!`, 'text-sky-300');
+    const refunded = Account.respecHeroSkills ? Account.respecHeroSkills(hd.id) : 0;
+    if (refunded <= 0) return;
+    if (Game.p && Game.p.id === hd.id) {
+      Game.p.skillLevels = { ...hd.skillLevels };
+      Game.p.skillBranches = { ...hd.skillBranches };
+      Game.p.dashMaxCharges = 1;
+      Game.p.dashCharges = 1;
+    }
+    SFX.play('lvl');
+    this.toast(`🔄 Đã hoàn trả ${refunded} Điểm Kỹ Năng (SP) cho ${getHeroDef(hd.id).name}!`, 'text-sky-300');
     this.openSeraphinaModal();
   },
 
@@ -1799,8 +1857,8 @@ const UI = {
                 <span class="font-bold">Nói chuyện NPC / Vào Cổng / Giữ cứu đồng đội</span>
               </div>
               <div class="flex items-center justify-between gap-2">
-                <span class="flex items-center gap-1"><span class="keycap">I</span><span class="keycap">M</span><span class="keycap">H</span></span>
-                <span class="font-bold">Kho đồ • Bản đồ 7 Vùng • Uống Bình Máu</span>
+                <span class="flex items-center gap-1"><span class="keycap">I</span><span class="keycap">K</span><span class="keycap">V</span><span class="keycap">M</span></span>
+                <span class="font-bold">Kho đồ • Cây Kỹ Năng • Sổ Quái • Bản đồ</span>
               </div>
               <div class="flex items-center justify-between gap-2">
                 <span class="flex items-center gap-1"><span class="keycap">Enter</span><span class="keycap">T</span><span class="keycap">ESC</span></span>
@@ -1964,6 +2022,171 @@ const UI = {
     Account.LEGACY_KEYS.forEach(k => localStorage.removeItem(k));
     Account.createFresh(); Account.save(false); this.closeModal(); Game.returnToSelect();
     this.toast('🗑️ Đã khởi tạo lại dữ liệu mới!', 'text-amber-300');
+  },
+
+  /* ==================== 12-HERO SKILL EVOLUTION TREE MODAL ([K]) ==================== */
+  skillTreeHeroId: null,
+  pendingBranchSlot: null,
+
+  openSkillTreeModal(heroId = Account.activeHeroId) {
+    this.skillTreeHeroId = heroId || Account.activeHeroId || 'kael';
+    this.pendingBranchSlot = null;
+    this.openModalShell('skilltree', '✨ CÂY TIẾN HÓA KỸ NĂNG & NHÁNH ĐỘT PHÁ (A / B)', 'max-w-5xl');
+    this.renderSkillTreeModal();
+  },
+
+  switchSkillTreeHero(heroId) {
+    this.skillTreeHeroId = heroId;
+    this.pendingBranchSlot = null;
+    SFX.play('equip');
+    this.renderSkillTreeModal();
+  },
+
+  renderSkillTreeModal() {
+    const body = document.getElementById('modalBody');
+    if (!body || typeof SkillTreeSys === 'undefined') return;
+    const hid = this.skillTreeHeroId || Account.activeHeroId || 'kael';
+    const hDef = getHeroDef(hid);
+    const hd = Account.heroes[hid];
+    const sp = hd.skillPoints || 0;
+    const spent = SkillTreeSys.getSpentPoints(hd.skillLevels);
+
+    body.innerHTML = `
+      <div class="space-y-3 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-950/80 p-2.5 rounded-xl border border-amber-400/40">
+          <div class="flex flex-wrap gap-1.5">
+            ${HEROES.map(h => {
+              const hSp = (Account.heroes[h.id] && Account.heroes[h.id].skillPoints) || 0;
+              return `<button onclick="UI.switchSkillTreeHero('${h.id}')" class="rpg-btn relative px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${h.id === hid ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200'}">
+                ${h.name}
+                ${hSp > 0 ? `<span class="ml-1 px-1 rounded bg-rose-500 text-white text-[9px]">${hSp}</span>` : ''}
+              </button>`;
+            }).join('')}
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <span class="px-3 py-1 rounded-lg bg-amber-950/90 border border-amber-400/60 font-extrabold text-amber-200">
+              ✨ Điểm SP hiện có: <b class="text-base text-amber-300">${sp}</b> <span class="text-slate-400">(Đã cộng: ${spent})</span>
+            </span>
+            <button onclick="UI.respecSkillTreeFromModal('${hid}')" ${spent <= 0 ? 'disabled' : ''} class="rpg-btn px-3 py-1.5 rounded-lg bg-sky-400 text-slate-950 font-extrabold">
+              🔄 Tẩy Nhánh
+            </button>
+          </div>
+        </div>
+
+        <div class="space-y-2.5">
+          ${SkillTreeSys.SLOTS.map(slot => {
+            const meta = SkillTreeSys.getSlotMeta(hid, slot);
+            const curLv = (hd.skillLevels && hd.skillLevels[slot]) || 0;
+            const curBr = hd.skillBranches && hd.skillBranches[slot];
+            const needsBranch = (curLv + 1 === meta.branchAt) && !curBr;
+            const isPicking = this.pendingBranchSlot === slot;
+            const nodes = Array.from({ length: meta.maxLv }, (_, idx) => idx + 1);
+            const slotLabel = slot === 'BASIC' ? `⚔️ Đánh Thường: ${meta.name}` : slot === 'DASH' ? `💨 Lướt Né (Space)` : `[${slot}] ${meta.icon} ${meta.name}`;
+
+            return `
+              <div class="rpg-card p-3 border-slate-700/80">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-2">
+                  <div>
+                    <div class="font-cartoon text-base font-extrabold text-amber-300 flex items-center gap-2">
+                      <span>${slotLabel}</span>
+                      <span class="px-2 py-0.5 rounded bg-slate-800 text-[11px] font-black text-slate-200">Lv.${curLv}/${meta.maxLv}</span>
+                      ${curBr ? `<span class="px-2 py-0.5 rounded text-[11px] font-black ${curBr === 'A' ? 'bg-sky-400 text-slate-950' : 'bg-orange-400 text-slate-950'}">Nhánh ${curBr}: ${curBr === 'A' ? meta.branchA.name : meta.branchB.name}</span>` : ''}
+                    </div>
+                    <div class="text-[11px] text-slate-300 mt-0.5">${meta.lv1Desc}</div>
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <div class="flex items-center gap-1 mr-2">
+                      ${nodes.map(n => {
+                        const lit = curLv >= n;
+                        const isBrNode = n === meta.branchAt;
+                        return `<span class="w-7 h-7 rounded-lg flex items-center justify-center text-[11px] font-black border-2 ${lit ? (isBrNode && curBr === 'B' ? 'bg-orange-400 text-slate-950 border-orange-200' : isBrNode && curBr === 'A' ? 'bg-sky-400 text-slate-950 border-sky-200' : 'bg-amber-400 text-slate-950 border-amber-200') : (isBrNode ? 'bg-indigo-950 text-amber-300 border-amber-400/70' : 'bg-slate-900 text-slate-500 border-slate-700')}">${isBrNode ? (curBr || 'A/B') : n}</span>`;
+                      }).join('<span class="text-slate-600 font-black">-</span>')}
+                    </div>
+                    <button onclick="UI.upgradeSkillSlot('${slot}')" ${(sp <= 0 || curLv >= meta.maxLv) ? 'disabled' : ''}
+                            class="rpg-btn px-3 py-1.5 rounded-lg ${needsBranch ? 'bg-gradient-to-b from-sky-300 to-indigo-500 text-slate-950' : 'bg-emerald-400 text-slate-950'} font-black">
+                      ${curLv >= meta.maxLv ? '★ TỐI ĐA' : needsBranch ? '🔀 Chọn Nhánh (1 SP)' : '➕ Nâng (+1 SP)'}
+                    </button>
+                  </div>
+                </div>
+
+                ${isPicking ? `
+                  <div class="mt-2 p-2.5 rounded-xl bg-slate-950 border-2 border-amber-400/70 grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    <button onclick="UI.upgradeSkillSlot('${slot}', 'A')" class="rpg-btn p-2.5 rounded-xl bg-sky-950/90 border-2 border-sky-400 text-left hover:brightness-110">
+                      <div class="font-black text-sky-300 text-xs">🔵 NHÁNH A: ${meta.branchA.name}</div>
+                      <div class="text-[11px] text-slate-200 mt-1">${meta.branchA.desc}</div>
+                    </button>
+                    <button onclick="UI.upgradeSkillSlot('${slot}', 'B')" class="rpg-btn p-2.5 rounded-xl bg-orange-950/90 border-2 border-orange-400 text-left hover:brightness-110">
+                      <div class="font-black text-orange-300 text-xs">🟠 NHÁNH B: ${meta.branchB.name}</div>
+                      <div class="text-[11px] text-slate-200 mt-1">${meta.branchB.desc}</div>
+                    </button>
+                  </div>
+                ` : `
+                  <div class="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
+                    <div class="p-2 rounded-lg border ${curBr === 'A' ? 'bg-sky-950/60 border-sky-400 text-sky-100' : 'bg-slate-950/60 border-slate-800 text-slate-300'}">
+                      <b class="text-sky-300">🔵 Nhánh A (Lv.${meta.branchAt}): ${meta.branchA.name}</b>
+                      <div class="mt-0.5">${meta.branchA.desc}</div>
+                    </div>
+                    <div class="p-2 rounded-lg border ${curBr === 'B' ? 'bg-orange-950/60 border-orange-400 text-orange-100' : 'bg-slate-950/60 border-slate-800 text-slate-300'}">
+                      <b class="text-orange-300">🟠 Nhánh B (Lv.${meta.branchAt}): ${meta.branchB.name}</b>
+                      <div class="mt-0.5">${meta.branchB.desc}</div>
+                    </div>
+                    <div class="p-2 rounded-lg border ${curLv >= meta.maxLv ? 'bg-amber-950/60 border-amber-400 text-amber-100' : 'bg-slate-950/60 border-slate-800 text-slate-400'}">
+                      <b class="text-amber-300">🌟 Thức Tỉnh (Lv.${meta.maxLv})</b>
+                      <div class="mt-0.5">${meta.lv5Desc}</div>
+                    </div>
+                  </div>
+                `}
+              </div>`;
+          }).join('')}
+        </div>
+      </div>`;
+  },
+
+  upgradeSkillSlot(slot, chosenBranch = null) {
+    const hid = this.skillTreeHeroId || Account.activeHeroId || 'kael';
+    const hd = Account.heroes[hid];
+    if (!hd || (hd.skillPoints || 0) <= 0 || typeof SkillTreeSys === 'undefined') return;
+    const branchAt = SkillTreeSys.getBranchMilestone(slot);
+    const curLv = (hd.skillLevels && hd.skillLevels[slot]) || 0;
+    const curBr = hd.skillBranches && hd.skillBranches[slot];
+    if ((curLv + 1 === branchAt) && !curBr && !chosenBranch) {
+      this.pendingBranchSlot = (this.pendingBranchSlot === slot) ? null : slot;
+      this.renderSkillTreeModal();
+      return;
+    }
+    if (Account.upgradeHeroSkill(hid, slot, chosenBranch)) {
+      this.pendingBranchSlot = null;
+      if (Game.p && Game.p.id === hid) {
+        Game.p.skillLevels = { ...hd.skillLevels };
+        Game.p.skillBranches = { ...hd.skillBranches };
+        Game.p.stats = hd.stats;
+        const dm = SkillTreeSys.getSkillMods(hid, hd.skillLevels, hd.skillBranches, 'DASH');
+        Game.p.dashMaxCharges = dm.maxCharges || 1;
+        Game.p.dashCharges = Math.max(Game.p.dashCharges || 0, dm.maxCharges || 1);
+      }
+      SFX.play('lvl');
+      this.renderSkillTreeModal();
+      if (Game.state === 'SELECT') this.renderCharSelect();
+      if (Game.state === 'PLAYING') this.updateHUD();
+    }
+  },
+
+  respecSkillTreeFromModal(hid) {
+    const refunded = Account.respecHeroSkills(hid);
+    if (refunded > 0) {
+      this.pendingBranchSlot = null;
+      if (Game.p && Game.p.id === hid) {
+        const hd = Account.heroes[hid];
+        Game.p.skillLevels = { ...hd.skillLevels };
+        Game.p.skillBranches = { ...hd.skillBranches };
+        Game.p.dashMaxCharges = 1; Game.p.dashCharges = 1;
+      }
+      SFX.play('lvl');
+      this.toast(`🔄 Hoàn trả ${refunded} SP cho ${getHeroDef(hid).name}!`, 'text-sky-300');
+      this.renderSkillTreeModal();
+      if (Game.state === 'SELECT') this.renderCharSelect();
+      if (Game.state === 'PLAYING') this.updateHUD();
+    }
   }
 };
 

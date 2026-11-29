@@ -647,3 +647,5 @@ function getSlotVisualHTML(itemOrSlot, color = '#fbbf24', size = 28) {
   if (slot === 'ring')   return `${s}<circle cx="16" cy="18" r="8" stroke="${color}" stroke-width="4"/><polygon points="16,5 20,10 16,13 12,10" fill="#fde047" stroke="#14101f" stroke-width="1.5"/></svg>`;
   return `${s}<path d="M10 6C10 11 13 14 16 14C19 14 22 11 22 6" stroke="#fde047" stroke-width="2.2"/><polygon points="16,13 23,20 16,28 9,20" fill="${color}" stroke="#14101f" stroke-width="2"/></svg>`;
 }
+const lerp = (a, b, t) => a + (b - a) * t;
+

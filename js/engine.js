@@ -8,7 +8,7 @@ const Game = {
   canvas: null, ctx: null, mini: null, mCtx: null, port: null, pCtx: null,
   autoAim: true, autoAtk: false,
   lastTime: 0, time: 0, hitstop: 0, shake: 0, saveTimer: 0, eventTimer: 32,
-  camX: 900, camY: 900, transitioning: false,
+  camX: 900, camY: 900, camZoom: 1.0, targetCamZoom: 1.0, transitioning: false,
   fps: 60, _fpsFrames: 0, _fpsWinStart: 0,
 
   // Host monotonic integer netId generator & deterministic terrain seed
@@ -16,6 +16,14 @@ const Game = {
   mapSeed: 1,
   pendingMapSeed: null,
   titleMotes: [],
+
+  // Procedural Dungeon Maze & Boss Ritual / Arena State (Chapters 1..6)
+  dungeon: null,
+  dungeonState: null,
+  mazeCheckpoint: null,
+  bossForeshadow: null,
+  bossCutscene: null,
+  bossUlt: null,
 
   p: null,
   currentMap: MAPS[0],
@@ -183,22 +191,43 @@ const Game = {
       if (k === 'enter') { e.preventDefault(); UI.toggleChatBar(); return; }
       if (k === 't') { e.preventDefault(); UI.togglePingWheel(); return; }
       if (k === 'f') { if (NetMgr.isClient()) NetMgr.queueClientAction('f'); this.triggerInteract(); }
+      else if (k === 'j') {
+        if (!e.repeat) this.onManualAttackPress();
+      }
       else if (k === ' ' || k === 'shift') { e.preventDefault(); this.tryDash(); }
       else if (k === 'q') { this.castSkill('Q'); }
       else if (k === 'e') { this.castSkill('E'); }
       else if (k === 'r') { this.castSkill('R'); }
       else if (k === 'h') this.usePotion();
       else if (k === 'i' || k === 'b' || k === 'c') UI.openInventory(Account.activeHeroId);
-      else if (k === 'k') UI.openBestiaryModal();
+      else if (k === 'k') UI.openSkillTreeModal(Account.activeHeroId);
+      else if (k === 'v') UI.openBestiaryModal();
       else if (k === 'l') UI.openQuestModal();
       else if (k === 'm') UI.openMapModal();
     });
     window.addEventListener('keyup', e => { Input.keys[e.key.toLowerCase()] = false; });
     window.addEventListener('blur', () => { Input.keys = {}; Input.atk = false; Input.joyX = 0; Input.joyY = 0; });
     this.canvas.addEventListener('mousemove', e => { Input.mx = e.clientX; Input.my = e.clientY; });
-    this.canvas.addEventListener('mousedown', e => { if (e.button === 0 && this.state === 'PLAYING') Input.atk = true; });
+    this.canvas.addEventListener('mousedown', e => {
+      if (e.button === 0 && this.state === 'PLAYING') {
+        Input.atk = true;
+        this.onManualAttackPress();
+      }
+    });
     window.addEventListener('mouseup', () => { Input.atk = false; });
     this.mini.addEventListener('click', () => { if (this.state === 'PLAYING') UI.openMapModal(); });
+  },
+
+  onManualAttackPress() {
+    if (this.state !== 'PLAYING' || !this.p || this.p.downed) return;
+    if (this.bossCutscene) return;
+    const aim = this.getAim();
+    if (NetMgr.isClient()) {
+      NetMgr.sendClientAction({ type: 'ATK', aim });
+      if (this.p.attackCd <= 0) this.performAttack(this.p, aim, true);
+    } else if (this.p.attackCd <= 0) {
+      this.performAttack(this.p, aim, false);
+    }
   },
 
   initTouchJoystick() {
@@ -280,12 +309,48 @@ const Game = {
   },
 
   loadMapInstance(mapId, showBanner = true, forcedSeed = null) {
-    const m = getMapDef(mapId);
-    this.currentMap = m;
-    this.mapSeed = forcedSeed || this.pendingMapSeed || (((Date.now() & 0xfffff) ^ (m.id * 7919)) >>> 0) || 1;
+    const baseMap = getMapDef(mapId);
+    this.mapSeed = forcedSeed || this.pendingMapSeed || (((Date.now() & 0xfffff) ^ (baseMap.id * 7919)) >>> 0) || 1;
     this.pendingMapSeed = null;
     const rng = this.seededRng(this.mapSeed);
     const sRand = (a, b) => a + rng() * (b - a);
+
+    // Procedural Dungeon Maze for Chapters I..VI (keeps Hub=0 and Endless Rift=7 unchanged!)
+    if (!baseMap.isHub && !baseMap.isRift && typeof DungeonGen !== 'undefined') {
+      const dg = DungeonGen.generate(baseMap.id, this.mapSeed);
+      this.dungeon = dg;
+      this.dungeonState = {
+        discoveredRooms: { [dg.entRoom.id]: true },
+        brokenSeals: [false, false, false],
+        openedSecretWalls: {},
+        lockedRooms: {},
+        lockedRoomMobs: {},
+        lockdownWave: {},
+        clearedLockdowns: {},
+        shortcutOpened: false,
+        bossRitualState: 'idle',
+        arenaPillars: [true, true, true, true],
+        pillarCracked: [false, false, false, false],
+        campfireLit: false,
+        claimedSteles: {},
+        openedChests: {},
+        iceCrystalsHp: dg.iceCrystals.map(c => c.maxHp)
+      };
+      this.currentMap = {
+        ...baseMap,
+        w: dg.w, h: dg.h, border: dg.border,
+        spawn: dg.spawn,
+        returnPortal: dg.returnPortal,
+        bossPos: dg.bossPos,
+        nextPortal: baseMap.nextPortal ? { ...baseMap.nextPortal, x: dg.nextPortalPos.x, y: dg.nextPortalPos.y } : null
+      };
+    } else {
+      this.dungeon = null;
+      this.dungeonState = null;
+      this.currentMap = baseMap;
+    }
+
+    const m = this.currentMap;
     Account.currentMapId = m.id;
     SFX.setTrack(m.id);
 
@@ -293,6 +358,13 @@ const Game = {
     this.enemies = []; this.summons = []; this.projs = []; this.eProjs = [];
     this.telegraphs = []; this.zones = []; this.loots = []; this.pickups = [];
     this.slashArcs = []; this.beams = [];
+    this.mazeCheckpoint = null;
+    this.bossForeshadow = null;
+    this.bossCutscene = null;
+    this.bossUlt = null;
+    this.camZoom = 1.0;
+    this.targetCamZoom = 1.0;
+    this.setLetterbox(false);
     if (NetMgr.isClient() && typeof NetInterpolator !== 'undefined' && NetInterpolator.clearMapEntities) {
       NetInterpolator.clearMapEntities();
     }
@@ -344,8 +416,10 @@ const Game = {
     }
     // Reposition all Host Co-op teammates to new map spawn too!
     for (const cp of this.coopPlayers.values()) {
-      cp.x = m.spawn.x + rand(-48, 48);
-      cp.y = m.spawn.y + rand(-48, 48);
+      const sPos = this.dungeon
+        ? DungeonGen.resolveCircleCollision(this.dungeon, this.dungeonState, m.spawn.x + rand(-40, 40), m.spawn.y + rand(-40, 40), 18)
+        : { x: m.spawn.x + rand(-48, 48), y: m.spawn.y + rand(-48, 48) };
+      cp.x = sPos.x; cp.y = sPos.y;
       cp.vx = 0; cp.vy = 0;
       cp.downed = false; cp.downedTimer = 0; cp.reviveProg = 0;
       if (m.isHub) cp.hp = cp.maxHp;
@@ -364,47 +438,58 @@ const Game = {
       for (const [tx, ty] of [[320,380],[1480,380],[320,1420],[1480,1420]]) {
         this.props.push({ x: tx, y: ty, type: 'tree' });
       }
+    } else if (this.dungeon) {
+      const dg = this.dungeon;
+      // Place decorative props along room corners inside walkable dungeon rooms
+      for (const rm of dg.rooms) {
+        if (rm.type === 'boss' || rm.type === 'hazard') continue;
+        for (let k = 0; k < 3; k++) {
+          const px = rm.x + 65 + rng() * (rm.w - 130);
+          const py = rm.y + 65 + rng() * (rm.h - 130);
+          if (dist(px, py, rm.cx, rm.cy) < 120) continue;
+          const type = m.id === 1 ? (k % 2 === 0 ? 'tree' : 'rock')
+            : m.id === 2 ? (k % 2 === 0 ? 'mushroom' : 'tree')
+            : m.id === 3 ? (k % 2 === 0 ? 'cactus' : 'rock')
+            : m.id === 5 ? (k % 2 === 0 ? 'pinetree' : 'rock')
+            : m.id === 6 ? 'crystal' : 'rock';
+          this.props.push({ x: px, y: py, type });
+        }
+      }
+      this.monolith = { x: dg.monolithPos.x, y: dg.monolithPos.y, radius: 380, active: false, done: false, timer: 45, wave: 0, laserAngle: 0 };
+      this.devilShrine = { x: dg.shrinePos.x, y: dg.shrinePos.y, used: false };
+      if (dg.shadeRoomPos) {
+        this.mapNpcs.push({ ...NPCS.shade, x: dg.shadeRoomPos.x, y: dg.shadeRoomPos.y });
+      }
+      const kx = dg.knightPos.x, ky = dg.knightPos.y;
+      this.rescueState = { x: kx, y: ky, rescued: false, talked: false, ambushIds: [] };
+      this.mapNpcs.push({ ...NPCS.knight, x: kx, y: ky, isRescue: true });
+      if (!NetMgr.isClient()) {
+        const wtM = Math.pow(1.42, Account.worldTier - 1);
+        for (let i = 0; i < 4; i++) {
+          const a = (Math.PI * 2 / 4) * i;
+          const lv = m.lvMin + (Account.worldTier - 1) * 14;
+          const hp = Math.round((50 + lv * 18) * wtM);
+          const netId = this.allocNetId();
+          const mp = DungeonGen.resolveCircleCollision(dg, this.dungeonState, kx + Math.cos(a) * 84, ky + Math.sin(a) * 84, 16);
+          this.rescueState.ambushIds.push(netId);
+          this.enemies.push({
+            id: netId, netId, mType: m.mobTypes[i % m.mobTypes.length], mapId: m.id,
+            x: mp.x, y: mp.y, vx: 0, vy: 0, r: 16, level: lv,
+            hp, maxHp: hp, atk: Math.round((8 + lv * 2.1) * wtM), def: Math.round(lv * 1.1),
+            spd: 92, isElite: false, isBoss: false, atkCd: 1.8, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
+          });
+        }
+      }
+      if (NetMgr.isHost() && NetMgr.emitDungeonState) {
+        NetMgr.emitDungeonState(this.getSerializableDungeonState());
+      }
     } else {
+      // Endless Rift (Map 7)
       for (let i = 0; i < 64; i++) {
         const px = sRand(m.border + 90, m.w - m.border - 90);
         const py = sRand(m.border + 90, m.h - m.border - 90);
         if (dist(px, py, m.spawn.x, m.spawn.y) < 320) continue;
-        if (m.bossPos && dist(px, py, m.bossPos.x, m.bossPos.y) < 340) continue;
-        if (m.nextPortal && dist(px, py, m.nextPortal.x, m.nextPortal.y) < 220) continue;
-        const type = m.id === 1 ? (i % 4 === 0 ? 'rock' : 'tree')
-          : m.id === 2 ? (i % 2 === 0 ? 'mushroom' : 'tree')
-          : m.id === 3 ? (i % 3 === 0 ? 'rock' : 'cactus')
-          : m.id === 5 ? (i % 3 === 0 ? 'rock' : 'pinetree')
-          : m.id === 6 ? 'crystal' : 'rock';
-        this.props.push({ x: px, y: py, type });
-      }
-
-      if (!m.isRift) {
-        this.monolith = { x: m.w * 0.44, y: m.h * 0.28, radius: 500, active: false, done: false, timer: 45, wave: 0, laserAngle: 0 };
-        this.devilShrine = { x: m.w * 0.52, y: m.h * 0.74, used: false };
-        if (rng() < 0.75) {
-          this.mapNpcs.push({ ...NPCS.shade, x: sRand(900, 1800), y: sRand(m.border + 220, 720) });
-        }
-        const kx = sRand(1200, 2100), ky = sRand(m.h - 720, m.h - m.border - 220);
-        this.rescueState = { x: kx, y: ky, rescued: false, talked: false, ambushIds: [] };
-        this.mapNpcs.push({ ...NPCS.knight, x: kx, y: ky, isRescue: true });
-        // Client NEVER spawns local enemies (100% Host-authoritative!)
-        if (!NetMgr.isClient()) {
-          const wtM = Math.pow(1.42, Account.worldTier - 1);
-          for (let i = 0; i < 4; i++) {
-            const a = (Math.PI * 2 / 4) * i;
-            const lv = m.lvMin + (Account.worldTier - 1) * 14;
-            const hp = Math.round((50 + lv * 18) * wtM);
-            const netId = this.allocNetId();
-            this.rescueState.ambushIds.push(netId);
-            this.enemies.push({
-              id: netId, netId, mType: m.mobTypes[i % m.mobTypes.length], mapId: m.id,
-              x: kx + Math.cos(a) * 82, y: ky + Math.sin(a) * 82, vx: 0, vy: 0, r: 16, level: lv,
-              hp, maxHp: hp, atk: Math.round((8 + lv * 2.1) * wtM), def: Math.round(lv * 1.1),
-              spd: 92, isElite: false, isBoss: false, atkCd: 1.8, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
-            });
-          }
-        }
+        this.props.push({ x: px, y: py, type: 'crystal' });
       }
     }
 
@@ -487,16 +572,37 @@ const Game = {
 
     Input.keys = {}; Input.atk = false; Input.joyX = 0; Input.joyY = 0;
 
+    const dashMod = (typeof SkillTreeSys !== 'undefined' && hd.skillLevels)
+      ? SkillTreeSys.getSkillMods(heroId, hd.skillLevels, hd.skillBranches, 'DASH')
+      : { maxCharges: 1 };
+
     this.p = {
-      id: heroId, x: 900, y: 1020, vx: 0, vy: 0, r: 18,
+      id: heroId,
+      peerId: (typeof NetMgr !== 'undefined' && NetMgr.getLocalId) ? NetMgr.getLocalId() : 'local',
+      heroId,
+      name: (typeof NetMgr !== 'undefined' && NetMgr.getLocalName) ? NetMgr.getLocalName() : getHeroDef(heroId).name,
+      isRemote: false,
+      x: 900, y: 1020, vx: 0, vy: 0, r: 18,
       facing: 1, aimAngle: 0, moving: false,
-      hp: hd.hp, mp: Math.min(hd.stats.maxMp, hd.mp), shield: 0, downed: false, downedTimer: 0, reviveProg: 0,
-      atkCd: 0, swing: 0, dashCd: 0, dashT: 0, potCd: 0, iFrame: 0, hitFlash: 0, noMpCd: 0,
-      atkCount: 0, qiStacks: 0, qiTimer: 0,
-      combo: 0, comboTimer: 0, holyShieldCd: 6,
+      hp: hd.hp, maxHp: hd.stats.maxHp, mp: Math.min(hd.stats.maxMp, hd.mp), maxMp: hd.stats.maxMp, shield: 0,
+      downed: false, downedTimer: 0, reviveProg: 0,
+      atkCd: 0, attackCd: 0, swing: 0, swingTimer: 0, isAttacking: false,
+      dashCd: 0, dashT: 0, dashCharges: dashMod.maxCharges || 1, dashMaxCharges: dashMod.maxCharges || 1, dashChargeTimer: 0, dashTrailT: 0,
+      potCd: 0, iFrame: 0, hitFlash: 0, noMpCd: 0,
+      atkCount: 0, comboStep: 0, combo: 0, comboTimer: 0, qiStacks: 0, qiTimer: 0, holyShieldCd: 6,
+      eReactivateTimer: 0, primed4thShot: false,
       cd: { Q: 0, E: 0, R: 0 },
-      buffs: { atk: 0, crit: 0, ls: 0, spd: 0, whirl: 0, mist: 0, bulletTime: 0, bulletTick: 0, skelFrenzy: 0, bloodRush: 0 },
-      ghosts: []
+      skillCds: [0, 0, 0],
+      buffs: {
+        atk: 0, crit: 0, ls: 0, spd: 0, whirl: 0, mist: 0, bulletTime: 0, bulletTick: 0,
+        skelFrenzy: 0, bloodRush: 0, stealthCrit: 0, undying: 0, crystalArmor: 0, dragonForm: 0,
+        sylvanSwift: 0, resonance: 0
+      },
+      ghosts: [],
+      stats: hd.stats,
+      weapon: hd.equip.weapon,
+      skillLevels: hd.skillLevels || { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0 },
+      skillBranches: hd.skillBranches || { BASIC: null, Q: null, E: null, R: null, DASH: null }
     };
 
     const ts = document.getElementById('titleScreen');
@@ -584,10 +690,28 @@ const Game = {
     this.p.mp = hd.stats.maxMp;
     this.p.shield = 0;
     this.p.combo = 0;
+    this.p.downed = false;
     document.getElementById('deathOverlay').classList.add('hidden');
     this.state = 'PLAYING';
     this.loadMapInstance(0, true);
     UI.toast('🏛️ Nữ Tu Sĩ Seraphina đã hồi sinh đầy HP & Mana tại Thánh Địa!', 'text-pink-300');
+  },
+
+  respawnAtCampfire() {
+    if (!this.p || !this.mazeCheckpoint) { this.respawnAtHub(); return; }
+    const hd = Account.heroes[this.p.id];
+    Account.computeHeroStats(this.p.id);
+    this.p.hp = hd.stats.maxHp;
+    this.p.mp = hd.stats.maxMp;
+    this.p.shield = Math.round(hd.stats.maxHp * 0.25);
+    this.p.x = this.mazeCheckpoint.x;
+    this.p.y = this.mazeCheckpoint.y;
+    this.p.iFrame = 2.0;
+    this.p.downed = false;
+    document.getElementById('deathOverlay').classList.add('hidden');
+    this.state = 'PLAYING';
+    SFX.play('lvl');
+    UI.toast('🔥 Đã hồi sinh tại Lửa Trại trong mê cung!', 'text-emerald-300');
   },
 
   toggleAutoAim() {
@@ -648,16 +772,94 @@ const Game = {
   },
 
   tryDash() {
-    const p = this.p, st = Account.heroes[p.id].stats;
-    if (Account.devilPact && Account.devilPact.id === 'no_dash_crit' && Account.devilPact.rem > 0) {
+    if (!this.p || this.p.downed || this.bossCutscene) return;
+    let dx = Input.joyX, dy = Input.joyY;
+    if (Input.keys['w'] || Input.keys['arrowup']) dy -= 1;
+    if (Input.keys['s'] || Input.keys['arrowdown']) dy += 1;
+    if (Input.keys['a'] || Input.keys['arrowleft']) dx -= 1;
+    if (Input.keys['d'] || Input.keys['arrowright']) dx += 1;
+    this.performDash(this.p, dx, dy, this.getAim());
+  },
+
+  performDash(actor, dx = null, dy = null, forcedAim = null) {
+    if (!actor || actor.downed) return false;
+    const isLocal = actor === this.p;
+    if (isLocal && Account.devilPact && Account.devilPact.id === 'no_dash_crit' && Account.devilPact.rem > 0) {
       UI.toast('⛓️ Khế Ước Bất Động đang khóa kỹ năng Lướt!', 'text-rose-400');
-      return;
+      return false;
     }
-    if (p.dashCd > 0) return;
-    if (NetMgr.isClient()) NetMgr.queueClientAction('d');
-    p.dashCd = 1.8 * (1 - st.cdr / 100);
-    p.dashT = 0.19; p.iFrame = 0.36;
-    SFX.play('dash');
+    const st = this.getActorStats(actor);
+    const dashMod = this.getActorSkillMods(actor, 'DASH');
+    const maxCharges = dashMod.maxCharges || 1;
+    actor.dashMaxCharges = maxCharges;
+    if (typeof actor.dashCharges !== 'number') actor.dashCharges = maxCharges;
+
+    if (actor.dashCharges <= 0 && actor.dashCd > 0) return false;
+    if (actor.dashT > 0.05) return false;
+
+    const baseCd = 1.8 * (1 - (st.cdr || 0) / 100) * (dashMod.cdMult || 1.0);
+    if (maxCharges > 1) {
+      actor.dashCharges = Math.max(0, actor.dashCharges - 1);
+      if (actor.dashChargeTimer <= 0) actor.dashChargeTimer = baseCd;
+      actor.dashCd = actor.dashCharges <= 0 ? actor.dashChargeTimer : 0.14;
+    } else {
+      actor.dashCharges = 0;
+      actor.dashCd = baseCd;
+    }
+    actor.dashT = 0.19;
+    actor.iFrame = 0.36;
+    actor.dashTrailT = 0;
+
+    if (dx === null || dy === null || (Math.abs(dx) < 0.05 && Math.abs(dy) < 0.05)) {
+      const aim = forcedAim !== null ? forcedAim : (actor.aimAngle || 0);
+      dx = Math.cos(aim); dy = Math.sin(aim);
+    }
+
+    if (isLocal && NetMgr.isClient()) {
+      NetMgr.sendClientAction({ type: 'DASH', dx, dy, aim: forcedAim !== null ? forcedAim : this.getAim() });
+      SFX.play('dash');
+      return true;
+    }
+
+    if (isLocal) SFX.play('dash');
+    if (NetMgr.isHost()) {
+      NetMgr.emitCombatVfx(actor.peerId || actor.id, 'DASH', 'DASH', actor.x, actor.y, actor.aimAngle || 0, st.weaponType, actor.heroId || actor.id, dashMod.branch, dashMod.lv);
+    }
+
+    // DASH Branch A (Lv.2+): Perfect Counter Dodge when dashing near enemy bullets/telegraphs -> refund 2.0s Q/E/R CD!
+    if (dashMod.perfectDodge && !this.currentMap.isHub) {
+      let nearDanger = false;
+      for (const ep of this.eProjs) {
+        if (dist(actor.x, actor.y, ep.x, ep.y) <= 105) { nearDanger = true; break; }
+      }
+      if (!nearDanger) {
+        for (const tg of this.telegraphs) {
+          if (dist(actor.x, actor.y, tg.x, tg.y) <= tg.r + 34) { nearDanger = true; break; }
+        }
+      }
+      if (nearDanger) {
+        actor.cd.Q = Math.max(0, actor.cd.Q - 2.0);
+        actor.cd.E = Math.max(0, actor.cd.E - 2.0);
+        actor.cd.R = Math.max(0, actor.cd.R - 2.0);
+        actor.skillCds = [actor.cd.Q, actor.cd.E, actor.cd.R];
+        actor.iFrame = Math.max(actor.iFrame, 0.75);
+        this.slashArcs.push({ x: actor.x, y: actor.y, angle: 0, r: 78, life: 0.25, maxLife: 0.25, color: '#fde047', full: true });
+        Pools.spawnFloat(actor.x, actor.y - 44, '✨ PHẢN ĐÒN! (-2s CD)', '#fde047', 15, 0.85, true);
+        if (NetMgr.isHost()) NetMgr.emitVfxAoe(actor.x, actor.y, 78, '#fde047');
+        if (isLocal) SFX.play('crit');
+      }
+    }
+
+    // DASH Branch B (Lv.2+): Elemental Trail zone left at dash start
+    if (dashMod.elemTrail && !this.currentMap.isHub) {
+      const elemCol = (typeof SkillTreeSys !== 'undefined' && SkillTreeSys.getHeroTree(actor.heroId || actor.id).color) || '#fb923c';
+      this.zones.push({
+        type: 'dash_trail', ownerId: actor.peerId || actor.id, ownerActor: actor,
+        x: actor.x, y: actor.y, r: 66, life: 2.6, tick: 0, mult: 0.65, color: elemCol,
+        status: dashMod.element === 'frost' ? 'freeze' : dashMod.element === 'poison' ? 'poison' : 'burn'
+      });
+    }
+    return true;
   },
 
   usePotion() {
@@ -666,7 +868,7 @@ const Game = {
     Account.potions--;
     p.potCd = 4.8;
     const healAmt = Math.round(st.maxHp * 0.48);
-    this.healPlayer(healAmt);
+    this.healActor(p, healAmt);
     if (NetMgr.isClient()) NetMgr.notifyClientHeal(healAmt, false);
     const mpGain = Math.min(st.maxMp - p.mp, Math.round(st.maxMp * 0.45));
     if (mpGain > 0) {
@@ -677,16 +879,24 @@ const Game = {
   },
 
   healPlayer(amt) {
-    const p = this.p, st = Account.heroes[p.id].stats;
-    if (amt <= 0) return;
-    const missing = Math.max(0, st.maxHp - p.hp);
+    this.healActor(this.p, amt);
+  },
+
+  healActor(actor, amt) {
+    if (!actor || amt <= 0) return;
+    const st = this.getActorStats(actor);
+    const heroId = actor.heroId || actor.id;
+    const maxHp = st.maxHp || actor.maxHp || 200;
+    const missing = Math.max(0, maxHp - actor.hp);
     const actualHeal = Math.min(missing, amt);
-    p.hp += actualHeal;
-    if (p.id === 'vlad' && amt > missing) {
-      p.shield = Math.min(st.maxHp * 0.6, p.shield + (amt - missing) * 0.85);
+    actor.hp += actualHeal;
+    if (heroId === 'vlad' && amt > missing) {
+      const vladMod = this.getActorSkillMods(actor, 'BASIC');
+      const capMult = vladMod.branch === 'A' ? 0.9 * vladMod.branchPower : 0.6;
+      actor.shield = Math.min(maxHp * capMult, (actor.shield || 0) + (amt - missing) * 0.85);
     }
-    if (actualHeal >= 4) {
-      Pools.spawnFloat(p.x, p.y - 36, `+${fmt(actualHeal)} HP`, '#4ade80', 15, 0.78, false);
+    if (actualHeal >= 4 && (actor === this.p || !NetMgr.isClient())) {
+      Pools.spawnFloat(actor.x, actor.y - 36, `+${fmt(actualHeal)} HP`, '#4ade80', 15, 0.78, false);
     }
   },
 
@@ -719,13 +929,47 @@ const Game = {
       return;
     }
     if (m.nextPortal && dist(p.x, p.y, m.nextPortal.x, m.nextPortal.y) <= 85) {
-      const unlocked = Account.isMapUnlocked(m.nextPortal.targetMapId);
+      const bossBlocked = this.dungeon && this.dungeonState && this.dungeonState.bossRitualState !== 'defeated' && !Account.defeatedBossMaps[m.id];
+      const unlocked = !bossBlocked && Account.isMapUnlocked(m.nextPortal.targetMapId);
       const tMap = getMapDef(m.nextPortal.targetMapId);
       this.nearbyInteract = {
         kind: 'portal', target: m.nextPortal.targetMapId, unlocked,
         label: unlocked ? `Bước qua ${m.nextPortal.label}` : `🔒 Khóa — Hạ ${m.bossName} hoặc đạt Lv.${tMap.unlockLv}`
       };
       return;
+    }
+
+    // 3b. Dungeon Maze Objects (Campfire, Shortcut Lever, Secret Stele, Chests, Boss Ritual)
+    if (this.dungeon && this.dungeonState) {
+      const dg = this.dungeon, ds = this.dungeonState;
+      if (dg.campfire && dist(p.x, p.y, dg.campfire.x, dg.campfire.y) <= 92) {
+        this.nearbyInteract = { kind: 'campfire', label: ds.campfireLit ? '🔥 Nghỉ Ngơi Lửa Trại (Hồi Đầy Đội)' : '🔥 Thắp Lửa Trại (Hồi Đầy Đội & Lưu Điểm Hồi Sinh)' };
+        return;
+      }
+      if (dg.shortcutLever && !ds.shortcutOpened && dist(p.x, p.y, dg.shortcutLever.x, dg.shortcutLever.y) <= 90) {
+        this.nearbyInteract = { kind: 'shortcut_lever', label: '⚙️ Kéo Cần Gạt Mở Đường Tắt Về Cửa Mê Cung' };
+        return;
+      }
+      for (const stObj of dg.secretSteles) {
+        if (!ds.claimedSteles[stObj.id] && dist(p.x, p.y, stObj.x, stObj.y) <= 92) {
+          this.nearbyInteract = { kind: 'stele', stele: stObj, label: '🪨 Kích Hoạt Bia Đá Cổ (+1 Điểm Kỹ Năng Toàn Tài Khoản!)' };
+          return;
+        }
+      }
+      for (const ch of dg.chests) {
+        if (!ds.openedChests[ch.id] && dist(p.x, p.y, ch.x, ch.y) <= 92) {
+          this.nearbyInteract = { kind: 'maze_chest', chest: ch, label: '🎁 Mở Rương Kho Báu Sử Thi+' };
+          return;
+        }
+      }
+      if (ds.bossRitualState === 'idle' && dg.bossPos && dist(p.x, p.y, dg.bossPos.x, dg.bossPos.y) <= 115) {
+        if (m.id === 5 && ds.iceCrystalsHp.some(hp => hp > 0)) {
+          this.nearbyInteract = { kind: 'info', label: `❄️ Hãy đánh vỡ 3 Trụ Băng quanh phòng trước (${ds.iceCrystalsHp.filter(h => h <= 0).length}/3)!` };
+        } else {
+          this.nearbyInteract = { kind: 'boss_ritual', label: `☠️ Kích Hoạt Nghi Thức Triệu Hồi: ${m.bossName}!` };
+        }
+        return;
+      }
     }
 
     // 4. Cursed Monolith (Event 2)
@@ -769,6 +1013,12 @@ const Game = {
       UI.openMapModal();
     } else if (it.kind === 'portal') {
       this.teleportToMap(it.target);
+    } else if (['campfire', 'shortcut_lever', 'stele', 'maze_chest', 'boss_ritual'].includes(it.kind)) {
+      if (NetMgr.isClient()) {
+        NetMgr.sendClientAction({ type: 'INTERACT', kind: it.kind });
+      } else {
+        this.executeDungeonInteract(it.kind, it, this.p);
+      }
     } else if (it.kind === 'monolith') {
       this.startMonolithEvent();
     } else if (it.kind === 'devil') {
@@ -784,169 +1034,434 @@ const Game = {
   },
 
   /* ==================== 19 WEAPON SHAPES + SIGNATURE PERKS ATTACK ==================== */
+  getActorId(actor) {
+    if (!actor) return 'local';
+    return actor.peerId || (actor === this.p && typeof NetMgr !== 'undefined' && NetMgr.getLocalId ? NetMgr.getLocalId() : null) || actor.id || 'local';
+  },
+
+  getActorHeroId(actor) {
+    return (actor && (actor.heroId || actor.id)) || Account.activeHeroId || 'kael';
+  },
+
+  getActorWeapon(actor) {
+    if (!actor || actor === this.p) {
+      const hid = (this.p && this.p.id) || Account.activeHeroId || 'kael';
+      return (Account.heroes[hid] && Account.heroes[hid].equip && Account.heroes[hid].equip.weapon) || null;
+    }
+    return actor.weapon || { rarity: actor.weaponRarity || 0, type: actor.weaponType, uniqueEffect: actor.weaponUnique || null, customSprite: actor.weaponSprite || '' };
+  },
+
+  getActorStats(actor) {
+    if (!actor || actor === this.p) {
+      const hid = (this.p && this.p.id) || Account.activeHeroId || 'kael';
+      return Account.heroes[hid].stats;
+    }
+    if (actor.stats && actor.stats.atk) return actor.stats;
+    const hDef = getHeroDef(actor.heroId || actor.id);
+    const atkSpd = Math.max(0.65, actor.atkSpd || hDef.base.atkSpd || 1.7);
+    const spd = Math.max(120, actor.spd || actor.moveSpd || hDef.base.spd || 215);
+    return {
+      atk: actor.atk || hDef.base.atk,
+      def: actor.def || hDef.base.def || 10,
+      maxHp: actor.maxHp || hDef.base.hp,
+      maxMp: actor.maxMp || 120,
+      mpRegen: actor.mpRegen || 6.8,
+      crit: actor.critRate ?? actor.crit ?? 14,
+      critDmg: actor.critDmg ?? 170,
+      atkSpd,
+      cdr: actor.cdr || 0,
+      spd,
+      ranged: actor.ranged !== undefined ? !!actor.ranged : !!hDef.ranged,
+      range: actor.range || hDef.range || 105,
+      weaponShape: actor.weaponShape || hDef.weaponShape || 'arc',
+      weaponType: actor.weaponType || hDef.signatureWeapon,
+      lifesteal: actor.lifesteal || 0,
+      hasSignature: !!actor.hasSignature,
+      sets: actor.sets || {}
+    };
+  },
+
+  getActorSkillMods(actor, slot) {
+    const hid = this.getActorHeroId(actor);
+    const src = (!actor || actor === this.p) ? Account.heroes[hid] : actor;
+    if (typeof SkillTreeSys !== 'undefined' && src && src.skillLevels) {
+      return SkillTreeSys.getSkillMods(hid, src.skillLevels, src.skillBranches, slot);
+    }
+    return { lv: 0, branch: null, dmgMult: 1, cdMult: 1, rangeMult: 1, branchPower: 1, awakened: false, maxCharges: 1, perfectDodge: false, elemTrail: false };
+  },
+
   attack() {
-    const p = this.p, hd = Account.heroes[p.id], st = hd.stats;
-    const wep = hd.equip.weapon;
-    const col = wep ? RARITIES[wep.rarity].color : getHeroDef(p.id).accent;
-    const qiSpd = p.id === 'ryujin' ? (1 + p.qiStacks * 0.05) : 1;
-    const bloodSpd = p.buffs.bloodRush > 0 ? 1.25 : 1;
+    return this.performAttack(this.p, null, NetMgr.isClient());
+  },
 
-    p.atkCd = 1 / (st.atkSpd * qiSpd * bloodSpd);
-    p.swing = 1.0;
-    p.atkCount++;
-    // Đánh thường hồi nhẹ +4 Mana trong giao tranh
-    if (!this.currentMap.isHub) p.mp = Math.min(st.maxMp, (p.mp || 0) + 4);
-    const aim = this.getAim();
-    p.aimAngle = aim;
-    p.facing = Math.cos(aim) >= 0 ? 1 : -1;
+  performAttack(actor, forcedAim = null, visualOnly = false) {
+    if (!actor || actor.downed) return false;
+    const heroId = this.getActorHeroId(actor);
+    const st = this.getActorStats(actor);
+    const wep = this.getActorWeapon(actor);
+    const basicMod = this.getActorSkillMods(actor, 'BASIC');
+    const col = wep ? RARITIES[wep.rarity || 0].color : getHeroDef(heroId).accent;
+    const buffs = actor.buffs || (actor.buffs = {});
 
-    // Storm 6-Piece Set Bonus: Every 4th attack fires Chain Lightning across up to 3 enemies!
-    if (st.sets && st.sets.storm6 && p.atkCount % 4 === 0 && this.enemies.length > 0) {
-      const targets = [...this.enemies].sort((a, b) => dist(p.x, p.y, a.x, a.y) - dist(p.x, p.y, b.x, b.y)).slice(0, 3);
-      let prevX = p.x, prevY = p.y;
+    const qiSpd = heroId === 'ryujin' ? (1 + (actor.qiStacks || 0) * 0.05) : 1;
+    const bloodSpd = buffs.bloodRush > 0 ? 1.25 : 1;
+    const dragonSpd = buffs.dragonForm > 0 ? 1.40 : 1;
+    const sylvanSpd = buffs.sylvanSwift > 0 ? 1.50 : 1;
+    const auraSpd = buffs.resonance > 0 ? 1.35 : 1;
+    let basicSpd = 1.0;
+    if (basicMod.branch === 'A' && (heroId === 'kael' || heroId === 'sylvan' || heroId === 'vance')) basicSpd += 0.18 * basicMod.branchPower;
+    if (basicMod.branch === 'A' && heroId === 'ragnar' && actor.hp < (st.maxHp || actor.maxHp) * 0.6) basicSpd += 0.25 * basicMod.branchPower;
+
+    const cdSec = 1 / Math.max(0.45, st.atkSpd * qiSpd * bloodSpd * dragonSpd * sylvanSpd * auraSpd * basicSpd);
+    actor.atkCd = cdSec;
+    actor.attackCd = cdSec;
+    actor.swing = 1.0;
+    actor.swingTimer = Math.min(0.26, cdSec * 0.65);
+    actor.isAttacking = true;
+    actor.atkCount = (actor.atkCount || 0) + 1;
+    actor.comboStep = actor.atkCount % 3;
+
+    if (!this.currentMap.isHub && !visualOnly) {
+      actor.mp = Math.min(st.maxMp || 120, (actor.mp || 0) + 4);
+    }
+
+    const aim = forcedAim !== null ? forcedAim : (actor === this.p ? this.getAim() : (actor.aimAngle || 0));
+    actor.aimAngle = aim;
+    actor.facing = Math.cos(aim) >= 0 ? 1 : -1;
+
+    const actorId = this.getActorId(actor);
+    const hasInferno = wep && wep.uniqueEffect === 'inferno_wave';
+    const isSig = !!st.hasSignature;
+    const rangeScale = basicMod.rangeMult || 1;
+    const effRange = (st.range || 105) * rangeScale * (heroId === 'vlad' && basicMod.branch === 'B' ? 1.25 : 1) * (heroId === 'ryujin' && basicMod.branch === 'B' ? 1.22 : 1);
+    const dmgScale = (basicMod.dmgMult || 1) * (heroId === 'ragnar' && basicMod.awakened && actor.hp < (st.maxHp || actor.maxHp) * 0.4 ? 1.35 : 1);
+
+    // Check stealth/primed one-shot empowerments
+    const isStealthCrit = buffs.stealthCrit > 0;
+    if (isStealthCrit && !visualOnly) buffs.stealthCrit = 0;
+
+    if (!visualOnly && NetMgr.isHost()) {
+      NetMgr.emitCombatVfx(actorId, 'ATK', 'BASIC', actor.x, actor.y, aim, st.weaponType, heroId, basicMod.branch, basicMod.lv);
+    }
+
+    const pushProj = (opts) => {
+      this.projs.push({
+        ownerId: actorId,
+        ownerActor: actor,
+        flatAtk: st.atk,
+        visualOnly: !!visualOnly,
+        hits: new Set(),
+        pierce: 1,
+        color: col,
+        status: null,
+        ...opts
+      });
+    };
+
+    // Storm 6-Piece Set Bonus: Every 4th attack fires Chain Lightning
+    if (!visualOnly && st.sets && st.sets.storm6 && actor.atkCount % 4 === 0 && this.enemies.length > 0) {
+      const targets = [...this.enemies].sort((a, b) => dist(actor.x, actor.y, a.x, a.y) - dist(actor.x, actor.y, b.x, b.y)).slice(0, 3);
+      let prevX = actor.x, prevY = actor.y;
       for (const te of targets) {
         if (dist(prevX, prevY, te.x, te.y) <= 460) {
           this.beams.push({ x1: prevX, y1: prevY - 8, x2: te.x, y2: te.y - 8, life: 0.22, maxLife: 0.22, color: '#38bdf8' });
-          this.hitEnemy(te, 1.8, 'stun');
+          this.hitEnemy(te, 1.8, 'stun', st.atk, false, 1.0, actor);
           prevX = te.x; prevY = te.y;
         }
       }
     }
 
-    const hasInferno = wep && wep.uniqueEffect === 'inferno_wave';
-    const isSig = st.hasSignature;
-
-    // Inferno Runeblade Unique: Every 3rd hit fires Molten Wave!
-    if (hasInferno && p.atkCount % 3 === 0) {
-      SFX.play('skill');
-      this.projs.push({
-        x: p.x + Math.cos(aim) * 24, y: p.y + Math.sin(aim) * 24,
-        vx: Math.cos(aim) * 640, vy: Math.sin(aim) * 640,
-        r: 26, life: 0.65, mult: 2.0, pierce: 99, hits: new Set(), color: '#f97316', status: 'burn'
-      });
+    // Nova BASIC Branch A: reduce Q & E CD on every shot
+    if (!visualOnly && heroId === 'nova' && basicMod.branch === 'A') {
+      const dec = 0.25 * basicMod.branchPower;
+      actor.cd.Q = Math.max(0, (actor.cd.Q || 0) - dec);
+      actor.cd.E = Math.max(0, (actor.cd.E || 0) - dec);
+      actor.skillCds = [actor.cd.Q, actor.cd.E, actor.cd.R || 0];
     }
 
-    // Kael Signature (Kiếm Đơn): 3rd hit fires Holy Wave + 8% Shield!
-    if (p.id === 'kael' && isSig && p.atkCount % 3 === 0) {
-      p.shield = Math.min(st.maxHp, p.shield + st.maxHp * 0.08);
-      this.projs.push({
-        x: p.x + Math.cos(aim) * 22, y: p.y + Math.sin(aim) * 22,
-        vx: Math.cos(aim) * 620, vy: Math.sin(aim) * 620,
-        r: 20, life: 0.52, mult: 1.5, pierce: 99, hits: new Set(), color: '#60a5fa'
-      });
+    // Inferno Runeblade / Ryujin Dragon Form / Kael / Vlad / Sylvan / Nyx / Vesper BASIC extra waves
+    if (hasInferno && actor.atkCount % 3 === 0) {
+      if (actor === this.p) SFX.play('skill');
+      pushProj({ x: actor.x + Math.cos(aim) * 24, y: actor.y + Math.sin(aim) * 24, vx: Math.cos(aim) * 640, vy: Math.sin(aim) * 640, r: 26, life: 0.65, mult: 2.0 * dmgScale, pierce: 99, color: '#f97316', status: 'burn' });
     }
-    // Ryujin Signature (Quyền Thủ): 3rd hit bursts Flame Nova!
-    if (p.id === 'ryujin' && isSig && p.atkCount % 3 === 0) {
-      this.aoe(p.x, p.y, 130, 1.35, '#fb923c', 'burn');
+    if (heroId === 'kael') {
+      if (basicMod.branch === 'A' && actor.atkCount % 2 === 0) {
+        pushProj({ x: actor.x + Math.cos(aim) * 20, y: actor.y + Math.sin(aim) * 20, vx: Math.cos(aim) * 640, vy: Math.sin(aim) * 640, r: 16, life: 0.36, mult: 0.72 * dmgScale * basicMod.branchPower, pierce: 6, color: '#93c5fd' });
+      }
+      if ((isSig || basicMod.awakened) && actor.atkCount % 3 === 0) {
+        if (!visualOnly) actor.shield = Math.min(st.maxHp, (actor.shield || 0) + st.maxHp * 0.08);
+        const cnt = basicMod.awakened ? 3 : 1;
+        for (let i = 0; i < cnt; i++) {
+          const wa = aim + (cnt === 3 ? (i - 1) * 0.26 : 0);
+          pushProj({ x: actor.x + Math.cos(wa) * 22, y: actor.y + Math.sin(wa) * 22, vx: Math.cos(wa) * 630, vy: Math.sin(wa) * 630, r: 20, life: 0.54, mult: 1.45 * dmgScale, pierce: 99, color: '#60a5fa' });
+        }
+      }
     }
-    // Nova Signature (Súng Plasma): Every 3rd shot reduces E (Turret) cooldown by 1s!
-    if (p.id === 'nova' && isSig && p.atkCount % 3 === 0) {
-      p.cd.E = Math.max(0, p.cd.E - 1.0);
+    if (heroId === 'ryujin') {
+      if (isSig && actor.atkCount % 3 === 0 && !visualOnly) {
+        this.aoe(actor.x, actor.y, 130, 1.35 * dmgScale, '#fb923c', 'burn', 0, false, st.atk, actor);
+      }
+      if (buffs.dragonForm > 0 || (basicMod.awakened && (actor.qiStacks || 0) >= 5)) {
+        const waveMult = (buffs.dragonForm > 0 ? 1.35 : 0.75) * dmgScale;
+        const critF = buffs.dragonForm > 0 && basicMod.awakened;
+        pushProj({ x: actor.x + Math.cos(aim) * 20, y: actor.y + Math.sin(aim) * 20, vx: Math.cos(aim) * 680, vy: Math.sin(aim) * 680, r: buffs.dragonForm > 0 ? 22 : 13, life: 0.48, mult: waveMult, pierce: 99, forceCrit: critF, color: '#fb923c', status: 'burn' });
+      }
+    }
+    if (heroId === 'nova' && isSig && actor.atkCount % 3 === 0 && !visualOnly) {
+      actor.cd.E = Math.max(0, (actor.cd.E || 0) - 1.0);
+      actor.skillCds = [actor.cd.Q || 0, actor.cd.E, actor.cd.R || 0];
+    }
+    if (heroId === 'vesper' && basicMod.awakened && actor.atkCount % 3 === 0) {
+      for (let i = -1; i <= 1; i += 2) {
+        const a = aim + i * 0.22;
+        pushProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 800, vy: Math.sin(a) * 800, r: 8, life: 0.5, mult: 0.85 * dmgScale, pierce: 2, color: '#06b6d4', status: 'bleed' });
+      }
+    }
+    if (heroId === 'vlad' && basicMod.awakened && actor.atkCount % 3 === 0) {
+      pushProj({ x: actor.x + Math.cos(aim) * 20, y: actor.y + Math.sin(aim) * 20, vx: Math.cos(aim) * 650, vy: Math.sin(aim) * 650, r: 22, life: 0.55, mult: 1.45 * dmgScale, pierce: 99, color: '#f43f5e', status: 'bleed', drainHeal: true });
     }
 
-    const baseStatus = hasInferno ? 'burn' : p.id === 'freya' ? 'slow' : p.id === 'morwen' ? 'poison' : (p.id === 'vlad' && isSig) ? 'bleed' : null;
+    const baseStatus = hasInferno ? 'burn' : heroId === 'freya' ? 'slow' : heroId === 'morwen' ? 'poison'
+      : ((heroId === 'vlad' && (isSig || basicMod.branch === 'B')) || (heroId === 'vesper' && basicMod.branch === 'B')) ? 'bleed'
+      : (heroId === 'nova' && basicMod.branch === 'B') ? 'burn' : null;
     const shape = st.weaponShape || 'arc';
+    const extraForceCrit = isStealthCrit;
+    const extraCritMult = isStealthCrit ? 2.5 : 1.0;
 
     if (st.ranged) {
-      SFX.play('shoot');
-      const vance4th = p.id === 'vance' && (p.atkCount % 4 === 0);
+      if (actor === this.p) SFX.play('shoot');
+      const vance4th = heroId === 'vance' && ((actor.atkCount % 4 === 0) || actor.primed4thShot);
+      if (heroId === 'vance' && actor.primed4thShot && !visualOnly) actor.primed4thShot = false;
+
       if (shape === 'burst3') {
-        for (let i = -1; i <= 1; i++) {
-          const a = aim + i * 0.14;
-          this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*820, vy: Math.sin(a)*820, r: 7, life: st.range/820, mult: 0.65, pierce: 1, hits: new Set(), color: col, status: baseStatus });
+        const cnt = (heroId === 'sylvan' && basicMod.awakened && actor.atkCount % 3 === 0) ? 5 : 3;
+        for (let i = 0; i < cnt; i++) {
+          const a = aim + (i - (cnt - 1) / 2) * 0.14;
+          pushProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 820, vy: Math.sin(a) * 820, r: 7, life: effRange / 820, mult: 0.65 * dmgScale, explodeR: (heroId === 'nova' && basicMod.branch === 'B') ? 55 : 0, forceCrit: extraForceCrit, extraMult: extraCritMult, status: baseStatus });
+        }
+        if (heroId === 'nova' && basicMod.awakened && actor.atkCount % 3 === 0) {
+          const bx = actor.x + Math.cos(aim) * effRange, by = actor.y + Math.sin(aim) * effRange;
+          this.beams.push({ x1: actor.x, y1: actor.y - 6, x2: bx, y2: by, life: 0.16, maxLife: 0.16, color: '#facc15' });
+          if (!visualOnly) this.hitLine(actor.x, actor.y, bx, by, 24, 1.35 * dmgScale, 'burn', actor);
         }
       } else if (shape === 'homing_pair') {
-        const cnt = (p.id === 'nyx' && isSig) ? 3 : 2;
+        const cnt = ((heroId === 'nyx' && isSig) ? 3 : 2) + ((heroId === 'nyx' && basicMod.branch === 'A') ? 1 : 0);
         for (let i = 0; i < cnt; i++) {
-          const a = aim + (i - (cnt - 1) / 2) * 0.34;
-          this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*540, vy: Math.sin(a)*540, r: 9, life: 1.15, mult: 0.78, pierce: 1, homing: true, hits: new Set(), color: col, status: baseStatus });
+          const a = aim + (i - (cnt - 1) / 2) * 0.30;
+          pushProj({
+            x: actor.x, y: actor.y, vx: Math.cos(a) * 560, vy: Math.sin(a) * 560, r: 9, life: 1.15,
+            mult: 0.78 * dmgScale, homing: true, explodeR: (heroId === 'nyx' && basicMod.awakened && actor.atkCount % 3 === 0) ? 75 : 0,
+            extraPen: (heroId === 'nyx' && basicMod.branch === 'B') ? 0.15 : 0,
+            status: (heroId === 'nyx' && basicMod.branch === 'B') ? 'slow' : baseStatus
+          });
         }
       } else if (shape === 'beam') {
-        const bx = p.x + Math.cos(aim) * st.range, by = p.y + Math.sin(aim) * st.range;
-        this.beams.push({ x1: p.x, y1: p.y - 6, x2: bx, y2: by, life: 0.18, maxLife: 0.18, color: p.id === 'freya' ? '#38bdf8' : col });
-        this.hitLine(p.x, p.y, bx, by, 26, (p.id === 'freya' && isSig) ? 1.25 : 1.05, baseStatus);
+        const bx = actor.x + Math.cos(aim) * effRange, by = actor.y + Math.sin(aim) * effRange;
+        this.beams.push({ x1: actor.x, y1: actor.y - 6, x2: bx, y2: by, life: 0.18, maxLife: 0.18, color: heroId === 'freya' ? '#38bdf8' : col });
+        if (!visualOnly) {
+          const freya4th = heroId === 'freya' && basicMod.awakened && actor.atkCount % 4 === 0;
+          this.hitLine(actor.x, actor.y, bx, by, 26, ((heroId === 'freya' && isSig) ? 1.25 : 1.05) * dmgScale, freya4th ? 'freeze' : baseStatus, actor);
+          if (heroId === 'freya' && basicMod.branch === 'A') this.aoe(bx, by, 72, 0.45 * dmgScale, '#7dd3fc', 'slow', 0, false, st.atk, actor);
+        }
       } else if (shape === 'orb') {
-        const explodeR = (p.id === 'lyra' && isSig) ? 105 : 72;
-        this.projs.push({ x: p.x, y: p.y, vx: Math.cos(aim)*600, vy: Math.sin(aim)*600, r: 12, life: st.range/600, mult: 1.08, pierce: 1, explodeR, hits: new Set(), color: col, status: baseStatus });
-      } else if (shape === 'homing_skull') {
-        this.projs.push({ x: p.x, y: p.y, vx: Math.cos(aim)*520, vy: Math.sin(aim)*520, r: 11, life: 1.3, mult: 1.1, pierce: 1, homing: true, hits: new Set(), color: '#84cc16', status: 'poison' });
-      } else if (shape === 'shuriken') {
-        this.projs.push({ x: p.x, y: p.y, vx: Math.cos(aim)*860, vy: Math.sin(aim)*860, r: 9, life: st.range/860, mult: 0.98, pierce: 3, hits: new Set(), color: col, status: baseStatus });
-      } else { // arrow / pistol
-        const speed = (p.id === 'vance' && isSig) ? 980 : 800;
-        const pierce = vance4th ? 99 : ((p.id === 'sylvan' && isSig) ? 2 : 1);
-        this.projs.push({
-          x: p.x + Math.cos(aim)*18, y: p.y + Math.sin(aim)*18,
-          vx: Math.cos(aim)*speed, vy: Math.sin(aim)*speed,
-          r: vance4th ? 13 : 8.5, life: st.range/speed,
-          mult: vance4th ? 1.38 : 1.02, pierce, forceCrit: vance4th,
-          longRangeBonus: (p.id === 'sylvan' && isSig),
-          originX: p.x, originY: p.y,
-          hits: new Set(), color: vance4th ? '#fde047' : col, status: baseStatus
+        const spd = (heroId === 'lyra' && basicMod.branch === 'A') ? 760 : 600;
+        let explodeR = (heroId === 'lyra' && isSig) ? 105 : 72;
+        if (heroId === 'lyra' && basicMod.branch === 'B') explodeR = Math.round(explodeR * 1.35);
+        pushProj({
+          x: actor.x, y: actor.y, vx: Math.cos(aim) * spd, vy: Math.sin(aim) * spd,
+          r: 12, life: effRange / spd, mult: 1.08 * dmgScale, explodeR,
+          homing: heroId === 'lyra' && basicMod.awakened,
+          mpOnHit: (heroId === 'lyra' && basicMod.branch === 'B') ? 2 : 0,
+          status: baseStatus
         });
-      }
-    } else {
-      SFX.play('swing');
-      if (shape === 'thrust') {
-        const tx = p.x + Math.cos(aim) * st.range, ty = p.y + Math.sin(aim) * st.range;
-        this.beams.push({ x1: p.x, y1: p.y - 4, x2: tx, y2: ty, life: 0.14, maxLife: 0.14, color: col });
-        this.hitLine(p.x, p.y, tx, ty, 30, 1.15, baseStatus);
-      } else if (shape === 'aura_pulse' || shape === 'slam') {
-        const stEff = shape === 'slam' ? 'stun' : baseStatus;
-        this.aoe(p.x, p.y, st.range * 0.78, shape === 'slam' ? 1.25 : 1.02, col, stEff, shape === 'slam' ? 50 : 0);
+        if (heroId === 'lyra' && basicMod.branch === 'A' && actor.atkCount % 2 === 0) {
+          const a2 = aim + (Math.random() < 0.5 ? 0.18 : -0.18);
+          pushProj({ x: actor.x, y: actor.y, vx: Math.cos(a2) * 740, vy: Math.sin(a2) * 740, r: 8, life: 0.65, mult: 0.62 * dmgScale, homing: true, explodeR: 48, color: '#e879f9' });
+        }
+      } else if (shape === 'homing_skull') {
+        pushProj({ x: actor.x, y: actor.y, vx: Math.cos(aim) * 520, vy: Math.sin(aim) * 520, r: 11, life: 1.3, mult: 1.1 * dmgScale, homing: true, color: '#84cc16', status: 'poison', explodeR: (heroId === 'morwen' && basicMod.branch === 'A') ? 68 : 0 });
+      } else if (shape === 'shuriken') {
+        pushProj({
+          x: actor.x, y: actor.y, vx: Math.cos(aim) * 860, vy: Math.sin(aim) * 860, r: 9, life: effRange / 860,
+          mult: 0.98 * dmgScale, pierce: 3, forceCrit: extraForceCrit, extraMult: extraCritMult, status: baseStatus
+        });
       } else {
-        const arcSpan = shape === 'reap' ? 2.15 : shape === 'wide_arc' ? 1.55 : 1.18;
-        const hitsCount = shape === 'double_arc' ? 2 : 1;
-        this.slashArcs.push({ x: p.x, y: p.y, angle: aim, r: st.range, span: arcSpan, life: 0.16, maxLife: 0.16, color: hasInferno ? '#fb923c' : col });
-        const knock = (shape === 'heavy_arc' || (p.id === 'ragnar' && isSig)) ? 75 : 0;
-
-        for (let h = 0; h < hitsCount; h++) {
-          const mult = hitsCount === 2 ? 0.56 : 1.0;
-          for (const e of [...this.enemies]) {
-            if (dist(p.x, p.y, e.x, e.y) <= st.range + e.r) {
-              const da = Math.abs(Math.atan2(Math.sin(Math.atan2(e.y - p.y, e.x - p.x) - aim), Math.cos(Math.atan2(e.y - p.y, e.x - p.x) - aim)));
-              if (da < arcSpan) {
-                this.hitEnemy(e, mult, baseStatus);
-                if (knock > 0 && !e.isBoss) {
-                  const ka = Math.atan2(e.y - p.y, e.x - p.x);
-                  e.x += Math.cos(ka) * knock; e.y += Math.sin(ka) * knock;
-                }
-                this.onMeleeHitPassives(st, isSig);
-              }
-            }
-          }
-          this.hitRiftCrystalsInRadius(p.x + Math.cos(aim) * st.range * 0.5, p.y + Math.sin(aim) * st.range * 0.5, st.range * 0.65, mult);
+        const speed = (heroId === 'vance' && isSig) || (basicMod.branch === 'A' && heroId === 'sylvan') ? 980 : 800;
+        const pierce = vance4th ? 99 : (((heroId === 'sylvan' && isSig) ? 2 : 1) + (heroId === 'sylvan' && basicMod.branch === 'B' ? 2 : 0));
+        const fanCnt = (heroId === 'sylvan' && basicMod.awakened && actor.atkCount % 3 === 0) ? 3 : 1;
+        for (let f = 0; f < fanCnt; f++) {
+          const fa = aim + (fanCnt === 3 ? (f - 1) * 0.16 : 0);
+          const vanceCritExtra = (vance4th && heroId === 'vance' && basicMod.branch === 'B') ? 1.45 : 1.0;
+          pushProj({
+            x: actor.x + Math.cos(fa) * 18, y: actor.y + Math.sin(fa) * 18,
+            vx: Math.cos(fa) * speed, vy: Math.sin(fa) * speed,
+            r: vance4th ? 13 : 8.5, life: effRange / speed,
+            mult: (vance4th ? 1.38 : 1.02) * dmgScale, pierce,
+            forceCrit: vance4th || extraForceCrit,
+            extraMult: extraCritMult * vanceCritExtra,
+            longRangeBonus: (heroId === 'sylvan' && isSig),
+            explodeR: (vance4th && heroId === 'vance' && basicMod.awakened) ? 95 : ((heroId === 'nova' && basicMod.branch === 'B') ? 55 : 0),
+            originX: actor.x, originY: actor.y,
+            color: vance4th ? '#fde047' : col, status: (heroId === 'sylvan' && basicMod.branch === 'B') ? 'slow' : baseStatus
+          });
         }
       }
+      if (!visualOnly) {
+        this.hitDungeonTargets(actor.x + Math.cos(aim) * 55, actor.y + Math.sin(aim) * 55, 48, st.atk, false, vance4th || isStealthCrit);
+      }
+      return true;
     }
+
+    // Melee Attack Execution
+    if (actor === this.p) SFX.play('swing');
+    if (shape === 'thrust') {
+      const tx = actor.x + Math.cos(aim) * effRange, ty = actor.y + Math.sin(aim) * effRange;
+      this.beams.push({ x1: actor.x, y1: actor.y - 4, x2: tx, y2: ty, life: 0.14, maxLife: 0.14, color: col });
+      if (!visualOnly) this.hitLine(actor.x, actor.y, tx, ty, 30, 1.15 * dmgScale, baseStatus, actor);
+      return true;
+    }
+    if (shape === 'aura_pulse' || shape === 'slam') {
+      const stEff = shape === 'slam' ? 'stun' : baseStatus;
+      if (!visualOnly) {
+        this.aoe(actor.x, actor.y, effRange * 0.78, (shape === 'slam' ? 1.25 : 1.02) * dmgScale, col, stEff, shape === 'slam' ? 50 : 0, false, st.atk, actor);
+      } else {
+        this.slashArcs.push({ x: actor.x, y: actor.y, angle: 0, r: effRange * 0.78, life: 0.24, maxLife: 0.24, color: col, full: true });
+      }
+      return true;
+    }
+
+    const arcSpan = shape === 'reap' ? 2.15 : shape === 'wide_arc' ? 1.55 : 1.18;
+    const hitsCount = shape === 'double_arc' ? 2 : 1;
+    this.slashArcs.push({ x: actor.x, y: actor.y, angle: aim, r: effRange, span: arcSpan, life: 0.16, maxLife: 0.16, color: hasInferno ? '#fb923c' : col });
+    if (visualOnly) return true;
+
+    const knock = (shape === 'heavy_arc' || (heroId === 'ragnar' && isSig) || (heroId === 'ryujin' && basicMod.branch === 'B' && actor.atkCount % 3 === 0)) ? 75 : 0;
+    const meleeStatus = (heroId === 'ryujin' && basicMod.branch === 'B' && actor.atkCount % 3 === 0) ? 'burn' : baseStatus;
+    let didHit = false;
+
+    for (let h = 0; h < hitsCount; h++) {
+      const mult = (hitsCount === 2 ? 0.56 : 1.0) * dmgScale;
+      for (const e of [...this.enemies]) {
+        if (dist(actor.x, actor.y, e.x, e.y) <= effRange + e.r) {
+          const da = Math.abs(Math.atan2(Math.sin(Math.atan2(e.y - actor.y, e.x - actor.x) - aim), Math.cos(Math.atan2(e.y - actor.y, e.x - actor.x) - aim)));
+          if (da < arcSpan) {
+            didHit = true;
+            if (heroId === 'kael' && basicMod.branch === 'B') {
+              e.armorBreak = Math.max(e.armorBreak || 0, 3.5);
+              actor.shield = Math.min(st.maxHp, (actor.shield || 0) + st.maxHp * 0.025);
+            }
+            if (heroId === 'morwen' && basicMod.branch === 'A') {
+              e.poison = 4.5; e.poisonDmg = Math.max(8, Math.round(st.atk * 0.55));
+            }
+            this.hitEnemy(e, mult, meleeStatus, st.atk, extraForceCrit, extraCritMult, actor);
+            if (knock > 0 && !e.isBoss) {
+              const ka = Math.atan2(e.y - actor.y, e.x - actor.x);
+              const moved = this.moveEntityInWorld ? this.moveEntityInWorld(e.x, e.y, e.x + Math.cos(ka) * knock, e.y + Math.sin(ka) * knock, e.r) : { x: e.x + Math.cos(ka) * knock, y: e.y + Math.sin(ka) * knock };
+              e.x = moved.x; e.y = moved.y;
+            }
+            this.onMeleeHitPassives(actor, st, isSig, basicMod);
+          }
+        }
+      }
+      if (heroId === 'ragnar' && basicMod.branch === 'B' && actor.atkCount % 3 === 0) {
+        this.aoe(actor.x + Math.cos(aim) * 55, actor.y + Math.sin(aim) * 55, 118, 1.35 * dmgScale, '#f97316', 'bleed', 45, false, st.atk, actor);
+      }
+      if (didHit && heroId === 'morwen' && basicMod.branch === 'A') {
+        this.aoe(actor.x + Math.cos(aim) * 65, actor.y + Math.sin(aim) * 65, 95, 0.45 * dmgScale, '#84cc16', 'poison', 0, false, st.atk, actor);
+      }
+      this.hitDungeonTargets(actor.x + Math.cos(aim) * effRange * 0.5, actor.y + Math.sin(aim) * effRange * 0.5, effRange * 0.65, st.atk, false, shape === 'heavy_arc' || isStealthCrit);
+    }
+    return true;
   },
 
-  onMeleeHitPassives(st, isSig) {
-    const p = this.p;
-    if (p.id === 'kael') this.healPlayer(st.maxHp * 0.014);
-    if (p.id === 'vlad' && isSig) this.healPlayer(st.maxHp * 0.025);
-    if (p.id === 'ryujin') { p.qiStacks = Math.min(5, p.qiStacks + 1); p.qiTimer = 5.5; }
-    // Morwen Signature (Lưỡi Hái): Hitting enemies sends Skeleton Minions into FRENZY!
-    if (p.id === 'morwen' && isSig) {
-      p.buffs.skelFrenzy = 3.5;
+  onMeleeHitPassives(actor, st, isSig, basicMod = null) {
+    const heroId = this.getActorHeroId(actor);
+    if (heroId === 'kael') this.healActor(actor, st.maxHp * 0.014);
+    if (heroId === 'vlad' && (isSig || (basicMod && basicMod.branch === 'A'))) {
+      this.healActor(actor, st.maxHp * (basicMod && basicMod.branch === 'A' ? 0.032 : 0.025));
+    }
+    if (heroId === 'ryujin') {
+      const add = (basicMod && basicMod.branch === 'A') ? 2 : 1;
+      actor.qiStacks = Math.min(5, (actor.qiStacks || 0) + add);
+      actor.qiTimer = (basicMod && basicMod.branch === 'A') ? 7.5 : 5.5;
+    }
+    if (heroId === 'morwen' && (isSig || (basicMod && basicMod.branch === 'B'))) {
+      actor.buffs = actor.buffs || {};
+      actor.buffs.skelFrenzy = 3.5;
       for (const sm of this.summons) if (!sm.isTurret) sm.frenzy = 3.5;
+      if (basicMod && basicMod.awakened && Math.random() < 0.35) {
+        for (const sm of this.summons) if (sm.isAlly && !sm.isTurret) sm.hp = Math.min(sm.maxHp, sm.hp + sm.maxHp * 0.08);
+      }
     }
   },
 
-  hitLine(x1, y1, x2, y2, width, mult, status) {
+  hitLine(x1, y1, x2, y2, width, mult, status, actor = this.p) {
+    const st = this.getActorStats(actor);
     const dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy || 1;
     for (const e of [...this.enemies]) {
       const t = clamp(((e.x - x1) * dx + (e.y - y1) * dy) / len2, 0, 1);
       const px = x1 + t * dx, py = y1 + t * dy;
-      if (dist(px, py, e.x, e.y) <= width + e.r) this.hitEnemy(e, mult, status);
+      if (dist(px, py, e.x, e.y) <= width + e.r) this.hitEnemy(e, mult, status, st.atk, false, 1.0, actor);
     }
-    this.hitRiftCrystalsInRadius((x1 + x2) / 2, (y1 + y2) / 2, Math.hypot(dx, dy) / 2, mult);
+    this.hitDungeonTargets((x1 + x2) / 2, (y1 + y2) / 2, Math.max(width, Math.hypot(dx, dy) / 2), st.atk * mult, false, false);
   },
 
-  hitRiftCrystalsInRadius(x, y, r, mult) {
+  hitDungeonTargets(x, y, r, atkVal, isSkillAoe = false, isHeavy = false) {
+    if (this.activeEvent && this.activeEvent.type === 'meteor_storm' && this.activeEvent.crystals) {
+      this.hitRiftCrystalsInRadius(x, y, r, 1, atkVal);
+    }
+    if (this.dungeon && this.dungeon.secretWalls) {
+      for (const sw of this.dungeon.secretWalls) {
+        if (sw.opened) continue;
+        const cx = clamp(x, sw.x, sw.x + sw.w), cy = clamp(y, sw.y, sw.y + sw.h);
+        if (dist(x, y, cx, cy) <= r + 14) {
+          sw.hp = Math.max(0, sw.hp - (isSkillAoe ? 3 : isHeavy ? 1.5 : 1));
+          for (let k = 0; k < 5; k++) Pools.spawnParticle(sw.cx + rand(-18, 18), sw.cy + rand(-18, 18), rand(-90, 90), rand(-90, 90), 0.35, '#a8a29e', 4.5);
+          if (sw.hp <= 0) {
+            sw.opened = true;
+            if (this.dungeonState) {
+              this.dungeonState.openedSecretWalls[sw.id] = true;
+              if (sw.roomId >= 0) this.dungeonState.discoveredRooms[sw.roomId] = true;
+            }
+            const rm = this.dungeon.rooms && this.dungeon.rooms[sw.roomId];
+            if (rm) rm.discovered = true;
+            SFX.play('lvl');
+            this.shake = Math.max(this.shake, 5);
+            UI.toast('🗝️ BỨC TƯỜNG BÍ MẬT VỠ TAN! Đã mở Phòng Ẩn!', 'text-amber-300');
+            if (NetMgr.isHost() && this.getSerializableDungeonState) NetMgr.emitDungeonState(this.getSerializableDungeonState());
+          } else {
+            Pools.spawnFloat(sw.cx, sw.cy - 20, `🪨 Nứt (${Math.ceil(sw.hp)}/3)`, '#cbd5e1', 13, 0.65, false);
+          }
+        }
+      }
+    }
+    if (this.dungeon && this.dungeon.iceCrystals && this.dungeon.iceCrystals.length > 0 && !NetMgr.isClient()) {
+      for (let i = 0; i < this.dungeon.iceCrystals.length; i++) {
+        const ic = this.dungeon.iceCrystals[i];
+        if (ic.hp > 0 && dist(x, y, ic.x, ic.y) <= r + 28) {
+          ic.hp = Math.max(0, ic.hp - 1);
+          if (this.dungeonState && this.dungeonState.iceCrystalsHp) this.dungeonState.iceCrystalsHp[i] = ic.hp;
+          Pools.spawnFloat(ic.x, ic.y - 28, ic.hp <= 0 ? '❄️ VỠ PHA LÊ!' : `❄️ (${ic.hp}/${ic.maxHp})`, '#7dd3fc', 14, 0.7, true);
+          SFX.play(ic.hp <= 0 ? 'lvl' : 'freeze');
+          if (NetMgr.isHost() && this.getSerializableDungeonState) NetMgr.emitDungeonState(this.getSerializableDungeonState());
+          if (this.dungeon.iceCrystals.every(c => c.hp <= 0)) {
+            if (this.activeBoss && this.activeBoss.frostShield) {
+              this.activeBoss.frostShield = false;
+              this.activeBoss.stun = Math.max(this.activeBoss.stun || 0, 2.2);
+              UI.toast('💥 TOÀN BỘ PHA LÊ BĂNG ĐÃ VỠ! Boss lộ điểm yếu!', 'text-cyan-300');
+            } else {
+              UI.toast('❄️ 3 TRỤ BĂNG ĐÃ TAN VỠ! Hãy tiến tới Khối Băng Cổ bấm [F] triệu hồi Băng Vương!', 'text-cyan-300');
+            }
+          }
+        }
+      }
+    }
+  },
+
+  hitRiftCrystalsInRadius(x, y, r, mult, flatAtk = null) {
     const ev = this.activeEvent;
     if (!ev || ev.type !== 'meteor_storm' || !ev.crystals) return;
-    const atk = Account.heroes[this.p.id].stats.atk;
+    const atk = flatAtk ?? Account.heroes[this.p.id].stats.atk;
     for (const cr of ev.crystals) {
       if (cr.hp > 0 && dist(x, y, cr.x, cr.y) <= r + 24) {
         const dmg = Math.round(atk * mult);
@@ -963,139 +1478,408 @@ const Game = {
     }
   },
 
-  castSkill(k) {
-    const p = this.p, def = getHeroDef(p.id), st = Account.heroes[p.id].stats;
-    if (p.cd[k] > 0) return;
-    const mpCost = (def.skills[k] && def.skills[k].mp) ? def.skills[k].mp : 20;
-    if ((p.mp || 0) < mpCost) {
-      if ((p.noMpCd || 0) <= 0) {
-        p.noMpCd = 0.7;
+  castSkill(k, actor = this.p, forcedAim = null, targetX = null, targetY = null) {
+    if (!actor || actor.downed) return false;
+    const heroId = this.getActorHeroId(actor);
+    const def = getHeroDef(heroId);
+    const st = this.getActorStats(actor);
+    const mod = this.getActorSkillMods(actor, k);
+    const isLocal = actor === this.p;
+    const actorId = this.getActorId(actor);
+    const slotIdx = k === 'Q' ? 0 : k === 'E' ? 1 : 2;
+    const buffs = actor.buffs || (actor.buffs = {});
+    actor.cd = actor.cd || { Q: 0, E: 0, R: 0 };
+    actor.skillCds = actor.skillCds || [actor.cd.Q || 0, actor.cd.E || 0, actor.cd.R || 0];
+
+    const freeRyujinE = heroId === 'ryujin' && k === 'E' && (actor.eReactivateTimer || 0) > 0;
+    if (!freeRyujinE && actor.cd[k] > 0) return false;
+
+    const mpCost = freeRyujinE ? 0 : ((def.skills[k] && def.skills[k].mp) ? def.skills[k].mp : 20);
+    if (isLocal && (actor.mp || 0) < mpCost) {
+      if ((actor.noMpCd || 0) <= 0) {
+        actor.noMpCd = 0.7;
         SFX.play('blip');
-        Pools.spawnFloat(p.x, p.y - 40, `💧 Thiếu Mana (${mpCost} MP)`, '#38bdf8', 14, 0.85, false);
+        Pools.spawnFloat(actor.x, actor.y - 40, `💧 Thiếu Mana (${mpCost} MP)`, '#38bdf8', 14, 0.85, false);
         UI.toast(`💧 Không đủ Mana để dùng [${k}] ${def.skills[k].name} (Cần ${mpCost} MP)!`, 'text-sky-300');
       }
-      return;
+      return false;
     }
-    p.mp = Math.max(0, p.mp - mpCost);
-    p.cd[k] = def.skills[k].cd * (1 - st.cdr / 100);
-    const aim = this.getAim();
-    p.aimAngle = aim; p.facing = Math.cos(aim) >= 0 ? 1 : -1;
-    SFX.play(p.id === 'freya' ? 'freeze' : (p.id === 'vance' && k === 'Q') ? 'shoot' : 'skill');
-    this.shake = Math.max(this.shake, k === 'R' ? 7 : 3.5);
 
-    // Co-op Client: queue authoritative skill execution on Host + trigger crisp local visual feedback ONLY
-    // (never spawn orphaned Host-only zones/summons/projs that won't tick on Client!)
-    if (NetMgr.isClient()) {
-      NetMgr.queueClientAction(k.toLowerCase());
-      const skCol = def.accent || '#fbbf24';
-      const castR = k === 'R' ? 175 : k === 'E' ? 145 : 120;
-      const fxX = k === 'E' ? p.x : p.x + Math.cos(aim) * (k === 'R' ? 110 : 75);
-      const fxY = k === 'E' ? p.y : p.y + Math.sin(aim) * (k === 'R' ? 110 : 75);
-      this.slashArcs.push({ x: fxX, y: fxY, angle: aim, r: castR, span: 1.4, life: 0.26, maxLife: 0.26, color: skCol, full: k !== 'Q' });
-      for (let i = 0; i < (k === 'R' ? 18 : 10); i++) {
-        const pa = rand(0, Math.PI * 2), ps = rand(70, castR * 1.9);
-        Pools.spawnParticle(fxX, fxY, Math.cos(pa) * ps, Math.sin(pa) * ps, 0.32, skCol, rand(3.5, 6.5));
-      }
-      // Client-side movement prediction for dash/blink E skills
+    actor.mp = Math.max(0, (actor.mp || st.maxMp || 120) - mpCost);
+    let baseCd = def.skills[k].cd * (1 - (st.cdr || 0) / 100) * (mod.cdMult || 1.0);
+    if (heroId === 'vlad' && k === 'E' && mod.branch === 'B') baseCd *= 0.65;
+    if (freeRyujinE) {
+      actor.eReactivateTimer = 0;
+    } else {
+      actor.cd[k] = baseCd;
+      actor.skillCds[slotIdx] = baseCd;
+    }
+
+    const aim = forcedAim !== null ? forcedAim : (isLocal ? this.getAim() : (actor.aimAngle || 0));
+    actor.aimAngle = aim;
+    actor.facing = Math.cos(aim) >= 0 ? 1 : -1;
+    const tx = (targetX !== null && targetX !== undefined) ? targetX : (actor.x + Math.cos(aim) * 165);
+    const ty = (targetY !== null && targetY !== undefined) ? targetY : (actor.y + Math.sin(aim) * 165);
+
+    if (isLocal) {
+      SFX.play(heroId === 'freya' ? 'freeze' : (heroId === 'vance' && k === 'Q') ? 'shoot' : 'skill');
+      this.shake = Math.max(this.shake, k === 'R' ? 7 : 3.5);
+    }
+
+    // Co-op Client: send reliable CLIENT_ACTION immediately + local visual prediction ONLY
+    if (isLocal && NetMgr.isClient()) {
+      NetMgr.sendClientAction({ type: 'SKILL', slot: slotIdx, key: k, aim, targetX: Math.round(tx), targetY: Math.round(ty) });
+      this.playSkillVisual(actor, k, aim, tx, ty, mod);
       if (k === 'E') {
-        if (p.id === 'vesper' || p.id === 'ryujin' || p.id === 'nyx') {
-          p.ghosts.push({ x: p.x, y: p.y, facing: p.facing, life: 0.25 });
-          this.moveHeroClamped(p.x + Math.cos(aim) * 200, p.y + Math.sin(aim) * 200);
-          p.iFrame = 0.6;
-        } else if (p.id === 'sylvan' || p.id === 'vance') {
-          this.moveHeroClamped(p.x - Math.cos(aim) * 170, p.y - Math.sin(aim) * 170);
-          p.iFrame = 0.45;
-        } else if (p.id === 'vlad') {
-          p.buffs.mist = 1.4; p.iFrame = 1.4; p.buffs.spd = 1.5;
+        if (heroId === 'vesper' || heroId === 'ryujin' || heroId === 'nyx') {
+          actor.ghosts.push({ x: actor.x, y: actor.y, facing: actor.facing, life: 0.25 });
+          this.moveActorClamped(actor, actor.x + Math.cos(aim) * (heroId === 'nyx' ? 240 : 205), actor.y + Math.sin(aim) * (heroId === 'nyx' ? 240 : 205));
+          actor.iFrame = 0.6;
+        } else if (heroId === 'sylvan' || heroId === 'vance') {
+          const backDist = (heroId === 'sylvan' && mod.branch === 'B') ? 240 : 175;
+          this.moveActorClamped(actor, actor.x - Math.cos(aim) * backDist, actor.y - Math.sin(aim) * backDist);
+          actor.iFrame = 0.45;
+        } else if (heroId === 'vlad') {
+          buffs.mist = 1.4; actor.iFrame = 1.4; buffs.spd = 1.6;
         }
-      } else if (k === 'R' && p.id === 'ragnar') {
-        p.buffs.whirl = 2.4;
+      } else if (k === 'R' && heroId === 'ragnar') {
+        buffs.whirl = 2.4;
       }
-      return;
+      return true;
     }
-    if (NetMgr.isHost()) NetMgr.emitSkillCast(NetMgr.getLocalId(), p.id, k, p.x, p.y, aim);
 
-    if (p.id === 'kael') {
-      if (k === 'Q') this.projs.push({ x: p.x, y: p.y, vx: Math.cos(aim)*690, vy: Math.sin(aim)*690, r: 28, life: 0.62, mult: 2.6, pierce: 99, hits: new Set(), color: '#fbbf24' });
-      else if (k === 'E') {
-        p.shield = Math.min(st.maxHp, p.shield + st.maxHp * 0.32);
-        this.healPlayer(st.maxHp * 0.2);
-        this.aoe(p.x, p.y, 175, 1.85, '#60a5fa', 'stun', 120);
-        // Co-op Team Skill Synergy: Kael's Holy Shield heals & shields nearby teammates!
-        if (NetMgr.isHost()) {
-          for (const cp of this.coopPlayers.values()) {
-            if (!cp.downed && dist(p.x, p.y, cp.x, cp.y) < 340) {
-              cp.hp = Math.min(cp.maxHp, cp.hp + cp.maxHp * 0.2);
-              cp.shield = Math.min(cp.maxHp, cp.shield + cp.maxHp * 0.25);
+    if (NetMgr.isHost()) {
+      NetMgr.emitCombatVfx(actorId, 'SKILL', k, actor.x, actor.y, aim, st.weaponType, heroId, mod.branch, mod.lv);
+    }
+
+    const dmgScale = mod.dmgMult || 1.0;
+    const rngScale = mod.rangeMult || 1.0;
+    const bp = mod.branchPower || 1.0;
+    const addProj = (opts) => this.projs.push({ ownerId: actorId, ownerActor: actor, flatAtk: st.atk, hits: new Set(), pierce: 1, status: null, ...opts });
+    const addZone = (opts) => this.zones.push({ ownerId: actorId, ownerActor: actor, flatAtk: st.atk, ...opts });
+
+    if (heroId === 'kael') {
+      if (k === 'Q') {
+        const cnt = mod.branch === 'A' ? 2 : 1;
+        for (let i = 0; i < cnt; i++) {
+          const a = aim + (cnt === 2 ? (i === 0 ? -0.18 : 0.18) : 0);
+          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 690, vy: Math.sin(a) * 690, r: mod.branch === 'B' ? 46 : 28 * rngScale, life: 0.65, mult: (mod.branch === 'B' ? 3.05 : 2.6) * dmgScale, pierce: 99, color: '#fbbf24', knockback: mod.branch === 'B' ? 90 : 0, armorBreak: mod.branch === 'B', explodeR: mod.awakened ? 95 : 0 });
+        }
+      } else if (k === 'E') {
+        const shAmt = st.maxHp * 0.32 * dmgScale;
+        actor.shield = Math.min(st.maxHp, (actor.shield || 0) + shAmt);
+        buffs.holyShield = 5.0;
+        actor.holyShieldExplode = mod.branch === 'A';
+        actor.holyShieldAwakened = mod.awakened;
+        this.healActor(actor, st.maxHp * 0.2);
+        this.aoe(actor.x, actor.y, 175 * rngScale, 1.85 * dmgScale, '#60a5fa', 'stun', 120, true, st.atk, actor);
+        if (NetMgr.isHost() || mod.branch === 'B') {
+          const shareMult = mod.branch === 'B' ? 0.6 * bp : 0.25;
+          const allyTargets = actor === this.p ? [...this.coopPlayers.values()] : [this.p, ...this.coopPlayers.values()].filter(x => x && x !== actor);
+          for (const ally of allyTargets) {
+            if (ally && !ally.downed && dist(actor.x, actor.y, ally.x, ally.y) < 380) {
+              this.healActor(ally, (ally.maxHp || 200) * 0.2);
+              ally.shield = Math.min(ally.maxHp || 200, (ally.shield || 0) + shAmt * shareMult);
             }
           }
-          NetMgr.emitTeamBuff(st.maxHp * 0.2, st.maxHp * 0.25, 'Kael');
+          if (NetMgr.isHost()) NetMgr.emitTeamBuff(st.maxHp * 0.2, shAmt * shareMult, actor.name || 'Kael');
+        }
+      } else {
+        if (mod.branch === 'A') {
+          addZone({ type: 'meteor', x: tx, y: ty, r: 155 * rngScale, t: 0, delay: 0.32, mult: 2.8 * dmgScale * bp, color: '#fde047', status: 'stun', leaveBurn: true });
+        } else if (mod.branch === 'B') {
+          addZone({ type: 'holy_sanctuary', x: tx, y: ty, r: 190 * rngScale, life: 5.5, tick: 0, mult: 1.15 * dmgScale, color: '#60a5fa', healTeam: true });
+        } else {
+          for (let i = 0; i < 5; i++) addZone({ type: 'meteor', x: tx + rand(-115, 115), y: ty + rand(-115, 115), r: 88 * rngScale, t: 0, delay: 0.2 + i * 0.14, mult: 1.55 * dmgScale, color: '#fde047', status: 'stun' });
+        }
+        if (mod.awakened) addZone({ type: 'holy_smite', x: tx, y: ty, r: 210, life: 3.0, tick: 0, mult: 0.9 * dmgScale, color: '#fde047' });
+      }
+    } else if (heroId === 'vesper') {
+      if (k === 'Q') {
+        const half = mod.branch === 'A' ? 4 : 2;
+        for (let i = -half; i <= half; i++) {
+          const a = aim + i * (mod.branch === 'A' ? 0.12 : 0.15);
+          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 820, vy: Math.sin(a) * 820, r: 8, life: mod.branch === 'B' ? 0.95 : 0.55, mult: 1.65 * dmgScale, pierce: 5, boomerang: mod.branch === 'B', boomerangT: 0.36, bleedOnCrit: mod.awakened, color: '#22d3ee' });
+        }
+      } else if (k === 'E') {
+        this.aoe(actor.x, actor.y, 148 * rngScale, 2.2 * dmgScale, '#22d3ee', null, 0, true, st.atk, actor);
+        this.moveActorClamped(actor, actor.x + Math.cos(aim) * 215, actor.y + Math.sin(aim) * 215);
+        actor.iFrame = mod.awakened ? 1.2 : 1.0;
+        buffs.crit = 4.0;
+        if (mod.branch === 'A') buffs.stealthCrit = 5.0;
+        if (mod.awakened) buffs.spd = 2.5;
+        if (mod.branch === 'B') {
+          for (let c = -1; c <= 1; c += 2) {
+            this.summons.push({ id: Math.random(), ownerId: actorId, ownerActor: actor, isAlly: true, isShadowClone: true, isTurret: true, x: actor.x + c * 42, y: actor.y, r: 15, hp: st.maxHp * 0.5, maxHp: st.maxHp * 0.5, atk: st.atk * 0.85 * bp, atkCd: 0.1, life: 5.0, aim });
+          }
+        }
+      } else {
+        this.aoe(actor.x, actor.y, 235 * rngScale, 5.5 * dmgScale, '#06b6d4', mod.branch === 'A' ? 'bleed' : null, 0, true, st.atk, actor);
+        if (mod.branch === 'B') actor.iFrame = 1.6;
+        if (mod.awakened) addZone({ type: 'meteor', x: actor.x, y: actor.y, r: 225, t: 0, delay: 0.55, mult: 3.1 * dmgScale, color: '#22d3ee', status: 'bleed' });
+        for (let i = 0; i < 6; i++) this.slashArcs.push({ x: actor.x + rand(-40, 40), y: actor.y + rand(-40, 40), angle: rand(0, 6.28), r: 175 * rngScale, span: 1.2, life: 0.26, maxLife: 0.26, color: '#22d3ee' });
+      }
+    } else if (heroId === 'lyra') {
+      const rs = 1.15 * rngScale;
+      if (k === 'Q') {
+        addProj({
+          x: actor.x, y: actor.y, vx: Math.cos(aim) * (mod.branch === 'B' ? 370 : 490), vy: Math.sin(aim) * (mod.branch === 'B' ? 370 : 490),
+          r: mod.branch === 'B' ? 22 : 15, life: 1.35, mult: 2.85 * dmgScale * (mod.branch === 'B' ? 1.25 : 1), color: '#c084fc', homing: true,
+          explodeR: (mod.branch === 'B' ? 245 : 135) * rs, status: mod.branch === 'B' ? 'stun' : (mod.awakened ? 'burn' : null),
+          splitOnHit: mod.branch === 'A' ? 3 : 0, leaveBurn: mod.awakened
+        });
+      } else if (k === 'E') {
+        addZone({ type: 'vortex', x: tx, y: ty, r: 175 * rs, life: 3.5 + (mod.branch === 'A' ? 1.5 : 0), tick: 0, mult: 0.68 * dmgScale, pullPower: mod.branch === 'A' ? 2.1 : 1.0, resonance: mod.branch === 'B', explodeOnEnd: mod.awakened, color: '#a855f7' });
+      } else {
+        if (mod.branch === 'A') {
+          addZone({ type: 'meteor', x: tx, y: ty, r: 195 * rs, t: 0, delay: 0.35, mult: 4.5 * dmgScale * bp, color: '#f97316', status: 'stun', leaveBurn: mod.awakened });
+        } else {
+          const cnt = mod.branch === 'B' ? 12 : 5;
+          for (let i = 0; i < cnt; i++) addZone({ type: 'meteor', x: tx + rand(-165, 165), y: ty + rand(-165, 165), r: (mod.branch === 'B' ? 88 : 108) * rs, t: 0, delay: 0.18 + i * 0.22, mult: (mod.branch === 'B' ? 1.2 : 1.85) * dmgScale, color: '#f97316', status: 'burn', leaveBurn: mod.awakened });
         }
       }
-      else { const tx = p.x + Math.cos(aim)*140, ty = p.y + Math.sin(aim)*140; for (let i = 0; i < 5; i++) this.zones.push({ type: 'meteor', x: tx + rand(-115,115), y: ty + rand(-115,115), r: 88, t: 0, delay: 0.2 + i*0.14, mult: 1.55, color: '#fde047', status: 'stun' }); }
-    } else if (p.id === 'vesper') {
-      if (k === 'Q') { for (let i = -2; i <= 2; i++) { const a = aim + i*0.15; this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*820, vy: Math.sin(a)*820, r: 8, life: 0.55, mult: 1.65, pierce: 5, hits: new Set(), color: '#22d3ee' }); } }
-      else if (k === 'E') { this.aoe(p.x, p.y, 148, 2.2, '#22d3ee'); this.moveHeroClamped(p.x + Math.cos(aim)*215, p.y + Math.sin(aim)*215); p.iFrame = 1.0; p.buffs.crit = 4.0; }
-      else { this.aoe(p.x, p.y, 235, 5.5, '#06b6d4'); for (let i = 0; i < 6; i++) this.slashArcs.push({ x: p.x + rand(-40,40), y: p.y + rand(-40,40), angle: rand(0,6.28), r: 175, span: 1.2, life: 0.26, maxLife: 0.26, color: '#22d3ee' }); }
-    } else if (p.id === 'lyra') {
-      const rs = 1.15;
-      if (k === 'Q') this.projs.push({ x: p.x, y: p.y, vx: Math.cos(aim)*490, vy: Math.sin(aim)*490, r: 15, life: 1.2, mult: 2.85, pierce: 1, hits: new Set(), color: '#c084fc', homing: true, explodeR: 135 * rs });
-      else if (k === 'E') this.zones.push({ type: 'vortex', x: p.x + Math.cos(aim)*180, y: p.y + Math.sin(aim)*180, r: 175 * rs, life: 3.5, tick: 0, mult: 0.68, color: '#a855f7' });
-      else { const tx = p.x + Math.cos(aim)*160, ty = p.y + Math.sin(aim)*160; for (let i = 0; i < 5; i++) this.zones.push({ type: 'meteor', x: tx + rand(-130,130), y: ty + rand(-130,130), r: 108 * rs, t: 0, delay: 0.22 + i*0.16, mult: 1.85, color: '#f97316', status: 'burn' }); }
-    } else if (p.id === 'sylvan') {
-      if (k === 'Q') this.projs.push({ x: p.x, y: p.y, vx: Math.cos(aim)*1060, vy: Math.sin(aim)*1060, r: 14, life: 0.85, mult: 2.95, pierce: 99, hits: new Set(), color: '#4ade80' });
-      else if (k === 'E') { this.aoe(p.x, p.y, 165, 2.25, '#22c55e', 'stun'); this.moveHeroClamped(p.x - Math.cos(aim)*180, p.y - Math.sin(aim)*180); p.iFrame = 0.45; }
-      else this.zones.push({ type: 'rain', x: p.x + Math.cos(aim)*200, y: p.y + Math.sin(aim)*200, r: 190, life: 3.0, tick: 0, mult: 0.75, color: '#4ade80' });
-    } else if (p.id === 'morwen') {
-      if (k === 'Q') { for (let i = -1; i <= 1; i++) { const a = aim + i*0.35; this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*470, vy: Math.sin(a)*470, r: 11, life: 1.5, mult: 1.55, pierce: 1, hits: new Set(), color: '#84cc16', homing: true, status: 'poison' }); } }
-      else if (k === 'E') {
-        const count = this.summons.filter(s => !s.isTurret).length < 3 ? 3 : 2;
-        for (let i = 0; i < count; i++) {
-          if (this.summons.length >= 6) this.summons.shift();
-          const a = (Math.PI * 2 / count) * i;
-          this.summons.push({ id: Math.random(), mType: 'skeleton', isAlly: true, x: p.x + Math.cos(a)*55, y: p.y + Math.sin(a)*55, r: 15, hp: Math.round(st.maxHp*0.52), maxHp: Math.round(st.maxHp*0.52), atk: Math.round(st.atk*0.78), spd: 230, atkCd: 0, life: 20, frenzy: 0, hitFlash: 0 });
+    } else if (heroId === 'sylvan') {
+      if (k === 'Q') {
+        const sp = mod.branch === 'A' ? 1320 : 1060;
+        addProj({
+          x: actor.x, y: actor.y, vx: Math.cos(aim) * sp, vy: Math.sin(aim) * sp, r: 14, life: 0.9,
+          mult: 2.95 * dmgScale, pierce: 99, color: '#4ade80', originX: actor.x, originY: actor.y,
+          longRangeBonus: mod.branch === 'B', chainWind: mod.branch === 'A' ? 3 : 0, armorPen: mod.awakened ? 1.0 : 0,
+          status: mod.awakened ? 'stun' : null
+        });
+      } else if (k === 'E') {
+        this.aoe(actor.x, actor.y, 165 * rngScale, 2.25 * dmgScale, '#22c55e', 'stun', 0, true, st.atk, actor);
+        if (mod.branch === 'A' || mod.awakened) addZone({ type: 'vortex', x: actor.x, y: actor.y, r: 145 * rngScale, life: 3.5, tick: 0, mult: 0.72 * dmgScale * bp, color: '#22c55e', status: 'poison' });
+        if (mod.branch === 'B') buffs.sylvanSwift = 4.0;
+        const backDist = mod.branch === 'B' ? 240 : 180;
+        this.moveActorClamped(actor, actor.x - Math.cos(aim) * backDist, actor.y - Math.sin(aim) * backDist);
+        actor.iFrame = 0.48;
+      } else {
+        addZone({ type: 'rain', x: tx, y: ty, r: 190 * rngScale, life: 3.2, tick: 0, mult: 0.75 * dmgScale, chase: mod.branch === 'A', fragile: mod.branch === 'B', awakened: mod.awakened, color: '#4ade80' });
+      }
+    } else if (heroId === 'morwen') {
+      if (k === 'Q') {
+        const cnt = mod.branch === 'A' ? 5 : 3;
+        for (let i = 0; i < cnt; i++) {
+          const a = aim + (i - (cnt - 1) / 2) * 0.28;
+          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 480, vy: Math.sin(a) * 480, r: 11, life: 1.5, mult: 1.55 * dmgScale, homing: true, color: '#84cc16', status: 'poison', healOwnerAndSummons: mod.branch === 'B', poisonCloud: mod.awakened });
         }
-        UI.toast('🦴 Đã triệu hồi Đội Quân Xương đồng minh!', 'text-lime-300');
-      } else this.zones.push({ type: 'deathfield', x: p.x, y: p.y, r: 235, life: 4.5, tick: 0, mult: 0.78, color: '#84cc16' });
-    } else if (p.id === 'ragnar') {
-      if (k === 'Q') { this.slashArcs.push({ x: p.x, y: p.y, angle: aim, r: 190, span: 1.4, life: 0.22, maxLife: 0.22, color: '#f97316' }); for (const e of [...this.enemies]) if (dist(p.x, p.y, e.x, e.y) <= 190 + e.r) this.hitEnemy(e, 2.75, 'bleed'); }
-      else if (k === 'E') { p.buffs.atk = 5.0; p.buffs.ls = 5.0; this.aoe(p.x, p.y, 180, 1.85, '#f97316', 'stun'); }
-      else p.buffs.whirl = 2.6;
-    } else if (p.id === 'freya') {
-      if (k === 'Q') { for (let i = -1; i <= 1; i++) { const a = aim + i*0.16; this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*820, vy: Math.sin(a)*820, r: 12, life: 0.68, mult: 1.85, pierce: 6, hits: new Set(), color: '#38bdf8', status: 'slow' }); } }
-      else if (k === 'E') { p.shield = Math.min(st.maxHp, p.shield + st.maxHp * 0.30); this.aoe(p.x, p.y, 195, 2.1, '#7dd3fc', 'freeze'); }
-      else this.zones.push({ type: 'blizzard', x: p.x + Math.cos(aim)*170, y: p.y + Math.sin(aim)*170, r: 215, life: 4.0, tick: 0, mult: 0.72, color: '#38bdf8' });
-    } else if (p.id === 'nova') {
-      if (k === 'Q') { for (let i = -1; i <= 1; i++) { const a = aim + i*0.32; this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*540, vy: Math.sin(a)*540, r: 12, life: 1.35, mult: 1.75, pierce: 1, hits: new Set(), color: '#facc15', homing: true, explodeR: 105, status: 'burn' }); } }
-      else if (k === 'E') {
-        const turrets = this.summons.filter(s => s.isTurret);
-        if (turrets.length >= 3) { const oi = this.summons.indexOf(turrets[0]); if (oi >= 0) this.summons.splice(oi, 1); }
-        this.summons.push({ id: Math.random(), isAlly: true, isTurret: true, x: p.x + Math.cos(aim)*58, y: p.y + Math.sin(aim)*58, r: 16, hp: Math.round(st.maxHp*0.6), maxHp: Math.round(st.maxHp*0.6), atk: Math.round(st.atk*0.85), atkCd: 0.1, life: 20, aim });
-        UI.toast('🤖 Đã triển khai Tháp Pháo Laser tự động!', 'text-amber-300');
-      } else this.zones.push({ type: 'orbital', x: p.x + Math.cos(aim)*180, y: p.y + Math.sin(aim)*180, r: 185, life: 2.6, tick: 0, mult: 1.05, color: '#22d3ee' });
-    } else if (p.id === 'vlad') {
-      if (k === 'Q') { for (let i = 0; i < 4; i++) { const a = aim + (i - 1.5)*0.24; this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*560, vy: Math.sin(a)*560, r: 11, life: 1.25, mult: 1.65, pierce: 2, hits: new Set(), color: '#f43f5e', homing: true, status: 'bleed', drainHeal: true }); } }
-      else if (k === 'E') { p.buffs.mist = 1.4; p.iFrame = 1.45; p.buffs.spd = 1.6; }
-      else { this.aoe(p.x, p.y, 260, 5.6, '#be123c', 'bleed'); this.healPlayer(st.maxHp * 0.38); }
-    } else if (p.id === 'ryujin') {
-      if (k === 'Q') { p.qiStacks = Math.min(5, p.qiStacks + 1); p.qiTimer = 6; this.projs.push({ x: p.x, y: p.y, vx: Math.cos(aim)*720, vy: Math.sin(aim)*720, r: 30, life: 0.56, mult: 2.7, pierce: 99, hits: new Set(), color: '#fb923c', status: 'burn' }); }
-      else if (k === 'E') { p.iFrame = 0.55; p.ghosts.push({ x: p.x, y: p.y, facing: p.facing, life: 0.28 }); this.moveHeroClamped(p.x + Math.cos(aim)*210, p.y + Math.sin(aim)*210); this.aoe(p.x, p.y, 165, 2.5, '#f97316', 'stun'); }
-      else { p.qiStacks = 5; p.qiTimer = 8; for (let i = 0; i < 3; i++) this.zones.push({ type: 'meteor', x: p.x, y: p.y, r: 150 + i*55, t: 0, delay: 0.1 + i*0.22, mult: 2.1, color: '#fb923c', status: 'burn' }); }
-    } else if (p.id === 'vance') {
-      if (k === 'Q') { SFX.play('shoot'); for (let i = 0; i < 6; i++) { const a = aim + (i - 2.5)*0.11; this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*920, vy: Math.sin(a)*920, r: 7.5, life: 0.58, mult: 1.4, pierce: 2, hits: new Set(), color: '#fbbf24' }); } }
-      else if (k === 'E') { const bx = p.x, by = p.y; this.moveHeroClamped(p.x - Math.cos(aim)*175, p.y - Math.sin(aim)*175); p.iFrame = 0.5; this.zones.push({ type: 'meteor', x: bx + rand(-35,35), y: by + rand(-35,35), r: 120, t: 0, delay: 0.38, mult: 1.65, color: '#f59e0b', status: 'stun' }); this.zones.push({ type: 'meteor', x: bx + rand(-35,35), y: by + rand(-35,35), r: 120, t: 0, delay: 0.52, mult: 1.65, color: '#ef4444', status: 'burn' }); }
-      else { p.buffs.bulletTime = 2.4; p.buffs.bulletTick = 0; }
-    } else if (p.id === 'nyx') {
-      if (k === 'Q') { for (let i = -1; i <= 1; i++) { const a = aim + i*0.3; this.projs.push({ x: p.x, y: p.y, vx: Math.cos(a)*540, vy: Math.sin(a)*540, r: 12, life: 1.35, mult: 1.85, pierce: 1, hits: new Set(), color: '#c084fc', homing: true }); } }
-      else if (k === 'E') { this.aoe(p.x, p.y, 155, 2.5, '#a855f7'); this.moveHeroClamped(p.x + Math.cos(aim)*240, p.y + Math.sin(aim)*240); p.iFrame = 0.55; this.aoe(p.x, p.y, 155, 2.5, '#e879f9'); }
-      else this.zones.push({ type: 'blackhole', x: p.x + Math.cos(aim)*180, y: p.y + Math.sin(aim)*180, r: 220, life: 3.2, tick: 0, mult: 0.55, color: '#9333ea' });
+      } else if (k === 'E') {
+        const isGolem = mod.branch === 'B';
+        const cap = mod.branch === 'A' ? 6 : 4;
+        const cnt = isGolem ? 2 : (this.summons.filter(s => !s.isTurret).length < 3 ? 3 : 2);
+        for (let i = 0; i < cnt; i++) {
+          if (this.summons.length >= cap + 2) this.summons.shift();
+          const a = (Math.PI * 2 / cnt) * i;
+          this.summons.push({
+            id: Math.random(), ownerId: actorId, ownerActor: actor,
+            mType: isGolem ? 'golem' : (mod.branch === 'A' && i === 0 ? 'skeleton_archer' : 'skeleton'),
+            isAlly: true, isBoneGolem: isGolem, isArcher: mod.branch === 'A' && i === 0,
+            x: actor.x + Math.cos(a) * 58, y: actor.y + Math.sin(a) * 58,
+            r: isGolem ? 24 : 15,
+            hp: Math.round(st.maxHp * (isGolem ? 1.15 : 0.52) * bp), maxHp: Math.round(st.maxHp * (isGolem ? 1.15 : 0.52) * bp),
+            atk: Math.round(st.atk * (isGolem ? 1.05 : 0.78) * dmgScale),
+            spd: isGolem ? 185 : 235, atkCd: 0, life: 22, frenzy: mod.awakened ? 5.0 : 0, hitFlash: 0
+          });
+        }
+        if (isLocal) UI.toast(isGolem ? '🦴 Đã triệu hồi 2 Golem Xương Cảm Tử!' : '🦴 Đã triệu hồi Đội Quân Xương đồng minh!', 'text-lime-300');
+      } else {
+        addZone({ type: 'deathfield', x: actor.x, y: actor.y, r: (mod.branch === 'A' ? 295 : 235) * rngScale, life: mod.branch === 'A' ? 7.0 : 4.5, tick: 0, mult: 0.78 * dmgScale, summonOnKill: mod.awakened, color: '#84cc16' });
+        if (mod.branch === 'B') {
+          for (const sm of this.summons) if (sm.isAlly && !sm.isTurret) { sm.giant = 6.0; sm.frenzy = 6.0; sm.atk = Math.round(sm.atk * 1.9); }
+        }
+      }
+    } else if (heroId === 'ragnar') {
+      if (k === 'Q') {
+        const swings = mod.branch === 'A' ? 2 : 1;
+        for (let s = 0; s < swings; s++) {
+          this.slashArcs.push({ x: actor.x, y: actor.y, angle: aim + (s * 0.45 - 0.22), r: 190 * rngScale, span: 1.4, life: 0.22, maxLife: 0.22, color: '#f97316' });
+          for (const e of [...this.enemies]) if (dist(actor.x, actor.y, e.x, e.y) <= 190 * rngScale + e.r) this.hitEnemy(e, (swings === 2 ? 1.6 : 2.75) * dmgScale, 'bleed', st.atk, false, 1.0, actor);
+        }
+        if (mod.branch === 'B' || mod.awakened) {
+          addZone({ type: 'meteor', x: actor.x + Math.cos(aim) * 140, y: actor.y + Math.sin(aim) * 140, r: 135, t: 0, delay: 0.16, mult: 2.1 * dmgScale, color: '#ea580c', status: 'stun' });
+        }
+      } else if (k === 'E') {
+        buffs.atk = 5.0; buffs.ls = 5.0;
+        if (mod.branch === 'A') buffs.undying = 3.5;
+        if (mod.branch === 'B') { buffs.tauntAura = 4.5; }
+        this.aoe(actor.x, actor.y, 180 * rngScale, 1.85 * dmgScale, '#f97316', 'stun', 0, true, st.atk, actor);
+        if (mod.awakened) for (const e of this.enemies) if (dist(actor.x, actor.y, e.x, e.y) <= 220) e.armorBreak = 5.0;
+      } else {
+        buffs.whirl = 2.6;
+        actor.whirlBranch = mod.branch;
+        actor.whirlAwakened = mod.awakened;
+        actor.whirlOwner = actor;
+      }
+    } else if (heroId === 'freya') {
+      if (k === 'Q') {
+        const half = mod.branch === 'A' ? 2 : 1;
+        for (let i = -half; i <= half; i++) {
+          const a = aim + i * 0.14;
+          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 820, vy: Math.sin(a) * 820, r: 12, life: 0.72, mult: 1.85 * dmgScale, pierce: mod.awakened ? 99 : 6, shatterOnFreeze: mod.branch === 'B', doubleChill: mod.awakened, color: '#38bdf8', status: 'slow' });
+        }
+      } else if (k === 'E') {
+        actor.shield = Math.min(st.maxHp, (actor.shield || 0) + st.maxHp * 0.32 * dmgScale);
+        if (mod.branch === 'B') buffs.crystalArmor = 5.0;
+        this.aoe(actor.x, actor.y, 195 * rngScale, 2.1 * dmgScale, '#7dd3fc', 'freeze', 0, true, st.atk, actor);
+        if (mod.branch === 'A') for (const e of this.enemies) if (dist(actor.x, actor.y, e.x, e.y) <= 210) e.freeze = Math.max(e.freeze || 0, 3.6);
+        if (mod.awakened) addZone({ type: 'meteor', x: actor.x, y: actor.y, r: 195, t: 0, delay: 1.1, mult: 2.0 * dmgScale, color: '#bae6fd', status: 'freeze' });
+      } else {
+        const rr = (mod.branch === 'B' ? 310 : 215) * rngScale;
+        addZone({ type: 'blizzard', x: tx, y: ty, r: rr, life: 4.2, tick: 0, mult: (mod.branch === 'A' ? 1.05 : 0.72) * dmgScale, slowProjs: mod.branch === 'B', explodeOnEnd: mod.awakened, color: '#38bdf8' });
+      }
+    } else if (heroId === 'nova') {
+      if (k === 'Q') {
+        const cnt = mod.branch === 'A' ? 6 : 3;
+        for (let i = 0; i < cnt; i++) {
+          const a = aim + (i - (cnt - 1) / 2) * 0.22;
+          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 560, vy: Math.sin(a) * 560, r: 12, life: 1.35, mult: (mod.branch === 'A' ? 1.25 : 1.75) * dmgScale, homing: true, explodeR: (mod.awakened ? 155 : 105) * rngScale, armorBreak: mod.branch === 'B', color: '#facc15', status: mod.branch === 'B' ? 'stun' : 'burn' });
+        }
+      } else if (k === 'E') {
+        if (mod.branch === 'B') {
+          for (let d = 0; d < 2; d++) {
+            this.summons.push({ id: Math.random(), ownerId: actorId, ownerActor: actor, isAlly: true, isTurret: true, isDrone: true, orbitIdx: d, x: actor.x + (d ? 44 : -44), y: actor.y, r: 13, hp: Math.round(st.maxHp * 0.7), maxHp: Math.round(st.maxHp * 0.7), atk: Math.round(st.atk * 0.85 * dmgScale), atkCd: 0.1, life: 22, aim, overdrive: mod.awakened });
+          }
+          if (isLocal) UI.toast('🤖 Triển khai 2 Drone Hộ Vệ!', 'text-amber-300');
+        } else {
+          const cap = mod.branch === 'A' ? 4 : 3;
+          const turrets = this.summons.filter(s => s.isTurret && !s.isDrone);
+          if (turrets.length >= cap) { const oi = this.summons.indexOf(turrets[0]); if (oi >= 0) this.summons.splice(oi, 1); }
+          this.summons.push({ id: Math.random(), ownerId: actorId, ownerActor: actor, isAlly: true, isTurret: true, x: actor.x + Math.cos(aim) * 58, y: actor.y + Math.sin(aim) * 58, r: 16, hp: Math.round(st.maxHp * 0.6), maxHp: Math.round(st.maxHp * 0.6), atk: Math.round(st.atk * 0.85 * dmgScale), atkCd: 0.1, life: 20, aim, electricLink: mod.branch === 'A', overdrive: mod.awakened });
+          if (isLocal) UI.toast('🤖 Đã triển khai Tháp Pháo Laser tự động!', 'text-amber-300');
+        }
+      } else {
+        addZone({ type: 'orbital', x: tx, y: ty, r: (mod.branch === 'B' ? 245 : 185) * rngScale, life: mod.branch === 'A' ? 3.2 : 2.6, tick: 0, mult: (mod.branch === 'B' ? 1.55 : 1.05) * dmgScale, chase: mod.branch === 'A', armorBreakZone: mod.branch === 'B', color: '#22d3ee' });
+        if (mod.awakened) {
+          addZone({ type: 'orbital', x: tx + 115, y: ty - 65, r: 120, life: 2.2, tick: 0, mult: 0.85 * dmgScale, color: '#facc15' });
+          addZone({ type: 'orbital', x: tx - 115, y: ty + 65, r: 120, life: 2.2, tick: 0, mult: 0.85 * dmgScale, color: '#facc15' });
+        }
+      }
+    } else if (heroId === 'vlad') {
+      if (k === 'Q') {
+        const cnt = mod.branch === 'A' ? 7 : 4;
+        for (let i = 0; i < cnt; i++) {
+          const a = aim + (i - (cnt - 1) / 2) * 0.2;
+          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 570, vy: Math.sin(a) * 570, r: 11, life: 1.25, mult: 1.65 * dmgScale, pierce: mod.awakened ? 4 : 2, color: '#f43f5e', homing: true, status: 'bleed', drainHeal: true, explodeR: mod.branch === 'B' ? 88 : 0 });
+        }
+      } else if (k === 'E') {
+        buffs.mist = 1.45; actor.iFrame = 1.5; buffs.spd = mod.branch === 'B' ? 2.6 : 1.6;
+        if (mod.branch === 'A') actor.mistDamage = true;
+        if (mod.awakened) addZone({ type: 'meteor', x: actor.x, y: actor.y, r: 155, t: 0, delay: 1.35, mult: 2.0 * dmgScale, color: '#f43f5e', status: 'bleed' });
+      } else {
+        this.aoe(actor.x, actor.y, 260 * rngScale, 5.6 * dmgScale, '#be123c', 'bleed', 0, true, st.atk, actor);
+        this.healActor(actor, st.maxHp * 0.38 * (mod.branch === 'B' ? 1.5 : 1));
+        if (mod.branch === 'A') addZone({ type: 'deathfield', x: actor.x, y: actor.y, r: 215, life: 4.0, tick: 0, mult: 0.85 * dmgScale, drainHeal: true, color: '#be123c' });
+        if (mod.awakened) for (let i = 0; i < 6; i++) {
+          const a = (Math.PI * 2 / 6) * i;
+          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 540, vy: Math.sin(a) * 540, r: 10, life: 1.3, mult: 1.25 * dmgScale, homing: true, color: '#fb7185', drainHeal: true });
+        }
+      }
+    } else if (heroId === 'ryujin') {
+      if (k === 'Q') {
+        actor.qiStacks = Math.min(5, (actor.qiStacks || 0) + 1); actor.qiTimer = 6;
+        const cnt = mod.branch === 'A' ? 2 : 1;
+        for (let i = 0; i < cnt; i++) {
+          const a = aim + (cnt === 2 ? (i === 0 ? -0.14 : 0.14) : 0);
+          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 720, vy: Math.sin(a) * 720, r: mod.branch === 'B' ? 42 : 30 * rngScale, life: 0.58, mult: 2.7 * dmgScale, pierce: 99, color: '#fb923c', status: 'burn', knockback: mod.branch === 'B' ? 85 : 0, explodeR: mod.awakened ? 110 : 0 });
+        }
+      } else if (k === 'E') {
+        actor.iFrame = 0.55;
+        actor.ghosts.push({ x: actor.x, y: actor.y, facing: actor.facing, life: 0.28 });
+        const sx = actor.x, sy = actor.y;
+        this.moveActorClamped(actor, actor.x + Math.cos(aim) * 210, actor.y + Math.sin(aim) * 210);
+        if (mod.awakened) addZone({ type: 'dash_trail', x: (sx + actor.x) / 2, y: (sy + actor.y) / 2, r: 85, life: 3.0, tick: 0, mult: 0.85 * dmgScale, color: '#fb923c', status: 'burn' });
+        const hitBefore = this.enemies.some(e => dist(actor.x, actor.y, e.x, e.y) <= 175 + e.r);
+        this.aoe(actor.x, actor.y, (mod.branch === 'B' ? 215 : 165) * rngScale, 2.5 * dmgScale, '#f97316', 'stun', 0, true, st.atk, actor);
+        if (mod.branch === 'A' && hitBefore && !freeRyujinE) actor.eReactivateTimer = 2.0;
+      } else {
+        actor.qiStacks = 5; actor.qiTimer = 8;
+        if (mod.branch === 'B') buffs.dragonForm = 8.0;
+        const rings = mod.branch === 'A' ? 5 : 3;
+        for (let i = 0; i < rings; i++) addZone({ type: 'meteor', x: actor.x, y: actor.y, r: (145 + i * 50) * rngScale, t: 0, delay: 0.08 + i * 0.2, mult: 2.05 * dmgScale, color: '#fb923c', status: 'burn' });
+      }
+    } else if (heroId === 'vance') {
+      if (k === 'Q') {
+        const bursts = mod.branch === 'A' ? 10 : 6;
+        for (let i = 0; i < bursts; i++) {
+          const a = aim + (i - (bursts - 1) / 2) * 0.095;
+          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 940, vy: Math.sin(a) * 940, r: 7.5, life: 0.58, mult: 1.4 * dmgScale, pierce: mod.branch === 'B' ? 99 : 2, armorBreak: mod.branch === 'B', primeShotOnHit: mod.awakened, color: '#fbbf24' });
+        }
+      } else if (k === 'E') {
+        const bx = actor.x, by = actor.y;
+        this.moveActorClamped(actor, actor.x - Math.cos(aim) * 175, actor.y - Math.sin(aim) * 175);
+        actor.iFrame = 0.5;
+        if (mod.branch === 'B') actor.primed4thShot = true;
+        const bombs = mod.branch === 'A' ? 4 : 2;
+        for (let b = 0; b < bombs; b++) {
+          addZone({ type: 'meteor', x: lerp(bx, actor.x, b / bombs) + rand(-30, 30), y: lerp(by, actor.y, b / bombs) + rand(-30, 30), r: 120 * rngScale, t: 0, delay: 0.34 + b * 0.14, mult: 1.65 * dmgScale, color: b % 2 === 0 ? '#f59e0b' : '#ef4444', status: (mod.awakened || b % 2 === 0) ? 'stun' : 'burn' });
+        }
+      } else {
+        buffs.bulletTime = 2.4; buffs.bulletTick = 0;
+        actor.bulletBranch = mod.branch; actor.bulletAwakened = mod.awakened; actor.bulletOwner = actor;
+      }
+    } else if (heroId === 'nyx') {
+      if (k === 'Q') {
+        for (let i = -1; i <= 1; i++) {
+          const a = aim + i * 0.3;
+          addProj({
+            x: actor.x, y: actor.y, vx: Math.cos(a) * 550, vy: Math.sin(a) * 550, r: 12, life: 1.35,
+            mult: 1.85 * dmgScale, pierce: 1, homing: true,
+            orbitTime: mod.branch === 'A' ? 0.45 : 0, extraPen: mod.branch === 'B' ? 0.5 : 0, armorBreak: mod.branch === 'B',
+            color: '#c084fc'
+          });
+        }
+      } else if (k === 'E') {
+        const ox = actor.x, oy = actor.y;
+        this.aoe(actor.x, actor.y, 155 * rngScale, 2.5 * dmgScale, '#a855f7', null, 0, true, st.atk, actor);
+        this.moveActorClamped(actor, actor.x + Math.cos(aim) * 240, actor.y + Math.sin(aim) * 240);
+        actor.iFrame = 0.55;
+        this.aoe(actor.x, actor.y, 155 * rngScale, 2.5 * dmgScale, '#e879f9', null, 0, true, st.atk, actor);
+        if (mod.branch === 'A') {
+          this.beams.push({ x1: ox, y1: oy - 6, x2: actor.x, y2: actor.y - 6, life: 0.25, maxLife: 0.25, color: '#e879f9' });
+          this.hitLine(ox, oy, actor.x, actor.y, 38, 2.4 * dmgScale, 'stun', actor);
+        }
+        if (mod.branch === 'B') addZone({ type: 'void_slow', x: actor.x, y: actor.y, r: 175 * rngScale, life: 4.0, tick: 0, mult: 0.45 * dmgScale, color: '#9333ea', status: 'slow' });
+        if (mod.awakened) { actor.cd.Q *= 0.5; actor.skillCds[0] = actor.cd.Q; }
+      } else {
+        if (mod.branch === 'A') {
+          const px = -Math.sin(aim) * 110, py = Math.cos(aim) * 110;
+          addZone({ type: 'blackhole', x: tx + px, y: ty + py, r: 185 * rngScale, life: 3.2, tick: 0, mult: 0.48 * dmgScale, novaEnd: mod.branch === 'B', smite: mod.awakened, color: '#9333ea' });
+          addZone({ type: 'blackhole', x: tx - px, y: ty - py, r: 185 * rngScale, life: 3.2, tick: 0, mult: 0.48 * dmgScale, novaEnd: mod.branch === 'B', smite: mod.awakened, color: '#c084fc' });
+        } else {
+          addZone({ type: 'blackhole', x: tx, y: ty, r: 220 * rngScale, life: 3.2, tick: 0, mult: 0.55 * dmgScale, novaEnd: mod.branch === 'B', smite: mod.awakened, color: '#9333ea' });
+        }
+      }
+    }
+    return true;
+  },
+
+  playSkillVisual(actor, k, aim, tx, ty, mod = null) {
+    const heroId = this.getActorHeroId(actor);
+    const def = getHeroDef(heroId);
+    const skCol = def.accent || '#fbbf24';
+    const castR = (k === 'R' ? 175 : k === 'E' ? 145 : 120) * (mod ? mod.rangeMult || 1 : 1);
+    const fxX = k === 'E' ? actor.x : tx || (actor.x + Math.cos(aim) * (k === 'R' ? 110 : 75));
+    const fxY = k === 'E' ? actor.y : ty || (actor.y + Math.sin(aim) * (k === 'R' ? 110 : 75));
+    this.slashArcs.push({ x: fxX, y: fxY, angle: aim, r: castR, span: 1.4, life: 0.26, maxLife: 0.26, color: skCol, full: k !== 'Q' });
+    for (let i = 0; i < (k === 'R' ? 18 : 10); i++) {
+      const pa = rand(0, Math.PI * 2), ps = rand(70, castR * 1.9);
+      Pools.spawnParticle(fxX, fxY, Math.cos(pa) * ps, Math.sin(pa) * ps, 0.32, skCol, rand(3.5, 6.5));
     }
   },
 
   moveHeroClamped(nx, ny) {
-    const m = this.currentMap, pad = m.border + this.p.r;
+    return this.moveActorClamped(this.p, nx, ny);
+  },
+
+  moveActorClamped(actor, nx, ny) {
+    if (!actor) return;
+    const m = this.currentMap, r = actor.r || 18, pad = m.border + r;
     let x = clamp(nx, pad, m.w - pad), y = clamp(ny, pad, m.h - pad);
-    // If Cursed Monolith arena is active, clamp player inside the 500px barrier!
+    if (this.dungeon && typeof DungeonGen !== 'undefined') {
+      const res = DungeonGen.resolveCircleCollision(this.dungeon, this.dungeonState, x, y, r);
+      x = res.x; y = res.y;
+    }
     if (this.monolith && this.monolith.active) {
       const md = dist(x, y, this.monolith.x, this.monolith.y);
       if (md > this.monolith.radius - 18) {
@@ -1104,92 +1888,105 @@ const Game = {
         y = this.monolith.y + Math.sin(a) * (this.monolith.radius - 18);
       }
     }
-    this.p.x = x; this.p.y = y;
+    actor.x = x; actor.y = y;
   },
 
-  aoe(x, y, r, mult, color, status = null, knockback = 0, isSkill = true, flatAtk = null) {
+  aoe(x, y, r, mult, color, status = null, knockback = 0, isSkill = true, flatAtk = null, actor = this.p) {
     this.slashArcs.push({ x, y, angle: 0, r, life: 0.28, maxLife: 0.28, color, full: true });
     if (NetMgr.isHost()) NetMgr.emitVfxAoe(x, y, r, color);
     for (let i = 0; i < 16; i++) {
       const a = rand(0, Math.PI * 2), sp = rand(70, r * 2);
       Pools.spawnParticle(x, y, Math.cos(a) * sp, Math.sin(a) * sp, 0.36, color, rand(4, 7));
     }
-    const st = Account.heroes[this.p.id].stats;
+    const st = this.getActorStats(actor);
     const skillBonus = (!flatAtk && isSkill && st.sets && st.sets.void6) ? 1.45 : 1.0;
     for (const e of [...this.enemies]) {
       if (dist(x, y, e.x, e.y) <= r + e.r) {
-        if (!flatAtk && isSkill && st.sets && st.sets.void6) e.armorBreak = 4.0;
-        this.hitEnemy(e, mult * skillBonus, status, flatAtk);
+        if (isSkill && st.sets && st.sets.void6) e.armorBreak = 4.0;
+        this.hitEnemy(e, mult * skillBonus, status, flatAtk, false, 1.0, actor);
         if (knockback > 0 && !e.isBoss) {
           const ka = Math.atan2(e.y - y, e.x - x);
-          e.x += Math.cos(ka) * knockback; e.y += Math.sin(ka) * knockback;
+          const moved = this.moveEntityInWorld ? this.moveEntityInWorld(e.x, e.y, e.x + Math.cos(ka) * knockback, e.y + Math.sin(ka) * knockback, e.r) : { x: e.x + Math.cos(ka) * knockback, y: e.y + Math.sin(ka) * knockback };
+          e.x = moved.x; e.y = moved.y;
         }
       }
     }
-    this.hitRiftCrystalsInRadius(x, y, r, mult);
+    this.hitDungeonTargets(x, y, r, (flatAtk ?? st.atk) * mult, isSkill, false);
   },
 
-  hitEnemy(e, mult, status = null, flatAtk = null, forceCrit = false, extraMult = 1.0) {
-    if (!e || e.hp <= 0) return;
-    const p = this.p, st = Account.heroes[p.id].stats;
+  hitEnemy(e, mult, status = null, flatAtk = null, forceCrit = false, extraMult = 1.0, actor = this.p, extraPen = 0) {
+    if (!e || e.hp <= 0) return false;
+    if (e.frostShield) {
+      Pools.spawnFloat(e.x, e.y - 36, '❄️ Bất Tử (Phá Pha Lê!)', '#7dd3fc', 13, 0.65, false);
+      return false;
+    }
+    const a = actor || this.p;
+    const heroId = this.getActorHeroId(a);
+    const st = this.getActorStats(a);
+    const maxHp = st.maxHp || a.maxHp || 200;
+    const buffs = a.buffs || {};
 
-    const ragnarMissing = p.id === 'ragnar' ? (1 - p.hp / st.maxHp) : 0;
-    const ryujinBoost = p.id === 'ryujin' ? (p.qiStacks * 0.07) : 0;
-    const feverBoost = p.combo >= 25 ? 0.15 : 0;
-    const freyaFrozenBonus = (p.id === 'freya' && e.freeze > 0) ? 1.35 : 1.0;
+    const ragnarMissing = heroId === 'ragnar' ? clamp(1 - (a.hp || maxHp) / maxHp, 0, 1) : 0;
+    const ryujinBoost = heroId === 'ryujin' ? ((a.qiStacks || 0) * 0.07) : 0;
+    const feverBoost = (a.combo || 0) >= 25 ? 0.15 : 0;
+    const freyaFrozenBonus = (heroId === 'freya' && e.freeze > 0) ? 1.35 : 1.0;
+    const kaelAwakenedAtk = (heroId === 'kael' && (a.shield || 0) > 0 && this.getActorSkillMods(a, 'E').awakened) ? 1.25 : 1.0;
 
-    let atk = (flatAtk ?? st.atk) * (1 + ragnarMissing * 0.6 + ryujinBoost + feverBoost) * (p.buffs.atk > 0 ? 1.35 : 1);
-    const critChance = st.crit + (p.buffs.crit > 0 ? 45 : 0);
+    let atk = (flatAtk ?? st.atk) * (1 + ragnarMissing * 0.6 + ryujinBoost + feverBoost) * (buffs.atk > 0 ? 1.35 : 1) * kaelAwakenedAtk;
+    const critChance = (st.crit ?? st.critRate ?? 14) + (buffs.crit > 0 ? 45 : 0) + (heroId === 'vesper' && this.getActorSkillMods(a, 'BASIC').branch === 'A' ? 15 : 0);
     const isCrit = forceCrit || (Math.random() * 100 < critChance);
-    let dmg = atk * mult * extraMult * freyaFrozenBonus * rand(0.92, 1.08);
-    if (isCrit) { dmg *= (st.critDmg / 100); this.hitstop = 0.022; this.shake = Math.max(this.shake, 3); }
+    let critMult = (st.critDmg || 170) / 100;
+    if (heroId === 'freya' && (e.slow > 0 || e.freeze > 0) && this.getActorSkillMods(a, 'BASIC').branch === 'B') critMult += 0.25;
 
-    // Set Holy (6) 20% Armor Break trigger
+    let dmg = atk * mult * extraMult * freyaFrozenBonus * (e.fragileMult || 1.0) * rand(0.92, 1.08);
+    if (isCrit) { dmg *= critMult; if (a === this.p) { this.hitstop = 0.022; this.shake = Math.max(this.shake, 3); } }
+
     if (st.sets && st.sets.holy6 && Math.random() < 0.2) e.armorBreak = 4.0;
 
-    // Armor Penetration (Nyx Passive 25% + Void Set 4pc 20% + Armor Break 35%)
-    let defMult = 1.0;
-    if (p.id === 'nyx') defMult -= 0.25;
+    let defMult = 1.0 - (extraPen || 0);
+    if (heroId === 'nyx') defMult -= 0.25;
     if (st.sets && st.sets.void4) defMult -= 0.20;
     if (e.armorBreak > 0) defMult -= 0.35;
-    const effDef = Math.max(0, e.def * Math.max(0.15, defMult));
+    const effDef = Math.max(0, (e.def || 0) * Math.max(0.1, defMult));
     dmg = Math.max(1, Math.round(dmg * (100 / (100 + effDef))));
 
     e.hp -= dmg; e.hitFlash = 0.1;
 
-    if (isCrit && p.id === 'vesper' && st.hasSignature) status = 'bleed';
+    if (isCrit && heroId === 'vesper' && st.hasSignature) status = 'bleed';
 
-    if (status === 'poison') { e.poison = 4.0; e.poisonDmg = Math.max(4, Math.round(st.atk * 0.35)); }
-    else if (status === 'bleed') { e.bleed = 4.0; e.bleedDmg = Math.max(5, Math.round(st.atk * 0.42)); }
-    else if (status === 'burn') { e.burn = 4.0; e.burnDmg = Math.max(6, Math.round(st.atk * 0.46)); }
+    if (status === 'poison') { e.poison = 4.0; e.poisonDmg = Math.max(4, Math.round((flatAtk ?? st.atk) * 0.35)); }
+    else if (status === 'bleed') { e.bleed = 4.0; e.bleedDmg = Math.max(5, Math.round((flatAtk ?? st.atk) * 0.42)); }
+    else if (status === 'burn') { e.burn = 4.0; e.burnDmg = Math.max(6, Math.round((flatAtk ?? st.atk) * 0.46)); }
     else if (status === 'stun') { e.stun = Math.max(e.stun || 0, e.isBoss ? 0.7 : 1.8); }
     else if (status === 'freeze') { e.freeze = Math.max(e.freeze || 0, e.isBoss ? 1.1 : 2.4); }
     else if (status === 'slow') { e.slow = Math.max(e.slow || 0, 2.5); }
 
-    p.combo++; p.comboTimer = 3.2;
-    if (p.combo > Account.progress.maxCombo) { Account.progress.maxCombo = p.combo; Account.checkAchievements(); }
+    a.combo = (a.combo || 0) + 1; a.comboTimer = 3.2;
+    if (a === this.p && a.combo > Account.progress.maxCombo) { Account.progress.maxCombo = a.combo; Account.checkAchievements(); }
 
-    SFX.play(isCrit ? 'crit' : 'hit');
+    if (a === this.p) SFX.play(isCrit ? 'crit' : 'hit');
     const floatCol = isCrit ? '#fde047' : (status === 'burn' ? '#fb923c' : status === 'freeze' ? '#7dd3fc' : '#ffffff');
-    Pools.spawnFloat(
-      e.x + rand(-12, 12), e.y - 26,
-      fmt(dmg) + (isCrit ? '!' : ''),
-      floatCol,
-      isCrit ? 20 : 14, 0.76, isCrit
-    );
-    if (NetMgr.isHost()) NetMgr.emitVfxHit(e.x, e.y, dmg, isCrit, floatCol);
-    // Impact spark particles via Pool
+    Pools.spawnFloat(e.x + rand(-12, 12), e.y - 26, fmt(dmg) + (isCrit ? '!' : ''), floatCol, isCrit ? 20 : 14, 0.76, isCrit);
+    const ownerId = this.getActorId(a);
+    if (NetMgr.isHost()) NetMgr.emitDmgPopup(e.x, e.y, dmg, isCrit, floatCol, ownerId);
+
     const pCol = isCrit ? '#fde047' : status === 'freeze' ? '#7dd3fc' : status === 'burn' ? '#fb923c' : '#e2e8f0';
     for (let k = 0; k < (isCrit ? 6 : 3); k++) {
       const pa = rand(0, 6.28), ps = rand(40, 140);
       Pools.spawnParticle(e.x, e.y - 8, Math.cos(pa) * ps, Math.sin(pa) * ps, 0.25, pCol, isCrit ? 4.5 : 3);
     }
 
-    const ragnarSigLs = (p.id === 'ragnar' && st.hasSignature) ? ragnarMissing * 15 : 0;
-    const totalLs = st.lifesteal + (p.buffs.ls > 0 ? 18 : 0) + ragnarMissing * 22 + ragnarSigLs;
-    if (totalLs > 0) this.healPlayer(dmg * (totalLs / 100));
+    const ragnarSigLs = (heroId === 'ragnar' && st.hasSignature) ? ragnarMissing * 15 : 0;
+    const totalLs = (st.lifesteal || 0) + (buffs.ls > 0 ? 18 : 0) + ragnarMissing * 22 + ragnarSigLs;
+    if (totalLs > 0) this.healActor(a, dmg * (totalLs / 100));
 
-    if (e.hp <= 0) this.killEnemy(e);
+    if (e.hp <= 0) {
+      if (heroId === 'vesper' && this.getActorSkillMods(a, 'E').branch === 'A') {
+        a.cd.E = 0; if (a.skillCds) a.skillCds[1] = 0;
+      }
+      this.killEnemy(e, a);
+    }
+    return true;
   },
 
   triggerRiftSurpriseEvent() {
@@ -1354,20 +2151,88 @@ const Game = {
     }
   },
 
-  killEnemy(e) {
+  killEnemy(e, killerActor = this.p) {
     const idx = this.enemies.indexOf(e);
     if (idx < 0) return;
     this.enemies.splice(idx, 1);
-    const p = this.p, hd = Account.heroes[p.id], m = this.currentMap;
+    const p = this.p, ka = killerActor || p, hd = Account.heroes[p.id], m = this.currentMap;
+    const kaHero = this.getActorHeroId(ka), kaSt = this.getActorStats(ka);
     const wtM = 1 + (Account.worldTier - 1) * 0.42;
     const fortuneMult = (Account.blessing && Account.blessing.id === 'fortune' && Account.blessing.rem > 0) ? 1.5 : 1.0;
 
     Account.progress.kills++;
-    if (p.id === 'vesper') p.buffs.spd = 2.0;
-    // Set Blood (6) Bonus: On kill heal 12% HP + 25% AtkSpd!
-    if (hd.stats.sets && hd.stats.sets.blood6) {
-      this.healPlayer(hd.stats.maxHp * 0.12);
-      p.buffs.bloodRush = 4.0;
+    ka.buffs = ka.buffs || {};
+    if (kaHero === 'vesper') ka.buffs.spd = 2.0;
+    if (kaSt.sets && kaSt.sets.blood6) {
+      this.healActor(ka, (kaSt.maxHp || ka.maxHp || 200) * 0.12);
+      ka.buffs.bloodRush = 4.0;
+    }
+
+    // Morwen R Awakening: killing enemy inside Deathfield spawns an extra Skeleton
+    if (!e.isBoss && this.zones.some(z => z.type === 'deathfield' && z.summonOnKill && dist(e.x, e.y, z.x, z.y) <= z.r)) {
+      const mSt = this.getActorStats(ka);
+      this.summons.push({
+        id: Math.random(), ownerId: this.getActorId(ka), ownerActor: ka, mType: 'skeleton', isAlly: true,
+        x: e.x, y: e.y, r: 15, hp: Math.round(mSt.maxHp * 0.5), maxHp: Math.round(mSt.maxHp * 0.5),
+        atk: Math.round(mSt.atk * 0.78), spd: 235, atkCd: 0, life: 16, frenzy: 3, hitFlash: 0
+      });
+    }
+
+    // Dungeon Seal Pillar & Lockdown Room progression (Chapters I-VI)
+    if (this.dungeon && this.dungeonState) {
+      let stateDirty = false;
+      if (this.dungeon.sealPillars) {
+        for (const sp of this.dungeon.sealPillars) {
+          if (!sp.broken && sp.mobIds && sp.mobIds.includes(e.id)) {
+            sp.mobIds = sp.mobIds.filter(id => id !== e.id);
+            if (sp.mobIds.length === 0) {
+              sp.broken = true;
+              this.dungeonState.brokenSeals[sp.index] = true;
+              const brokenCount = this.dungeonState.brokenSeals.filter(Boolean).length;
+              stateDirty = true;
+              SFX.play('lvl');
+              this.triggerBossForeshadow(m.id, brokenCount);
+              const doorPos = this.dungeon.bossDoor ? { x: this.dungeon.bossDoor.cx, y: this.dungeon.bossDoor.cy } : this.dungeon.bossPos;
+              if (doorPos) this.beams.push({ x1: sp.x, y1: sp.y, x2: doorPos.x, y2: doorPos.y, life: 0.9, maxLife: 0.9, color: '#fbbf24' });
+              if (brokenCount >= 3 && this.dungeon.bossDoor) {
+                this.dungeon.bossDoor.unlocked = true;
+                UI.toast('🔓 ĐÃ PHÁ ĐỦ 3/3 TRỤ PHONG ẤN! Xích Điện Boss đã vỡ tan!', 'text-amber-300');
+              }
+            }
+          }
+        }
+      }
+      if (this.dungeonState.lockedRoomMobs) {
+        for (const [rmIdStr, mobIds] of Object.entries(this.dungeonState.lockedRoomMobs)) {
+          if (mobIds.includes(e.id)) {
+            const left = mobIds.filter(id => id !== e.id);
+            this.dungeonState.lockedRoomMobs[rmIdStr] = left;
+            if (left.length === 0) {
+              const rmId = Number(rmIdStr);
+              const waveDone = (this.dungeonState.lockdownWave && this.dungeonState.lockdownWave[rmId]) || 1;
+              if (waveDone === 1 && this.spawnDungeonRoomWave) {
+                this.dungeonState.lockdownWave[rmId] = 2;
+                this.spawnDungeonRoomWave(this.dungeon.rooms[rmId], 2);
+                UI.toast('⚔️ ĐỢT PHỤC KÍCH THỨ 2! Hạ hết để phá phong ấn cửa!', 'text-orange-300');
+              } else {
+                this.dungeonState.lockedRooms[rmId] = false;
+                this.dungeonState.clearedLockdowns[rmId] = true;
+                delete this.dungeonState.lockedRoomMobs[rmIdStr];
+                stateDirty = true;
+                SFX.play('lvl');
+                const rm = this.dungeon.rooms[rmId];
+                if (rm && this.dungeon.chests) {
+                  this.dungeon.chests.push({ id: `lock_chest_${rmId}`, roomId: rmId, x: rm.cx, y: rm.cy, rarity: 3, opened: false });
+                }
+                UI.toast('🏆 Vượt qua Phòng Phục Kích! Cửa đã mở & Rương Kho Báu xuất hiện!', 'text-emerald-300');
+              }
+            }
+          }
+        }
+      }
+      if (stateDirty && NetMgr.isHost() && this.getSerializableDungeonState) {
+        NetMgr.emitDungeonState(this.getSerializableDungeonState());
+      }
     }
 
     // Endless Rift Floor Progress: Trigger Surprise Event at 35%, Guardian at 75%!
@@ -1390,7 +2255,7 @@ const Game = {
       Pools.spawnFloat(e.x, e.y - 44, `+${gt.icon} ${gt.name} Lv.${tier}`, '#38bdf8', 14, 1.0, false);
     }
 
-    // Bestiary Kill Tracking + Permanent Bonus Unlock Notification!
+    // Bestiary Kill Tracking
     const bKey = e.mType === 'treant' || e.mType === 'magma' || e.mType === 'frostgolem' ? 'golem' : e.mType;
     if (bKey in Account.bestiary) {
       const prev = Account.bestiary[bKey] || 0;
@@ -1403,7 +2268,6 @@ const Game = {
       }
     }
 
-    // Check Lost Knight Rescue Ambush!
     if (this.rescueState && !this.rescueState.rescued && this.rescueState.ambushIds.includes(e.id)) {
       this.rescueState.ambushIds = this.rescueState.ambushIds.filter(id => id !== e.id);
       if (this.rescueState.ambushIds.length === 0) {
@@ -1413,7 +2277,6 @@ const Game = {
       }
     }
 
-    // Event 1 Blood Moon: Drop Blood Gems!
     if (this.activeEvent && this.activeEvent.type === 'bloodmoon' && !this.activeEvent.bossSpawned) {
       const cnt = e.isElite ? 3 : 1;
       for (let g = 0; g < cnt; g++) this.pickups.push({ x: e.x + rand(-22, 22), y: e.y + rand(-22, 22), kind: 'bloodgem', life: 45 });
@@ -1423,20 +2286,17 @@ const Game = {
     Account.essence += Math.round((2 + e.level * 0.5) * (e.isBoss ? 18 : e.isElite ? 3 : 1) * wtM);
     if (Math.random() < (e.isBoss ? 1 : 0.08)) Account.potions = Math.min(20, Account.potions + 1);
 
-    this.gainExp(hd, Math.round((25 + e.level * 6.8) * (e.isBoss ? 18 : e.isElite ? 3.5 : 1) * wtM * fortuneMult));
-
-    const coopScale = this.getCoopScaling();
     const expGain = Math.round((25 + e.level * 6.8) * (e.isBoss ? 18 : e.isElite ? 3.5 : 1) * wtM * fortuneMult);
     const goldGain = Math.round((14 + e.level * 3.5) * (e.isBoss ? 22 : e.isCaravan ? 10 : e.isElite ? 4 : 1) * wtM * fortuneMult);
     const essGain = Math.round((2 + e.level * 0.5) * (e.isBoss ? 18 : e.isCaravan ? 8 : e.isElite ? 3 : 1) * wtM);
+    this.gainExp(hd, expGain);
 
-    // Emit Personal Smart Loot to all Co-op Clients: Bosses 100%, Mobs ultra-rare 0.01% (0.0001)!
+    const coopScale = this.getCoopScaling();
     if (NetMgr.isHost()) {
       const clientGetsItem = e.isBoss ? true : (Math.random() < 0.0001);
       NetMgr.emitPersonalLoot(e, expGain, goldGain, essGain, clientGetsItem);
     }
 
-    // Boss-Focused Loot Economy: Bosses guaranteed 3 items; normal/elite mobs ultra-rare 0.01% miracle drop!
     if (e.isBoss) {
       for (let i = 0; i < 3; i++) {
         const it = LootSys.generate(e.level, null, 3, (Account.worldTier - 1) * 28 + coopScale.mfBonus, null, p.id);
@@ -1450,15 +2310,13 @@ const Game = {
       UI.toast(`🌟 KỲ TÍCH 0.01%! Quái thường vừa đánh rơi [${RARITIES[it.rarity].name}] ${it.name}!`, 'text-amber-300');
     }
 
-    // Boss Defeated!
     if (e.isBoss) {
       if (this.activeBoss === e) this.activeBoss = null;
       Account.progress.bossKills++;
 
       if (e.mType === 'bloodwolf') {
         UI.toast('🐺 Đã hạ gục Boss ẩn HUYẾT LANG MA VƯƠNG! Rơi đồ Thần Thoại!', 'text-rose-400');
-        const bonusIt = LootSys.generate(e.level + 5, null, 5, 100, null, p.id);
-        this.loots.push({ x: e.x, y: e.y, item: bonusIt, life: 120 });
+        this.loots.push({ x: e.x, y: e.y, item: LootSys.generate(e.level + 5, null, 5, 100, null, p.id), life: 120 });
         this.activeEvent = null;
         return;
       }
@@ -1469,7 +2327,6 @@ const Game = {
         this.activeEvent = null;
         return;
       }
-
       if (e.isRiftGuardian && this.riftState) {
         this.riftState.guardianKilled = true;
         this.checkRiftFloorClear();
@@ -1480,7 +2337,14 @@ const Game = {
         return;
       }
 
-      // Chapter Boss Defeated -> Persist STRICT 3-Minute (180s) Wall-Clock Respawn Lock in Account!
+      if (this.dungeon && this.dungeonState) {
+        this.dungeonState.bossRitualState = 'defeated';
+        if (this.dungeon.bossDoor) this.dungeon.bossDoor.arenaLocked = false;
+        this.bossUlt = null;
+        this.targetCamZoom = 1.0;
+        if (NetMgr.isHost() && this.getSerializableDungeonState) NetMgr.emitDungeonState(this.getSerializableDungeonState());
+      }
+
       Account.bossRespawnAt = Account.bossRespawnAt || {};
       Account.bossRespawnAt[m.id] = Date.now() + BOSS_RESPAWN_MS;
       this.bossWaitingRespawn[m.id] = true;
@@ -1489,7 +2353,7 @@ const Game = {
       Account.defeatedBossMaps[m.id] = true;
       if (m.bossMat) {
         Account.bossMats[m.bossMat.id] = (Account.bossMats[m.bossMat.id] || 0) + 1;
-        UI.toast(`🏆 Hạ ${e.name}! Nhận ${m.bossMat.icon} ${m.bossMat.name} • Boss sẽ hồi sinh sau đúng 3 phút (03:00)!`, 'text-amber-300');
+        UI.toast(`🏆 Hạ ${e.name}! Nhận ${m.bossMat.icon} ${m.bossMat.name} • Cổng Chương tiếp theo đã mở!`, 'text-amber-300');
       }
       if (m.id === 4 && Math.random() < 0.65) {
         this.loots.push({ x: e.x, y: e.y, item: LootSys.createUnique('inferno_blade', e.level), life: 120 });
@@ -1511,45 +2375,104 @@ const Game = {
 
   gainExp(hd, amt) {
     hd.exp += amt;
+    let leveled = false;
     while (hd.exp >= hd.expNext) {
       hd.exp -= hd.expNext;
       hd.level++;
       hd.expNext = Math.round(100 * Math.pow(1.16, hd.level - 1));
-      hd.statPts += 4;
+      hd.skillPoints = (hd.skillPoints || 0) + 1;
+      leveled = true;
       Account.computeHeroStats(hd.id);
-      this.p.hp = hd.stats.maxHp;
-      this.p.mp = hd.stats.maxMp;
+      if (this.p && this.p.id === hd.id) {
+        this.p.maxHp = hd.stats.maxHp;
+        this.p.hp = hd.stats.maxHp;
+        this.p.maxMp = hd.stats.maxMp;
+        this.p.mp = hd.stats.maxMp;
+        this.p.stats = hd.stats;
+      }
       SFX.play('lvl');
-      Pools.spawnFloat(this.p.x, this.p.y - 42, `LÊN CẤP ${hd.level}!`, '#fde047', 22, 1.15, true);
+      Pools.spawnFloat(this.p.x, this.p.y - 42, `LÊN CẤP ${hd.level}! (+1 ✨)`, '#fde047', 22, 1.15, true);
+    }
+    if (leveled) {
+      if (typeof NetMgr !== 'undefined' && NetMgr.syncHeroStats) NetMgr.syncHeroStats();
+      if (typeof UI !== 'undefined' && UI.updateHUD) UI.updateHUD();
     }
   },
 
   hitPlayer(raw) {
-    if (this.currentMap.isHub) return;
-    const p = this.p, st = Account.heroes[p.id].stats;
-    if (p.iFrame > 0) return;
-    const pactVuln = (Account.devilPact && Account.devilPact.id === 'berserk_pact' && Account.devilPact.rem > 0) ? 1.4 : 1.0;
-    let dmg = Math.max(1, Math.round(raw * pactVuln * (100 / (100 + st.def * 1.45)) * (p.id === 'kael' ? 0.88 : 1)));
-    if (p.shield > 0) { const ab = Math.min(p.shield, dmg); p.shield -= ab; dmg -= ab; }
-    if (dmg > 0) {
-      p.hp -= dmg; p.hitFlash = 0.14; this.shake = Math.max(this.shake, 6);
-      Pools.spawnFloat(p.x, p.y - 30, '-' + fmt(dmg), '#f87171', 16, 0.72, false);
+    return this.damageActor(this.p, raw);
+  },
+
+  damageActor(actor, rawDmg, forceBypassIFrame = false) {
+    if (!actor || actor.downed || this.currentMap.isHub || this.bossCutscene) return;
+    if (!forceBypassIFrame && (actor.iFrame || 0) > 0) return;
+    const isLocal = actor === this.p;
+    const heroId = this.getActorHeroId(actor);
+    const st = this.getActorStats(actor);
+    const pactVuln = (isLocal && Account.devilPact && Account.devilPact.id === 'berserk_pact' && Account.devilPact.rem > 0) ? 1.4 : 1.0;
+
+    // Ragnar E Branch B Taunt Aura reduces damage taken by nearby Co-op allies by 30%
+    let tauntScale = 1.0;
+    const checkRagnars = [this.p, ...this.coopPlayers.values()];
+    for (const r of checkRagnars) {
+      if (r && r !== actor && !r.downed && r.buffs && r.buffs.tauntAura > 0 && dist(r.x, r.y, actor.x, actor.y) < 340) {
+        tauntScale = 0.7; break;
+      }
     }
-    if (p.hp <= 0) {
+
+    let dmg = Math.max(1, Math.round(rawDmg * pactVuln * tauntScale * (100 / (100 + (st.def || 10) * 1.45)) * (heroId === 'kael' ? 0.88 : 1)));
+    const prevShield = actor.shield || 0;
+    if (actor.shield > 0) {
+      const ab = Math.min(actor.shield, dmg);
+      actor.shield -= ab;
+      dmg -= ab;
+      if (prevShield > 0 && actor.shield <= 0 && actor.holyShieldExplode) {
+        actor.holyShieldExplode = false;
+        this.aoe(actor.x, actor.y, 175, 2.2, '#60a5fa', 'stun', 80, true, st.atk, actor);
+      }
+    }
+    if (actor.buffs && actor.buffs.crystalArmor > 0 && dmg > 0) {
+      this.aoe(actor.x, actor.y, 120, 0.7, '#7dd3fc', 'freeze', 0, false, st.atk, actor);
+    }
+
+    if (dmg > 0) {
+      if (actor.buffs && actor.buffs.undying > 0) {
+        actor.hp = Math.max(1, actor.hp - dmg);
+      } else {
+        actor.hp -= dmg;
+      }
+      actor.hitFlash = 0.14;
+      if (isLocal) {
+        this.shake = Math.max(this.shake, 6);
+        Pools.spawnFloat(actor.x, actor.y - 30, '-' + fmt(dmg), '#f87171', 16, 0.72, false);
+      } else if (NetMgr.isHost()) {
+        NetMgr.emitDmgPopup(actor.x, actor.y - 24, dmg, false, '#f87171', this.getActorId(actor));
+      }
+    }
+
+    if (actor.hp <= 0) {
       if (NetMgr.isCoop()) {
-        // Co-op Downed State (25s countdown, crawl slowly, wait for teammate [F] revive!)
-        p.hp = 0;
-        if (!p.downed) {
-          p.downed = true; p.downedTimer = 25; p.reviveProg = 0;
-          UI.toast('🩸 Bạn bị TRỌNG THƯƠNG! Bò lại gần đồng đội để họ giữ [F] cứu (25s)!', 'text-rose-400');
-          NetMgr.sendChat('🆘 Cứu tôi!');
+        actor.hp = 0;
+        if (!actor.downed) {
+          actor.downed = true; actor.downedTimer = 25; actor.reviveProg = 0;
+          if (isLocal) {
+            UI.toast('🩸 Bạn bị TRỌNG THƯƠNG! Bò lại gần đồng đội để họ giữ [F] cứu (25s)!', 'text-rose-400');
+            NetMgr.sendChat('🆘 Cứu tôi!');
+          } else {
+            UI.toast(`🩸 Đồng đội ${actor.name} bị TRỌNG THƯƠNG! Lại gần giữ [F] cứu (25s)!`, 'text-rose-400');
+            if (NetMgr.isHost()) NetMgr.emitDowned(actor.id, actor.name);
+          }
         }
         return;
       }
-      p.hp = 0; Input.keys = {}; Input.atk = false;
-      this.state = 'DEAD';
-      document.getElementById('deathOverlay').classList.remove('hidden');
-      Account.save(false);
+      if (isLocal) {
+        actor.hp = 0; Input.keys = {}; Input.atk = false;
+        this.state = 'DEAD';
+        const cfBtn = document.getElementById('btnRespawnCampfire');
+        if (cfBtn) cfBtn.classList.toggle('hidden', !this.mazeCheckpoint);
+        document.getElementById('deathOverlay').classList.remove('hidden');
+        Account.save(false);
+      }
     }
   },
 
@@ -1570,20 +2493,39 @@ const Game = {
     const m = this.currentMap;
     const hDef = getHeroDef(peerObj.heroId);
     const maxHp = Math.max(100, peerObj.maxHp || Math.round(hDef.base.hp + (peerObj.lv - 1) * 28 + (peerObj.cp || 200) * 0.15));
+    const maxMp = peerObj.maxMp || hDef.base.mp || 120;
     const atk = Math.max(12, peerObj.atk || Math.round(hDef.base.atk + (peerObj.lv - 1) * 4.5 + (peerObj.cp || 200) * 0.04));
-    const spd = Math.max(140, peerObj.spd || (hDef.base.spd + 20));
+    const spd = Math.max(140, peerObj.moveSpd || peerObj.spd || (hDef.base.spd + 20));
+    const atkSpd = Math.max(0.7, peerObj.atkSpd || hDef.base.atkSpd || 1.7);
+    const skillLevels = peerObj.skillLevels || { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0 };
+    const skillBranches = peerObj.skillBranches || { BASIC: null, Q: null, E: null, R: null, DASH: null };
+    const dashMod = (typeof SkillTreeSys !== 'undefined') ? SkillTreeSys.getSkillMods(peerObj.heroId, skillLevels, skillBranches, 'DASH') : { maxCharges: 1 };
+    const st = {
+      atk, def: peerObj.def || hDef.base.def || 10, maxHp, maxMp, mpRegen: peerObj.mpRegen || 6.8,
+      crit: peerObj.critRate ?? 14, critDmg: peerObj.critDmg ?? 170, atkSpd, cdr: peerObj.cdr || 0,
+      spd, ranged: peerObj.ranged !== undefined ? !!peerObj.ranged : !!hDef.ranged,
+      range: peerObj.range || hDef.range || 105, weaponShape: peerObj.weaponShape || hDef.weaponShape || 'arc',
+      weaponType: peerObj.weaponType || hDef.signatureWeapon, lifesteal: peerObj.lifesteal || 0,
+      hasSignature: !!peerObj.hasSignature, sets: peerObj.sets || {}
+    };
     this.coopPlayers.set(peerObj.id, {
-      id: peerObj.id, name: peerObj.name, heroId: peerObj.heroId,
-      x: m.spawn.x + rand(-48, 48), y: m.spawn.y + rand(-48, 48), r: 18,
+      id: peerObj.id, peerId: peerObj.id, name: peerObj.name, heroId: peerObj.heroId, isRemote: true,
+      x: m.spawn.x + rand(-48, 48), y: m.spawn.y + rand(-48, 48), vx: 0, vy: 0, r: 18,
       facing: 1, aimAngle: 0, moving: false,
-      hp: maxHp, maxHp, shield: 0, atk, spd,
-      atkSpd: Math.max(0.7, peerObj.atkSpd || 1.7),
-      ranged: !!peerObj.ranged, range: peerObj.range || 105, weaponShape: peerObj.weaponShape || 'arc',
-      atkCd: 0, swing: 0, dashCd: 0, iFrame: 1.0,
+      hp: maxHp, maxHp, mp: maxMp, maxMp, shield: 0,
+      atk, spd, atkSpd, ranged: st.ranged, range: st.range, weaponShape: st.weaponShape,
+      stats: st,
+      weapon: { id: peerObj.weaponId || '', type: st.weaponType, rarity: peerObj.weaponRarity || 1, customSprite: peerObj.weaponSprite || '' },
+      atkCd: 0, attackCd: 0, comboStep: 0, atkCount: 0, combo: 0, comboTimer: 0, qiStacks: 0, qiTimer: 0,
+      skillCds: [0, 0, 0], cd: { Q: 0, E: 0, R: 0 },
+      dashCd: 0, dashT: 0, dashCharges: dashMod.maxCharges || 1, dashMaxCharges: dashMod.maxCharges || 1, dashChargeTimer: 0, dashTrailT: 0,
+      swing: 0, swingTimer: 0, isAttacking: false, iFrame: 1.0, hitFlash: 0,
+      eReactivateTimer: 0, primed4thShot: false,
       downed: false, downedTimer: 0, reviveProg: 0,
-      weaponType: peerObj.weaponType || hDef.signatureWeapon,
-      weaponRarity: peerObj.weaponRarity || 1,
-      weaponSprite: peerObj.weaponSprite || ''
+      weaponType: st.weaponType, weaponRarity: peerObj.weaponRarity || 1, weaponSprite: peerObj.weaponSprite || '',
+      skillLevels, skillBranches,
+      buffs: { atk: 0, crit: 0, ls: 0, spd: 0, whirl: 0, mist: 0, bulletTime: 0, bulletTick: 0, skelFrenzy: 0, bloodRush: 0, stealthCrit: 0, undying: 0, crystalArmor: 0, dragonForm: 0, sylvanSwift: 0, tauntAura: 0, holyShield: 0, resonance: 0 },
+      ghosts: []
     });
   },
 
@@ -1597,27 +2539,165 @@ const Game = {
     cp.name = peerObj.name || cp.name;
     cp.heroId = peerObj.heroId || cp.heroId;
     cp.maxHp = newMax;
+    cp.maxMp = peerObj.maxMp || cp.maxMp || 120;
     if (!cp.downed) cp.hp = Math.max(1, Math.round(newMax * hpRatio));
     cp.atk = Math.max(12, peerObj.atk || Math.round(hDef.base.atk + (peerObj.lv - 1) * 4.5 + (peerObj.cp || 200) * 0.04));
-    cp.spd = Math.max(140, peerObj.spd || (hDef.base.spd + 20));
+    cp.spd = Math.max(140, peerObj.moveSpd || peerObj.spd || (hDef.base.spd + 20));
     cp.atkSpd = Math.max(0.7, peerObj.atkSpd || cp.atkSpd || 1.7);
-    cp.ranged = !!peerObj.ranged;
+    cp.ranged = peerObj.ranged !== undefined ? !!peerObj.ranged : cp.ranged;
     cp.range = peerObj.range || cp.range || 105;
     cp.weaponShape = peerObj.weaponShape || cp.weaponShape || 'arc';
     cp.weaponType = peerObj.weaponType || hDef.signatureWeapon;
     cp.weaponRarity = peerObj.weaponRarity ?? cp.weaponRarity;
     cp.weaponSprite = peerObj.weaponSprite ?? cp.weaponSprite;
+    if (peerObj.skillLevels) cp.skillLevels = { ...peerObj.skillLevels };
+    if (peerObj.skillBranches) cp.skillBranches = { ...peerObj.skillBranches };
+    const dashMod = (typeof SkillTreeSys !== 'undefined') ? SkillTreeSys.getSkillMods(cp.heroId, cp.skillLevels, cp.skillBranches, 'DASH') : { maxCharges: 1 };
+    cp.dashMaxCharges = dashMod.maxCharges || 1;
+    cp.dashCharges = Math.min(cp.dashMaxCharges, cp.dashCharges ?? cp.dashMaxCharges);
+    cp.weapon = { id: peerObj.weaponId || (cp.weapon && cp.weapon.id) || '', type: cp.weaponType, rarity: cp.weaponRarity, customSprite: cp.weaponSprite };
+    cp.stats = {
+      atk: cp.atk, def: peerObj.def || (cp.stats && cp.stats.def) || 10,
+      maxHp: newMax, maxMp: cp.maxMp, mpRegen: peerObj.mpRegen || 6.8,
+      crit: peerObj.critRate ?? (cp.stats && cp.stats.crit) ?? 14,
+      critDmg: peerObj.critDmg ?? (cp.stats && cp.stats.critDmg) ?? 170,
+      atkSpd: cp.atkSpd, cdr: peerObj.cdr ?? (cp.stats && cp.stats.cdr) ?? 0,
+      spd: cp.spd, ranged: cp.ranged, range: cp.range, weaponShape: cp.weaponShape, weaponType: cp.weaponType,
+      lifesteal: peerObj.lifesteal ?? (cp.stats && cp.stats.lifesteal) ?? 0,
+      hasSignature: peerObj.hasSignature !== undefined ? !!peerObj.hasSignature : !!(cp.stats && cp.stats.hasSignature),
+      sets: peerObj.sets || (cp.stats && cp.stats.sets) || {}
+    };
   },
 
   damageCoopPlayer(cp, rawDmg) {
-    if (!cp || cp.downed || cp.iFrame > 0 || this.currentMap.isHub) return;
-    let dmg = Math.max(1, rawDmg);
-    if (cp.shield > 0) { const ab = Math.min(cp.shield, dmg); cp.shield -= ab; dmg -= ab; }
-    cp.hp -= dmg;
-    if (cp.hp <= 0) {
-      cp.hp = 0; cp.downed = true; cp.downedTimer = 25; cp.reviveProg = 0;
-      UI.toast(`🩸 Đồng đội ${cp.name} bị TRỌNG THƯƠNG! Lại gần giữ [F] cứu (25s)!`, 'text-rose-400');
-      if (NetMgr.isHost()) NetMgr.emitDowned(cp.id, cp.name);
+    return this.damageActor(cp, rawDmg);
+  },
+
+  updateActorTimers(actor, dt) {
+    if (!actor) return;
+    actor.atkCd = Math.max(0, (actor.atkCd || 0) - dt);
+    actor.attackCd = Math.max(0, (actor.attackCd || 0) - dt);
+    actor.swing = Math.max(0, (actor.swing || 0) - dt * 5);
+    actor.swingTimer = Math.max(0, (actor.swingTimer || 0) - dt);
+    actor.isAttacking = actor.swingTimer > 0;
+    actor.dashCd = Math.max(0, (actor.dashCd || 0) - dt);
+    actor.dashT = Math.max(0, (actor.dashT || 0) - dt);
+    actor.potCd = Math.max(0, (actor.potCd || 0) - dt);
+    actor.iFrame = Math.max(0, (actor.iFrame || 0) - dt);
+    actor.hitFlash = Math.max(0, (actor.hitFlash || 0) - dt);
+    actor.noMpCd = Math.max(0, (actor.noMpCd || 0) - dt);
+    actor.eReactivateTimer = Math.max(0, (actor.eReactivateTimer || 0) - dt);
+
+    const maxCharges = actor.dashMaxCharges || 1;
+    if ((actor.dashCharges ?? 1) < maxCharges) {
+      if (actor.dashChargeTimer > 0) {
+        actor.dashChargeTimer = Math.max(0, actor.dashChargeTimer - dt);
+        if (actor.dashChargeTimer <= 0) {
+          actor.dashCharges++;
+          if (actor.dashCharges < maxCharges) {
+            const st = this.getActorStats(actor);
+            const dashMod = this.getActorSkillMods(actor, 'DASH');
+            actor.dashChargeTimer = 1.8 * (1 - (st.cdr || 0) / 100) * (dashMod.cdMult || 1.0);
+          }
+        }
+      } else if (actor.dashCd <= 0) {
+        actor.dashCharges = maxCharges;
+      }
+    } else if (actor.dashCd <= 0) {
+      actor.dashCharges = maxCharges;
+    }
+
+    if (actor.cd) {
+      actor.cd.Q = Math.max(0, (actor.cd.Q || 0) - dt);
+      actor.cd.E = Math.max(0, (actor.cd.E || 0) - dt);
+      actor.cd.R = Math.max(0, (actor.cd.R || 0) - dt);
+      actor.skillCds = [actor.cd.Q, actor.cd.E, actor.cd.R];
+    }
+    if (actor.comboTimer > 0) { actor.comboTimer -= dt; if (actor.comboTimer <= 0) actor.combo = 0; }
+    if (actor.qiTimer > 0) { actor.qiTimer -= dt; if (actor.qiTimer <= 0) actor.qiStacks = 0; }
+
+    if (actor.buffs) {
+      const wasHoly = (actor.buffs.holyShield || 0) > 0;
+      for (const bk of Object.keys(actor.buffs)) {
+        if (bk === 'bulletTick') continue;
+        if (actor.buffs[bk] > 0) actor.buffs[bk] = Math.max(0, actor.buffs[bk] - dt);
+      }
+      if (wasHoly && actor.buffs.holyShield <= 0 && actor.holyShieldExplode && (actor.shield || 0) > 0) {
+        actor.holyShieldExplode = false;
+        const st = this.getActorStats(actor);
+        this.aoe(actor.x, actor.y, 175, 2.0, '#60a5fa', 'stun', 80, true, st.atk, actor);
+      }
+    }
+    if (actor.ghosts) {
+      for (let gi = actor.ghosts.length - 1; gi >= 0; gi--) {
+        actor.ghosts[gi].life -= dt;
+        if (actor.ghosts[gi].life <= 0) actor.ghosts.splice(gi, 1);
+      }
+    }
+  },
+
+  handleRemoteClientAction(peerId, data) {
+    if (!NetMgr.isHost() || !data) return;
+    let cp = this.coopPlayers.get(peerId);
+    if (!cp) {
+      const peerObj = NetMgr.getPeers().get(peerId);
+      if (peerObj) { this.spawnCoopClientHero(peerObj); cp = this.coopPlayers.get(peerId); }
+    }
+    if (!cp) return;
+    console.log('[COOP-HOST] exec action from:', peerId, data.type, 'cd:', cp.attackCd);
+    if (data.aim !== undefined && data.aim !== null && !isNaN(data.aim)) {
+      cp.aimAngle = data.aim;
+      cp.facing = Math.cos(data.aim) >= 0 ? 1 : -1;
+    }
+    if (data.type === 'INTERACT') {
+      if (this.executeDungeonInteract) this.executeDungeonInteract(data.kind || '', data, cp);
+      return;
+    }
+    if (cp.downed || this.bossCutscene) return;
+    if (data.type === 'ATK') {
+      if (cp.attackCd <= 0) this.performAttack(cp, cp.aimAngle, false);
+    } else if (data.type === 'SKILL') {
+      const k = data.key || (data.slot === 0 ? 'Q' : data.slot === 1 ? 'E' : 'R');
+      this.castSkill(k, cp, cp.aimAngle, data.targetX, data.targetY);
+    } else if (data.type === 'DASH') {
+      this.performDash(cp, data.dx, data.dy, cp.aimAngle);
+    }
+  },
+
+  onNetCombatVfx(d) {
+    if (!d) return;
+    const localId = NetMgr.getLocalId();
+    const isSelf = d.actorId === localId;
+    const aim = (d.a || 0) / 100;
+    const rpMap = typeof NetInterpolator !== 'undefined' ? NetInterpolator.getRemotePlayers() : null;
+    const rp = rpMap ? rpMap.get(d.actorId) : null;
+    const targetActor = isSelf ? this.p : rp;
+    if (targetActor) {
+      targetActor.aimAngle = aim;
+      targetActor.facing = Math.cos(aim) >= 0 ? 1 : -1;
+      if (d.action === 'ATK') {
+        targetActor.swing = 1.0;
+        targetActor.swingTimer = 0.22;
+      }
+    }
+    if (d.action === 'ATK') {
+      // If self already started swing animation from manual click, skip duplicate VFX; otherwise render teammate/auto-held swing!
+      if (isSelf && this.p && this.p.swing > 0.45) return;
+      if (targetActor) {
+        this.performAttack(targetActor, aim, true);
+      } else {
+        const col = getHeroDef(d.heroId || 'kael').accent;
+        this.slashArcs.push({ x: d.x, y: d.y, angle: aim, r: 95, span: 1.18, life: 0.16, maxLife: 0.16, color: col });
+      }
+    } else if (d.action === 'SKILL') {
+      if (isSelf) return; // Client already predicted own skill VFX on keypress
+      const k = d.slot || 'Q';
+      SFX.play(d.heroId === 'freya' ? 'freeze' : (d.heroId === 'vance' && k === 'Q') ? 'shoot' : 'skill');
+      this.playSkillVisual(targetActor || { id: d.heroId || 'kael', x: d.x, y: d.y }, k, aim);
+    } else if (d.action === 'DASH') {
+      if (isSelf) return;
+      SFX.play('dash');
+      for (let i = 0; i < 6; i++) Pools.spawnParticle(d.x, d.y, rand(-80, 80), rand(-80, 80), 0.25, '#e2e8f0', 4);
     }
   },
 
@@ -1642,39 +2722,34 @@ const Game = {
     const m = this.currentMap, pad = m.border + 18;
     const hostSt = Account.heroes[this.p.id].stats;
 
-    // 1. Update each remote Client hero based on received INPUT packets
     for (const [pid, cp] of this.coopPlayers.entries()) {
       const peerObj = NetMgr.getPeers().get(pid);
       if (!peerObj) { this.coopPlayers.delete(pid); continue; }
       const inp = peerObj.input || {};
-      cp.atkCd = Math.max(0, cp.atkCd - dt);
-      cp.swing = Math.max(0, cp.swing - dt * 5);
-      cp.dashCd = Math.max(0, cp.dashCd - dt);
-      cp.iFrame = Math.max(0, cp.iFrame - dt);
+      this.updateActorTimers(cp, dt);
+
+      // Regenerate mana on Host for remote player
+      const cpSt = this.getActorStats(cp);
+      cp.mp = Math.min(cpSt.maxMp || 120, (cp.mp || 0) + (cpSt.mpRegen || 6.8) * dt);
 
       if (m.isHub && cp.hp < cp.maxHp) cp.hp = Math.min(cp.maxHp, cp.hp + cp.maxHp * 0.35 * dt);
 
-      const mvSpd = cp.downed ? 75 : cp.spd * (inp.d && cp.dashCd <= 0 ? 2.6 : 1);
+      const mvSpd = cp.downed ? 75 : cp.spd * (cp.dashT > 0 ? 2.6 : 1) * (cp.buffs && cp.buffs.spd > 0 ? 1.4 : 1);
       if (inp.d) {
-        if (!cp.downed && cp.dashCd <= 0) { cp.dashCd = 1.6; cp.iFrame = 0.4; }
+        if (!cp.downed) this.performDash(cp, inp.mx, inp.my, inp.a);
         inp.d = false;
       }
       cp.moving = (Math.abs(inp.mx || 0) > 0.05 || Math.abs(inp.my || 0) > 0.05);
       const prevCpX = cp.x, prevCpY = cp.y;
 
-      // Smoothly track validated Client predicted coordinates (zero rubberbanding while enforcing map & Monolith walls!)
       if (inp.hasPos && inp.cx >= m.border && inp.cx <= m.w - m.border && inp.cy >= m.border && inp.cy <= m.h - m.border) {
         const dx = inp.cx - cp.x, dy = inp.cy - cp.y;
         const d = Math.hypot(dx, dy);
         const maxStep = Math.max(mvSpd * 3.8 * dt + 48, 160);
         if (d > 2) {
           if (Math.abs(dx) > 1.5) cp.facing = dx > 0 ? 1 : -1;
-          if (d <= maxStep) {
-            cp.x = inp.cx; cp.y = inp.cy;
-          } else {
-            cp.x += (dx / d) * maxStep;
-            cp.y += (dy / d) * maxStep;
-          }
+          if (d <= maxStep) { cp.x = inp.cx; cp.y = inp.cy; }
+          else { cp.x += (dx / d) * maxStep; cp.y += (dy / d) * maxStep; }
           cp.moving = true;
         }
       } else if (cp.moving) {
@@ -1682,83 +2757,25 @@ const Game = {
         cp.y += (inp.my || 0) * mvSpd * dt;
         if (Math.abs(inp.mx) > 0.05) cp.facing = inp.mx > 0 ? 1 : -1;
       }
-      cp.x = clamp(cp.x, pad, m.w - pad);
-      cp.y = clamp(cp.y, pad, m.h - pad);
+      this.moveActorClamped(cp, cp.x, cp.y);
       cp.vx = dt > 0.001 ? (cp.x - prevCpX) / dt : 0;
       cp.vy = dt > 0.001 ? (cp.y - prevCpY) / dt : 0;
-      if (this.monolith && this.monolith.active) {
-        const md = dist(cp.x, cp.y, this.monolith.x, this.monolith.y);
-        if (md > this.monolith.radius - 18) {
-          const ma = Math.atan2(cp.y - this.monolith.y, cp.x - this.monolith.x);
-          cp.x = this.monolith.x + Math.cos(ma) * (this.monolith.radius - 18);
-          cp.y = this.monolith.y + Math.sin(ma) * (this.monolith.radius - 18);
-        }
-      }
-      cp.aimAngle = inp.a || 0;
+      if (inp.a !== undefined && !isNaN(inp.a)) cp.aimAngle = inp.a;
 
-      // Client attacks & skills using Client's REAL ATK & attack speed (No Friendly Fire!)
-      if (!cp.downed && !m.isHub) {
-        const hCol = getHeroDef(cp.heroId).accent;
-        if (inp.atk && cp.atkCd <= 0) {
-          cp.atkCd = 1 / Math.max(0.7, cp.atkSpd || 1.7);
-          cp.swing = 1.0;
-          const a = cp.aimAngle;
-          if (Math.abs(Math.cos(a)) > 0.1) cp.facing = Math.cos(a) >= 0 ? 1 : -1;
-          const projSpd = cp.ranged ? 820 : 620;
-          const projLife = cp.ranged ? clamp((cp.range || 380) / projSpd, 0.35, 1.05) : clamp(((cp.range || 115) + 45) / projSpd, 0.16, 0.32);
-          const projR = cp.ranged ? 10 : 20;
-          this.projs.push({
-            x: cp.x + Math.cos(a) * 18, y: cp.y + Math.sin(a) * 18,
-            vx: Math.cos(a) * projSpd, vy: Math.sin(a) * projSpd,
-            r: projR, life: projLife, mult: 1.05, pierce: cp.ranged ? 2 : 99,
-            hits: new Set(), color: hCol, flatAtk: cp.atk,
-            status: cp.heroId === 'freya' ? 'slow' : cp.heroId === 'morwen' ? 'poison' : cp.heroId === 'vlad' ? 'bleed' : null
-          });
+      if (!cp.downed && !this.bossCutscene) {
+        // Continuous hold-attack or tap attack using unified actor performAttack!
+        if ((inp.atkHeld || inp.atk) && cp.attackCd <= 0) {
+          this.performAttack(cp, cp.aimAngle, false);
         }
-        if (inp.q || inp.e || inp.r) {
-          const a = cp.aimAngle;
-          if (inp.q) {
-            if (cp.ranged) {
-              for (let k = -1; k <= 1; k++) {
-                const pa = a + k * 0.16;
-                this.projs.push({
-                  x: cp.x + Math.cos(pa) * 16, y: cp.y + Math.sin(pa) * 16,
-                  vx: Math.cos(pa) * 780, vy: Math.sin(pa) * 780,
-                  r: 13, life: 0.75, mult: 1.9, pierce: 4, hits: new Set(),
-                  color: hCol, flatAtk: cp.atk,
-                  status: cp.heroId === 'freya' ? 'slow' : cp.heroId === 'morwen' ? 'poison' : null
-                });
-              }
-            } else {
-              this.aoe(cp.x + Math.cos(a) * 85, cp.y + Math.sin(a) * 85, 145, 2.35, hCol, cp.heroId === 'ragnar' ? 'bleed' : null, 60, true, cp.atk);
+        if (inp.q) { this.castSkill('Q', cp, cp.aimAngle); inp.q = false; }
+        if (inp.e) { this.castSkill('E', cp, cp.aimAngle); inp.e = false; }
+        if (inp.r) { this.castSkill('R', cp, cp.aimAngle); inp.r = false; }
+
+        if (!m.isHub) {
+          for (const e of this.enemies) {
+            if (cp.iFrame <= 0 && dist(e.x, e.y, cp.x, cp.y) < e.r + cp.r + 4) {
+              this.damageCoopPlayer(cp, e.atk * dt * 1.9);
             }
-          }
-          if (inp.e) {
-            const eStatus = cp.heroId === 'freya' ? 'freeze' : 'stun';
-            this.aoe(cp.x + Math.cos(a) * 45, cp.y + Math.sin(a) * 45, 165, 2.0, hCol, eStatus, 80, true, cp.atk);
-            if (cp.heroId === 'kael') {
-              cp.hp = Math.min(cp.maxHp, cp.hp + cp.maxHp * 0.22);
-              cp.shield = Math.min(cp.maxHp, cp.shield + cp.maxHp * 0.30);
-              this.healPlayer(hostSt.maxHp * 0.18);
-              this.p.shield = Math.min(hostSt.maxHp, this.p.shield + hostSt.maxHp * 0.22);
-              NetMgr.emitTeamBuff(cp.maxHp * 0.18, cp.maxHp * 0.22, cp.name);
-            } else if (cp.heroId === 'freya') {
-              cp.shield = Math.min(cp.maxHp, cp.shield + cp.maxHp * 0.28);
-            } else if (cp.heroId === 'vlad') {
-              cp.iFrame = Math.max(cp.iFrame, 1.3);
-            }
-          }
-          if (inp.r) {
-            this.aoe(cp.x + Math.cos(a) * 110, cp.y + Math.sin(a) * 110, 210, 3.85, hCol, cp.heroId === 'freya' ? 'freeze' : 'burn', 90, true, cp.atk);
-            if (cp.heroId === 'vlad') cp.hp = Math.min(cp.maxHp, cp.hp + cp.maxHp * 0.35);
-          }
-          NetMgr.emitSkillCast(cp.id, cp.heroId, inp.r ? 'R' : inp.e ? 'E' : 'Q', cp.x, cp.y, a);
-          inp.q = inp.e = inp.r = false;
-        }
-        // Enemy contact damage to Client hero
-        for (const e of this.enemies) {
-          if (cp.iFrame <= 0 && dist(e.x, e.y, cp.x, cp.y) < e.r + cp.r + 4) {
-            this.damageCoopPlayer(cp, e.atk * dt * 1.9);
           }
         }
       }
@@ -1798,9 +2815,19 @@ const Game = {
       }
     }
 
-    // Check Total Party Wipe (only when ALL members are downed or bled out!)
+    // Check Total Party Wipe
     const aliveCount = allHeroes.filter(h => !h.ref.downed).length;
     if (aliveCount === 0 && allHeroes.length > 0 && !m.isHub) {
+      if (this.mazeCheckpoint && this.dungeon) {
+        UI.toast('🔥 Cả đội gục ngã! Hồi sinh tại Lửa Trại trong Mê Cung!', 'text-amber-300');
+        const cf = this.mazeCheckpoint;
+        this.p.hp = hostSt.maxHp; this.p.downed = false; this.p.x = cf.x; this.p.y = cf.y;
+        for (const cp of this.coopPlayers.values()) {
+          cp.hp = cp.maxHp; cp.downed = false; cp.x = cf.x + rand(-40, 40); cp.y = cf.y + rand(-40, 40);
+          NetMgr.emitPlayerTeleport(cp.id, m.id, cp.x, cp.y);
+        }
+        return;
+      }
       UI.toast('💀 CẢ ĐỘI ĐÃ GỤC NGÃ! Đưa toàn bộ tổ đội trở về Thánh Địa...', 'text-rose-400');
       this.p.hp = hostSt.maxHp; this.p.downed = false;
       for (const cp of this.coopPlayers.values()) { cp.hp = cp.maxHp; cp.downed = false; }
@@ -1808,7 +2835,7 @@ const Game = {
       return;
     }
 
-    // 3. Synchronized Portal Ready Countdown (5s or all alive players at portal!)
+    // 3. Synchronized Portal Ready Countdown
     if (m.nextPortal && Account.isMapUnlocked(m.nextPortal.targetMapId)) {
       const px = m.nextPortal.x, py = m.nextPortal.y;
       let atPortal = 0, aliveTotal = 0;
@@ -1980,6 +3007,506 @@ const Game = {
     return best || this.p;
   },
 
+  moveEntityInWorld(curX, curY, targetX, targetY, r = 16) {
+    const m = this.currentMap, pad = m.border + r;
+    const tx = clamp(targetX, pad, m.w - pad), ty = clamp(targetY, pad, m.h - pad);
+    if (this.dungeon && typeof DungeonGen !== 'undefined') {
+      return DungeonGen.moveWithSliding(this.dungeon, this.dungeonState, curX, curY, tx, ty, r);
+    }
+    return { x: tx, y: ty };
+  },
+
+  spawnDungeonRoomWave(rm, waveNum = 1, sealPillar = null) {
+    if (!rm || !this.currentMap) return [];
+    const m = this.currentMap;
+    const coopScale = this.getCoopScaling();
+    const wtM = Math.pow(1.42, Account.worldTier - 1);
+    const count = sealPillar ? 6 : (waveNum === 2 ? 7 : 5);
+    const ids = [];
+    for (let i = 0; i < count; i++) {
+      const a = (Math.PI * 2 / count) * i + rand(-0.25, 0.25);
+      const rad = rand(70, Math.min(rm.w, rm.h) * 0.34);
+      const pos = this.moveEntityInWorld(rm.cx, rm.cy, rm.cx + Math.cos(a) * rad, rm.cy + Math.sin(a) * rad, 20);
+      const lv = randInt(m.lvMin, m.lvMax) + (Account.worldTier - 1) * 15 + (waveNum === 2 ? 2 : 0);
+      const isElite = (i === 0 && (sealPillar || waveNum === 2));
+      const hp = Math.round((52 + lv * 18.5) * (isElite ? 3.2 : 1) * wtM * coopScale.hpMult);
+      const mob = {
+        id: Math.random(), mType: m.mobTypes[randInt(0, m.mobTypes.length - 1)], mapId: m.id,
+        x: pos.x, y: pos.y, r: isElite ? 22 : 16, level: lv, hp, maxHp: hp,
+        atk: Math.round((8.5 + lv * 2.1) * (isElite ? 1.5 : 1) * wtM * coopScale.atkMult),
+        def: Math.round(lv * 1.15), spd: rand(88, 126), isElite, isBoss: false,
+        roomGuard: true, atkCd: rand(1.1, 2.2), hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
+      };
+      this.enemies.push(mob);
+      ids.push(mob.id);
+    }
+    return ids;
+  },
+
+  executeDungeonInteract(kind, payload = null, actor = this.p) {
+    if (!this.dungeon || !this.dungeonState) return false;
+    const dg = this.dungeon, ds = this.dungeonState, m = this.currentMap;
+    if (kind === 'campfire' && dg.campfire) {
+      dg.campfire.lit = true;
+      ds.campfireLit = true;
+      this.mazeCheckpoint = { x: dg.campfire.x, y: dg.campfire.y };
+      const allActors = [this.p, ...this.coopPlayers.values()];
+      for (const a of allActors) {
+        if (!a) continue;
+        const ast = this.getActorStats(a);
+        a.hp = ast.maxHp || a.maxHp;
+        a.mp = ast.maxMp || a.maxMp || 120;
+        a.shield = Math.max(a.shield || 0, Math.round((ast.maxHp || a.maxHp) * 0.25));
+      }
+      SFX.play('lvl');
+      if (NetMgr.isHost()) {
+        NetMgr.emitTeamBuff(99999, 250, '🔥 Lửa Trại');
+        NetMgr.emitDungeonState(this.getSerializableDungeonState());
+      }
+      UI.toast('🔥 Đã thắp Lửa Trại! Hồi đầy HP/MP toàn đội & lưu Điểm Hồi Sinh Mê Cung!', 'text-amber-300');
+      return true;
+    }
+    if (kind === 'shortcut_lever' && dg.shortcutLever) {
+      dg.shortcutLever.pulled = true;
+      ds.shortcutOpened = true;
+      if (dg.shortcutGate) dg.shortcutGate.opened = true;
+      SFX.play('lvl');
+      if (NetMgr.isHost()) NetMgr.emitDungeonState(this.getSerializableDungeonState());
+      UI.toast('⛓️ Cần gạt kích hoạt! Cổng Đường Tắt nối với Phòng Xuất Phát đã mở!', 'text-sky-300');
+      return true;
+    }
+    if (kind === 'stele' && dg.secretSteles && dg.secretSteles[0]) {
+      const stObj = dg.secretSteles[0];
+      ds.claimedSteles = ds.claimedSteles || {};
+      if (!ds.claimedSteles[stObj.id] && !stObj.claimed) {
+        stObj.claimed = true;
+        ds.claimedSteles[stObj.id] = true;
+        Account.grantSteleSkillPoint(m.id);
+        SFX.play('lvl');
+        Pools.spawnFloat(stObj.x, stObj.y - 40, '+1 ✨ ĐIỂM KỸ NĂNG!', '#fde047', 20, 1.3, true);
+        if (NetMgr.isHost()) NetMgr.emitDungeonState(this.getSerializableDungeonState());
+        return true;
+      }
+    }
+    if (kind === 'maze_chest' && dg.chests) {
+      const ch = dg.chests.find(c => !c.opened && dist((actor || this.p).x, (actor || this.p).y, c.x, c.y) < 130);
+      if (ch) {
+        ch.opened = true;
+        ds.openedChests[ch.id] = true;
+        const lv = Math.max(m.lvMin, Account.heroes[this.p.id].level);
+        const rar = ch.rarity || 3;
+        const it = LootSys.generate(lv, null, rar, 60 + Account.worldTier * 20, null, this.p.id);
+        this.loots.push({ x: ch.x, y: ch.y + 16, item: it, life: 120 });
+        Account.gold += 350 + Account.worldTier * 150;
+        SFX.play('loot', it.rarity);
+        UI.toast(`🧰 Mở Rương Mê Cung nhận [${RARITIES[it.rarity].name}] ${it.name}!`, 'text-amber-300');
+        if (NetMgr.isHost()) NetMgr.emitDungeonState(this.getSerializableDungeonState());
+        return true;
+      }
+    }
+    if (kind === 'boss_ritual') {
+      const broken = (ds.brokenSeals || []).filter(Boolean).length;
+      if (broken < 3) {
+        UI.toast(`🔒 Còn ${3 - broken} Trụ Phong Ấn chưa phá!`, 'text-amber-300');
+        return false;
+      }
+      if (m.id === 5 && ds.iceCrystalsHp && ds.iceCrystalsHp.some(hp => hp > 0)) {
+        UI.toast('❄️ Hãy đánh vỡ 3 Pha Lê Băng quanh phòng trước!', 'text-cyan-300');
+        return false;
+      }
+      if (this.getBossCooldownSec(m.id) > 0) {
+        UI.toast(`⏳ ${m.bossName} đang tái tạo (${Math.ceil(this.getBossCooldownSec(m.id))}s)!`, 'text-amber-300');
+        return false;
+      }
+      if (ds.bossRitualState === 'idle') {
+        this.startBossRitual();
+        return true;
+      }
+    }
+    return false;
+  },
+
+  triggerBossForeshadow(mapId, sealCount) {
+    const QUOTES = {
+      1: ['Kẻ nào dám chạm vào xiềng xích của ta...', 'Mặt đất đang rung chuyển dưới gót sắt!', 'Chuẩn bị đón cơn thịnh nộ của Bạo Chúa Đất Đá!'],
+      2: ['Những sợi bào tử đã đánh thức ta...', 'Đầm lầy sẽ nhấn chìm kẻ xâm phạm!', 'Lĩnh Chúa Nấm đang bò lên từ lòng đất!'],
+      3: ['Cơn bão cát đang réo gọi tên ngươi...', 'Xương cốt của ngươi sẽ phơi dưới mặt trời!', 'Hoàng Đế Bọ Cạp đã mở mắt!'],
+      4: ['Ngọn lửa ngục tù đang sôi sục...', 'Dung nham sẽ nuốt chửng cả linh hồn ngươi!', 'Ma Vương Dung Nham thức tỉnh!'],
+      5: ['Hơi thở băng giá đang đóng băng thời gian...', 'Đỉnh tuyết không dung tha kẻ phàm trần!', 'Băng Vương Vĩnh Cửu đã nghe thấy bước chân ngươi!'],
+      6: ['Thực tại đang rạn nứt từng mảnh...', 'Hư không nuốt chửng mọi ánh sáng!', 'Vua Hư Không đang bước qua cánh cổng cuối!']
+    };
+    const arr = QUOTES[mapId] || QUOTES[1];
+    const quote = arr[Math.min(2, Math.max(0, sealCount - 1))];
+    this.shake = Math.max(this.shake, 11);
+    SFX.play('boss');
+    this.triggerBossForeshadowUI(mapId, sealCount, quote);
+    if (NetMgr.isHost()) NetMgr.emitBossForeshadow(mapId, sealCount, quote);
+  },
+
+  triggerBossForeshadowUI(mapId, sealCount, quote) {
+    const m = getMapDef(mapId);
+    this.bossForeshadow = { mapId, sealCount, quote, timer: 3.8, bossName: m.bossName };
+    const el = document.getElementById('bossThreatBanner');
+    if (el) {
+      el.innerHTML = `<div class="text-[11px] uppercase tracking-widest text-amber-300 font-extrabold">⚡ PHONG ẤN ĐÃ PHÁ: ${sealCount}/3 — ${m.bossName}</div><div class="text-sm font-black text-rose-200 mt-0.5">"${quote}"</div>`;
+      el.classList.remove('hidden');
+    }
+  },
+
+  setLetterbox(on) {
+    const top = document.getElementById('letterboxTop');
+    const bot = document.getElementById('letterboxBottom');
+    if (top) top.style.transform = on ? 'translateY(0)' : 'translateY(-100%)';
+    if (bot) bot.style.transform = on ? 'translateY(0)' : 'translateY(100%)';
+  },
+
+  startBossRitual() {
+    if (!this.dungeon || !this.dungeonState) return;
+    const dg = this.dungeon, ds = this.dungeonState, m = this.currentMap;
+    const bRm = dg.bossRoom;
+    ds.bossRitualState = 'cutscene';
+    if (dg.bossDoor) dg.bossDoor.arenaLocked = true;
+
+    const entryX = bRm.cx - 120, entryY = bRm.cy + Math.min(180, bRm.h * 0.25);
+    if (!DungeonGen.isPointInsideRect(this.p.x, this.p.y, bRm) || dist(this.p.x, this.p.y, dg.bossPos.x, dg.bossPos.y) < 120) {
+      this.p.x = entryX; this.p.y = entryY;
+    }
+    if (NetMgr.isHost()) {
+      for (const [pid, cp] of this.coopPlayers.entries()) {
+        if (!DungeonGen.isPointInsideRect(cp.x, cp.y, bRm)) {
+          cp.x = entryX + rand(-36, 36); cp.y = entryY + rand(-24, 24);
+          NetMgr.emitPlayerTeleport(pid, m.id, cp.x, cp.y);
+        }
+      }
+      NetMgr.emitBossRitual(m.id, 'start', m.bossName, entryX, entryY);
+      NetMgr.emitDungeonState(this.getSerializableDungeonState());
+    }
+
+    this.bossCutscene = { mapId: m.id, t: 0, dur: 1.85, bossName: m.bossName, isClientMirror: false };
+    this.targetCamZoom = 0.85;
+    this.setLetterbox(true);
+    this.shake = Math.max(this.shake, 9);
+    SFX.play('boss');
+    const ab = document.getElementById('bossAwakenBanner');
+    if (ab) {
+      ab.innerHTML = `<div class="text-xs uppercase tracking-[0.25em] text-amber-300 font-extrabold">☠️ NGHI THỨC TRIỆU HỒI ☠️</div><div class="text-2xl sm:text-3xl font-black text-rose-300 drop-shadow mt-1">${m.bossName}</div>`;
+      ab.classList.remove('hidden');
+    }
+  },
+
+  onNetBossRitual(d) {
+    if (!d) return;
+    if (d.ph === 'start') {
+      if (this.dungeon && this.dungeon.bossRoom && !DungeonGen.isPointInsideRect(this.p.x, this.p.y, this.dungeon.bossRoom)) {
+        this.p.x = d.tx; this.p.y = d.ty;
+      }
+      this.bossCutscene = { mapId: d.m, t: 0, dur: 1.85, bossName: d.nm, isClientMirror: true };
+      this.targetCamZoom = 0.85;
+      this.setLetterbox(true);
+      SFX.play('boss');
+      const ab = document.getElementById('bossAwakenBanner');
+      if (ab) {
+        ab.innerHTML = `<div class="text-xs uppercase tracking-[0.25em] text-amber-300 font-extrabold">☠️ NGHI THỨC TRIỆU HỒI ☠️</div><div class="text-2xl sm:text-3xl font-black text-rose-300 drop-shadow mt-1">${d.nm}</div>`;
+        ab.classList.remove('hidden');
+      }
+    } else if (d.ph === 'end') {
+      this.bossCutscene = null;
+      this.targetCamZoom = 0.88;
+      this.setLetterbox(false);
+      const ab = document.getElementById('bossAwakenBanner');
+      if (ab) ab.classList.add('hidden');
+    }
+  },
+
+  getSerializableDungeonState() {
+    if (!this.dungeonState) return null;
+    const ds = this.dungeonState;
+    return {
+      sc: (ds.brokenSeals || [false, false, false]).map(b => b ? 1 : 0),
+      lk: Object.keys(ds.lockedRooms || {}).filter(k => ds.lockedRooms[k]).map(Number),
+      cl: Object.keys(ds.clearedLockdowns || {}).filter(k => ds.clearedLockdowns[k]).map(Number),
+      sw: Object.keys(ds.openedSecretWalls || {}).filter(k => ds.openedSecretWalls[k]),
+      sh: ds.shortcutOpened ? 1 : 0,
+      cf: ds.campfireLit ? 1 : 0,
+      dr: Object.keys(ds.discoveredRooms || {}).filter(k => ds.discoveredRooms[k]).map(Number),
+      br: ds.bossRitualState || 'idle',
+      cs: Object.keys(ds.claimedSteles || {}).filter(k => ds.claimedSteles[k]),
+      ch: Object.keys(ds.openedChests || {}).filter(k => ds.openedChests[k]),
+      ap: (ds.arenaPillars || [true, true, true, true]).map(b => b ? 1 : 0),
+      ic: ds.iceCrystalsHp || []
+    };
+  },
+
+  applyNetDungeonState(dState) {
+    if (!dState || !this.dungeonState || !this.dungeon) return;
+    const ds = this.dungeonState, dg = this.dungeon, m = this.currentMap;
+    if (dState.sc) {
+      ds.brokenSeals = dState.sc.map(Boolean);
+      if (dg.sealPillars) dg.sealPillars.forEach((sp, i) => { sp.broken = !!ds.brokenSeals[i]; });
+      if (dg.bossDoor) dg.bossDoor.unlocked = ds.brokenSeals.filter(Boolean).length >= 3;
+    }
+    if (dState.lk) { ds.lockedRooms = {}; dState.lk.forEach(id => { ds.lockedRooms[id] = true; }); }
+    if (dState.cl) { ds.clearedLockdowns = {}; dState.cl.forEach(id => { ds.clearedLockdowns[id] = true; }); }
+    if (dState.sw) {
+      ds.openedSecretWalls = {};
+      dState.sw.forEach(id => { ds.openedSecretWalls[id] = true; });
+      if (dg.secretWalls) dg.secretWalls.forEach(sw => { sw.opened = !!ds.openedSecretWalls[sw.id]; });
+    }
+    ds.shortcutOpened = !!dState.sh;
+    if (dg.shortcutGate) dg.shortcutGate.opened = ds.shortcutOpened;
+    if (dg.shortcutLever) dg.shortcutLever.pulled = ds.shortcutOpened;
+    ds.campfireLit = !!dState.cf;
+    if (dg.campfire) {
+      dg.campfire.lit = ds.campfireLit;
+      if (ds.campfireLit) this.mazeCheckpoint = { x: dg.campfire.x, y: dg.campfire.y };
+    }
+    if (dState.dr) {
+      dState.dr.forEach(id => {
+        ds.discoveredRooms[id] = true;
+        if (dg.rooms[id]) dg.rooms[id].discovered = true;
+      });
+    }
+    if (dState.br) {
+      ds.bossRitualState = dState.br;
+      if (dg.bossDoor) dg.bossDoor.arenaLocked = (dState.br === 'cutscene' || dState.br === 'active');
+    }
+    if (dState.cs && dState.cs.length > 0) {
+      ds.claimedSteles = ds.claimedSteles || {};
+      dState.cs.forEach(id => { ds.claimedSteles[id] = true; });
+      if (dg.secretSteles) dg.secretSteles.forEach(s => { s.claimed = !!ds.claimedSteles[s.id]; });
+      if (!Account.steleClaimed[m.id]) Account.grantSteleSkillPoint(m.id);
+    }
+    if (dState.ch) {
+      ds.openedChests = {};
+      dState.ch.forEach(id => { ds.openedChests[id] = true; });
+      if (dg.chests) dg.chests.forEach(c => { c.opened = !!ds.openedChests[c.id]; });
+    }
+    if (dState.ap) {
+      ds.arenaPillars = dState.ap.map(Boolean);
+      if (dg.arenaPillars) dg.arenaPillars.forEach((pObj, i) => { pObj.intact = !!ds.arenaPillars[i]; });
+    }
+    if (dState.ic && dState.ic.length > 0) {
+      ds.iceCrystalsHp = [...dState.ic];
+      if (dg.iceCrystals) dg.iceCrystals.forEach((c, i) => { if (dState.ic[i] !== undefined) c.hp = dState.ic[i]; });
+    }
+  },
+
+  updateDungeon(dt) {
+    if (!this.dungeon || !this.dungeonState) return;
+    const dg = this.dungeon, ds = this.dungeonState, p = this.p, m = this.currentMap;
+    let stateDirty = false;
+
+    if (this.bossCutscene) {
+      this.bossCutscene.t += dt;
+      if (this.bossCutscene.t >= this.bossCutscene.dur) {
+        const wasClient = this.bossCutscene.isClientMirror;
+        this.bossCutscene = null;
+        this.setLetterbox(false);
+        const ab = document.getElementById('bossAwakenBanner');
+        if (ab) ab.classList.add('hidden');
+        this.targetCamZoom = 0.88;
+        if (!wasClient) {
+          ds.bossRitualState = 'active';
+          const coopScale = this.getCoopScaling();
+          const wtM = Math.pow(1.48, Account.worldTier - 1), lv = m.lvMax + (Account.worldTier - 1) * 18;
+          const hp = Math.round((1850 + lv * 195) * wtM * coopScale.hpMult);
+          const boss = {
+            id: Math.random(), name: m.bossName, mType: m.bossType, bossSprite: m.bossSprite || null, mapId: m.id,
+            x: dg.bossPos.x, y: dg.bossPos.y, r: 52, level: lv, hp, maxHp: hp,
+            atk: Math.round((22 + lv * 3.5) * wtM * coopScale.atkMult), def: Math.round(lv * 2),
+            spd: 96, isBoss: true, phase: 1, atkCd: 1.5, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0,
+            nextUltTimer: 16
+          };
+          this.enemies.push(boss); this.activeBoss = boss;
+          SFX.play('boss');
+          if (NetMgr.isHost()) {
+            NetMgr.emitBossRitual(m.id, 'end', m.bossName, dg.bossPos.x, dg.bossPos.y);
+            NetMgr.emitBossSpawn(boss.name, lv, m.id);
+            NetMgr.emitDungeonState(this.getSerializableDungeonState());
+          }
+          UI.toast(`☠️ ${boss.name} (Lv.${lv}) ĐÃ THỨC TỈNH! Hãy tận dụng 4 Cột Đá để né Tuyệt Kỹ!`, 'text-rose-400');
+        }
+      }
+      return;
+    }
+
+    const actors = [p, ...(NetMgr.isHost() ? [...this.coopPlayers.values()] : [])];
+    for (const a of actors) {
+      if (!a) continue;
+      const rm = DungeonGen.findRoomAt(dg, a.x, a.y);
+      if (rm && (!rm.secret || ds.openedSecretWalls[`sec_${rm.id}`]) && !ds.discoveredRooms[rm.id]) {
+        ds.discoveredRooms[rm.id] = true;
+        rm.discovered = true;
+        stateDirty = true;
+      }
+    }
+
+    const inBossRoom = dg.bossRoom && DungeonGen.isPointInsideRect(p.x, p.y, dg.bossRoom);
+    this.targetCamZoom = inBossRoom ? 0.88 : 1.0;
+
+    if (!NetMgr.isClient()) {
+      if (dg.sealPillars) {
+        for (const sp of dg.sealPillars) {
+          if (sp.spawned || sp.broken) continue;
+          const rm = dg.rooms[sp.roomId];
+          if (rm && actors.some(a => a && DungeonGen.isPointInsideRect(a.x, a.y, rm))) {
+            sp.spawned = true;
+            sp.mobIds = this.spawnDungeonRoomWave(rm, 1, sp);
+            UI.toast(`🔮 Chạm Trán Hộ Vệ Phong Ấn ${sp.index + 1}/3! Tiêu diệt toàn bộ để phá trụ!`, 'text-amber-300');
+          }
+        }
+      }
+
+      for (const rm of dg.rooms) {
+        if (rm.type !== 'lockdown' || ds.lockedRooms[rm.id] || ds.clearedLockdowns[rm.id]) continue;
+        if (actors.some(a => a && dist(a.x, a.y, rm.cx, rm.cy) < Math.min(rm.w, rm.h) * 0.28)) {
+          ds.lockedRooms[rm.id] = true;
+          ds.lockdownWave = ds.lockdownWave || {};
+          ds.lockedRoomMobs = ds.lockedRoomMobs || {};
+          ds.lockdownWave[rm.id] = 1;
+          ds.lockedRoomMobs[rm.id] = this.spawnDungeonRoomWave(rm, 1, null);
+          stateDirty = true;
+          SFX.play('boss');
+          UI.toast('🚨 BẪY PHỤC KÍCH KÍCH HOẠT! Cửa cổ ngữ đã đóng, hạ 2 đợt quái để thoát!', 'text-rose-400');
+        }
+      }
+
+      p.hazardSlow = false; p.onIce = false;
+      if (dg.hazards) {
+        for (const hz of dg.hazards) {
+          if (hz.kind === 'bramble') {
+            if (Math.abs(p.x - hz.x) < hz.w / 2 && Math.abs(p.y - hz.y) < hz.h / 2) p.hazardSlow = true;
+          } else if (hz.kind === 'spikes') {
+            hz.timer = (hz.timer + dt) % hz.period;
+            hz.active = hz.timer < 0.7;
+            if (hz.active && dist(p.x, p.y, hz.x, hz.y) < hz.r + p.r) this.hitPlayer(p.maxHp * 0.14 * dt * 2.5);
+          } else if (hz.kind === 'mud') {
+            if (dist(p.x, p.y, hz.x, hz.y) < hz.r) {
+              p.hazardSlow = true;
+              if (Math.random() < dt * 1.2) this.hitPlayer(p.maxHp * 0.04);
+            }
+          } else if (hz.kind === 'spore_bomb' && hz.cd <= 0) {
+            if (!hz.armed && dist(p.x, p.y, hz.x, hz.y) < hz.r + 36) hz.armed = true;
+            if (hz.armed) {
+              hz.fuse -= dt;
+              if (hz.fuse <= 0) {
+                hz.armed = false; hz.fuse = 0.85; hz.cd = 4.2;
+                this.slashArcs.push({ x: hz.x, y: hz.y, angle: 0, r: hz.r * 1.6, life: 0.28, maxLife: 0.28, color: '#84cc16', full: true });
+                for (const a of actors) if (a && dist(a.x, a.y, hz.x, hz.y) <= hz.r * 1.6) this.damageActor(a, (a.maxHp || 200) * 0.15);
+              }
+            }
+          } else if (hz.kind === 'spore_bomb' && hz.cd > 0) {
+            hz.cd -= dt;
+          } else if (hz.kind === 'sandwind') {
+            hz.timer = (hz.timer + dt) % 4.5;
+            if (hz.timer < 1.8 && DungeonGen.isPointInsideRect(p.x, p.y, hz)) {
+              this.moveActorClamped(p, p.x + hz.dir * 88 * dt, p.y);
+            }
+          } else if (hz.kind === 'lava_pool') {
+            const inPool = Math.abs(p.x - hz.x) < hz.w / 2 && Math.abs(p.y - hz.y) < hz.h / 2;
+            const onBridge = hz.bridges && hz.bridges.some(br => p.x >= br.x && p.x <= br.x + br.w && p.y >= br.y && p.y <= br.y + br.h);
+            if (inPool && !onBridge) this.hitPlayer(p.maxHp * 0.22 * dt * 2.5);
+          } else if (hz.kind === 'ice_patch') {
+            if (dist(p.x, p.y, hz.x, hz.y) < hz.r) p.onIce = true;
+          } else if (hz.kind === 'void_crack') {
+            hz.timer = (hz.timer + dt) % hz.period;
+            if (hz.timer < dt * 1.5 && dist(p.x, p.y, hz.x, hz.y) < 380) {
+              this.telegraphs.push({ x: hz.x, y: hz.y, r: hz.r + 36, t: 0, dur: 1.0, dmg: Math.round(p.maxHp * 0.16) });
+            }
+          }
+        }
+      }
+
+      if (stateDirty && NetMgr.isHost()) NetMgr.emitDungeonState(this.getSerializableDungeonState());
+      this.updateBossArena(dt);
+    }
+  },
+
+  updateBossArena(dt) {
+    const boss = this.activeBoss;
+    const warnEl = document.getElementById('bossArenaWarning');
+    if (!boss || boss.hp <= 0 || !this.dungeon || !this.dungeonState) {
+      this.bossUlt = null;
+      if (warnEl) warnEl.classList.add('hidden');
+      return;
+    }
+    const ds = this.dungeonState, dg = this.dungeon, m = this.currentMap;
+
+    if (boss.phase >= 2) {
+      if (m.id === 5 && !boss.p2CrystalsSpawned && dg.iceCrystals) {
+        boss.p2CrystalsSpawned = true;
+        boss.frostShield = true;
+        dg.iceCrystals.forEach(c => { c.hp = c.maxHp = 3; });
+        ds.iceCrystalsHp = dg.iceCrystals.map(() => 3);
+        if (NetMgr.isHost()) NetMgr.emitDungeonState(this.getSerializableDungeonState());
+        UI.toast('❄️ BĂNG VƯƠNG ĐÓNG BĂNG BẢO HỘ! Hãy đập vỡ 3 Pha Lê Băng xung quanh sân đấu!', 'text-cyan-300');
+      }
+      if (boss.phase === 3 && !boss.p3ArenaActive) {
+        boss.p3ArenaActive = true;
+        if (m.id === 4) {
+          this.zones.push({ type: 'orbital', x: dg.bossRoom.cx, y: dg.bossRoom.cy, r: 165, life: 12, tick: 0, mult: 0, isHazard: true, color: '#f97316' });
+          UI.toast('🌋 SÂN ĐẤU RỰC LỬA! Dung nham trào dâng quanh Điện Hỏa Vương!', 'text-orange-400');
+        } else if (m.id === 6) {
+          this.zones.push({ type: 'blackhole', x: dg.bossRoom.cx - 210, y: dg.bossRoom.cy, r: 170, life: 14, tick: 0, mult: 0, isHazard: true, color: '#a855f7' });
+          this.zones.push({ type: 'blackhole', x: dg.bossRoom.cx + 210, y: dg.bossRoom.cy, r: 170, life: 14, tick: 0, mult: 0, isHazard: true, color: '#a855f7' });
+          UI.toast('🕳️ SONG HỐ ĐEN HƯ KHÔNG XUẤT HIỆN!', 'text-fuchsia-400');
+        }
+      }
+
+      if (!this.bossUlt) {
+        boss.nextUltTimer = (boss.nextUltTimer ?? 14) - dt;
+        const intactPillars = (ds.arenaPillars || []).some(Boolean);
+        if (boss.nextUltTimer <= 0 && intactPillars) {
+          boss.nextUltTimer = 17;
+          this.bossUlt = { bx: boss.x, by: boss.y, t: 0, chargeDur: 2.5, bossName: boss.name };
+          SFX.play('boss');
+          UI.toast(`⚠️ ${boss.name} đang tụ Tuyệt Kỹ Tối Thượng — HÃY NẤP SAU CỘT ĐÁ (2.5s)!`, 'text-rose-400');
+        }
+      }
+    }
+
+    if (this.bossUlt) {
+      this.bossUlt.t += dt;
+      this.bossUlt.bx = boss.x; this.bossUlt.by = boss.y;
+      const rem = Math.max(0, this.bossUlt.chargeDur - this.bossUlt.t);
+      if (warnEl) {
+        warnEl.textContent = `⚠️ NẤP SAU CỘT ĐÁ! (${rem.toFixed(1)}s)`;
+        warnEl.classList.remove('hidden');
+      }
+      if (this.bossUlt.t >= this.bossUlt.chargeDur) {
+        const hitPillars = new Set();
+        const targets = [this.p, ...(NetMgr.isHost() ? [...this.coopPlayers.values()] : [])];
+        for (const tActor of targets) {
+          if (!tActor || tActor.downed) continue;
+          if (!DungeonGen.isPointInsideRect(tActor.x, tActor.y, dg.bossRoom)) continue;
+          const shieldIdx = DungeonGen.findShieldingPillar(dg, ds, boss.x, boss.y, tActor.x, tActor.y);
+          if (shieldIdx >= 0) {
+            hitPillars.add(shieldIdx);
+            Pools.spawnFloat(tActor.x, tActor.y - 42, '🛡️ CỘT ĐÁ ĐỠ ĐÒN!', '#38bdf8', 18, 1.0, true);
+          } else {
+            this.damageActor(tActor, (tActor.maxHp || 200) * 0.48, true);
+          }
+        }
+        if (hitPillars.size > 0) {
+          for (const pi of hitPillars) {
+            ds.arenaPillars[pi] = false;
+            if (dg.arenaPillars && dg.arenaPillars[pi]) {
+              dg.arenaPillars[pi].intact = false;
+              this.slashArcs.push({ x: dg.arenaPillars[pi].x, y: dg.arenaPillars[pi].y, angle: 0, r: 90, life: 0.3, maxLife: 0.3, color: '#94a3b8', full: true });
+            }
+          }
+          if (NetMgr.isHost()) NetMgr.emitDungeonState(this.getSerializableDungeonState());
+        }
+        this.slashArcs.push({ x: boss.x, y: boss.y, angle: 0, r: 520, life: 0.35, maxLife: 0.35, color: '#ef4444', full: true });
+        this.shake = Math.max(this.shake, 14);
+        this.bossUlt = null;
+        if (warnEl) warnEl.classList.add('hidden');
+      }
+    } else if (warnEl) {
+      warnEl.classList.add('hidden');
+    }
+  },
+
   spawnLoop() {
     const m = this.currentMap, p = this.p;
     if (m.isHub) return;
@@ -2008,41 +3535,44 @@ const Game = {
     }
 
     const coopScale = this.getCoopScaling();
-    // Chapter Boss Arena Check — Strictly enforces persisted 3-Minute (180s) Respawn Cooldown!
-    const bossCd = this.getBossCooldownSec(m.id);
-    const nearArena = m.bossPos && (
-      dist(p.x, p.y, m.bossPos.x, m.bossPos.y) < 480 ||
-      (NetMgr.isHost() && [...this.coopPlayers.values()].some(cp => !cp.downed && dist(cp.x, cp.y, m.bossPos.x, m.bossPos.y) < 480))
-    );
-    const shouldSpawnBoss = !this.activeBoss && m.bossPos && bossCd <= 0 && (nearArena || this.bossReadyAutoSpawn[m.id]);
-    if (shouldSpawnBoss) {
-      if (!this.enemies.find(e => e.isBoss && e.name === m.bossName)) {
-        const wasTimerRespawn = !!this.bossReadyAutoSpawn[m.id];
-        this.bossReadyAutoSpawn[m.id] = false;
-        const wtM = Math.pow(1.48, Account.worldTier - 1), lv = m.lvMax + (Account.worldTier - 1) * 18;
-        const hp = Math.round((1650 + lv * 185) * wtM * coopScale.hpMult);
-        const boss = {
-          id: Math.random(), name: m.bossName, mType: m.bossType, bossSprite: m.bossSprite || null, mapId: m.id,
-          x: m.bossPos.x, y: m.bossPos.y, r: 52, level: lv, hp, maxHp: hp,
-          atk: Math.round((22 + lv * 3.5) * wtM * coopScale.atkMult), def: Math.round(lv * 2),
-          spd: 92, isBoss: true, phase: 1, atkCd: 1.6, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
-        };
-        this.enemies.push(boss); this.activeBoss = boss;
-        SFX.play('boss');
-        if (NetMgr.isHost()) NetMgr.emitBossSpawn(boss.name, lv, m.id);
-        UI.toast(wasTimerRespawn
-          ? `☠️ ĐÃ ĐỦ 3 PHÚT! BOSS CHƯƠNG ${boss.name} (Lv.${lv}) ĐÃ TÁI XUẤT TẠI SÀO HUYỆT!`
-          : `☠️ BOSS CHƯƠNG XUẤT HIỆN: ${boss.name} (Lv.${lv})!`, 'text-rose-400');
+    // Chapter Bosses in Dungeon Mode are summoned cleanly via the Boss Altar Ritual [F]!
+    if (!this.dungeon) {
+      const bossCd = this.getBossCooldownSec(m.id);
+      const nearArena = m.bossPos && (
+        dist(p.x, p.y, m.bossPos.x, m.bossPos.y) < 480 ||
+        (NetMgr.isHost() && [...this.coopPlayers.values()].some(cp => !cp.downed && dist(cp.x, cp.y, m.bossPos.x, m.bossPos.y) < 480))
+      );
+      if (!this.activeBoss && m.bossPos && bossCd <= 0 && (nearArena || this.bossReadyAutoSpawn[m.id])) {
+        if (!this.enemies.find(e => e.isBoss && e.name === m.bossName)) {
+          this.bossReadyAutoSpawn[m.id] = false;
+          const wtM = Math.pow(1.48, Account.worldTier - 1), lv = m.lvMax + (Account.worldTier - 1) * 18;
+          const hp = Math.round((1650 + lv * 185) * wtM * coopScale.hpMult);
+          const boss = {
+            id: Math.random(), name: m.bossName, mType: m.bossType, bossSprite: m.bossSprite || null, mapId: m.id,
+            x: m.bossPos.x, y: m.bossPos.y, r: 52, level: lv, hp, maxHp: hp,
+            atk: Math.round((22 + lv * 3.5) * wtM * coopScale.atkMult), def: Math.round(lv * 2),
+            spd: 92, isBoss: true, phase: 1, atkCd: 1.6, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
+          };
+          this.enemies.push(boss); this.activeBoss = boss;
+          SFX.play('boss');
+          if (NetMgr.isHost()) NetMgr.emitBossSpawn(boss.name, lv, m.id);
+        }
       }
     }
 
-    const maxMobs = Math.round(20 * coopScale.mobCountMult);
+    const maxMobs = Math.round((this.dungeon ? 14 : 20) * coopScale.mobCountMult);
     if (this.enemies.length >= maxMobs) return;
     if (dist(p.x, p.y, m.spawn.x, m.spawn.y) < 280) return;
 
-    const a = rand(0, Math.PI * 2), d = rand(430, 680);
-    const ex = clamp(p.x + Math.cos(a)*d, m.border + 60, m.w - m.border - 60);
-    const ey = clamp(p.y + Math.sin(a)*d, m.border + 60, m.h - m.border - 60);
+    const a = rand(0, Math.PI * 2), d = rand(380, 620);
+    let ex = clamp(p.x + Math.cos(a) * d, m.border + 60, m.w - m.border - 60);
+    let ey = clamp(p.y + Math.sin(a) * d, m.border + 60, m.h - m.border - 60);
+    if (this.dungeon) {
+      const rm = DungeonGen.findRoomAt(this.dungeon, ex, ey);
+      if (!rm || rm.type === 'entrance' || rm.type === 'campfire' || rm.type === 'boss' || rm.secret) return;
+      const safe = DungeonGen.resolveCircleCollision(this.dungeon, this.dungeonState, ex, ey, 22);
+      ex = safe.x; ey = safe.y;
+    }
     if (dist(ex, ey, m.spawn.x, m.spawn.y) < 300) return;
 
     const wtM = Math.pow(1.42, Account.worldTier - 1);
@@ -2099,6 +3629,16 @@ const Game = {
     const p = this.p, hd = Account.heroes[p.id], st = hd.stats, m = this.currentMap;
     this.saveTimer += dt;
     if (this.saveTimer >= 15) { this.saveTimer = 0; this.syncBackToAccount(); }
+    this.camZoom = lerp(this.camZoom || 1, this.targetCamZoom || 1, Math.min(1, dt * 6));
+
+    if (this.bossForeshadow) {
+      this.bossForeshadow.timer -= dt;
+      if (this.bossForeshadow.timer <= 0) {
+        this.bossForeshadow = null;
+        const btb = document.getElementById('bossThreatBanner');
+        if (btb) btb.classList.add('hidden');
+      }
+    }
 
     // CLIENT MODE: Client-Side Prediction (60 FPS instant response!) + Host Snapshot Interpolation!
     if (NetMgr.isClient()) {
@@ -2108,7 +3648,6 @@ const Game = {
         if (wp.x < -20) wp.x = vw + 20; if (wp.x > vw + 20) wp.x = -20;
         if (wp.y < -20) wp.y = vh + 20; if (wp.y > vh + 20) wp.y = -20;
       }
-      // Update Blessing & Devil's Bargain timers on Client too
       if (Account.blessing) {
         Account.blessing.rem -= dt;
         if (Account.blessing.rem <= 0) { Account.blessing = null; Account.computeHeroStats(p.id); NetMgr.syncMyProfile(); }
@@ -2117,54 +3656,43 @@ const Game = {
         Account.devilPact.rem -= dt;
         if (Account.devilPact.rem <= 0) { Account.devilPact = null; Account.computeHeroStats(p.id); NetMgr.syncMyProfile(); }
       }
-      let mx = Input.joyX, my = Input.joyY;
-      if (Input.keys['w'] || Input.keys['arrowup']) my -= 1;
-      if (Input.keys['s'] || Input.keys['arrowdown']) my += 1;
-      if (Input.keys['a'] || Input.keys['arrowleft']) mx -= 1;
-      if (Input.keys['d'] || Input.keys['arrowright']) mx += 1;
-      p.moving = (Math.abs(mx) > 0.05 || Math.abs(my) > 0.05);
-      if (p.moving) {
-        const l = Math.hypot(mx, my); if (l > 1) { mx /= l; my /= l; }
-        if (Math.abs(mx) > 0.05) p.facing = mx > 0 ? 1 : -1;
-        const spd = p.downed ? 75 : st.spd * (p.dashT > 0 ? 3.0 : 1) * (p.buffs.spd > 0 ? 1.25 : 1);
-        if (p.dashT > 0 && !p.downed) p.ghosts.push({ x: p.x, y: p.y, facing: p.facing, life: 0.22 });
-        this.moveHeroClamped(p.x + mx * spd * dt, p.y + my * spd * dt);
-        if (Math.random() < dt * 8) Pools.spawnParticle(p.x, p.y + 18, rand(-18, 18), rand(-10, 5), 0.22, '#e2e8f0', 3.2);
-      }
-      p.ghosts.forEach(g => g.life -= dt); p.ghosts = p.ghosts.filter(g => g.life > 0);
-      p.dashCd = Math.max(0, p.dashCd - dt); p.dashT = Math.max(0, p.dashT - dt);
-      p.potCd = Math.max(0, p.potCd - dt); p.iFrame = Math.max(0, p.iFrame - dt);
-      p.hitFlash = Math.max(0, p.hitFlash - dt);
-      p.atkCd = Math.max(0, p.atkCd - dt); p.noMpCd = Math.max(0, (p.noMpCd || 0) - dt);
-      p.swing = Math.max(0, p.swing - dt * 5);
-      if (p.comboTimer > 0) { p.comboTimer -= dt; if (p.comboTimer <= 0) p.combo = 0; }
-      for (const bk in p.buffs) p.buffs[bk] = Math.max(0, p.buffs[bk] - dt);
-      p.mp = Math.min(st.maxMp, (p.mp || 0) + (m.isHub ? st.maxMp * 0.45 : st.mpRegen) * dt);
 
-      const wantAtk = Input.atk || Input.keys['j'] || (this.autoAtk && this.hasClientAutoAtkTarget());
-      if (!p.downed && !m.isHub && wantAtk && p.atkCd <= 0) {
-        p.atkCd = 1 / Math.max(0.7, st.atkSpd || 1.7);
-        p.swing = 1.0;
-        p.mp = Math.min(st.maxMp, p.mp + 4);
-        const aim = this.getAim();
-        p.aimAngle = aim; p.facing = Math.cos(aim) >= 0 ? 1 : -1;
-        const wep = hd.equip.weapon;
-        const col = wep ? RARITIES[wep.rarity].color : getHeroDef(p.id).accent;
-        SFX.play(st.ranged ? 'shoot' : 'swing');
-        if (st.ranged) {
-          for (let k = 0; k < 3; k++) {
-            const pa = aim + rand(-0.28, 0.28), ps = rand(140, 260);
-            Pools.spawnParticle(p.x + Math.cos(aim) * 18, p.y + Math.sin(aim) * 18, Math.cos(pa) * ps, Math.sin(pa) * ps, 0.16, col, 3.5);
-          }
-        } else {
-          this.slashArcs.push({ x: p.x, y: p.y, angle: aim, r: st.range || 105, span: 1.2, life: 0.16, maxLife: 0.16, color: col });
+      this.updateActorTimers(p, dt);
+      p.mp = Math.min(st.maxMp, (p.mp || 0) + (m.isHub ? st.maxMp * 0.45 : st.mpRegen) * dt);
+      this.updateDungeon(dt);
+
+      if (!this.bossCutscene) {
+        let mx = Input.joyX, my = Input.joyY;
+        if (Input.keys['w'] || Input.keys['arrowup']) my -= 1;
+        if (Input.keys['s'] || Input.keys['arrowdown']) my += 1;
+        if (Input.keys['a'] || Input.keys['arrowleft']) mx -= 1;
+        if (Input.keys['d'] || Input.keys['arrowright']) mx += 1;
+        p.moving = (Math.abs(mx) > 0.05 || Math.abs(my) > 0.05);
+        if (p.moving) {
+          const l = Math.hypot(mx, my); if (l > 1) { mx /= l; my /= l; }
+          if (Math.abs(mx) > 0.05) p.facing = mx > 0 ? 1 : -1;
+          const spd = p.downed ? 75 : st.spd * (p.dashT > 0 ? 3.0 : 1) * (p.buffs.spd > 0 ? 1.25 : 1) * (p.hazardSlow ? 0.65 : 1);
+          if (p.dashT > 0 && !p.downed) p.ghosts.push({ x: p.x, y: p.y, facing: p.facing, life: 0.22 });
+          this.moveActorClamped(p, p.x + mx * spd * dt, p.y + my * spd * dt);
+          if (Math.random() < dt * 8) Pools.spawnParticle(p.x, p.y + 18, rand(-18, 18), rand(-10, 5), 0.22, '#e2e8f0', 3.2);
+        }
+        const wantAtk = Input.atk || Input.keys['j'] || (this.autoAtk && this.hasClientAutoAtkTarget());
+        if (!p.downed && wantAtk && p.attackCd <= 0) {
+          this.performAttack(p, this.getAim(), true);
         }
       }
-      for (const k of ['Q', 'E', 'R']) p.cd[k] = Math.max(0, p.cd[k] - dt);
+
+      for (let i = this.projs.length - 1; i >= 0; i--) {
+        const pr = this.projs[i];
+        pr.x += pr.vx * dt; pr.y += pr.vy * dt; pr.life -= dt;
+        if (pr.life <= 0) this.projs.splice(i, 1);
+      }
+
       this.camX += (p.x - this.camX) * Math.min(1, dt * 10);
       this.camY += (p.y - this.camY) * Math.min(1, dt * 10);
-      Input.wx = this.camX + (Input.mx - vw / 2);
-      Input.wy = this.camY + (Input.my - vh / 2);
+      const zm = this.camZoom || 1;
+      Input.wx = this.camX + (Input.mx - vw / 2) / zm;
+      Input.wy = this.camY + (Input.my - vh / 2) / zm;
       this.detectInteractable();
       Pools.update(dt);
       this.slashArcs.forEach(sa => sa.life -= dt);
@@ -2178,7 +3706,7 @@ const Game = {
       return;
     }
 
-    // Monitor Wall-Clock 3-Minute Boss Respawn Timers across all Campaign Maps!
+    // Monitor Wall-Clock 3-Minute Boss Respawn Timers
     if (Account.bossRespawnAt) {
       for (const midStr of Object.keys(Account.bossRespawnAt)) {
         const mid = Number(midStr);
@@ -2189,20 +3717,13 @@ const Game = {
           this.bossWaitingRespawn[mid] = false;
           delete Account.bossRespawnAt[mid];
           this.bossReadyAutoSpawn[mid] = true;
-          if (m.id !== mid) {
-            UI.toast(`☠️ Boss Chương tại ${getMapDef(mid).name} đã hồi sinh sau 3 phút!`, 'text-amber-300');
-          }
+          if (m.id !== mid) UI.toast(`☠️ Boss Chương tại ${getMapDef(mid).name} đã hồi sinh sau 3 phút!`, 'text-amber-300');
         }
       }
     }
 
-    // Passive Mana Regeneration (faster in Sanctuary Hub)
-    p.noMpCd = Math.max(0, (p.noMpCd || 0) - dt);
-    if (!p.downed) {
-      p.mp = Math.min(st.maxMp, (p.mp || 0) + (m.isHub ? st.maxMp * 0.45 : st.mpRegen) * dt);
-    }
+    if (!p.downed) p.mp = Math.min(st.maxMp, (p.mp || 0) + (m.isHub ? st.maxMp * 0.45 : st.mpRegen) * dt);
 
-    // Update Seraphina Blessing & Devil's Bargain timers!
     if (Account.blessing) {
       Account.blessing.rem -= dt;
       if (Account.blessing.rem <= 0) { Account.blessing = null; Account.computeHeroStats(p.id); UI.toast('✨ Phước Lành Chuyến Đi đã hết hiệu lực.', 'text-slate-300'); }
@@ -2212,10 +3733,8 @@ const Game = {
       if (Account.devilPact.rem <= 0) { Account.devilPact = null; Account.computeHeroStats(p.id); UI.toast('😈 Khế Ước Ác Quỷ đã kết thúc!', 'text-rose-300'); }
     }
 
-    // Hub gentle full-healing
     if (m.isHub && p.hp < st.maxHp) p.hp = Math.min(st.maxHp, p.hp + st.maxHp * 0.35 * dt);
 
-    // Holy 4-Piece Set Bonus: Every 6s auto-generate 15% MaxHP Shield!
     if (st.sets && st.sets.holy4) {
       p.holyShieldCd = (p.holyShieldCd || 6) - dt;
       if (p.holyShieldCd <= 0) {
@@ -2224,7 +3743,6 @@ const Game = {
       }
     }
 
-    // Endless Rift Timer Countdown
     if (m.isRift && this.riftState && !this.riftState.nextPortalOpen) {
       this.riftState.timer -= dt;
       if (this.riftState.timer <= 0) {
@@ -2234,7 +3752,6 @@ const Game = {
       }
     }
 
-    // Update Weather Particles
     const vw = window.innerWidth, vh = window.innerHeight;
     for (const wp of this.weatherPts) {
       wp.x += wp.vx * dt; wp.y += wp.vy * dt; wp.rot += dt * 1.5;
@@ -2242,7 +3759,20 @@ const Game = {
       if (wp.y < -20) wp.y = vh + 20; if (wp.y > vh + 20) wp.y = -20;
     }
 
-    // Update Cursed Monolith (Event 2)
+    this.updateActorTimers(p, dt);
+    this.updateDungeon(dt);
+
+    // Pause action smoothly during 1.85s Boss Awakening Cutscene!
+    if (this.bossCutscene) {
+      this.camX += ((this.dungeon && this.dungeon.bossPos ? this.dungeon.bossPos.x : p.x) - this.camX) * Math.min(1, dt * 8);
+      this.camY += ((this.dungeon && this.dungeon.bossPos ? this.dungeon.bossPos.y : p.y) - this.camY) * Math.min(1, dt * 8);
+      Pools.update(dt);
+      this.shake = Math.max(0, this.shake - dt * 24);
+      if (NetMgr.isCoop()) NetMgr.tick(dt, this);
+      UI.updateHUD();
+      return;
+    }
+
     if (this.monolith && this.monolith.active) {
       const ml = this.monolith;
       const prevT = ml.timer;
@@ -2250,17 +3780,14 @@ const Game = {
       ml.laserAngle += dt * 0.85;
       if (prevT > 30 && ml.timer <= 30) this.spawnMonolithWave();
       if (prevT > 15 && ml.timer <= 15) this.spawnMonolithWave();
-
-      // Check 2 rotating laser collisions with player
       for (let i = 0; i < 2; i++) {
         const la = ml.laserAngle + i * Math.PI;
         const x1 = ml.x, y1 = ml.y - 20;
         const x2 = ml.x + Math.cos(la) * ml.radius, y2 = ml.y + Math.sin(la) * ml.radius;
-        const dx = x2 - x1, dy = y2 - y1, len2 = dx*dx + dy*dy || 1;
-        const t = clamp(((p.x - x1)*dx + (p.y - y1)*dy) / len2, 0, 1);
-        if (dist(x1 + t*dx, y1 + t*dy, p.x, p.y) < 20) this.hitPlayer(st.maxHp * 0.35 * dt * 3);
+        const dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy || 1;
+        const t = clamp(((p.x - x1) * dx + (p.y - y1) * dy) / len2, 0, 1);
+        if (dist(x1 + t * dx, y1 + t * dy, p.x, p.y) < 20) this.hitPlayer(st.maxHp * 0.35 * dt * 3);
       }
-
       if (ml.timer <= 0) {
         ml.active = false; ml.done = true;
         SFX.play('lvl');
@@ -2277,7 +3804,6 @@ const Game = {
       }
     }
 
-    // Update Active Random Events (Campaign Maps 1..6 + Rift Surprise Events)
     if (!m.isHub) {
       if (this.activeEvent) {
         const ev = this.activeEvent;
@@ -2307,31 +3833,58 @@ const Game = {
     }
     if (m.isRift && this.riftState) this.checkRiftFloorClear();
 
-    // Cooldowns & Buffs
-    p.atkCd = Math.max(0, p.atkCd - dt); p.swing = Math.max(0, p.swing - dt * 5);
-    p.dashCd = Math.max(0, p.dashCd - dt); p.dashT = Math.max(0, p.dashT - dt);
-    p.potCd = Math.max(0, p.potCd - dt); p.iFrame = Math.max(0, p.iFrame - dt);
-    p.hitFlash = Math.max(0, p.hitFlash - dt);
-    if (p.qiTimer > 0) { p.qiTimer -= dt; if (p.qiTimer <= 0) p.qiStacks = 0; }
-    if (p.comboTimer > 0) { p.comboTimer -= dt; if (p.comboTimer <= 0) p.combo = 0; }
-    for (const k of ['Q', 'E', 'R']) p.cd[k] = Math.max(0, p.cd[k] - dt);
-    for (const bk in p.buffs) p.buffs[bk] = Math.max(0, p.buffs[bk] - dt);
-
-    if (p.buffs.whirl > 0 && Math.floor(this.time * 12) !== Math.floor((this.time - dt) * 12)) this.aoe(p.x, p.y, 150, 0.74, '#f97316');
-    if (p.buffs.mist > 0 && Math.floor(this.time * 8) !== Math.floor((this.time - dt) * 8)) {
-      for (const e of [...this.enemies]) if (dist(p.x, p.y, e.x, e.y) <= 95 + e.r) { this.hitEnemy(e, 0.65, 'bleed'); this.healPlayer(st.maxHp * 0.04); }
-    }
-    if (p.buffs.bulletTime > 0) {
-      p.buffs.bulletTick -= dt;
-      if (p.buffs.bulletTick <= 0) {
-        p.buffs.bulletTick = 0.13;
-        const aim = this.getAim() + rand(-0.22, 0.22);
-        SFX.play('shoot');
-        this.projs.push({ x: p.x, y: p.y, vx: Math.cos(aim)*900, vy: Math.sin(aim)*900, r: 9, life: 1.0, mult: 0.95, pierce: 1, hits: new Set(), color: '#fbbf24', homing: true });
+    // Active continuous buffs for ALL Host/Client actors (Ragnar Whirlwind, Vlad Mist, Vance BulletTime)
+    const activeActors = [p, ...(NetMgr.isHost() ? [...this.coopPlayers.values()] : [])];
+    for (const act of activeActors) {
+      if (!act || act.downed || !act.buffs) continue;
+      const ast = this.getActorStats(act);
+      if (act.buffs.whirl > 0 && Math.floor(this.time * 12) !== Math.floor((this.time - dt) * 12)) {
+        this.aoe(act.x, act.y, 155, 0.78, '#f97316', null, 0, true, ast.atk, act);
+        if (act.whirlBranch === 'A') {
+          for (const e of this.enemies) {
+            const d = dist(act.x, act.y, e.x, e.y);
+            if (!e.isBoss && d < 260 && d > 25) {
+              const pa = Math.atan2(act.y - e.y, act.x - e.x);
+              const moved = this.moveEntityInWorld(e.x, e.y, e.x + Math.cos(pa) * 190 * dt, e.y + Math.sin(pa) * 190 * dt, e.r);
+              e.x = moved.x; e.y = moved.y;
+            }
+          }
+        } else if (act.whirlBranch === 'B') {
+          const axA = this.time * 6;
+          this.projs.push({ ownerId: this.getActorId(act), ownerActor: act, flatAtk: ast.atk, x: act.x, y: act.y, vx: Math.cos(axA) * 560, vy: Math.sin(axA) * 560, r: 12, life: 0.75, mult: 0.9, pierce: 2, hits: new Set(), color: '#fb923c', status: 'burn' });
+        }
+        if (act.whirlAwakened && act.buffs.whirl <= dt * 1.6) {
+          this.aoe(act.x, act.y, 220, 2.5, '#ef4444', 'burn', 90, true, ast.atk, act);
+        }
+      }
+      if (act.buffs.mist > 0 && Math.floor(this.time * 8) !== Math.floor((this.time - dt) * 8)) {
+        for (const e of [...this.enemies]) if (dist(act.x, act.y, e.x, e.y) <= 98 + e.r) {
+          this.hitEnemy(e, act.mistDamage ? 1.15 : 0.65, 'bleed', ast.atk, false, 1.0, act);
+          this.healActor(act, (ast.maxHp || 200) * (act.mistDamage ? 0.065 : 0.04));
+        }
+      }
+      if (act.buffs.bulletTime > 0) {
+        act.buffs.bulletTick = (act.buffs.bulletTick || 0) - dt;
+        if (act.buffs.bulletTick <= 0) {
+          act.buffs.bulletTick = act.bulletAwakened ? 0.1 : 0.13;
+          let aim = (act === p ? this.getAim() : act.aimAngle) + rand(-0.22, 0.22);
+          if (act.bulletBranch === 'A' && this.enemies.length > 0) {
+            const btgt = this.enemies.find(e => e.isBoss) || this.enemies[0];
+            aim = Math.atan2(btgt.y - act.y, btgt.x - act.x);
+          }
+          if (act === p) SFX.play('shoot');
+          this.projs.push({
+            ownerId: this.getActorId(act), ownerActor: act, flatAtk: ast.atk,
+            x: act.x, y: act.y, vx: Math.cos(aim) * 920, vy: Math.sin(aim) * 920,
+            r: 9, life: 1.05, mult: act.bulletAwakened ? 1.12 : 0.95, pierce: act.bulletAwakened ? 3 : 1,
+            bounceLeft: act.bulletBranch === 'B' ? 2 : 0,
+            hits: new Set(), color: act.bulletAwakened ? '#fde047' : '#fbbf24', homing: true
+          });
+        }
       }
     }
 
-    // Movement clamped to Natural Map Borders (+ Cursed Monolith barrier)
+    // Player Movement with Ice Friction + Dungeon Wall Sliding Collision
     let mx = Input.joyX, my = Input.joyY;
     if (Input.keys['w'] || Input.keys['arrowup']) my -= 1;
     if (Input.keys['s'] || Input.keys['arrowdown']) my += 1;
@@ -2339,61 +3892,102 @@ const Game = {
     if (Input.keys['d'] || Input.keys['arrowright']) mx += 1;
     p.moving = (Math.abs(mx) > 0.05 || Math.abs(my) > 0.05);
     const prevPx = p.x, prevPy = p.y;
+    const feverSpd = p.combo >= 25 ? 1.1 : 1;
+    const spd = p.downed ? 75 : st.spd * feverSpd * (p.dashT > 0 ? 3.1 : 1) * (p.buffs.spd > 0 ? 1.28 : 1) * (p.hazardSlow ? 0.65 : 1);
     if (p.moving) {
       const l = Math.hypot(mx, my);
       if (l > 1) { mx /= l; my /= l; }
       if (Math.abs(mx) > 0.05) p.facing = mx > 0 ? 1 : -1;
-      const feverSpd = p.combo >= 25 ? 1.1 : 1;
-      const spd = p.downed ? 75 : st.spd * feverSpd * (p.dashT > 0 ? 3.1 : 1) * (p.buffs.spd > 0 ? 1.28 : 1);
       if (p.dashT > 0 && !p.downed) p.ghosts.push({ x: p.x, y: p.y, facing: p.facing, life: 0.22 });
-      this.moveHeroClamped(p.x + mx * spd * dt, p.y + my * spd * dt);
+      if (p.onIce) {
+        p.iceVx = lerp(p.iceVx || 0, mx * spd * 1.15, Math.min(1, dt * 3.5));
+        p.iceVy = lerp(p.iceVy || 0, my * spd * 1.15, Math.min(1, dt * 3.5));
+      } else {
+        p.iceVx = mx * spd; p.iceVy = my * spd;
+      }
+      this.moveActorClamped(p, p.x + p.iceVx * dt, p.y + p.iceVy * dt);
       if (Math.random() < dt * 9) Pools.spawnParticle(p.x, p.y + 18, rand(-20, 20), rand(-12, 6), 0.24, '#e2e8f0', 3.5);
+    } else if (p.onIce && (Math.abs(p.iceVx || 0) > 10 || Math.abs(p.iceVy || 0) > 10)) {
+      p.iceVx *= Math.pow(0.25, dt); p.iceVy *= Math.pow(0.25, dt);
+      this.moveActorClamped(p, p.x + p.iceVx * dt, p.y + p.iceVy * dt);
     }
     p.vx = dt > 0.001 ? (p.x - prevPx) / dt : 0;
     p.vy = dt > 0.001 ? (p.y - prevPy) / dt : 0;
-    p.ghosts.forEach(g => g.life -= dt); p.ghosts = p.ghosts.filter(g => g.life > 0);
 
     this.camX += (p.x - this.camX) * Math.min(1, dt * 10);
     this.camY += (p.y - this.camY) * Math.min(1, dt * 10);
-    Input.wx = this.camX + (Input.mx - window.innerWidth / 2);
-    Input.wy = this.camY + (Input.my - window.innerHeight / 2);
+    const zm = this.camZoom || 1;
+    Input.wx = this.camX + (Input.mx - vw / 2) / zm;
+    Input.wy = this.camY + (Input.my - vh / 2) / zm;
 
     this.detectInteractable();
 
     const hasTargetNearby = this.autoAtk && !m.isHub && !p.downed && this.enemies.some(e => dist(p.x, p.y, e.x, e.y) < Math.max(st.range + 70, 500));
-    if (!p.downed && (Input.atk || Input.keys['j'] || hasTargetNearby) && p.atkCd <= 0) this.attack();
+    if (!p.downed && (Input.atk || Input.keys['j'] || hasTargetNearby) && p.attackCd <= 0) this.performAttack(p);
 
-    // Allied Summons (Skeletons with Frenzy + Nova Turrets)
+    // Allied Summons (Skeletons, Kamikaze Bone Golems, Shadow Clones, Nova Turrets & Drones)
     for (let i = this.summons.length - 1; i >= 0; i--) {
       const sm = this.summons[i];
+      const owner = sm.ownerActor || p;
       sm.life -= dt; sm.atkCd = Math.max(0, sm.atkCd - dt);
       if (sm.frenzy > 0) sm.frenzy -= dt;
-      if (sm.life <= 0 || sm.hp <= 0) { this.summons.splice(i, 1); continue; }
-      let tgt = null, bd = sm.isTurret ? 440 : 520;
+      if (sm.life <= 0 || sm.hp <= 0) {
+        if (sm.isBoneGolem) {
+          this.aoe(sm.x, sm.y, 130, 1.85, '#84cc16', 'poison', 50, true, sm.atk, owner);
+          for (const e of this.enemies) if (dist(sm.x, sm.y, e.x, e.y) <= 135) e.armorBreak = 5.0;
+        }
+        this.summons.splice(i, 1);
+        continue;
+      }
+      if (sm.isDrone && owner) {
+        const oa = this.time * 2.4 + (sm.orbitIdx || 0) * Math.PI;
+        sm.x = owner.x + Math.cos(oa) * 52; sm.y = owner.y + Math.sin(oa) * 52;
+      }
+      let tgt = null, bd = sm.isTurret ? 460 : 540;
       for (const e of this.enemies) { const d = dist(sm.x, sm.y, e.x, e.y); if (d < bd) { bd = d; tgt = e; } }
       if (sm.isTurret) {
         if (tgt) {
           sm.aim = Math.atan2(tgt.y - sm.y, tgt.x - sm.x);
           if (sm.atkCd <= 0) {
-            sm.atkCd = 0.52;
-            this.beams.push({ x1: sm.x, y1: sm.y - 10, x2: tgt.x, y2: tgt.y, life: 0.14, maxLife: 0.14, color: '#22d3ee' });
-            this.hitEnemy(tgt, 1.0, null, sm.atk);
+            sm.atkCd = sm.overdrive ? 0.28 : 0.52;
+            if (sm.isShadowClone) {
+              this.projs.push({ ownerId: this.getActorId(owner), ownerActor: owner, flatAtk: sm.atk, x: sm.x, y: sm.y, vx: Math.cos(sm.aim) * 760, vy: Math.sin(sm.aim) * 760, r: 7.5, life: 0.65, mult: 1.0, pierce: 2, hits: new Set(), color: '#22d3ee' });
+            } else {
+              this.beams.push({ x1: sm.x, y1: sm.y - 10, x2: tgt.x, y2: tgt.y, life: 0.14, maxLife: 0.14, color: sm.isDrone ? '#facc15' : '#22d3ee' });
+              this.hitEnemy(tgt, 1.0, null, sm.atk, false, 1.0, owner, sm.isDrone ? 0.35 : 0);
+            }
+          }
+        }
+        if (sm.electricLink && !sm.isDrone) {
+          for (const other of this.summons) {
+            if (other !== sm && other.electricLink && other.id > sm.id && dist(sm.x, sm.y, other.x, other.y) < 320 && Math.floor(this.time * 5) !== Math.floor((this.time - dt) * 5)) {
+              this.beams.push({ x1: sm.x, y1: sm.y - 8, x2: other.x, y2: other.y - 8, life: 0.2, maxLife: 0.2, color: '#38bdf8' });
+              this.hitLine(sm.x, sm.y, other.x, other.y, 26, 0.75, 'stun', owner);
+            }
           }
         }
       } else {
         const frenMult = sm.frenzy > 0 ? 1.6 : 1.0;
-        const atkMult = sm.frenzy > 0 ? 1.25 : 1.0;
+        const atkMult = (sm.frenzy > 0 ? 1.25 : 1.0) * (sm.giant > 0 ? 1.4 : 1.0);
         if (tgt) {
           const a = Math.atan2(tgt.y - sm.y, tgt.x - sm.x);
-          if (bd > sm.r + tgt.r + 6) { sm.x += Math.cos(a)*sm.spd*frenMult*dt; sm.y += Math.sin(a)*sm.spd*frenMult*dt; }
-          else if (sm.atkCd <= 0) {
+          if (sm.isArcher && bd < 320) {
+            if (sm.atkCd <= 0) {
+              sm.atkCd = 0.9 / frenMult;
+              this.projs.push({ ownerId: this.getActorId(owner), ownerActor: owner, flatAtk: sm.atk, x: sm.x, y: sm.y, vx: Math.cos(a) * 680, vy: Math.sin(a) * 680, r: 7, life: 0.65, mult: atkMult, pierce: 1, hits: new Set(), color: '#84cc16', status: 'poison' });
+            }
+          } else if (bd > sm.r + tgt.r + 6) {
+            const moved = this.moveEntityInWorld(sm.x, sm.y, sm.x + Math.cos(a) * sm.spd * frenMult * dt, sm.y + Math.sin(a) * sm.spd * frenMult * dt, sm.r);
+            sm.x = moved.x; sm.y = moved.y;
+          } else if (sm.atkCd <= 0) {
             sm.atkCd = 0.85 / frenMult;
-            this.hitEnemy(tgt, atkMult, 'poison', sm.atk);
+            this.hitEnemy(tgt, atkMult, 'poison', sm.atk, false, 1.0, owner);
             this.slashArcs.push({ x: sm.x, y: sm.y, angle: a, r: 42, span: 1.1, life: 0.14, maxLife: 0.14, color: sm.frenzy > 0 ? '#facc15' : '#84cc16' });
           }
-        } else if (dist(sm.x, sm.y, p.x, p.y) > 95) {
-          const a = Math.atan2(p.y - sm.y, p.x - sm.x);
-          sm.x += Math.cos(a)*sm.spd*dt; sm.y += Math.sin(a)*sm.spd*dt;
+        } else if (dist(sm.x, sm.y, owner.x, owner.y) > 95) {
+          const a = Math.atan2(owner.y - sm.y, owner.x - sm.x);
+          const moved = this.moveEntityInWorld(sm.x, sm.y, sm.x + Math.cos(a) * sm.spd * dt, sm.y + Math.sin(a) * sm.spd * dt, sm.r);
+          sm.x = moved.x; sm.y = moved.y;
         }
       }
     }
@@ -2401,70 +3995,185 @@ const Game = {
     // Active Zones
     for (let i = this.zones.length - 1; i >= 0; i--) {
       const z = this.zones[i];
+      const zOwner = z.ownerActor || p;
+      const zSt = this.getActorStats(zOwner);
       if (z.type === 'meteor') {
         z.t += dt;
-        if (z.t >= z.delay) { this.aoe(z.x, z.y, z.r, z.mult, z.color, z.status || 'stun'); this.shake = Math.max(this.shake, 7); this.zones.splice(i, 1); }
+        if (z.t >= z.delay) {
+          this.aoe(z.x, z.y, z.r, z.mult, z.color, z.status || 'stun', 0, true, z.flatAtk ?? zSt.atk, zOwner);
+          if (z.leaveBurn) {
+            this.zones.push({ ownerActor: zOwner, ownerId: z.ownerId, flatAtk: zSt.atk, type: 'dash_trail', x: z.x, y: z.y, r: z.r * 0.72, life: 2.6, tick: 0, mult: 0.55, color: z.color || '#fb923c', status: 'burn' });
+          }
+          this.shake = Math.max(this.shake, 7);
+          this.zones.splice(i, 1);
+        }
       } else {
         z.life -= dt; z.tick -= dt;
+        if (z.chase && this.enemies.length > 0) {
+          const ct = this.enemies[0];
+          const ca = Math.atan2(ct.y - z.y, ct.x - z.x);
+          z.x += Math.cos(ca) * 145 * dt; z.y += Math.sin(ca) * 145 * dt;
+        }
         if (z.type === 'vortex' || z.type === 'blackhole') {
-          for (const e of this.enemies) {
-            const d = dist(e.x, e.y, z.x, z.y);
-            if (d < z.r && d > 12 && !e.isBoss) { const a = Math.atan2(z.y - e.y, z.x - e.x); e.x += Math.cos(a)*(z.type==='blackhole'?215:170)*dt; e.y += Math.sin(a)*(z.type==='blackhole'?215:170)*dt; }
+          if (z.isHazard) {
+            for (const ta of activeActors) {
+              if (!ta || ta.downed) continue;
+              const pd = dist(ta.x, ta.y, z.x, z.y);
+              if (pd < z.r && pd > 16) {
+                const pa = Math.atan2(z.y - ta.y, z.x - ta.x);
+                this.moveActorClamped(ta, ta.x + Math.cos(pa) * 115 * dt, ta.y + Math.sin(pa) * 115 * dt);
+              }
+            }
+          } else {
+            const pull = (z.type === 'blackhole' ? 220 : 175) * (z.pullPower || 1);
+            for (const e of this.enemies) {
+              const d = dist(e.x, e.y, z.x, z.y);
+              if (d < z.r && d > 12 && !e.isBoss) {
+                const a = Math.atan2(z.y - e.y, z.x - e.x);
+                const moved = this.moveEntityInWorld(e.x, e.y, e.x + Math.cos(a) * pull * dt, e.y + Math.sin(a) * pull * dt, e.r);
+                e.x = moved.x; e.y = moved.y;
+              }
+            }
+          }
+          if (z.resonance && zOwner && dist(zOwner.x, zOwner.y, z.x, z.y) <= z.r + 45) {
+            zOwner.buffs = zOwner.buffs || {};
+            zOwner.buffs.resonance = 0.25;
+            zOwner.cd.Q = Math.max(0, (zOwner.cd.Q || 0) - dt * 0.4);
+          }
+        }
+        if (z.slowProjs) {
+          for (const ep of this.eProjs) {
+            if (!ep._slowed && dist(ep.x, ep.y, z.x, z.y) <= z.r) { ep.vx *= 0.6; ep.vy *= 0.6; ep._slowed = true; }
           }
         }
         if (z.tick <= 0) {
           z.tick = z.type === 'orbital' ? 0.34 : 0.42;
-          const stType = z.type === 'deathfield' ? 'poison' : z.type === 'blizzard' ? 'freeze' : z.type === 'orbital' ? 'burn' : null;
-          for (const e of [...this.enemies]) if (dist(e.x, e.y, z.x, z.y) <= z.r + e.r) { this.hitEnemy(e, z.mult, stType); if (z.type === 'deathfield') this.healPlayer(st.maxHp * 0.015); }
-          this.hitRiftCrystalsInRadius(z.x, z.y, z.r, z.mult);
+          if (z.isHazard) {
+            for (const ta of activeActors) if (ta && !ta.downed && dist(ta.x, ta.y, z.x, z.y) <= z.r) this.damageActor(ta, (ta.maxHp || 200) * 0.09);
+          } else {
+            const stType = z.status || (z.type === 'deathfield' ? 'poison' : z.type === 'blizzard' ? 'freeze' : z.type === 'orbital' ? 'burn' : null);
+            for (const e of [...this.enemies]) if (dist(e.x, e.y, z.x, z.y) <= z.r + e.r) {
+              if (z.armorBreakZone) e.armorBreak = 3.5;
+              if (z.fragile) { e.fragileMult = 1.25; e.slow = Math.max(e.slow || 0, 2.0); }
+              this.hitEnemy(e, z.mult, stType, z.flatAtk ?? zSt.atk, false, 1.0, zOwner);
+              if (z.type === 'deathfield' || z.drainHeal) this.healActor(zOwner, (zSt.maxHp || 200) * 0.015);
+            }
+            if (z.healTeam) {
+              for (const ally of activeActors) if (ally && !ally.downed && dist(ally.x, ally.y, z.x, z.y) <= z.r) {
+                this.healActor(ally, (ally.maxHp || 200) * 0.045);
+                ally.buffs = ally.buffs || {}; ally.buffs.resonance = 0.5;
+              }
+            }
+            this.hitDungeonTargets(z.x, z.y, z.r, (z.flatAtk ?? zSt.atk) * z.mult, true, false);
+          }
         }
         if (z.life <= 0) {
-          if (z.type === 'blackhole') { this.aoe(z.x, z.y, z.r * 1.15, 3.8, '#e879f9', 'stun'); this.shake = Math.max(this.shake, 11); }
+          if (!z.isHazard && (z.type === 'blackhole' || z.explodeOnEnd)) {
+            const endMult = z.novaEnd ? 7.2 : 3.8;
+            this.aoe(z.x, z.y, z.r * 1.15, endMult, z.color || '#e879f9', 'stun', 0, true, z.flatAtk ?? zSt.atk, zOwner);
+            this.shake = Math.max(this.shake, 11);
+          } else if (z.awakened && z.type === 'rain') {
+            this.aoe(z.x, z.y, z.r, 2.2, '#4ade80', 'stun', 0, true, z.flatAtk ?? zSt.atk, zOwner);
+          }
           this.zones.splice(i, 1);
         }
       }
     }
 
-    // Player Projectiles
+    // Player & Remote Ally Projectiles (with Dungeon Wall & Secret Wall collision!)
     for (let i = this.projs.length - 1; i >= 0; i--) {
       const pr = this.projs[i];
-      if (pr.homing && this.enemies.length > 0) {
-        let best = null, bd = 460;
-        for (const e of this.enemies) if (!pr.hits.has(e.id)) { const d = dist(pr.x, pr.y, e.x, e.y); if (d < bd) { bd = d; best = e; } }
-        if (best) {
-          const sp = Math.hypot(pr.vx, pr.vy), a = Math.atan2(best.y - pr.y, best.x - pr.x);
-          pr.vx += (Math.cos(a)*sp - pr.vx)*6.5*dt; pr.vy += (Math.sin(a)*sp - pr.vy)*6.5*dt;
+      const prOwner = pr.ownerActor || p;
+      const prSt = this.getActorStats(prOwner);
+      if (pr.orbitTime > 0) {
+        pr.orbitTime -= dt;
+        const oa = (this.time * 7 + i);
+        pr.x = prOwner.x + Math.cos(oa) * 64; pr.y = prOwner.y + Math.sin(oa) * 64;
+      } else {
+        if (pr.boomerang) {
+          pr.boomerangT -= dt;
+          if (pr.boomerangT <= 0 && !pr._reversed) {
+            pr._reversed = true; pr.vx = -pr.vx; pr.vy = -pr.vy; pr.hits.clear();
+          }
+        }
+        if (pr.homing && this.enemies.length > 0) {
+          let best = null, bd = 460;
+          for (const e of this.enemies) if (!pr.hits.has(e.id)) { const d = dist(pr.x, pr.y, e.x, e.y); if (d < bd) { bd = d; best = e; } }
+          if (best) {
+            const sp = Math.hypot(pr.vx, pr.vy) || 520, a = Math.atan2(best.y - pr.y, best.x - pr.x);
+            pr.vx += (Math.cos(a) * sp - pr.vx) * 6.5 * dt; pr.vy += (Math.sin(a) * sp - pr.vy) * 6.5 * dt;
+          }
+        }
+        pr.x += pr.vx * dt; pr.y += pr.vy * dt;
+      }
+      pr.life -= dt;
+      if (pr.life <= 0) { this.projs.splice(i, 1); continue; }
+
+      if (this.dungeon && typeof DungeonGen !== 'undefined') {
+        const hitWall = DungeonGen.checkProjectileCollision(this.dungeon, this.dungeonState, pr.x, pr.y, pr.r * 0.65);
+        if (hitWall) {
+          if (hitWall.kind === 'secret_wall') this.hitDungeonTargets(pr.x, pr.y, pr.r + 18, pr.flatAtk ?? prSt.atk, false, !!pr.forceCrit);
+          for (let k = 0; k < 4; k++) Pools.spawnParticle(pr.x, pr.y, rand(-90, 90), rand(-90, 90), 0.2, pr.color || '#fff', 3);
+          this.projs.splice(i, 1); continue;
         }
       }
-      pr.x += pr.vx * dt; pr.y += pr.vy * dt; pr.life -= dt;
-      if (pr.life <= 0) { this.projs.splice(i, 1); continue; }
+
       for (const e of [...this.enemies]) {
         if (!pr.hits.has(e.id) && dist(pr.x, pr.y, e.x, e.y) < pr.r + e.r) {
           pr.hits.add(e.id);
-          if (pr.explodeR) this.aoe(pr.x, pr.y, pr.explodeR, pr.mult, pr.color, pr.status || null, 0, true, pr.flatAtk ?? null);
-          else {
-            const extraMult = (pr.longRangeBonus && dist(pr.originX, pr.originY, e.x, e.y) > 220) ? 1.28 : 1.0;
-            this.hitEnemy(e, pr.mult, pr.status || null, pr.flatAtk ?? null, !!pr.forceCrit, extraMult);
-            if (pr.drainHeal && !pr.flatAtk) this.healPlayer(st.maxHp * 0.045);
+          if (pr.armorBreak) e.armorBreak = 4.0;
+          if (pr.doubleChill) e.freeze = Math.max(e.freeze || 0, 1.4);
+          if (pr.explodeR) {
+            this.aoe(pr.x, pr.y, pr.explodeR, pr.mult, pr.color, pr.status || null, pr.knockback || 0, true, pr.flatAtk ?? prSt.atk, prOwner);
+          } else {
+            const extraMult = (pr.longRangeBonus && pr.originX !== undefined && dist(pr.originX, pr.originY, e.x, e.y) > 220) ? 1.55 : 1.0;
+            this.hitEnemy(e, pr.mult, pr.status || null, pr.flatAtk ?? prSt.atk, !!pr.forceCrit, (pr.extraMult || 1) * extraMult, prOwner, pr.extraPen || 0);
+            if (pr.drainHeal) this.healActor(prOwner, (prSt.maxHp || 200) * 0.045);
+            if (pr.mpOnHit && prOwner) prOwner.mp = Math.min(prSt.maxMp || 120, (prOwner.mp || 0) + pr.mpOnHit);
+          }
+          if (pr.shatterOnFreeze && e.freeze > 0) this.aoe(e.x, e.y, 125, pr.mult * 0.85, '#7dd3fc', 'slow', 0, true, pr.flatAtk ?? prSt.atk, prOwner);
+          if (pr.splitOnHit) {
+            for (let s = 0; s < pr.splitOnHit; s++) {
+              const sa = (Math.PI * 2 / pr.splitOnHit) * s;
+              this.projs.push({ ownerId: pr.ownerId, ownerActor: prOwner, flatAtk: pr.flatAtk, x: e.x, y: e.y, vx: Math.cos(sa) * 520, vy: Math.sin(sa) * 520, r: 8, life: 0.75, mult: 0.65, pierce: 1, homing: true, explodeR: 65, hits: new Set([e.id]), color: '#e879f9' });
+            }
+          }
+          if (pr.chainWind) {
+            let chained = 0;
+            for (const ne of this.enemies) if (ne !== e && dist(e.x, e.y, ne.x, ne.y) < 260 && chained < pr.chainWind) {
+              chained++; this.beams.push({ x1: e.x, y1: e.y, x2: ne.x, y2: ne.y, life: 0.16, maxLife: 0.16, color: '#4ade80' });
+              this.hitEnemy(ne, pr.mult * 0.55, null, pr.flatAtk ?? prSt.atk, false, 1.0, prOwner);
+            }
+          }
+          if (pr.healOwnerAndSummons) {
+            this.healActor(prOwner, (prSt.maxHp || 200) * 0.04);
+            for (const sm of this.summons) if (sm.ownerActor === prOwner) sm.hp = Math.min(sm.maxHp, sm.hp + sm.maxHp * 0.1);
+          }
+          if (pr.poisonCloud) this.zones.push({ ownerId: pr.ownerId, ownerActor: prOwner, flatAtk: prSt.atk, type: 'dash_trail', x: e.x, y: e.y, r: 80, life: 3.0, tick: 0, mult: 0.5, color: '#84cc16', status: 'poison' });
+          if (pr.leaveBurn) this.zones.push({ ownerId: pr.ownerId, ownerActor: prOwner, flatAtk: prSt.atk, type: 'dash_trail', x: e.x, y: e.y, r: 85, life: 2.5, tick: 0, mult: 0.55, color: '#fb923c', status: 'burn' });
+          if (pr.primeShotOnHit && prOwner) prOwner.atkCount = (prOwner.atkCount || 0) + 1;
+          if (pr.knockback && !e.isBoss) {
+            const ka = Math.atan2(pr.vy, pr.vx);
+            const moved = this.moveEntityInWorld(e.x, e.y, e.x + Math.cos(ka) * pr.knockback, e.y + Math.sin(ka) * pr.knockback, e.r);
+            e.x = moved.x; e.y = moved.y;
           }
           if (--pr.pierce <= 0) { pr.life = 0; break; }
         }
       }
-      // Also allow projectiles to damage Void Meteor Storm Rift Crystals!
-      if (pr.life > 0 && this.activeEvent && this.activeEvent.type === 'meteor_storm' && this.activeEvent.crystals) {
-        for (const cr of this.activeEvent.crystals) {
-          if (cr.hp > 0 && dist(pr.x, pr.y, cr.x, cr.y) < pr.r + 22) {
-            this.hitRiftCrystalsInRadius(cr.x, cr.y, 26, pr.mult);
-            if (--pr.pierce <= 0) { pr.life = 0; break; }
-          }
-        }
-      }
+      if (pr.life > 0) this.hitDungeonTargets(pr.x, pr.y, pr.r + 8, (pr.flatAtk ?? prSt.atk) * pr.mult, false, !!pr.forceCrit);
     }
 
-    // Enemy Projectiles & Telegraphs (including Void Meteor Friendly Fire + Co-op Clients!)
+    // Enemy Projectiles & Telegraphs (blocked by Dungeon walls & Stone Pillars!)
     for (let i = this.eProjs.length - 1; i >= 0; i--) {
       const ep = this.eProjs[i]; ep.x += ep.vx * dt; ep.y += ep.vy * dt; ep.life -= dt;
       if (ep.life <= 0) { this.eProjs.splice(i, 1); continue; }
+      if (this.dungeon && typeof DungeonGen !== 'undefined') {
+        const wHit = DungeonGen.checkProjectileCollision(this.dungeon, this.dungeonState, ep.x, ep.y, ep.r * 0.7);
+        if (wHit) {
+          for (let k = 0; k < 3; k++) Pools.spawnParticle(ep.x, ep.y, rand(-70, 70), rand(-70, 70), 0.18, ep.color || '#f43f5e', 3);
+          this.eProjs.splice(i, 1); continue;
+        }
+      }
       if (dist(ep.x, ep.y, p.x, p.y) < ep.r + p.r - 3) {
         this.hitPlayer(ep.dmg);
         this.eProjs.splice(i, 1);
@@ -2490,7 +4199,6 @@ const Game = {
           }
         }
         if (tg.friendlyFire) {
-          // Void Meteor damages enemies massively too!
           this.slashArcs.push({ x: tg.x, y: tg.y, angle: 0, r: tg.r, life: 0.25, maxLife: 0.25, color: '#e879f9', full: true });
           this.shake = Math.max(this.shake, 5);
           for (const e of [...this.enemies]) {
@@ -2506,29 +4214,27 @@ const Game = {
       }
     }
 
-    // Enemies AI
+    // Enemies AI with Dungeon Wall Sliding
     this.spawnLoop();
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i]; if (!e) continue;
       const tp = this.getNearestTargetPlayer(e.x, e.y);
       const d = dist(e.x, e.y, tp.x, tp.y);
-      // Never distance-despawn inside Endless Rift (so 100% monster wipeout is fair & exact!)
-      if (!m.isRift && !e.isBoss && !e.isCaravan && !(this.rescueState && this.rescueState.ambushIds.includes(e.id)) && dist(e.x, e.y, p.x, p.y) > 1350) {
+      if (!m.isRift && !e.isBoss && !e.isCaravan && !e.roomGuard && !(this.rescueState && this.rescueState.ambushIds.includes(e.id)) && dist(e.x, e.y, p.x, p.y) > 1350) {
         this.enemies.splice(i, 1);
         continue;
       }
       e.hitFlash = Math.max(0, e.hitFlash - dt); e.slow = Math.max(0, (e.slow || 0) - dt);
       e.armorBreak = Math.max(0, (e.armorBreak || 0) - dt);
 
-      if (e.poison > 0) { e.poison -= dt; e.hp -= (e.poisonDmg || 4)*dt; if (e.hp <= 0) { this.killEnemy(e); continue; } }
-      if (e.bleed > 0)  { e.bleed -= dt;  e.hp -= (e.bleedDmg || 5)*dt;  if (e.hp <= 0) { this.killEnemy(e); continue; } }
-      if (e.burn > 0)   { e.burn -= dt;   e.hp -= (e.burnDmg || 6)*dt;   if (e.hp <= 0) { this.killEnemy(e); continue; } }
+      if (e.poison > 0) { e.poison -= dt; e.hp -= (e.poisonDmg || 4) * dt; if (e.hp <= 0) { this.killEnemy(e); continue; } }
+      if (e.bleed > 0)  { e.bleed -= dt;  e.hp -= (e.bleedDmg || 5) * dt;  if (e.hp <= 0) { this.killEnemy(e); continue; } }
+      if (e.burn > 0)   { e.burn -= dt;   e.hp -= (e.burnDmg || 6) * dt;   if (e.hp <= 0) { this.killEnemy(e); continue; } }
       if (e.freeze > 0) { e.freeze -= dt; continue; }
       if (e.stun > 0)   { e.stun -= dt;   continue; }
 
       const slowMult = e.slow > 0 ? 0.55 : 1.0;
       if (e.isCaravan && this.activeEvent && this.activeEvent.exitPortal) {
-        // Treasure Caravan Goblin sprints toward Exit Portal & drops Gold Coins!
         const ex = this.activeEvent.exitPortal.x, ey = this.activeEvent.exitPortal.y;
         const ga = Math.atan2(ey - e.y, ex - e.x);
         e.facing = Math.cos(ga) >= 0 ? 1 : -1;
@@ -2547,9 +4253,14 @@ const Game = {
       const a = Math.atan2(tp.y - e.y, tp.x - e.x);
       if (Math.abs(tp.x - e.x) > 4) e.facing = tp.x >= e.x ? 1 : -1;
       const prevEx = e.x, prevEy = e.y;
-      if (d > e.r + tp.r + 4) {
-        e.x = clamp(e.x + Math.cos(a)*e.spd*slowMult*dt, m.border + e.r, m.w - m.border - e.r);
-        e.y = clamp(e.y + Math.sin(a)*e.spd*slowMult*dt, m.border + e.r, m.h - m.border - e.r);
+      if (d > e.r + tp.r + 4 && (!e.roomGuard || d < 720)) {
+        const moved = this.moveEntityInWorld(e.x, e.y, e.x + Math.cos(a) * e.spd * slowMult * dt, e.y + Math.sin(a) * e.spd * slowMult * dt, e.r);
+        e.x = moved.x; e.y = moved.y;
+        if (e.isBoss && this.dungeon && this.dungeon.bossRoom) {
+          const br = this.dungeon.bossRoom;
+          e.x = clamp(e.x, br.x + e.r + 24, br.x + br.w - e.r - 24);
+          e.y = clamp(e.y, br.y + e.r + 24, br.y + br.h - e.r - 24);
+        }
       }
       e.vx = dt > 0.001 ? (e.x - prevEx) / dt : 0;
       e.vy = dt > 0.001 ? (e.y - prevEy) / dt : 0;
@@ -2571,22 +4282,21 @@ const Game = {
           if (e.pat === 0) {
             const cnt = e.phase === 3 ? 18 : e.phase === 2 ? 14 : 9;
             const bCol = (typeof BOSS_AURA_COLORS !== 'undefined' && BOSS_AURA_COLORS[e.bossSprite]) || (e.mType === 'frostgolem' ? '#38bdf8' : '#fb923c');
-            for (let k = 0; k < cnt; k++) { const ba = (Math.PI*2/cnt)*k + this.time; this.eProjs.push({ x: e.x, y: e.y, vx: Math.cos(ba)*240, vy: Math.sin(ba)*240, r: 8.5, life: 3, dmg: e.atk, color: bCol }); }
+            for (let k = 0; k < cnt; k++) { const ba = (Math.PI * 2 / cnt) * k + this.time; this.eProjs.push({ x: e.x, y: e.y, vx: Math.cos(ba) * 240, vy: Math.sin(ba) * 240, r: 8.5, life: 3, dmg: e.atk, color: bCol }); }
           } else if (e.pat === 1) {
-            for (let k = 0; k < e.phase + 2; k++) this.telegraphs.push({ x: p.x + rand(-120,120), y: p.y + rand(-120,120), r: 74, t: 0, dur: 1.05, dmg: e.atk * 1.5 });
+            for (let k = 0; k < e.phase + 2; k++) this.telegraphs.push({ x: tp.x + rand(-120, 120), y: tp.y + rand(-120, 120), r: 74, t: 0, dur: 1.05, dmg: e.atk * 1.5 });
           } else if (e.pat === 3) {
-            // Phase 3 Enraged Ring Telegraph around Boss + Spiral!
             for (let k = 0; k < 6; k++) {
               const ra = (Math.PI * 2 / 6) * k + this.time;
               this.telegraphs.push({ x: e.x + Math.cos(ra) * 165, y: e.y + Math.sin(ra) * 165, r: 72, t: 0, dur: 1.1, dmg: e.atk * 1.65 });
             }
           } else {
-            for (let k = -2; k <= 2; k++) this.eProjs.push({ x: e.x, y: e.y, vx: Math.cos(a + k*0.18)*315, vy: Math.sin(a + k*0.18)*315, r: 8, life: 2.4, dmg: e.atk, color: '#f43f5e' });
+            for (let k = -2; k <= 2; k++) this.eProjs.push({ x: e.x, y: e.y, vx: Math.cos(a + k * 0.18) * 315, vy: Math.sin(a + k * 0.18) * 315, r: 8, life: 2.4, dmg: e.atk, color: '#f43f5e' });
           }
         } else if (e.isElite || e.mType === 'bat') {
           e.atkCd = 2.4;
-          if (e.isElite) this.telegraphs.push({ x: p.x, y: p.y, r: 54, t: 0, dur: 1.0, dmg: e.atk * 1.4 });
-          else this.eProjs.push({ x: e.x, y: e.y, vx: Math.cos(a)*265, vy: Math.sin(a)*265, r: 6, life: 2.2, dmg: e.atk, color: '#c084fc' });
+          if (e.isElite) this.telegraphs.push({ x: tp.x, y: tp.y, r: 54, t: 0, dur: 1.0, dmg: e.atk * 1.4 });
+          else this.eProjs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 265, vy: Math.sin(a) * 265, r: 6, life: 2.2, dmg: e.atk, color: '#c084fc' });
         }
       }
     }
@@ -2596,7 +4306,7 @@ const Game = {
       const pk = this.pickups[i]; pk.life -= dt;
       if (pk.life <= 0) { this.pickups.splice(i, 1); continue; }
       const pd = dist(p.x, p.y, pk.x, pk.y);
-      if (pd < 150) { const pa = Math.atan2(p.y - pk.y, p.x - pk.x); pk.x += Math.cos(pa)*340*dt; pk.y += Math.sin(pa)*340*dt; }
+      if (pd < 150) { const pa = Math.atan2(p.y - pk.y, p.x - pk.x); pk.x += Math.cos(pa) * 340 * dt; pk.y += Math.sin(pa) * 340 * dt; }
       if (pd < 42) {
         if (pk.kind === 'gold') {
           Account.gold += 45;
@@ -2604,21 +4314,19 @@ const Game = {
         } else if (pk.kind === 'bloodgem' && this.activeEvent && this.activeEvent.type === 'bloodmoon') {
           this.activeEvent.gems++;
           Pools.spawnFloat(p.x, p.y - 30, `🩸 ${this.activeEvent.gems}/20`, '#f43f5e', 14, 0.7, false);
-          if (this.activeEvent.gems >= 20 && !this.activeEvent.bossSpawned) {
-            this.summonBloodwolfBoss();
-          }
+          if (this.activeEvent.gems >= 20 && !this.activeEvent.bossSpawned) this.summonBloodwolfBoss();
         }
         SFX.play('equip');
         this.pickups.splice(i, 1);
       }
     }
 
-    // Loot Drops Magnet + Auto-Pickup
+    // Loot Drops
     for (let i = this.loots.length - 1; i >= 0; i--) {
       const l = this.loots[i]; l.life -= dt;
       if (l.life <= 0) { this.loots.splice(i, 1); continue; }
       const ld = dist(p.x, p.y, l.x, l.y);
-      if (ld < 145 && Account.bag.length < MAX_BAG_SIZE) { const la = Math.atan2(p.y - l.y, p.x - l.x); l.x += Math.cos(la)*320*dt; l.y += Math.sin(la)*320*dt; }
+      if (ld < 145 && Account.bag.length < MAX_BAG_SIZE) { const la = Math.atan2(p.y - l.y, p.x - l.x); l.x += Math.cos(la) * 320 * dt; l.y += Math.sin(la) * 320 * dt; }
       if (ld < 48 && Account.bag.length < MAX_BAG_SIZE) {
         Account.bag.push(l.item);
         Pools.spawnFloat(p.x, p.y - 34, `+ ${l.item.name}`, RARITIES[l.item.rarity].color, 14, 0.95, false);
@@ -2634,7 +4342,6 @@ const Game = {
     this.shake = Math.max(0, this.shake - dt * 24);
 
     if (NetMgr.isHost()) this.updateCoopHost(dt);
-    // Strict Solo Purity: ZERO network calls execute when playing Solo!
     if (NetMgr.isCoop()) NetMgr.tick(dt, this);
     UI.updateHUD();
   },
@@ -2663,26 +4370,23 @@ const Game = {
     const shakeAmt = (Account.settings && Account.settings.screenShake === false) ? 0 : this.shake;
     const camX = this.camX - w / 2 + (Math.random() - 0.5) * shakeAmt;
     const camY = this.camY - h / 2 + (Math.random() - 0.5) * shakeAmt;
+    const zm = this.camZoom || 1;
 
     ctx.save();
-    ctx.translate(-camX, -camY);
+    ctx.translate(w / 2, h / 2);
+    ctx.scale(zm, zm);
+    ctx.translate(-w / 2 - camX, -h / 2 - camY);
 
-    // Map Ground Tile Pattern
     ctx.fillStyle = MapPatterns[m.id] || m.ground;
     ctx.fillRect(0, 0, m.w, m.h);
-
-    // Impassable Natural Borders
     drawMapBorders(ctx, m, this.time);
 
-    // Hub Waystone + Sanctuary Safe Aura
-    if (m.isHub && m.waystone) {
-      drawWaystone(ctx, m.waystone.x, m.waystone.y, this.time);
+    if (this.dungeon && typeof drawDungeonWorld === 'function') {
+      drawDungeonWorld(ctx, this, this.time);
     }
 
-    // Portals (Return Portal & Chapter Next Portal with Lock Chains!)
-    if (m.returnPortal) {
-      drawPortal(ctx, m.returnPortal.x, m.returnPortal.y, '🏛️ Cổng Về Thánh Địa', true, '#38bdf8', this.time);
-    }
+    if (m.isHub && m.waystone) drawWaystone(ctx, m.waystone.x, m.waystone.y, this.time);
+    if (m.returnPortal) drawPortal(ctx, m.returnPortal.x, m.returnPortal.y, '🏛️ Cổng Về Thánh Địa', true, '#38bdf8', this.time);
     if (m.nextPortal) {
       const unl = Account.isMapUnlocked(m.nextPortal.targetMapId);
       const tMap = getMapDef(m.nextPortal.targetMapId);
@@ -2690,40 +4394,35 @@ const Game = {
       drawPortal(ctx, m.nextPortal.x, m.nextPortal.y, m.nextPortal.label, unl, '#fbbf24', this.time, lockMsg);
     }
 
-    // Boss Arena Marker on Combat Maps (with live persisted 3-Minute Respawn Countdown!)
-    if (!m.isHub && !m.isRift && m.bossPos) {
+    if (!m.isHub && !m.isRift && m.bossPos && !this.dungeon) {
       const snapBc = NetMgr.isClient() && NetInterpolator.getLastSnapshot() ? (NetInterpolator.getLastSnapshot().bc || 0) : 0;
       const bossCd = NetMgr.isClient() ? snapBc : Math.ceil(this.getBossCooldownSec(m.id));
       ctx.beginPath(); ctx.arc(m.bossPos.x, m.bossPos.y, 235, 0, Math.PI * 2);
       ctx.strokeStyle = bossCd > 0 ? 'rgba(251, 191, 36, 0.35)' : 'rgba(239, 68, 68, 0.38)';
       ctx.lineWidth = 3; ctx.setLineDash([12, 10]); ctx.stroke(); ctx.setLineDash([]);
       ctx.font = '800 13px Nunito'; ctx.textAlign = 'center'; ctx.strokeStyle = INK; ctx.lineWidth = 4;
-      const mm = String(Math.floor(bossCd / 60)).padStart(2, '0');
-      const ss = String(bossCd % 60).padStart(2, '0');
-      const arenaLbl = bossCd > 0
-        ? `⏳ ${m.bossName} tái xuất sau: ${mm}:${ss}`
-        : `☠️ Sào Huyệt ${m.bossName}`;
+      const mm = String(Math.floor(bossCd / 60)).padStart(2, '0'), ss = String(bossCd % 60).padStart(2, '0');
+      const arenaLbl = bossCd > 0 ? `⏳ ${m.bossName} tái xuất sau: ${mm}:${ss}` : `☠️ Sào Huyệt ${m.bossName}`;
       ctx.strokeText(arenaLbl, m.bossPos.x, m.bossPos.y - 245);
       ctx.fillStyle = bossCd > 0 ? '#fde047' : '#fca5a5';
       ctx.fillText(arenaLbl, m.bossPos.x, m.bossPos.y - 245);
     }
 
-    // Special Event World Objects
     drawSpecialEventObjects(ctx, this, this.time);
 
-    // Active Ground Zones
-    for (const z of this.zones) {
+    const isCliRender = NetMgr.isClient();
+    const zonesToDraw = isCliRender && NetInterpolator.getZonesView ? NetInterpolator.getZonesView() : this.zones;
+    for (const z of zonesToDraw) {
       ctx.save();
       ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2);
-      ctx.fillStyle = z.color + '28'; ctx.fill(); ctx.strokeStyle = z.color; ctx.lineWidth = 3; ctx.stroke();
-      if (z.type === 'meteor') { ctx.beginPath(); ctx.arc(z.x, z.y, z.r * clamp(z.t / z.delay, 0, 1), 0, Math.PI * 2); ctx.fillStyle = z.color + '55'; ctx.fill(); }
+      ctx.fillStyle = (z.color || '#a855f7') + '28'; ctx.fill();
+      ctx.strokeStyle = z.color || '#a855f7'; ctx.lineWidth = 3; ctx.stroke();
+      if (z.type === 'meteor') { ctx.beginPath(); ctx.arc(z.x, z.y, z.r * clamp((z.t || 0) / (z.delay || 1), 0, 1), 0, Math.PI * 2); ctx.fillStyle = (z.color || '#fde047') + '55'; ctx.fill(); }
       else if (z.type === 'orbital') { ctx.fillStyle = 'rgba(34,211,238,0.35)'; ctx.fillRect(z.x - z.r * 0.35, z.y - 700, z.r * 0.7, 700); }
       else if (z.type === 'blackhole') { ctx.fillStyle = '#090514'; ctx.beginPath(); ctx.arc(z.x, z.y, 34 + Math.sin(this.time * 12) * 5, 0, Math.PI * 2); ctx.fill(); }
       ctx.restore();
     }
 
-    // Telegraphs (Host local OR Client replicated from Host compact snapshot!)
-    const isCliRender = NetMgr.isClient();
     const cEvView = isCliRender && NetInterpolator.getEventView ? NetInterpolator.getEventView() : null;
     const cRiftView = isCliRender && NetInterpolator.getRiftView ? NetInterpolator.getRiftView() : null;
     const tgsToDraw = isCliRender ? NetInterpolator.getTelegraphsView() : this.telegraphs;
@@ -2735,7 +4434,6 @@ const Game = {
       ctx.fillStyle = tg.friendlyFire ? 'rgba(239,68,68,0.42)' : 'rgba(239,68,68,0.4)'; ctx.fill();
     }
 
-    // Replicate Host active Special Event visuals for Client (Blood Altar / Monolith Lasers / Meteor Crystals)
     if (cEvView) {
       if (cEvView.k === 'ml') {
         drawSpecialEventObjects(ctx, { monolith: { x: cEvView.x, y: cEvView.y, radius: 500, active: true, done: false, timer: cEvView.t, wave: cEvView.w, laserAngle: cEvView.la / 100 }, pickups: [] }, this.time);
@@ -2748,7 +4446,6 @@ const Game = {
       }
     }
 
-    // Loot Drops
     for (const l of this.loots) {
       const col = RARITIES[l.item.rarity].color;
       if (l.item.rarity >= 2) {
@@ -2761,14 +4458,13 @@ const Game = {
       ctx.beginPath(); ctx.arc(l.x, l.y + Math.sin(this.time * 5) * 4, l.item.uniqueEffect ? 12 : 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
 
-    // Y-Sorted Render List (Props + NPCs + Summons + Enemies + Co-op Teammates + Local Hero)
     const hd = Account.heroes[p.id], wep = hd.equip.weapon;
     const renderList = [];
     const downedTeammates = [];
     const enemiesToDraw = isCliRender ? [...NetInterpolator.getRemoteEnemies().values()] : this.enemies;
     const summonsToDraw = isCliRender ? [...NetInterpolator.getRemoteSummons().values()] : this.summons;
     const remoteProjVals = isCliRender ? [...NetInterpolator.getRemoteProjs().values()] : null;
-    const projsToDraw = isCliRender ? remoteProjVals.filter(pr => pr.ownerType === 0) : this.projs;
+    const projsToDraw = isCliRender ? [...remoteProjVals.filter(pr => pr.ownerType === 0), ...this.projs] : this.projs;
     const eProjsToDraw = isCliRender ? remoteProjVals.filter(pr => pr.ownerType === 1) : this.eProjs;
 
     for (const pr of this.props) if (dist(p.x, p.y, pr.x, pr.y) < 1050) renderList.push({ y: pr.y, fn: () => drawProp(ctx, pr, this.time) });
@@ -2788,7 +4484,6 @@ const Game = {
     for (const sm of summonsToDraw) renderList.push({ y: sm.y, fn: () => drawMonster(ctx, sm, this.time) });
     for (const e of enemiesToDraw) renderList.push({ y: e.y, fn: () => drawMonster(ctx, e, this.time) });
 
-    // Co-op Teammates (Host renders coopPlayers; Client renders interpolated remotePlayers excluding self!)
     const teammates = NetMgr.isHost()
       ? [...this.coopPlayers.values()]
       : NetMgr.isClient()
@@ -2842,7 +4537,10 @@ const Game = {
     renderList.sort((a, b) => a.y - b.y);
     for (const r of renderList) r.fn();
 
-    // Boss Compass Arrow on Combat Maps
+    if (this.dungeon && typeof drawDungeonForeground === 'function') {
+      drawDungeonForeground(ctx, this, this.time);
+    }
+
     if (!m.isHub && m.bossPos && dist(p.x, p.y, m.bossPos.x, m.bossPos.y) > 260) {
       const ba = Math.atan2(m.bossPos.y - p.y, m.bossPos.x - p.x);
       ctx.save(); ctx.translate(p.x + Math.cos(ba) * 66, p.y + Math.sin(ba) * 66); ctx.rotate(ba);
@@ -2851,7 +4549,6 @@ const Game = {
       ctx.restore();
     }
 
-    // Beams & Slash Arcs
     for (const bm of this.beams) {
       ctx.save(); ctx.globalAlpha = bm.life / bm.maxLife;
       ctx.strokeStyle = bm.color; ctx.lineWidth = 5;
@@ -2867,14 +4564,12 @@ const Game = {
       ctx.stroke(); ctx.restore();
     }
 
-    // Endless Rift Next Floor Portal (Host & Co-op Client)
     const riftOpen = (this.riftState && this.riftState.nextPortalOpen) || (cRiftView && cRiftView.nextPortalOpen);
     if (riftOpen) {
       const flNum = (this.riftState && this.riftState.floor) || (cRiftView ? cRiftView.floor : 1);
       drawPortal(ctx, 1200, 1200, `🌀 Sang Tầng ${flNum + 1} [F]`, true, '#38bdf8', this.time);
     }
 
-    // Projectiles, Pooled Particles & Bouncy Floating Numbers
     for (const pr of projsToDraw) { ctx.fillStyle = pr.color || pr.c || '#fff'; ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(pr.x, pr.y, pr.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
     for (const ep of eProjsToDraw) { ctx.fillStyle = ep.color || ep.c || '#f43f5e'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(ep.x, ep.y, ep.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
     for (const pt of Pools.particles) { ctx.globalAlpha = clamp(pt.life / pt.maxLife, 0, 1); ctx.fillStyle = pt.color; ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill(); }
@@ -2889,20 +4584,13 @@ const Game = {
     ctx.globalAlpha = 1;
     ctx.restore();
 
-    // Off-screen Rescue Arrows for Downed Co-op Teammates!
-    if (downedTeammates.length > 0) {
-      drawOffscreenDownedArrows(ctx, camX, camY, w, h, downedTeammates, this.time);
-    }
-
-    // Screen-Space Biome Weather & Lighting Tint
+    if (downedTeammates.length > 0) drawOffscreenDownedArrows(ctx, camX, camY, w, h, downedTeammates, this.time);
     drawWeatherScreen(ctx, m, this.weatherPts, w, h);
 
-    // Event 1: Blood Moon Fog-of-War Crimson Darkness Circle (Host & Client!)
-    const isBloodMoonNow = (this.activeEvent && this.activeEvent.type === 'bloodmoon')
-      || (cEvView && cEvView.k === 'bloodmoon');
+    const isBloodMoonNow = (this.activeEvent && this.activeEvent.type === 'bloodmoon') || (cEvView && cEvView.k === 'bloodmoon');
     if (isBloodMoonNow) {
-      const px = p.x - camX, py = p.y - camY;
-      const fog = ctx.createRadialGradient(px, py, 165, px, py, 360);
+      const px = w / 2 + (p.x - this.camX) * zm, py = h / 2 + (p.y - this.camY) * zm;
+      const fog = ctx.createRadialGradient(px, py, 165 * zm, px, py, 360 * zm);
       fog.addColorStop(0, 'rgba(127, 29, 29, 0.04)');
       fog.addColorStop(0.65, 'rgba(69, 10, 10, 0.65)');
       fog.addColorStop(1, 'rgba(18, 4, 12, 0.94)');
@@ -2915,6 +4603,10 @@ const Game = {
 
   renderMinimap() {
     const mc = this.mCtx, m = this.currentMap;
+    if (this.dungeon && typeof drawDungeonMinimap === 'function') {
+      drawDungeonMinimap(mc, this);
+      return;
+    }
     const sx = 144 / m.w, sy = 144 / m.h;
     mc.fillStyle = '#0d0a17'; mc.fillRect(0, 0, 144, 144);
     mc.fillStyle = m.ground; mc.fillRect(m.border * sx, m.border * sy, (m.w - m.border * 2) * sx, (m.h - m.border * 2) * sy);
@@ -2923,7 +4615,6 @@ const Game = {
     if (m.bossPos) { mc.fillStyle = '#ef4444'; mc.beginPath(); mc.arc(m.bossPos.x * sx, m.bossPos.y * sy, 4, 0, Math.PI * 2); mc.fill(); }
     if (this.monolith && !this.monolith.done) { mc.fillStyle = '#c084fc'; mc.fillRect(this.monolith.x * sx - 2.5, this.monolith.y * sy - 2.5, 5, 5); }
     if (this.devilShrine && !this.devilShrine.used) { mc.fillStyle = '#f43f5e'; mc.fillRect(this.devilShrine.x * sx - 2.5, this.devilShrine.y * sy - 2.5, 5, 5); }
-    // On Endless Rift, show remaining monster dots on minimap so 100% wipeout is easy to track!
     if (m.isRift) {
       const mList = NetMgr.isClient() ? [...NetInterpolator.getRemoteEnemies().values()] : this.enemies;
       for (const e of mList) {
@@ -2932,7 +4623,6 @@ const Game = {
       }
     }
     for (const npc of this.mapNpcs) { mc.fillStyle = npc.color; mc.fillRect(npc.x * sx - 2.5, npc.y * sy - 2.5, 5, 5); }
-    // Show Co-op teammates as bright cyan dots on minimap
     if (NetMgr.isCoop()) {
       const mates = NetMgr.isHost()
         ? [...this.coopPlayers.values()]
