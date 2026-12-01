@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="description" content="Aetheria Chronicles v7.0: Action RPG 2D • 12 Tướng • Co-op 4 Người 20Hz Không Giật Lag • Thanh Mana • Boss 3 Phút • Hầm Ngục Vô Tận.">
   <title>AETHERIA CHRONICLES: BIÊN NIÊN SỬ 7 THÁNH VỰC (v7.0)</title>
   <script src="https://cdn.tailwindcss.com"></script>
@@ -46,7 +46,7 @@
     </div>
 
     <!-- Centerpiece: Selected Hero Card + 4 Primary Action Buttons -->
-    <div class="w-full grid grid-cols-1 md:grid-cols-12 gap-3.5 items-stretch">
+    <div class="w-full grid grid-cols-1 md:grid-cols-12 gap-3.5 items-stretch title-main-grid">
       <!-- Current Hero Preview Card -->
       <div id="titleHeroCard" class="md:col-span-5 rpg-panel p-4 flex flex-col items-center justify-between gap-2.5 border-amber-400/60 bg-slate-950/88">
         <div class="w-full flex items-center justify-between text-[11px] font-extrabold">
@@ -146,7 +146,7 @@
   </div>
 
   <!-- 3-Column Interactive Workspace -->
-  <div class="w-full max-w-7xl mx-auto flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 py-2.5 overflow-y-auto lg:overflow-hidden">
+  <div id="charSelectWorkspace" class="char-select-workspace w-full max-w-7xl mx-auto flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 py-2.5 overflow-y-auto lg:overflow-hidden">
     <!-- Column 1 (Left): 12 Playable Heroes Grid -->
     <div class="lg:col-span-4 flex flex-col min-h-0">
       <div id="heroGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-2 overflow-y-auto pr-1 flex-1"></div>
@@ -199,7 +199,7 @@
         🎒 Mở Kho Đồ Chung
       </button>
       <button onclick="UI.openSkillTreeModal(Account.activeHeroId)" class="rpg-btn relative px-3.5 py-2 rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 text-xs md:text-sm font-extrabold">
-        ✨ Cây Kỹ Năng (K)
+        ✨ Cây Kỹ Năng <span class="kbd-hint">(K)</span>
         <span id="selFooterSkillDot" class="hidden absolute -top-1.5 -right-1.5 px-1.5 h-4 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center border border-[#14101f]">SP</span>
       </button>
       <button onclick="document.getElementById('bulkSpriteInput').click()" class="rpg-btn px-3.5 py-2 rounded-xl bg-gradient-to-b from-cyan-400 to-sky-600 text-slate-950 text-xs md:text-sm font-extrabold">
@@ -219,8 +219,8 @@
 <!-- ==================== COMBAT HUD ==================== -->
 <div id="combatHUD" class="hidden fixed inset-0 pointer-events-none z-20">
   <!-- Top-Left: Hero Portrait, HP, XP, Resources & Story Tracker -->
-  <div class="absolute top-3 left-3 pointer-events-auto flex flex-col gap-1.5">
-    <div class="rpg-panel p-2.5 flex items-center gap-3 min-w-[260px] md:min-w-[315px]">
+  <div id="hudTopLeft" class="hud-top-left absolute top-3 left-3 pointer-events-auto flex flex-col gap-1.5">
+    <div id="hudHeroCard" class="rpg-panel p-2.5 flex items-center gap-3 min-w-[260px] md:min-w-[315px]">
       <div class="relative shrink-0">
         <canvas id="hudPortrait" width="58" height="58" class="rounded-xl bg-slate-900 border-2 border-amber-400/75"></canvas>
         <span id="hudLvBadge" class="absolute -bottom-1 -right-1 px-1.5 py-0.2 rounded-md bg-amber-400 text-slate-950 text-[10px] font-black border border-[#14101f]">Lv.1</span>
@@ -281,7 +281,7 @@
   <div id="hudLockdownBanner" class="hidden fixed top-24 left-1/2 -translate-x-1/2 z-30 rpg-panel px-4 py-1.5 bg-rose-950/95 border-rose-400 text-rose-200 font-black text-xs pointer-events-none shadow-lg"></div>
 
   <!-- Top-Center: Map Indicator, Hub Return, Quick Actions, Event & Boss Bar -->
-  <div class="absolute top-3 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 w-full max-w-2xl px-3">
+  <div id="hudTopCenter" class="hud-top-center absolute top-3 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 w-full max-w-2xl px-3">
     <div class="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5">
       <div id="hudBiome" class="rpg-panel px-3 py-1 text-xs font-extrabold text-amber-200">
         🏛️ Thánh Địa Aetheria (Khu An Toàn)
@@ -295,18 +295,18 @@
       <button onclick="Game.returnToSelect()" class="rpg-btn px-2.5 py-1 rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 text-xs font-extrabold">
         👥 Đổi Tướng
       </button>
-      <button onclick="UI.openInventory(Account.activeHeroId)" class="rpg-btn px-2.5 py-1 rounded-xl bg-gradient-to-b from-purple-400 to-purple-600 text-white text-xs font-extrabold">
-        🎒 Túi (I)
+      <button onclick="UI.openInventory(Account.activeHeroId)" class="hud-desktop-quickbtn rpg-btn px-2.5 py-1 rounded-xl bg-gradient-to-b from-purple-400 to-purple-600 text-white text-xs font-extrabold">
+        🎒 Túi <span class="kbd-hint">(I)</span>
       </button>
-      <button onclick="UI.openSkillTreeModal(Account.activeHeroId)" class="rpg-btn relative px-2.5 py-1 rounded-xl bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 text-xs font-extrabold">
-        ✨ Kỹ Năng (K)
+      <button onclick="UI.openSkillTreeModal(Account.activeHeroId)" class="hud-desktop-quickbtn rpg-btn relative px-2.5 py-1 rounded-xl bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 text-xs font-extrabold">
+        ✨ Kỹ Năng <span class="kbd-hint">(K)</span>
         <span id="hudSkillDot" class="hidden absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center border border-[#14101f]">!</span>
       </button>
-      <button onclick="UI.openBestiaryModal()" class="rpg-btn px-2.5 py-1 rounded-xl bg-gradient-to-b from-emerald-400 to-teal-600 text-slate-950 text-xs font-extrabold">
-        📖 Sổ (V)
+      <button onclick="UI.openBestiaryModal()" class="hud-desktop-quickbtn rpg-btn px-2.5 py-1 rounded-xl bg-gradient-to-b from-emerald-400 to-teal-600 text-slate-950 text-xs font-extrabold">
+        📖 Sổ <span class="kbd-hint">(V)</span>
       </button>
-      <button onclick="UI.openQuestModal()" class="rpg-btn relative px-2.5 py-1 rounded-xl bg-gradient-to-b from-sky-400 to-indigo-500 text-white text-xs font-extrabold">
-        📜 NV (L)
+      <button onclick="UI.openQuestModal()" class="hud-desktop-quickbtn rpg-btn relative px-2.5 py-1 rounded-xl bg-gradient-to-b from-sky-400 to-indigo-500 text-white text-xs font-extrabold">
+        📜 NV <span class="kbd-hint">(L)</span>
         <span id="hudQuestDot" class="hidden absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center border border-[#14101f]">!</span>
       </button>
     </div>
@@ -338,13 +338,24 @@
   </div>
 
   <!-- Top-Right: Per-Map Minimap, Utility Buttons & Combo Meter -->
-  <div class="absolute top-3 right-3 pointer-events-auto flex flex-col items-end gap-1.5">
-    <div class="rpg-panel p-1.5">
+  <div id="hudTopRight" class="hud-top-right absolute top-3 right-3 pointer-events-auto flex flex-col items-end gap-1.5">
+    <div id="hudMinimapCard" class="rpg-panel p-1.5 hud-minimap-box">
       <canvas id="minimap" width="144" height="144" class="rounded-lg block cursor-pointer border-2 border-[#14101f]" title="Click mở Bản Đồ 7 Vùng Đất (M)"></canvas>
       <div id="hudCoords" class="text-[10px] text-center font-bold text-slate-300 mt-0.5">900, 900</div>
     </div>
-    <div class="flex flex-wrap justify-end gap-1.5 max-w-[164px]">
-      <button onclick="UI.openMapModal()" class="rpg-btn px-2 py-1 rounded-xl bg-sky-500 text-slate-950 text-xs font-extrabold" title="Bản Đồ 7 Chương (M)">🗺️ M</button>
+    <!-- Mobile Quick Touch Icon Bar (>=40x40px targets) -->
+    <div id="mobileHudQuickBtns" class="hidden flex items-center justify-end gap-1.5">
+      <button id="mHudBagBtn" onclick="UI.openInventory(Account.activeHeroId)" class="rpg-btn mobile-hud-icon bg-purple-600 text-white" title="Kho Đồ">🎒</button>
+      <button id="mHudSkillBtn" onclick="UI.openSkillTreeModal(Account.activeHeroId)" class="rpg-btn relative mobile-hud-icon bg-amber-400 text-slate-950" title="Cây Kỹ Năng">
+        ✨<span id="mHudSkillDot" class="hidden absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center border border-[#14101f]">!</span>
+      </button>
+      <button id="mHudChatBtn" onclick="UI.toggleChatBar()" class="hidden rpg-btn mobile-hud-icon bg-cyan-500 text-slate-950" title="Chat Co-op">💬</button>
+      <button id="mHudCoopBtn" onclick="UI.openCoopModal()" class="rpg-btn mobile-hud-icon bg-sky-500 text-slate-950" title="Co-op">🌐</button>
+      <button id="mHudFsBtn" onclick="MobileControls.toggleFullscreen()" class="rpg-btn mobile-hud-icon bg-slate-700 text-white" title="Toàn màn hình">⛶</button>
+      <button id="mHudPauseBtn" onclick="UI.openPause()" class="rpg-btn mobile-hud-icon bg-slate-800 text-white" title="Tạm dừng">⏸️</button>
+    </div>
+    <div id="hudDesktopUtilBtns" class="flex flex-wrap justify-end gap-1.5 max-w-[164px]">
+      <button onclick="UI.openMapModal()" class="rpg-btn px-2 py-1 rounded-xl bg-sky-500 text-slate-950 text-xs font-extrabold" title="Bản Đồ 7 Chương (M)">🗺️<span class="kbd-hint"> M</span></button>
       <button onclick="UI.openSaveModal()" class="rpg-btn px-2 py-1 rounded-xl bg-emerald-500 text-slate-950 text-xs font-extrabold" title="Lưu / Xuất Save">💾</button>
       <button id="btnSfx" onclick="SFX.toggle()" class="rpg-btn px-2 py-1 rounded-xl bg-slate-700 text-white text-xs font-extrabold" title="Hiệu Ứng Âm Thanh">🔊</button>
       <button id="btnBgm" onclick="SFX.toggleBgm()" class="rpg-btn px-2 py-1 rounded-xl bg-slate-700 text-slate-300 text-xs font-extrabold" title="Nhạc Nền Theo Vùng Đất">🎵</button>
@@ -408,8 +419,8 @@
     </div>
   </div>
 
-  <!-- Bottom-Center: Combat Action Bar -->
-  <div class="absolute bottom-3 left-1/2 -translate-x-1/2 pointer-events-auto flex flex-col items-center gap-1">
+  <!-- Bottom-Center: Combat Action Bar (Desktop Keyboard/Mouse) -->
+  <div id="hudBottomBar" class="absolute bottom-3 left-1/2 -translate-x-1/2 pointer-events-auto flex flex-col items-center gap-1">
     <div class="rpg-panel px-2.5 md:px-3 py-2 flex items-center gap-1.5 md:gap-2">
       <button onmousedown="Input.atk=true; Game.onManualAttackPress();" onmouseup="Input.atk=false" onmouseleave="Input.atk=false"
               ontouchstart="event.preventDefault(); Input.atk=true; Game.onManualAttackPress();" ontouchend="event.preventDefault(); Input.atk=false"
@@ -462,9 +473,95 @@
         TỰ ĐÁNH<br>TẮT
       </button>
     </div>
-    <div class="text-[10px] font-bold text-slate-200 bg-black/65 px-3 py-0.5 rounded-full hidden md:block">
+    <div class="kbd-hint text-[10px] font-bold text-slate-200 bg-black/65 px-3 py-0.5 rounded-full hidden md:block">
       WASD: Di chuyển • F: Tương tác NPC/Lửa Trại/Cổng • Space: Lướt • J/LMB: Đánh • Q/E/R: Kỹ năng • I: Túi • K: Cây Kỹ Năng • V: Sổ Quái • L: Cốt Truyện • M: Bản Đồ
     </div>
+  </div>
+
+  <!-- Mobile Multi-Touch ARPG Combat Layer (Floating Joystick + Right-Thumb Arc) -->
+  <div id="mobileCombatLayer" class="hidden fixed inset-0 pointer-events-none z-25">
+    <!-- Left-Half Floating Virtual Joystick Zone -->
+    <div id="mobileJoyZone" class="absolute left-0 top-16 bottom-0 w-[48%] pointer-events-auto" style="touch-action: none;">
+      <div id="mobileJoyBase" class="mobile-joy-base hidden">
+        <div id="mobileJoyKnob" class="mobile-joy-knob"></div>
+      </div>
+    </div>
+
+    <!-- Right-Half Ergonomic ARPG Thumb Arc -->
+    <div id="mobileCombatRight" class="mobile-combat-right absolute right-0 bottom-0 pointer-events-none">
+      <!-- Dynamic Context Interact / Co-op Revive Button ([F] Equivalent) -->
+      <button id="mBtnInteract" type="button" class="hidden mobile-interact-btn pointer-events-auto" style="touch-action: none;">
+        <span id="mInteractIcon" class="text-lg leading-none">💬</span>
+        <span id="mInteractText" class="truncate max-w-[165px]">Tương tác</span>
+        <span id="mInteractProg" class="mobile-interact-prog" style="width:0%"></span>
+      </button>
+
+      <!-- Skill R (Top of thumb arc, 56x56) -->
+      <button id="mBtnR" type="button" class="mobile-skill-btn m-pos-r bg-rose-950/90 border-rose-400/80 pointer-events-auto" style="touch-action: none;">
+        <span id="mIcR" class="mobile-btn-icon">☄️</span>
+        <span id="mMpR" class="mobile-btn-mp">💧55</span>
+        <span id="mBrR" class="hidden branch-badge"></span>
+        <div id="mCdR" class="mobile-cd-fan hidden"></div>
+        <span id="mTxtR" class="mobile-cd-txt"></span>
+      </button>
+
+      <!-- Skill E (Upper-left of thumb arc, 56x56) -->
+      <button id="mBtnE" type="button" class="mobile-skill-btn m-pos-e bg-emerald-950/90 border-emerald-400/80 pointer-events-auto" style="touch-action: none;">
+        <span id="mIcE" class="mobile-btn-icon">🛡️</span>
+        <span id="mMpE" class="mobile-btn-mp">💧32</span>
+        <span id="mBrE" class="hidden branch-badge"></span>
+        <div id="mCdE" class="mobile-cd-fan hidden"></div>
+        <span id="mTxtE" class="mobile-cd-txt"></span>
+      </button>
+
+      <!-- Skill Q (Left-mid of thumb arc, 56x56) -->
+      <button id="mBtnQ" type="button" class="mobile-skill-btn m-pos-q bg-amber-950/90 border-amber-400/80 pointer-events-auto" style="touch-action: none;">
+        <span id="mIcQ" class="mobile-btn-icon">⚔️</span>
+        <span id="mMpQ" class="mobile-btn-mp">💧20</span>
+        <span id="mBrQ" class="hidden branch-badge"></span>
+        <div id="mCdQ" class="mobile-cd-fan hidden"></div>
+        <span id="mTxtQ" class="mobile-cd-txt"></span>
+      </button>
+
+      <!-- Dash (Bottom-left of Attack, 56x56) -->
+      <button id="mBtnDash" type="button" class="mobile-skill-btn m-pos-dash bg-sky-950/90 border-sky-400/80 pointer-events-auto" style="touch-action: none;">
+        <span class="mobile-btn-icon">💨</span>
+        <span id="mDashChargesBadge" class="hidden absolute bottom-0.5 right-1 text-[10px] font-black text-amber-300 z-10">x2</span>
+        <span id="mBrDash" class="hidden branch-badge"></span>
+        <div id="mCdDash" class="mobile-cd-fan hidden"></div>
+        <span id="mTxtDash" class="mobile-cd-txt"></span>
+      </button>
+
+      <!-- Quick Healing Potion (Inner-bottom, 46x46) -->
+      <button id="mBtnPot" type="button" class="mobile-pot-btn m-pos-pot bg-rose-950/90 border-rose-300/75 pointer-events-auto" style="touch-action: none;">
+        <span class="text-base leading-none">🧪</span>
+        <span id="mPotCount" class="text-[9px] font-black text-rose-100 leading-none">6</span>
+        <div id="mCdPot" class="mobile-cd-fan hidden"></div>
+      </button>
+
+      <!-- Primary Attack Button (Bottom-right, 76x76, Hold Auto-Fire + Drag Aim) -->
+      <button id="mBtnAtk" type="button" class="mobile-atk-btn m-pos-atk pointer-events-auto" style="touch-action: none;">
+        <span id="mAtkAimDot" class="mobile-atk-aim hidden"></span>
+        <span class="text-3xl leading-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">⚔️</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== LANDSCAPE ORIENTATION OVERLAY (PORTRAIT MOBILE) ==================== -->
+<div id="orientationOverlay" class="hidden fixed inset-0 z-[90] bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-5 text-center pointer-events-auto">
+  <div class="rpg-panel max-w-sm w-full p-5 border-amber-400/80 bg-slate-900/95 flex flex-col items-center gap-3.5">
+    <div class="text-4xl phone-rotate-icon">📱</div>
+    <h3 class="font-cartoon text-xl font-extrabold text-amber-300 leading-snug">Xoay ngang màn hình để có tầm nhìn chiến đấu tốt nhất</h3>
+    <p class="text-xs text-slate-300 leading-relaxed">
+      Tầm nhìn ngang giúp bạn quan sát Boss, bẫy Mê Cung và dùng cụm Joystick + Kỹ năng hai ngón cái thoải mái hơn.
+    </p>
+    <button onclick="MobileControls.requestLandscapeFullscreen()" class="rpg-btn w-full py-3 rounded-xl bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 font-cartoon font-extrabold text-base">
+      ⛶ Toàn Màn Hình
+    </button>
+    <button onclick="MobileControls.dismissPortraitWarn()" class="text-xs font-bold text-slate-400 underline underline-offset-4 py-2 px-3 hover:text-slate-200">
+      Vẫn chơi màn hình dọc
+    </button>
   </div>
 </div>
 
@@ -479,7 +576,7 @@
       <div>
         <div class="flex items-center justify-between gap-2">
           <h3 id="dlgName" class="font-cartoon text-xl md:text-2xl font-extrabold text-amber-300 leading-tight">Học Giả Eldrin</h3>
-          <button onclick="UI.closeDialogue()" class="rpg-btn w-7 h-7 rounded-lg bg-slate-700 text-slate-200 text-xs font-extrabold">✕</button>
+          <button id="btnDialogueClose" onclick="UI.closeDialogue()" class="rpg-btn modal-close-btn w-8 h-8 rounded-lg bg-slate-700 text-slate-200 text-sm font-extrabold">✕</button>
         </div>
         <div id="dlgText" onclick="UI.skipTypewriter()" class="mt-1.5 min-h-[58px] text-xs md:text-sm text-slate-100 leading-relaxed font-bold bg-slate-900/80 p-2.5 rounded-xl border border-slate-800 cursor-pointer"></div>
       </div>
@@ -493,7 +590,7 @@
   <div id="modalContainer" class="rpg-panel w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden">
     <div class="flex items-center justify-between px-4 py-2.5 border-b-2 border-[#372d52] bg-slate-950/90 shrink-0">
       <h2 id="modalTitle" class="font-cartoon text-lg md:text-xl font-extrabold text-amber-300">Menu</h2>
-      <button onclick="UI.closeModal()" class="rpg-btn w-8 h-8 rounded-lg bg-rose-500 text-white font-extrabold">✕</button>
+      <button id="btnModalClose" onclick="UI.closeModal()" class="rpg-btn modal-close-btn w-9 h-9 rounded-lg bg-rose-500 text-white font-extrabold">✕</button>
     </div>
     <div id="modalBody" class="p-3 md:p-4 overflow-y-auto flex-1"></div>
   </div>
@@ -531,6 +628,7 @@
 <script src="net/networkManager.js?v=8.0"></script>
 <script src="js/renderer.js?v=8.0"></script>
 <script src="js/engine.js?v=8.0"></script>
+<script src="js/mobileControls.js?v=8.0"></script>
 <script src="js/ui.js?v=8.0"></script>
 </body>
 </html>

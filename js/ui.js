@@ -388,6 +388,7 @@ const UI = {
     const c = Game.pCtx; c.clearRect(0, 0, 58, 58);
     drawHeroVisual(c, Game.p.id, { x: 29, y: 42, time: 0, moving: false, facing: 1, showWeapon: false, scale: 0.75 });
     this.updateHUD();
+    if (typeof MobileControls !== 'undefined') MobileControls.syncHUD();
   },
 
   _domCache: {},
@@ -662,6 +663,7 @@ const UI = {
     this.updatePartyHUD();
     this.updateNetDiagBadge();
     this.updateOnboardingGuide();
+    if (typeof MobileControls !== 'undefined') MobileControls.syncHUD();
   },
 
   /* ==================== NETWORK DIAGNOSTICS, FPS & ENTITY COUNTER BADGE ==================== */
@@ -1006,6 +1008,7 @@ const UI = {
     Input.keys = {}; Input.atk = false; Input.joyX = 0; Input.joyY = 0;
     if (Game.state !== 'DIALOGUE' && Game.state !== 'MODAL') Game.prevStateBeforeModal = Game.state;
     Game.state = 'DIALOGUE';
+    if (typeof MobileControls !== 'undefined') { MobileControls.resetInputs(); MobileControls.applyModeClass(); }
     this.activeDialogueNpcId = npcId;
 
     document.getElementById('dlgName').textContent = npc.name;
@@ -1104,6 +1107,7 @@ const UI = {
     document.getElementById('dialogueOverlay').classList.add('hidden');
     this.activeDialogueNpcId = null;
     if (Game.state === 'DIALOGUE') Game.state = 'PLAYING';
+    if (typeof MobileControls !== 'undefined') { MobileControls.resetInputs(); MobileControls.applyModeClass(); }
   },
 
   useGoldenKey() {
@@ -1124,6 +1128,7 @@ const UI = {
     Input.keys = {}; Input.atk = false; Input.joyX = 0; Input.joyY = 0;
     if (Game.state !== 'MODAL') Game.prevStateBeforeModal = (Game.state === 'DIALOGUE' ? 'PLAYING' : Game.state);
     Game.state = 'MODAL';
+    if (typeof MobileControls !== 'undefined') { MobileControls.resetInputs(); MobileControls.applyModeClass(); }
     this.currentModal = type;
     document.getElementById('modalTitle').textContent = title;
     const cont = document.getElementById('modalContainer');
@@ -1142,6 +1147,7 @@ const UI = {
       this.syncHeroHUD();
       if (NetMgr.isCoop() && NetMgr.isStarted()) NetMgr.syncMyProfile();
     }
+    if (typeof MobileControls !== 'undefined') { MobileControls.resetInputs(); MobileControls.applyModeClass(); }
     Account.save(false);
   },
 
@@ -1220,7 +1226,7 @@ const UI = {
                 const isSig = sl.key === 'weapon' && it.subType === hDef.signatureWeapon;
                 return `
                   <div onclick="UI.selectItem('equip','${it.uid}','${sl.key}')"
-                       class="bg-slate-950/90 border-2 rar-${it.rarity} rounded-xl p-1.5 cursor-pointer flex flex-col items-center justify-between min-h-[76px] transition ${isSel ? 'ring-2 ring-white scale-[1.02]' : 'hover:brightness-110'}">
+                       class="inv-slot-tile bg-slate-950/90 border-2 rar-${it.rarity} rounded-xl p-1.5 cursor-pointer flex flex-col items-center justify-between min-h-[76px] transition ${isSel ? 'ring-2 ring-white scale-[1.02]' : 'hover:brightness-110'}">
                     <div class="w-full flex items-center justify-between text-[9px] font-black">
                       <span class="${isSig ? 'text-yellow-300' : 'text-slate-400'}">${isSig ? '★TP' : sl.label}</span>
                       <span class="text-amber-300">${it.enhance > 0 ? '+' + it.enhance : ''}</span>
@@ -1257,8 +1263,8 @@ const UI = {
                   return `<span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700">${sl === 'BASIC' ? '⚔️' : sl === 'DASH' ? '💨' : sl}: <b class="text-amber-300">${lv}</b>${br ? `<b class="${br === 'A' ? 'text-sky-300' : 'text-orange-400'}">·${br}</b>` : ''}</span>`;
                 }).join('')}
               </div>
-              <button onclick="UI.openSkillTreeModal('${hd.id}')" class="rpg-btn px-3 py-1 rounded-lg bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 font-black shrink-0">
-                ✨ Cây Kỹ Năng [K]
+              <button onclick="UI.openSkillTreeModal('${hd.id}')" class="rpg-btn px-3 py-1.5 min-h-[38px] rounded-lg bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 font-black shrink-0">
+                ✨ Cây Kỹ Năng <span class="kbd-hint">[K]</span>
               </button>
             </div>
 
@@ -1299,7 +1305,7 @@ const UI = {
                 </button>`).join('')}
             </div>
 
-            <div class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-6 gap-2 max-h-[340px] overflow-y-auto pr-1">
+            <div class="inv-bag-grid touch-scroll grid grid-cols-4 sm:grid-cols-5 xl:grid-cols-6 gap-2 max-h-[340px] overflow-y-auto pr-1">
               ${bagItems.length === 0
                 ? `<div class="col-span-full text-center py-8 text-xs text-slate-400">Không có trang bị nào trong mục này.</div>`
                 : bagItems.map(it => {
@@ -1309,7 +1315,7 @@ const UI = {
                   const better = compat && LootSys.itemCP(it) > LootSys.itemCP(hd.equip[it.slot]);
                   return `
                     <div onclick="UI.selectItem('bag','${it.uid}','${it.slot}')"
-                         class="bg-slate-950/90 border-2 rar-${it.rarity} rounded-xl p-1.5 cursor-pointer flex flex-col items-center justify-between min-h-[84px] relative transition ${isSel ? 'ring-2 ring-white scale-[1.03]' : 'hover:brightness-110'} ${!compat ? 'opacity-65' : ''}">
+                         class="inv-slot-tile bg-slate-950/90 border-2 rar-${it.rarity} rounded-xl p-1.5 cursor-pointer flex flex-col items-center justify-between min-h-[84px] relative transition ${isSel ? 'ring-2 ring-white scale-[1.03]' : 'hover:brightness-110'} ${!compat ? 'opacity-65' : ''}">
                       <div class="w-full flex items-center justify-between text-[9px] font-black">
                         <span>${it.locked ? '🔒' : isSig ? '★TP' : 'iLv' + it.level}</span>
                         <span class="${better ? 'text-emerald-400' : 'text-amber-300'}">${better ? '▲' : ''}${it.enhance > 0 ? '+' + it.enhance : ''}</span>
@@ -1322,7 +1328,7 @@ const UI = {
             </div>
           </div>
 
-          <div class="rpg-card p-3 flex-1">${this.renderInspectorHTML(selItem, hd)}</div>
+          <div id="invInspectorCard" class="rpg-card p-3 flex-1">${this.renderInspectorHTML(selItem, hd)}</div>
         </div>
       </div>
     `;
@@ -1385,38 +1391,38 @@ const UI = {
                   const gm = (item.gems || [])[si];
                   if (gm) {
                     const gd = getGemDef(gm.type);
-                    return `<button onclick="UI.unsocketGem(${si})" class="rpg-btn px-2 py-0.5 rounded-lg bg-indigo-900 text-white text-[10px] font-extrabold inline-flex items-center gap-1" title="Click để tháo ngọc về túi">
-                      ${getGemVisualHTML(gm.type, 15)} ${gd.name} Lv.${gm.tier} (+${getGemVal(gm)}${gd.sfx}) ✕
+                    return `<button onclick="UI.unsocketGem(${si})" class="rpg-btn px-2.5 py-1.5 min-h-[36px] rounded-lg bg-indigo-900 text-white text-[11px] font-extrabold inline-flex items-center gap-1">
+                      ${getGemVisualHTML(gm.type, 15)} ${gd.name} Lv.${gm.tier} (+${getGemVal(gm)}${gd.sfx}) • Tháo ✕
                     </button>`;
                   }
-                  return `<span class="px-2 py-0.5 rounded-lg border border-dashed border-slate-600 text-slate-400 text-[10px]">○ Lỗ Trống</span>`;
+                  return `<span class="px-2 py-1 rounded-lg border border-dashed border-slate-600 text-slate-400 text-[10px]">○ Lỗ Trống</span>`;
                 }).join('')}
               </div>
               ${(item.gems || []).length < item.sockets && Account.gems.length > 0 ? `
-                <div class="flex flex-wrap gap-1 mt-1.5">
+                <div class="flex flex-wrap gap-1.5 mt-1.5">
                   ${Account.gems.slice(0, 6).map(g => {
                     const gd = getGemDef(g.type);
-                    return `<button onclick="UI.socketGem('${g.uid}')" class="rpg-btn px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-extrabold inline-flex items-center gap-1">+ Khảm ${getGemVisualHTML(g.type, 14)}Lv.${g.tier}</button>`;
+                    return `<button onclick="UI.socketGem('${g.uid}')" class="rpg-btn px-2.5 py-1.5 min-h-[36px] rounded-lg bg-emerald-600 text-white text-[11px] font-extrabold inline-flex items-center gap-1">+ Khảm ${getGemVisualHTML(g.type, 14)}Lv.${g.tier}</button>`;
                   }).join('')}
                 </div>` : ''}
             </div>` : ''}
           ${compHTML}
         </div>
 
-        <div class="flex sm:flex-col flex-wrap gap-1.5 sm:w-44 shrink-0 justify-end">
+        <div class="flex sm:flex-col flex-wrap gap-2 sm:w-44 shrink-0 justify-end">
           ${isBag
-            ? `<button onclick="UI.equipSelected()" ${!compat ? 'disabled' : ''} class="rpg-btn py-2 px-3 rounded-xl ${compat ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-rose-300'} text-xs font-extrabold">
+            ? `<button onclick="UI.equipSelected()" ${!compat ? 'disabled' : ''} class="rpg-btn py-2.5 px-3.5 min-h-[44px] rounded-xl ${compat ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-rose-300'} text-xs font-extrabold">
                 ${compat ? `⚔️ Mặc Cho ${hDef.name}` : `⛔ Khác Hệ Tướng`}
               </button>`
-            : `<button onclick="UI.unequipSelected()" class="rpg-btn py-2 px-3 rounded-xl bg-slate-600 text-white text-xs font-extrabold">📤 Tháo Về Túi</button>`
+            : `<button onclick="UI.unequipSelected()" class="rpg-btn py-2.5 px-3.5 min-h-[44px] rounded-xl bg-slate-600 text-white text-xs font-extrabold">📤 Tháo Về Túi</button>`
           }
-          <button onclick="UI.enhanceSelected()" ${item.enhance >= 20 ? 'disabled' : ''} class="rpg-btn py-1.5 px-3 rounded-xl bg-amber-400 text-slate-950 text-[11px] font-extrabold">
+          <button onclick="UI.enhanceSelected()" ${item.enhance >= 20 ? 'disabled' : ''} class="rpg-btn py-2 px-3.5 min-h-[44px] rounded-xl bg-amber-400 text-slate-950 text-[11px] font-extrabold">
             🔨 Cường Hóa +${item.enhance + 1}<br><span class="text-[10px]">🪙${fmt(enhGold)} ✨${fmt(enhEss)}</span>
           </button>
-          <button onclick="UI.rerollSelected()" class="rpg-btn py-1.5 px-3 rounded-xl bg-cyan-400 text-slate-950 text-[11px] font-extrabold">🎲 Tẩy Dòng (✨35)</button>
-          <div class="flex gap-1.5">
-            <button onclick="UI.toggleLockSelected()" class="rpg-btn flex-1 py-1.5 rounded-xl bg-slate-700 text-slate-100 text-[11px] font-extrabold">${item.locked ? '🔓 Mở' : '🔒 Khóa'}</button>
-            ${isBag ? `<button onclick="UI.salvageSelected()" ${item.locked ? 'disabled' : ''} class="rpg-btn flex-1 py-1.5 rounded-xl bg-rose-600 text-white text-[11px] font-extrabold">♻️ +${rar.salvage}✨</button>` : ''}
+          <button onclick="UI.rerollSelected()" class="rpg-btn py-2 px-3.5 min-h-[44px] rounded-xl bg-cyan-400 text-slate-950 text-[11px] font-extrabold">🎲 Tẩy Dòng (✨35)</button>
+          <div class="flex gap-1.5 flex-1 sm:flex-initial">
+            <button onclick="UI.toggleLockSelected()" class="rpg-btn flex-1 py-2 px-2.5 min-h-[42px] rounded-xl bg-slate-700 text-slate-100 text-[11px] font-extrabold">${item.locked ? '🔓 Mở' : '🔒 Khóa'}</button>
+            ${isBag ? `<button onclick="UI.salvageSelected()" ${item.locked ? 'disabled' : ''} class="rpg-btn flex-1 py-2 px-2.5 min-h-[42px] rounded-xl bg-rose-600 text-white text-[11px] font-extrabold">♻️ +${rar.salvage}✨</button>` : ''}
           </div>
         </div>
       </div>`;
@@ -1425,7 +1431,14 @@ const UI = {
   switchInvHero(id) { this.invHeroId = id; this.selectedItemRef = null; SFX.play('equip'); this.renderInventoryModal(); },
   setInvFilter(f) { this.invFilter = f; this.renderInventoryModal(); },
   setInvSort(s) { this.invSort = s; this.renderInventoryModal(); },
-  selectItem(source, uid, slot) { this.selectedItemRef = { source, uid, slot }; this.renderInventoryModal(); },
+  selectItem(source, uid, slot) {
+    this.selectedItemRef = { source, uid, slot };
+    this.renderInventoryModal();
+    if (typeof MobileControls !== 'undefined' && MobileControls.isCompactScreen()) {
+      const card = document.getElementById('invInspectorCard');
+      if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  },
 
   allocStat(k) {
     const hd = Account.heroes[this.invHeroId]; if (hd.statPts <= 0) return;
@@ -2017,6 +2030,24 @@ const UI = {
                 ${s.screenShake !== false && curQ !== 'low' ? 'BẬT' : 'TẮT'}
               </button>
             </div>
+            <div class="pt-1 border-t border-slate-700/70">
+              <div class="flex items-center justify-between font-bold mb-1.5">
+                <span>📱 Chế Độ Điều Khiển</span>
+                <span class="text-[11px] font-extrabold text-cyan-300">${s.controlMode === 'always' ? 'Luôn bật (Điện thoại)' : s.controlMode === 'off' ? 'Tắt (PC)' : 'Tự động phát hiện'}</span>
+              </div>
+              <div class="grid grid-cols-3 gap-1.5">
+                ${[
+                  { k: 'auto', lbl: 'Tự động' },
+                  { k: 'always', lbl: 'Luôn bật (ĐT)' },
+                  { k: 'off', lbl: 'Tắt (PC)' }
+                ].map(m => {
+                  const curCtrl = s.controlMode || 'auto';
+                  const active = curCtrl === m.k;
+                  return `<button onclick="UI.setControlMode('${m.k}')" class="rpg-btn py-2 px-2 rounded-lg text-[11px] font-extrabold ${active ? 'bg-cyan-400 text-slate-950' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'}">${m.lbl}</button>`;
+                }).join('')}
+              </div>
+              <div class="text-[10px] text-slate-400 mt-1">Tự động bật Joystick + cụm kỹ năng ARPG khi chạm hoặc màn hình cảm ứng.</div>
+            </div>
           </div>
 
           <div class="rpg-card p-3.5 space-y-2.5">
@@ -2067,6 +2098,22 @@ const UI = {
     this.openGuideSettingsModal();
   },
 
+  setControlMode(mode) {
+    if (!['auto', 'always', 'off'].includes(mode)) return;
+    Account.settings = Account.settings || { sfxVol: 1, bgmVol: 0.8, showFps: true, screenShake: true, quality: detectDefaultGraphicsQuality(), controlMode: 'auto' };
+    Account.settings.controlMode = mode;
+    if (typeof MobileControls !== 'undefined') {
+      MobileControls.resetInputs();
+      MobileControls.applyModeClass();
+      MobileControls.syncHUD();
+    }
+    this.resetHudCache();
+    Account.save(false);
+    const lbl = mode === 'always' ? 'Luôn bật (Điện thoại)' : mode === 'off' ? 'Tắt (PC)' : 'Tự động phát hiện';
+    this.toast(`📱 Chế độ điều khiển: ${lbl}`, 'text-cyan-300');
+    this.openGuideSettingsModal();
+  },
+
   toggleSetting(key) {
     Account.settings = Account.settings || { sfxVol: 1, bgmVol: 0.8, showFps: true, screenShake: true, quality: detectDefaultGraphicsQuality() };
     Account.settings[key] = !(Account.settings[key] !== false);
@@ -2084,6 +2131,7 @@ const UI = {
         <button onclick="Game.returnToSelect()" class="rpg-btn py-2.5 rounded-xl bg-indigo-600 text-white font-extrabold text-sm">🧙 Đổi Tướng</button>
         <button onclick="UI.openInventory(Account.activeHeroId)" class="rpg-btn py-2.5 rounded-xl bg-purple-600 text-white font-extrabold text-sm">🎒 Kho Đồ &amp; Trang Bị</button>
         <button onclick="UI.openGuideSettingsModal()" class="rpg-btn py-2.5 rounded-xl bg-slate-700 text-slate-100 font-extrabold text-sm">📖 Hướng Dẫn &amp; Cài Đặt</button>
+        <button onclick="MobileControls.toggleFullscreen()" class="rpg-btn py-2.5 rounded-xl bg-sky-600 text-white font-extrabold text-sm">⛶ Toàn Màn Hình</button>
         <button onclick="UI.waystoneGo(0)" class="rpg-btn py-2.5 rounded-xl bg-pink-600 text-white font-extrabold text-sm">🏛️ Về Thánh Địa An Toàn</button>
         <button onclick="Game.returnToTitle()" class="rpg-btn py-2.5 rounded-xl bg-rose-700 text-white font-extrabold text-sm">🏠 Về Menu Chính ${NetMgr.isCoop() ? '(Lưu & Rời Co-op)' : '(Tự Lưu Save)'}</button>
       </div>`;

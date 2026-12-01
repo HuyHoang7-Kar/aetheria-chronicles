@@ -143,9 +143,9 @@ const Game = {
     window.addEventListener('resize', () => this.resize());
     this.bindInputs();
     this.bindDropZone();
-    this.initTouchJoystick();
 
     Account.load();
+    if (typeof MobileControls !== 'undefined') MobileControls.init();
     this.resize();
     if (typeof Pools !== 'undefined' && Pools.applyQuality && Account.getQualityCaps) {
       Pools.applyQuality(Account.getQualityCaps());
@@ -227,7 +227,14 @@ const Game = {
       }
     });
     window.addEventListener('mouseup', () => { Input.atk = false; });
-    this.mini.addEventListener('click', () => { if (this.state === 'PLAYING') UI.openMapModal(); });
+    this.mini.addEventListener('click', () => {
+      if (this.state !== 'PLAYING') return;
+      if (typeof MobileControls !== 'undefined' && (MobileControls.isActive() || MobileControls.isCompactScreen())) {
+        MobileControls.toggleMinimapExpand();
+      } else {
+        UI.openMapModal();
+      }
+    });
   },
 
   onManualAttackPress() {
@@ -243,42 +250,7 @@ const Game = {
   },
 
   initTouchJoystick() {
-    const wrap = document.getElementById('touchJoystickWrap');
-    const base = document.getElementById('touchJoystickBase');
-    const knob = document.getElementById('touchJoystickKnob');
-    if (!wrap || !base || !knob) return;
-
-    if ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 860) wrap.classList.remove('hidden');
-    window.addEventListener('touchstart', () => wrap.classList.remove('hidden'), { once: true });
-
-    let activeTouchId = null;
-    const maxR = 36;
-    const updateKnob = (cx0, cy0) => {
-      const rect = base.getBoundingClientRect();
-      let dx = cx0 - (rect.left + rect.width / 2), dy = cy0 - (rect.top + rect.height / 2);
-      const d = Math.hypot(dx, dy);
-      if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
-      knob.style.transform = `translate(${dx}px, ${dy}px)`;
-      Input.joyX = d > 6 ? dx / maxR : 0; Input.joyY = d > 6 ? dy / maxR : 0;
-    };
-    const resetKnob = () => { activeTouchId = null; knob.style.transform = 'translate(0px, 0px)'; Input.joyX = 0; Input.joyY = 0; };
-
-    base.addEventListener('touchstart', e => {
-      e.preventDefault();
-      if (activeTouchId === null && e.changedTouches.length) {
-        activeTouchId = e.changedTouches[0].identifier;
-        updateKnob(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
-      }
-    }, { passive: false });
-    window.addEventListener('touchmove', e => {
-      if (activeTouchId === null) return;
-      for (const t of e.changedTouches) if (t.identifier === activeTouchId) { updateKnob(t.clientX, t.clientY); break; }
-    }, { passive: true });
-    window.addEventListener('touchend', e => {
-      if (activeTouchId === null) return;
-      for (const t of e.changedTouches) if (t.identifier === activeTouchId) { resetKnob(); break; }
-    });
-    window.addEventListener('touchcancel', resetKnob);
+    if (typeof MobileControls !== 'undefined') MobileControls.init();
   },
 
   bindDropZone() {
@@ -651,6 +623,7 @@ const Game = {
     document.getElementById('combatHUD').classList.remove('hidden');
 
     this.state = 'PLAYING';
+    if (typeof MobileControls !== 'undefined') { MobileControls.resetInputs(); MobileControls.applyModeClass(); }
     this.loadMapInstance(Account.currentMapId || 0, true);
     UI.syncHeroHUD();
 
@@ -674,6 +647,7 @@ const Game = {
     document.getElementById('charSelectScreen').classList.remove('hidden');
     UI.currentModal = null;
     this.state = 'SELECT';
+    if (typeof MobileControls !== 'undefined') { MobileControls.resetInputs(); MobileControls.applyModeClass(); }
     UI.renderCharSelect();
   },
 
@@ -693,11 +667,13 @@ const Game = {
     document.getElementById('charSelectScreen').classList.remove('hidden');
     UI.currentModal = null;
     this.state = 'SELECT';
+    if (typeof MobileControls !== 'undefined') { MobileControls.resetInputs(); MobileControls.applyModeClass(); }
     UI.renderCharSelect();
   },
 
   returnToTitle() {
     Input.keys = {}; Input.atk = false; Input.joyX = 0; Input.joyY = 0;
+    if (typeof MobileControls !== 'undefined') { MobileControls.resetInputs(); MobileControls.applyModeClass(); }
     if (this.p) this.syncBackToAccount();
     else Account.save(false);
     if (NetMgr.isCoop()) NetMgr.disconnect(true);
@@ -776,6 +752,9 @@ const Game = {
   getAim() {
     const p = this.p;
     if (!p) return 0;
+    if (typeof MobileControls !== 'undefined' && MobileControls.isActive()) {
+      return MobileControls.getSmartAim(p);
+    }
     if (this.autoAim) {
       // Aim at nearest enemy OR Void Meteor Rift Crystal (supports both Host & Co-op Client!)
       let best = null, bd = 640;

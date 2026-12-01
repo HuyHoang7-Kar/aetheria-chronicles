@@ -208,7 +208,7 @@ const Account = {
   progress: { kills: 0, bossKills: 0, enhances: 0, maxCombo: 0, coopGames: 0 },
   hasExistingSave: false,
   onboardingDismissed: false,
-  settings: { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: detectDefaultGraphicsQuality() },
+  settings: { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: detectDefaultGraphicsQuality(), controlMode: 'auto' },
 
   getQualityCaps() {
     const q = (this.settings && GRAPHICS_PRESETS[this.settings.quality]) ? this.settings.quality : detectDefaultGraphicsQuality();
@@ -257,7 +257,7 @@ const Account = {
     this.blessing = null;
     this.devilPact = null;
     this.onboardingDismissed = false;
-    this.settings = { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: detectDefaultGraphicsQuality() };
+    this.settings = { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: detectDefaultGraphicsQuality(), controlMode: 'auto' };
     this.gems = [
       { uid: 'g_init_1', type: 'ruby', tier: 1 },
       { uid: 'g_init_2', type: 'emerald', tier: 1 },
@@ -693,6 +693,7 @@ const Account = {
       if (d.settings) {
         this.settings = { ...this.settings, ...d.settings };
         if (!GRAPHICS_PRESETS[this.settings.quality]) this.settings.quality = detectDefaultGraphicsQuality();
+        if (!['auto', 'always', 'off'].includes(this.settings.controlMode)) this.settings.controlMode = 'auto';
         if (typeof Pools !== 'undefined' && Pools.applyQuality) Pools.applyQuality(this.getQualityCaps());
         if (typeof SFX !== 'undefined') {
           if (SFX.setSfxVol) SFX.setSfxVol(this.settings.sfxVol);
