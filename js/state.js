@@ -159,8 +159,23 @@ const LootSys = {
 };
 
 /* ============================================================================
-   ACCOUNT PERSISTENCE v5 (7 MAPS + 12 HEROES + BESTIARY + STORY + BLESSINGS)
+   GRAPHICS QUALITY PRESETS & ACCOUNT PERSISTENCE v5
    ============================================================================ */
+const GRAPHICS_PRESETS = {
+  high:   { id: 'high',   label: 'Cao (PC)',             maxDpr: 1.5,  maxParticles: 280, maxFloats: 35, weatherScale: 1.0, ghosts: true,  secondaryGlow: true,  shake: true },
+  medium: { id: 'medium', label: 'Trung Bình (Di động)', maxDpr: 1.25, maxParticles: 120, maxFloats: 35, weatherScale: 0.5, ghosts: true,  secondaryGlow: false, shake: true },
+  low:    { id: 'low',    label: 'Thấp (Máy yếu)',       maxDpr: 1.0,  maxParticles: 50,  maxFloats: 35, weatherScale: 0,   ghosts: false, secondaryGlow: false, shake: false }
+};
+
+function detectDefaultGraphicsQuality() {
+  if (typeof window === 'undefined') return 'high';
+  try {
+    const mobile = (typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent))
+      || window.innerWidth <= 900 || ('ontouchstart' in window && window.innerWidth <= 1180);
+    return mobile ? 'medium' : 'high';
+  } catch (e) { return 'high'; }
+}
+
 const Account = {
   KEY: 'aetheria_chronicles_v5_save',
   LEGACY_KEYS: ['aetheria_chronicles_v4_save', 'aetheria_chronicles_v3_save'],
@@ -193,7 +208,12 @@ const Account = {
   progress: { kills: 0, bossKills: 0, enhances: 0, maxCombo: 0, coopGames: 0 },
   hasExistingSave: false,
   onboardingDismissed: false,
-  settings: { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true },
+  settings: { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: detectDefaultGraphicsQuality() },
+
+  getQualityCaps() {
+    const q = (this.settings && GRAPHICS_PRESETS[this.settings.quality]) ? this.settings.quality : detectDefaultGraphicsQuality();
+    return GRAPHICS_PRESETS[q] || GRAPHICS_PRESETS.high;
+  },
 
   createHeroRecord(h) {
     const startWep = LootSys.generate(1, 'weapon', 1, 0, h.signatureWeapon);
@@ -237,7 +257,7 @@ const Account = {
     this.blessing = null;
     this.devilPact = null;
     this.onboardingDismissed = false;
-    this.settings = { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true };
+    this.settings = { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: detectDefaultGraphicsQuality() };
     this.gems = [
       { uid: 'g_init_1', type: 'ruby', tier: 1 },
       { uid: 'g_init_2', type: 'emerald', tier: 1 },
@@ -672,6 +692,8 @@ const Account = {
       this.onboardingDismissed = !!d.onboardingDismissed;
       if (d.settings) {
         this.settings = { ...this.settings, ...d.settings };
+        if (!GRAPHICS_PRESETS[this.settings.quality]) this.settings.quality = detectDefaultGraphicsQuality();
+        if (typeof Pools !== 'undefined' && Pools.applyQuality) Pools.applyQuality(this.getQualityCaps());
         if (typeof SFX !== 'undefined') {
           if (SFX.setSfxVol) SFX.setSfxVol(this.settings.sfxVol);
           if (SFX.setBgmVol) SFX.setBgmVol(this.settings.bgmVol);

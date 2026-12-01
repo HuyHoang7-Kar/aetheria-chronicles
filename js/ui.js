@@ -390,77 +390,122 @@ const UI = {
     this.updateHUD();
   },
 
+  _domCache: {},
+  resetHudCache() { this._domCache = {}; },
+  _setText(id, val) {
+    const s = String(val);
+    if (this._domCache['t:' + id] === s) return;
+    const el = document.getElementById(id);
+    if (!el) return;
+    this._domCache['t:' + id] = s;
+    el.textContent = s;
+  },
+  _setHtml(id, val) {
+    if (this._domCache['h:' + id] === val) return;
+    const el = document.getElementById(id);
+    if (!el) return;
+    this._domCache['h:' + id] = val;
+    el.innerHTML = val;
+  },
+  _setWidth(id, val) {
+    if (this._domCache['w:' + id] === val) return;
+    const el = document.getElementById(id);
+    if (!el) return;
+    this._domCache['w:' + id] = val;
+    el.style.width = val;
+  },
+  _setHeight(id, val) {
+    if (this._domCache['ht:' + id] === val) return;
+    const el = document.getElementById(id);
+    if (!el) return;
+    this._domCache['ht:' + id] = val;
+    el.style.height = val;
+  },
+  _setStyle(id, prop, val) {
+    const k = 's:' + prop + ':' + id;
+    if (this._domCache[k] === val) return;
+    const el = document.getElementById(id);
+    if (!el) return;
+    this._domCache[k] = val;
+    el.style[prop] = val;
+  },
+  _setClass(id, clsName) {
+    if (this._domCache['c:' + id] === clsName) return;
+    const el = document.getElementById(id);
+    if (!el) return;
+    this._domCache['c:' + id] = clsName;
+    el.className = clsName;
+  },
+  _setHidden(id, hide) {
+    const b = !!hide;
+    if (this._domCache['hd:' + id] === b) return;
+    const el = document.getElementById(id);
+    if (!el) return;
+    this._domCache['hd:' + id] = b;
+    el.classList.toggle('hidden', b);
+  },
+
   updateHUD() {
     const p = Game.p; if (!p) return;
     const def = getHeroDef(p.id), hd = Account.heroes[p.id], st = hd.stats, m = Game.currentMap;
-    document.getElementById('hudHpBar').style.width = clamp(p.hp / st.maxHp * 100, 0, 100) + '%';
-    document.getElementById('hudShieldBar').style.width = clamp(p.shield / st.maxHp * 100, 0, 100) + '%';
-    document.getElementById('hudHpText').textContent = `${fmt(p.hp)} / ${fmt(st.maxHp)}`;
-    const mpBar = document.getElementById('hudMpBar'), mpTxt = document.getElementById('hudMpText');
-    if (mpBar && mpTxt) {
-      const curMp = Math.max(0, Math.round(p.mp || 0));
-      mpBar.style.width = clamp(curMp / (st.maxMp || 100) * 100, 0, 100) + '%';
-      mpTxt.textContent = `${curMp} / ${st.maxMp || 100} MP`;
-    }
-    document.getElementById('hudExpBar').style.width = clamp(hd.exp / hd.expNext * 100, 0, 100) + '%';
-    document.getElementById('hudLvBadge').textContent = `Lv.${hd.level}`;
-    document.getElementById('hudCP').textContent = `⚔️${fmt(st.cp)}`;
-    document.getElementById('hudWT').textContent = `WT ${Account.worldTier}`;
-    document.getElementById('hudGold').textContent = fmt(Account.gold);
-    document.getElementById('hudEss').textContent = fmt(Account.essence);
-    document.getElementById('hudKeys').textContent = Account.goldenKeys;
-    document.getElementById('hudPot').textContent = Account.potions;
+    this._setWidth('hudHpBar', clamp(p.hp / st.maxHp * 100, 0, 100).toFixed(1) + '%');
+    this._setWidth('hudShieldBar', clamp(p.shield / st.maxHp * 100, 0, 100).toFixed(1) + '%');
+    this._setText('hudHpText', `${fmt(p.hp)} / ${fmt(st.maxHp)}`);
+    const curMp = Math.max(0, Math.round(p.mp || 0)), maxMp = st.maxMp || 100;
+    this._setWidth('hudMpBar', clamp(curMp / maxMp * 100, 0, 100).toFixed(1) + '%');
+    this._setText('hudMpText', `${curMp} / ${maxMp} MP`);
+    this._setWidth('hudExpBar', clamp(hd.exp / hd.expNext * 100, 0, 100).toFixed(1) + '%');
+    this._setText('hudLvBadge', `Lv.${hd.level}`);
+    this._setText('hudCP', `⚔️${fmt(st.cp)}`);
+    this._setText('hudWT', `WT ${Account.worldTier}`);
+    this._setText('hudGold', fmt(Account.gold));
+    this._setText('hudEss', fmt(Account.essence));
+    this._setText('hudKeys', Account.goldenKeys);
+    this._setText('hudPot', Account.potions);
     const curSp = hd.skillPoints || 0;
-    const ptsDot = document.getElementById('hudPtsDot');
-    if (ptsDot) { ptsDot.textContent = `+${curSp} SP!`; ptsDot.classList.toggle('hidden', curSp <= 0); }
-    const skDot = document.getElementById('hudSkillDot');
-    if (skDot) { skDot.textContent = curSp > 9 ? '!' : String(curSp); skDot.classList.toggle('hidden', curSp <= 0); }
-    document.getElementById('hudCoords').textContent = `${Math.round(p.x)}, ${Math.round(p.y)}`;
+    this._setText('hudPtsDot', `+${curSp} SP!`);
+    this._setHidden('hudPtsDot', curSp <= 0);
+    this._setText('hudSkillDot', curSp > 9 ? '!' : String(curSp));
+    this._setHidden('hudSkillDot', curSp <= 0);
+    this._setText('hudCoords', `${Math.round(p.x / 4) * 4}, ${Math.round(p.y / 4) * 4}`);
 
-    document.getElementById('hudBiome').textContent = m.isHub
+    this._setText('hudBiome', m.isHub
       ? `${m.icon} ${m.name} (An Toàn)`
-      : `${m.icon} ${m.chapter}: ${m.name} (Lv ${m.lvMin}–${m.lvMax})`;
+      : `${m.icon} ${m.chapter}: ${m.name} (Lv ${m.lvMin}–${m.lvMax})`);
 
-    const dTracker = document.getElementById('hudDungeonTracker');
-    if (dTracker) {
-      if (Game.dungeon && Game.dungeonState && !m.isHub && !m.isRift) {
-        const ds = Game.dungeonState;
-        const seals = ds.brokenSeals ? ds.brokenSeals.filter(Boolean).length : 0;
-        const doorMsg = ds.bossRitualState === 'defeated' ? '🏆 Boss Đã Hạ' : ds.bossRitualState === 'active' ? '⚔️ Đang Chiến Boss' : seals >= 3 ? '🗝️ Cửa Boss Đã Mở!' : '🔒 Cửa Boss Khóa';
-        const cfMsg = ds.campfireLit ? '🔥 Lửa Trại: Đã Lưu' : '🔥 Lửa Trại: Chưa thắp';
-        dTracker.innerHTML = `<span class="${seals >= 3 ? 'text-emerald-300' : 'text-amber-300'}">🔮 Phong Ấn: ${seals}/3</span><span>•</span><span>${doorMsg}</span><span>•</span><span>${cfMsg}</span>`;
-        dTracker.classList.remove('hidden');
-      } else {
-        dTracker.classList.add('hidden');
-      }
+    if (Game.dungeon && Game.dungeonState && !m.isHub && !m.isRift) {
+      const ds = Game.dungeonState;
+      const seals = ds.brokenSeals ? ds.brokenSeals.filter(Boolean).length : 0;
+      const doorMsg = ds.bossRitualState === 'defeated' ? '🏆 Boss Đã Hạ' : ds.bossRitualState === 'active' ? '⚔️ Đang Chiến Boss' : seals >= 3 ? '🗝️ Cửa Boss Đã Mở!' : '🔒 Cửa Boss Khóa';
+      const cfMsg = ds.campfireLit ? '🔥 Lửa Trại: Đã Lưu' : '🔥 Lửa Trại: Chưa thắp';
+      this._setHtml('hudDungeonTracker', `<span class="${seals >= 3 ? 'text-emerald-300' : 'text-amber-300'}">🔮 Phong Ấn: ${seals}/3</span><span>•</span><span>${doorMsg}</span><span>•</span><span>${cfMsg}</span>`);
+      this._setHidden('hudDungeonTracker', false);
+    } else {
+      this._setHidden('hudDungeonTracker', true);
     }
 
-    const ldBanner = document.getElementById('hudLockdownBanner');
-    if (ldBanner) {
-      let shownLd = false;
-      if (Game.dungeon && Game.dungeonState && Game.state === 'PLAYING') {
-        const ds = Game.dungeonState;
-        const curRm = (typeof DungeonGen !== 'undefined') ? DungeonGen.findRoomAt(Game.dungeon, p.x, p.y) : null;
-        const activeRmId = (curRm && ds.lockedRooms[curRm.id]) ? curRm.id : (ds.activeLockdownInfo ? ds.activeLockdownInfo.id : null);
-        if (activeRmId !== null && ds.lockedRooms[activeRmId]) {
-          const wave = (ds.lockdownWave && ds.lockdownWave[activeRmId]) || (ds.activeLockdownInfo ? ds.activeLockdownInfo.w : 1) || 1;
-          const aliveCnt = NetMgr.isClient()
-            ? (ds.activeLockdownInfo ? ds.activeLockdownInfo.c : [...NetInterpolator.getRemoteEnemies().values()].filter(e => Game.dungeon.rooms[activeRmId] && DungeonGen.isPointInsideRect(e.x, e.y, Game.dungeon.rooms[activeRmId])).length)
-            : Game.enemies.filter(e => e.ownerRoomId === activeRmId && e.hp > 0).length;
-          ldBanner.textContent = `⚔️ PHÒNG PHỤC KÍCH — Đợt ${wave}/2 • Còn lại: ${aliveCnt} quái`;
-          ldBanner.classList.remove('hidden');
-          shownLd = true;
-        }
+    let shownLd = false;
+    if (Game.dungeon && Game.dungeonState && Game.state === 'PLAYING') {
+      const ds = Game.dungeonState;
+      const curRm = (typeof DungeonGen !== 'undefined') ? DungeonGen.findRoomAt(Game.dungeon, p.x, p.y) : null;
+      const activeRmId = (curRm && ds.lockedRooms[curRm.id]) ? curRm.id : (ds.activeLockdownInfo ? ds.activeLockdownInfo.id : null);
+      if (activeRmId !== null && ds.lockedRooms[activeRmId]) {
+        const wave = (ds.lockdownWave && ds.lockdownWave[activeRmId]) || (ds.activeLockdownInfo ? ds.activeLockdownInfo.w : 1) || 1;
+        const aliveCnt = NetMgr.isClient()
+          ? (ds.activeLockdownInfo ? ds.activeLockdownInfo.c : [...NetInterpolator.getRemoteEnemies().values()].filter(e => Game.dungeon.rooms[activeRmId] && DungeonGen.isPointInsideRect(e.x, e.y, Game.dungeon.rooms[activeRmId])).length)
+          : Game.enemies.filter(e => e.ownerRoomId === activeRmId && e.hp > 0).length;
+        this._setText('hudLockdownBanner', `⚔️ PHÒNG PHỤC KÍCH — Đợt ${wave}/2 • Còn lại: ${aliveCnt} quái`);
+        this._setHidden('hudLockdownBanner', false);
+        shownLd = true;
       }
-      if (!shownLd) ldBanner.classList.add('hidden');
     }
+    if (!shownLd) this._setHidden('hudLockdownBanner', true);
 
     const setBranchBadge = (elId, br) => {
-      const bEl = document.getElementById(elId);
-      if (!bEl) return;
-      if (!br) { bEl.classList.add('hidden'); return; }
-      bEl.textContent = br;
-      bEl.className = `branch-badge ${br === 'A' ? 'branch-badge-a' : 'branch-badge-b'}`;
+      if (!br) { this._setHidden(elId, true); return; }
+      this._setHidden(elId, false);
+      this._setText(elId, br);
+      this._setClass(elId, `branch-badge ${br === 'A' ? 'branch-badge-a' : 'branch-badge-b'}`);
     };
 
     const dashMod = (typeof SkillTreeSys !== 'undefined' && hd.skillLevels)
@@ -468,55 +513,58 @@ const UI = {
       : { cdMult: 1, maxCharges: 1, branch: null };
     const dashMaxCd = Math.max(0.4, 1.8 * (1 - st.cdr / 100) * (dashMod.cdMult || 1));
     const dashLocked = Account.devilPact && Account.devilPact.id === 'no_dash_crit' && Account.devilPact.rem > 0;
-    document.getElementById('cdDash').style.height = dashLocked ? '100%' : clamp((p.dashCd || 0) / dashMaxCd * 100, 0, 100) + '%';
-    const dBadge = document.getElementById('dashChargesBadge');
-    if (dBadge) {
-      const maxCh = p.dashMaxCharges || dashMod.maxCharges || 1;
-      if (maxCh > 1) { dBadge.textContent = `x${p.dashCharges ?? maxCh}`; dBadge.classList.remove('hidden'); }
-      else dBadge.classList.add('hidden');
+    this._setHeight('cdDash', dashLocked ? '100%' : clamp((p.dashCd || 0) / dashMaxCd * 100, 0, 100).toFixed(1) + '%');
+    const maxCh = p.dashMaxCharges || dashMod.maxCharges || 1;
+    if (maxCh > 1) {
+      this._setText('dashChargesBadge', `x${p.dashCharges ?? maxCh}`);
+      this._setHidden('dashChargesBadge', false);
+    } else {
+      this._setHidden('dashChargesBadge', true);
     }
     setBranchBadge('brDASH', dashMod.branch);
 
-    document.getElementById('cdPot').style.height = clamp(p.potCd / 4.8 * 100, 0, 100) + '%';
+    this._setHeight('cdPot', clamp(p.potCd / 4.8 * 100, 0, 100).toFixed(1) + '%');
     for (const k of ['Q', 'E', 'R']) {
       const skMod = (typeof SkillTreeSys !== 'undefined' && hd.skillLevels)
         ? SkillTreeSys.getSkillMods(p.id, hd.skillLevels, hd.skillBranches, k)
         : { cdMult: 1, branch: null };
       const mCd = Math.max(0.5, def.skills[k].cd * (1 - st.cdr / 100) * (skMod.cdMult || 1));
       const mpNeed = def.skills[k].mp || 20;
-      document.getElementById('cd' + k).style.height = clamp(p.cd[k] / mCd * 100, 0, 100) + '%';
-      document.getElementById('txt' + k).textContent = p.cd[k] > 0 ? p.cd[k].toFixed(1) : '';
-      const skBtn = document.getElementById('btnSkill' + k);
-      if (skBtn) skBtn.style.opacity = (p.mp || 0) < mpNeed ? '0.52' : '1';
+      this._setHeight('cd' + k, clamp(p.cd[k] / mCd * 100, 0, 100).toFixed(1) + '%');
+      this._setText('txt' + k, p.cd[k] > 0 ? p.cd[k].toFixed(1) : '');
+      this._setStyle('btnSkill' + k, 'opacity', (p.mp || 0) < mpNeed ? '0.52' : '1');
       setBranchBadge('br' + k, skMod.branch);
     }
 
     // Floating [F] Interact Prompt
-    const pr = document.getElementById('interactPrompt');
     if (Game.nearbyInteract && Game.state === 'PLAYING') {
-      pr.classList.remove('hidden');
-      document.getElementById('interactText').textContent = Game.nearbyInteract.label;
-    } else pr.classList.add('hidden');
+      this._setHidden('interactPrompt', false);
+      this._setText('interactText', Game.nearbyInteract.label);
+    } else {
+      this._setHidden('interactPrompt', true);
+    }
 
     // Combo Badge
-    const cb = document.getElementById('hudCombo');
     if (p.combo >= 3) {
-      cb.classList.remove('hidden');
-      document.getElementById('hudComboNum').textContent = p.combo;
-      document.getElementById('hudComboLabel').textContent = p.combo >= 25 ? '🔥 FEVER (+15% ATK)!' : 'LIÊN KÍCH!';
-    } else cb.classList.add('hidden');
+      this._setHidden('hudCombo', false);
+      this._setText('hudComboNum', p.combo);
+      this._setText('hudComboLabel', p.combo >= 25 ? '🔥 FEVER (+15% ATK)!' : 'LIÊN KÍCH!');
+    } else {
+      this._setHidden('hudCombo', true);
+    }
 
     // Story Quest Mini-Tracker
-    document.getElementById('hudQuestDot').classList.toggle('hidden', !Account.hasClaimableStory());
+    this._setHidden('hudQuestDot', !Account.hasClaimableStory());
     const sq = Account.getCurrentStoryQuest();
-    const qMini = document.getElementById('hudQuestMini');
     if (sq) {
-      qMini.classList.remove('hidden');
+      this._setHidden('hudQuestMini', false);
       const done = Account.isStoryQuestComplete(sq);
-      document.getElementById('hudQuestTitle').textContent = `📜 ${sq.title}`;
-      document.getElementById('hudQuestProg').textContent = done ? '✓ Gặp Eldrin!' : `Ch.${sq.chapter}`;
-      document.getElementById('hudQuestDesc').textContent = done ? 'Quay về Thánh Địa gặp Học Giả Eldrin nhận thưởng!' : sq.desc;
-    } else qMini.classList.add('hidden');
+      this._setText('hudQuestTitle', `📜 ${sq.title}`);
+      this._setText('hudQuestProg', done ? '✓ Gặp Eldrin!' : `Ch.${sq.chapter}`);
+      this._setText('hudQuestDesc', done ? 'Quay về Thánh Địa gặp Học Giả Eldrin nhận thưởng!' : sq.desc);
+    } else {
+      this._setHidden('hudQuestMini', true);
+    }
 
     // Active Buffs, Seraphina Blessings & Devil Pacts Strip
     const buffs = [];
@@ -533,26 +581,21 @@ const UI = {
     const bossCd = !m.isHub && !m.isRift
       ? (NetMgr.isClient() ? (cSnap && cSnap.bc ? cSnap.bc : 0) : Math.ceil(Game.getBossCooldownSec(m.id)))
       : 0;
-    const brBox = document.getElementById('hudBossRespawn');
-    const brTxt = document.getElementById('hudBossRespawnText');
     if (bossCd > 0) {
       const mm = String(Math.floor(bossCd / 60)).padStart(2, '0');
       const ss = String(bossCd % 60).padStart(2, '0');
       buffs.push(`⏳ Boss hồi sinh: ${mm}:${ss}`);
-      if (brBox && brTxt) {
-        brBox.classList.remove('hidden');
-        brTxt.textContent = `⏳ ${m.bossName} đang hồi sinh — Còn ${mm}:${ss} (Chu kỳ 3 phút/lần)`;
-      }
-    } else if (brBox) {
-      brBox.classList.add('hidden');
+      this._setHidden('hudBossRespawn', false);
+      this._setText('hudBossRespawnText', `⏳ ${m.bossName} đang hồi sinh — Còn ${mm}:${ss} (Chu kỳ 3 phút/lần)`);
+    } else {
+      this._setHidden('hudBossRespawn', true);
     }
     if (p.combo >= 25) buffs.push('🔥 FEVER');
     if (p.id === 'ryujin' && p.qiStacks > 0) buffs.push(`🐉 Long Khí x${p.qiStacks}`);
     if (p.buffs.skelFrenzy > 0) buffs.push('🦴 Đệ Xương Cuồng Nộ!');
-    document.getElementById('hudBuffs').innerHTML = buffs.map(t => `<span class="px-2 py-0.5 rounded-lg bg-slate-900/90 border border-amber-400/50 text-[10px] font-extrabold text-amber-200">${t}</span>`).join('');
+    this._setHtml('hudBuffs', buffs.map(t => `<span class="px-2 py-0.5 rounded-lg bg-slate-900/90 border border-amber-400/50 text-[10px] font-extrabold text-amber-200">${t}</span>`).join(''));
 
     // Event Banner (Portal Ready Vote / Endless Rift Full-Clear + Surprise / Monolith / Random Event)
-    const evEl = document.getElementById('hudEvent');
     const pVote = NetMgr.isClient() ? (NetInterpolator.getPortalVoteView ? NetInterpolator.getPortalVoteView() : null) : Game.portalVote;
     const riftView = m.isRift ? (NetMgr.isClient() ? (NetInterpolator.getRiftView ? NetInterpolator.getRiftView() : null) : Game.riftState ? {
       floor: Game.riftState.floor,
@@ -569,92 +612,95 @@ const UI = {
 
     if (pVote) {
       const tm = getMapDef(pVote.targetMapId);
-      evEl.classList.remove('hidden');
-      document.getElementById('hudEventTitle').textContent = `🌀 ĐỘI ĐANG VÀO CỔNG: ${tm.name}`;
-      document.getElementById('hudEventDesc').textContent = `${pVote.count}/${pVote.total} người tại cổng — Cả đội sẽ tự chuyển map đồng thời!`;
-      document.getElementById('hudEventTimer').textContent = Math.ceil(pVote.countdown) + 's';
+      this._setHidden('hudEvent', false);
+      this._setText('hudEventTitle', `🌀 ĐỘI ĐANG VÀO CỔNG: ${tm.name}`);
+      this._setText('hudEventDesc', `${pVote.count}/${pVote.total} người tại cổng — Cả đội sẽ tự chuyển map đồng thời!`);
+      this._setText('hudEventTimer', Math.ceil(pVote.countdown) + 's');
     } else if (m.isRift && riftView) {
-      evEl.classList.remove('hidden');
-      document.getElementById('hudEventTitle').textContent = `🌀 HẦM VÔ TẬN — TẦNG ${riftView.floor} (Kỷ lục: Tầng ${Account.maxRiftFloor || 0})`;
+      this._setHidden('hudEvent', false);
+      this._setText('hudEventTitle', `🌀 HẦM VÔ TẬN — TẦNG ${riftView.floor} (Kỷ lục: Tầng ${Account.maxRiftFloor || 0})`);
       const evTag = riftView.surpriseCleared
         ? '✓ Sự kiện: Xong'
         : riftView.surpriseTriggered
           ? `⚡ Đang diễn ra: ${riftView.surpriseName}`
           : '⏳ Sự kiện bất ngờ: Chờ kích hoạt';
       const bossTag = riftView.guardianKilled ? '✓ Hộ Vệ: Đã hạ' : riftView.guardianSpawned ? '☠️ Hộ Vệ: Đang chiến đấu' : '☠️ Hộ Vệ: Chờ';
-      document.getElementById('hudEventDesc').textContent = riftView.nextPortalOpen
+      this._setText('hudEventDesc', riftView.nextPortalOpen
         ? `✅ ĐÃ QUÉT SẠCH QUÁI & VƯỢT SỰ KIỆN! Vào Cổng trung tâm [F] lên Tầng ${riftView.floor + 1}!`
-        : `⚔️ Quái còn: ${riftView.remMobs} (Cần diệt hết) • ${evTag} • ${bossTag}`;
-      document.getElementById('hudEventTimer').textContent = riftView.nextPortalOpen ? '✓' : Math.ceil(riftView.timer) + 's';
+        : `⚔️ Quái còn: ${riftView.remMobs} (Cần diệt hết) • ${evTag} • ${bossTag}`);
+      this._setText('hudEventTimer', riftView.nextPortalOpen ? '✓' : Math.ceil(riftView.timer) + 's');
     } else if (Game.monolith && Game.monolith.active) {
-      evEl.classList.remove('hidden');
-      document.getElementById('hudEventTitle').textContent = `⛓️ ĐẤU TRƯỜNG PHONG ẤN (Đợt ${Game.monolith.wave}/3)`;
-      document.getElementById('hudEventDesc').textContent = 'Sống sót trong vòng năng lượng & né 2 tia Laser xoay tròn!';
-      document.getElementById('hudEventTimer').textContent = Math.ceil(Game.monolith.timer) + 's';
+      this._setHidden('hudEvent', false);
+      this._setText('hudEventTitle', `⛓️ ĐẤU TRƯỜNG PHONG ẤN (Đợt ${Game.monolith.wave}/3)`);
+      this._setText('hudEventDesc', 'Sống sót trong vòng năng lượng & né 2 tia Laser xoay tròn!');
+      this._setText('hudEventTimer', Math.ceil(Game.monolith.timer) + 's');
     } else if (Game.activeEvent) {
-      evEl.classList.remove('hidden');
-      document.getElementById('hudEventTitle').textContent = Game.activeEvent.title;
+      this._setHidden('hudEvent', false);
+      this._setText('hudEventTitle', Game.activeEvent.title);
       const extra = Game.activeEvent.type === 'bloodmoon' ? ` [Huyết Ngọc: ${Game.activeEvent.gems}/20]`
         : Game.activeEvent.type === 'meteor_storm' ? ` [Tinh Thể còn: ${Game.activeEvent.crystals.filter(c => c.hp > 0).length}/3]` : '';
-      document.getElementById('hudEventDesc').textContent = Game.activeEvent.desc + extra;
-      document.getElementById('hudEventTimer').textContent = Math.ceil(Game.activeEvent.timer) + 's';
-    } else evEl.classList.add('hidden');
+      this._setText('hudEventDesc', Game.activeEvent.desc + extra);
+      this._setText('hudEventTimer', Math.ceil(Game.activeEvent.timer) + 's');
+    } else {
+      this._setHidden('hudEvent', true);
+    }
 
     // Boss HP Bar (Host & Co-op Client!)
-    const bb = document.getElementById('hudBoss');
     const bossEntity = NetMgr.isClient()
       ? [...NetInterpolator.getRemoteEnemies().values()].find(e => e.isBoss && e.hp > 0)
       : (Game.activeBoss && Game.activeBoss.hp > 0 ? Game.activeBoss : null);
     if (bossEntity) {
-      bb.classList.remove('hidden');
-      document.getElementById('hudBossName').textContent = `☠️ ${bossEntity.name || m.bossName} (Lv.${bossEntity.level || 1})`;
-      document.getElementById('hudBossPhase').textContent = `Giai đoạn ${bossEntity.phase || 1}/3${bossEntity.phase === 3 ? ' 🔥 CUỒNG NỘ' : ''}`;
-      document.getElementById('hudBossBar').style.width = clamp(bossEntity.hp / (bossEntity.maxHp || 1) * 100, 0, 100) + '%';
-      document.getElementById('hudBossHp').textContent = `${fmt(bossEntity.hp)} / ${fmt(bossEntity.maxHp)}`;
-    } else bb.classList.add('hidden');
+      this._setHidden('hudBoss', false);
+      this._setText('hudBossName', `☠️ ${bossEntity.name || m.bossName} (Lv.${bossEntity.level || 1})`);
+      this._setText('hudBossPhase', `Giai đoạn ${bossEntity.phase || 1}/3${bossEntity.phase === 3 ? ' 🔥 CUỒNG NỘ' : ''}`);
+      this._setWidth('hudBossBar', clamp(bossEntity.hp / (bossEntity.maxHp || 1) * 100, 0, 100).toFixed(1) + '%');
+      this._setText('hudBossHp', `${fmt(bossEntity.hp)} / ${fmt(bossEntity.maxHp)}`);
+    } else {
+      this._setHidden('hudBoss', true);
+    }
 
     this.updatePartyHUD();
     this.updateNetDiagBadge();
     this.updateOnboardingGuide();
   },
 
-  /* ==================== NETWORK DIAGNOSTICS BADGE (PING / FPS / TRAFFIC LIGHT) ==================== */
+  /* ==================== NETWORK DIAGNOSTICS, FPS & ENTITY COUNTER BADGE ==================== */
   updateNetDiagBadge() {
-    const badge = document.getElementById('netDiagBadge');
-    const dot = document.getElementById('netDiagDot');
-    const txt = document.getElementById('netDiagText');
-    if (!badge || !dot || !txt) return;
-
     const showFps = !Account.settings || Account.settings.showFps !== false;
     if (!NetMgr.isCoop() && !showFps) {
-      badge.classList.add('hidden');
+      this._setHidden('netDiagBadge', true);
       return;
     }
-    badge.classList.remove('hidden');
+    this._setHidden('netDiagBadge', false);
+    const caps = (typeof Account.getQualityCaps === 'function') ? Account.getQualityCaps() : { id: 'high' };
+    const mobCnt = NetMgr.isClient() ? NetInterpolator.getRemoteEnemies().size : Game.enemies.length;
+    const projCnt = (NetMgr.isClient() ? NetInterpolator.getRemoteProjs().size : Game.projs.length + Game.eProjs.length);
+    const partCnt = Pools.particles.length;
+    const qShort = caps.id === 'low' ? 'T' : caps.id === 'medium' ? 'TB' : 'C';
 
     if (NetMgr.isCoop()) {
       const diag = NetMgr.getDiagnostics();
       const dotCls = diag.tier === 'green' ? 'bg-emerald-400' : diag.tier === 'yellow' ? 'bg-amber-400' : 'bg-rose-500 animate-pulse';
       const txtCol = diag.tier === 'green' ? 'text-emerald-300' : diag.tier === 'yellow' ? 'text-amber-300' : 'text-rose-300';
-      dot.className = `w-2.5 h-2.5 rounded-full inline-block ${dotCls}`;
+      this._setClass('netDiagDot', `w-2.5 h-2.5 rounded-full inline-block ${dotCls}`);
       const kbps = ((diag.txBps + diag.rxBps) / 1024).toFixed(1);
       const pingPart = NetMgr.isHost() ? 'HOST' : `${diag.pingMs}ms`;
-      txt.className = txtCol;
-      txt.textContent = `${pingPart} • ${Game.fps} FPS • ${kbps} KB/s`;
+      this._setClass('netDiagText', txtCol);
+      this._setText('netDiagText', showFps
+        ? `${pingPart} • ${Game.fps} FPS • ${kbps} KB/s • Q:${mobCnt} Đ:${projCnt} H:${partCnt} [${qShort}]`
+        : `${pingPart} • ${kbps} KB/s`);
     } else {
-      dot.className = 'w-2.5 h-2.5 rounded-full inline-block bg-emerald-400';
-      txt.className = 'text-slate-200';
-      txt.textContent = `${Game.fps} FPS • Solo`;
+      this._setClass('netDiagDot', `w-2.5 h-2.5 rounded-full inline-block ${Game.fps >= 50 ? 'bg-emerald-400' : Game.fps >= 30 ? 'bg-amber-400' : 'bg-rose-500'}`);
+      this._setClass('netDiagText', 'text-slate-200');
+      this._setText('netDiagText', `${Game.fps} FPS • Q:${mobCnt} Đ:${projCnt} H:${partCnt} [${qShort}]`);
     }
   },
 
   /* ==================== FIRST-TIME SANCTUARY 3-STEP ONBOARDING GUIDE ==================== */
   updateOnboardingGuide() {
-    const box = document.getElementById('onboardingGuide');
-    if (!box) return;
     const clearedCh1 = !!(Account.defeatedBossMaps && Account.defeatedBossMaps[1]) || !!(Account.unlockedMaps && Account.unlockedMaps[2]);
     const shouldShow = Game.state === 'PLAYING' && Game.currentMap && Game.currentMap.isHub && !Account.onboardingDismissed && !clearedCh1;
-    box.classList.toggle('hidden', !shouldShow);
+    this._setHidden('onboardingGuide', !shouldShow);
   },
 
   dismissOnboarding() {
@@ -666,10 +712,8 @@ const UI = {
 
   /* ==================== CO-OP PARTY HUD, QUICK CHAT, PING WHEEL & LOBBY MODAL ==================== */
   updatePartyHUD() {
-    const box = document.getElementById('partyHUD');
-    if (!box) return;
-    if (!NetMgr.isCoop()) { box.classList.add('hidden'); return; }
-    box.classList.remove('hidden');
+    if (!NetMgr.isCoop()) { this._setHidden('partyHUD', true); return; }
+    this._setHidden('partyHUD', false);
 
     const mates = NetMgr.isHost()
       ? [...Game.coopPlayers.values()]
@@ -677,7 +721,7 @@ const UI = {
     const ping = NetMgr.isHost() ? 'HOST' : `${NetMgr.getPing()} ms`;
     const scale = Game.getCoopScaling();
 
-    box.innerHTML = `
+    const html = `
       <div class="rpg-card px-2.5 py-1.5 border-cyan-400/60 text-[10px]">
         <div class="flex items-center justify-between font-extrabold text-cyan-300 mb-1">
           <span>🌐 Phòng ${NetMgr.getRoomCode()} (${mates.length + 1}/4)</span>
@@ -693,12 +737,13 @@ const UI = {
                   <span class="${tm.downed ? 'text-rose-400 animate-pulse font-black' : 'text-emerald-300 font-bold'}">${tm.downed ? `🩸 ${Math.ceil(tm.downedTimer)}s` : '⚔️'}</span>
                 </div>
                 <div class="w-full h-1.5 bg-slate-950 rounded-full overflow-hidden mt-0.5">
-                  <div class="h-full ${tm.downed ? 'bg-rose-500' : 'bg-sky-400'}" style="width:${clamp((tm.hp / (tm.maxHp || 1)) * 100, 0, 100)}%"></div>
+                  <div class="h-full ${tm.downed ? 'bg-rose-500' : 'bg-sky-400'}" style="width:${clamp((tm.hp / (tm.maxHp || 1)) * 100, 0, 100).toFixed(1)}%"></div>
                 </div>
               </div>
             </div>`).join('')}
         ${mates.length > 0 ? `<div class="text-[9px] text-amber-200 mt-1 opacity-85">⚖️ Co-op Scaling: Quái HP x${scale.hpMult.toFixed(2)} • May Mắn +${scale.mfBonus}%</div>` : ''}
       </div>`;
+    this._setHtml('partyHUD', html);
   },
 
   toggleChatBar(forceState = null) {
@@ -1862,9 +1907,15 @@ const UI = {
 
   openGuideSettingsModal() {
     this.openModalShell('guide', '📖 HƯỚNG DẪN CHƠI & CÀI ĐẶT HỆ THỐNG', 'max-w-4xl');
-    const s = Account.settings || { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true };
+    const curQ = (Account.getQualityCaps ? Account.getQualityCaps().id : 'high');
+    const s = Account.settings || { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: curQ };
     const sfxPct = Math.round((s.sfxVol ?? 1) * 100);
     const bgmPct = Math.round((s.bgmVol ?? 0.8) * 100);
+    const qDesc = curQ === 'low'
+      ? 'Tắt thời tiết & rung • Tối đa 50 hạt VFX • DPR 1.0 (Tối ưu 60 FPS)'
+      : curQ === 'medium'
+        ? 'Giảm 50% thời tiết • Tắt viền sáng phụ • 120 hạt VFX • DPR 1.25'
+        : 'Đầy đủ thời tiết & tàn ảnh lướt • 280 hạt VFX • DPR 1.5';
     document.getElementById('modalBody').innerHTML = `
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
         <!-- Left: Visual Keycaps Controls & New Player 3-Step Guide -->
@@ -1939,16 +1990,31 @@ const UI = {
                 ${SFX.bgmOn ? 'ĐANG BẬT' : 'ĐANG TẮT'}
               </button>
             </div>
+            <div class="pt-1 border-t border-slate-700/70">
+              <div class="flex items-center justify-between font-bold mb-1.5">
+                <span>🎮 Chất Lượng Đồ Họa</span>
+                <span class="text-[11px] font-extrabold text-amber-300">${GRAPHICS_PRESETS[curQ] ? GRAPHICS_PRESETS[curQ].label : 'Cao'}</span>
+              </div>
+              <div class="grid grid-cols-3 gap-1.5">
+                ${['high', 'medium', 'low'].map(qKey => {
+                  const pr = GRAPHICS_PRESETS[qKey];
+                  const active = curQ === qKey;
+                  const lbl = qKey === 'high' ? 'Cao (PC)' : qKey === 'medium' ? 'Trung Bình' : 'Thấp (Yếu)';
+                  return `<button onclick="UI.setGraphicsQuality('${qKey}')" class="rpg-btn py-1.5 px-2 rounded-lg text-[11px] font-extrabold ${active ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'}">${lbl}</button>`;
+                }).join('')}
+              </div>
+              <div class="text-[10px] text-slate-400 mt-1">${qDesc}</div>
+            </div>
             <div class="flex items-center justify-between">
-              <span class="font-bold">📶 Hiện FPS &amp; Chẩn Đoán Mạng trên HUD</span>
+              <span class="font-bold">📶 Hiện FPS &amp; Số Thực Thể trên HUD</span>
               <button onclick="UI.toggleSetting('showFps')" class="rpg-btn px-3 py-1 rounded-lg ${s.showFps !== false ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-slate-200'} font-extrabold">
                 ${s.showFps !== false ? 'BẬT' : 'TẮT'}
               </button>
             </div>
             <div class="flex items-center justify-between">
               <span class="font-bold">💥 Rung Màn Hình Khi Đánh Chí Mạng</span>
-              <button onclick="UI.toggleSetting('screenShake')" class="rpg-btn px-3 py-1 rounded-lg ${s.screenShake !== false ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-slate-200'} font-extrabold">
-                ${s.screenShake !== false ? 'BẬT' : 'TẮT'}
+              <button onclick="UI.toggleSetting('screenShake')" class="rpg-btn px-3 py-1 rounded-lg ${s.screenShake !== false && curQ !== 'low' ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-slate-200'} font-extrabold">
+                ${s.screenShake !== false && curQ !== 'low' ? 'BẬT' : 'TẮT'}
               </button>
             </div>
           </div>
@@ -1983,9 +2049,28 @@ const UI = {
     Account.save(false);
   },
 
-  toggleSetting(key) {
+  setGraphicsQuality(level) {
+    if (!GRAPHICS_PRESETS[level]) return;
     Account.settings = Account.settings || { sfxVol: 1, bgmVol: 0.8, showFps: true, screenShake: true };
+    Account.settings.quality = level;
+    const caps = Account.getQualityCaps();
+    Account.settings.screenShake = caps.shake;
+    if (typeof Pools !== 'undefined' && Pools.applyQuality) Pools.applyQuality(caps);
+    if (typeof Game !== 'undefined') {
+      if (Game.resize) Game.resize();
+      if (Game.currentMap && Game.initWeatherParticles) Game.initWeatherParticles(Game.currentMap);
+    }
+    this.resetHudCache();
+    Account.save(false);
+    this.updateNetDiagBadge();
+    this.toast(`🎮 Chất lượng đồ họa: ${caps.label} (DPR ≤${caps.maxDpr}, VFX ≤${caps.maxParticles})`, 'text-amber-300');
+    this.openGuideSettingsModal();
+  },
+
+  toggleSetting(key) {
+    Account.settings = Account.settings || { sfxVol: 1, bgmVol: 0.8, showFps: true, screenShake: true, quality: detectDefaultGraphicsQuality() };
     Account.settings[key] = !(Account.settings[key] !== false);
+    this.resetHudCache();
     Account.save(false);
     this.updateNetDiagBadge();
     this.openGuideSettingsModal();

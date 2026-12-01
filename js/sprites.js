@@ -56,24 +56,24 @@ const SpriteMgr = {
       this.db = null;
     }
 
-    // Preload all built-in PNG sprites in parallel from ASSET_MANIFEST
+    // Preload & pre-scale all built-in PNG sprites at 1.5x display resolution (eliminates runtime GPU downsampling)
     this.ASSET_MANIFEST.bosses.forEach(k => {
-      this.preloadImage(`assets/bosses/${k}.png`, img => { this.bossSprites[k] = img; });
+      this.preloadImage(`assets/bosses/${k}.png`, img => { img._scaled = this.prescaleImage(img, 246); this.bossSprites[k] = img; });
     });
     this.ASSET_MANIFEST.mobs.forEach(k => {
-      this.preloadImage(`assets/mobs/${k}.png`, img => { this.mobSprites[k] = img; });
+      this.preloadImage(`assets/mobs/${k}.png`, img => { img._scaled = this.prescaleImage(img, 114); this.mobSprites[k] = img; });
     });
     this.ASSET_MANIFEST.npcs.forEach(k => {
-      this.preloadImage(`assets/npcs/${k}.png`, img => { this.npcSprites[k] = img; });
+      this.preloadImage(`assets/npcs/${k}.png`, img => { img._scaled = this.prescaleImage(img, 132); this.npcSprites[k] = img; });
     });
     this.ASSET_MANIFEST.props.forEach(k => {
-      this.preloadImage(`assets/props/${k}.png`, img => { this.propSprites[k] = img; });
+      this.preloadImage(`assets/props/${k}.png`, img => { img._scaled = this.prescaleImage(img, 186); this.propSprites[k] = img; });
     });
     this.ASSET_MANIFEST.weapons.forEach(k => {
-      this.preloadImage(`assets/weapons/${k}.png`, img => { this.weaponSprites[k] = img; });
+      this.preloadImage(`assets/weapons/${k}.png`, img => { img._scaled = this.prescaleImage(img, 96); this.weaponSprites[k] = img; });
     });
     this.ASSET_MANIFEST.items.forEach(k => {
-      this.preloadImage(`assets/items/${k}.png`, img => { this.itemSprites[k] = img; });
+      this.preloadImage(`assets/items/${k}.png`, img => { img._scaled = this.prescaleImage(img, 72); this.itemSprites[k] = img; });
     });
     Object.entries(this.ASSET_MANIFEST.tiles).forEach(([mapIdStr, src]) => {
       const mapId = Number(mapIdStr);
@@ -103,6 +103,26 @@ const SpriteMgr = {
 
     await Promise.all(loaders);
     UI.renderCharSelect();
+  },
+
+  prescaleImage(img, maxDim) {
+    if (!img || !img.naturalWidth || !img.naturalHeight) return null;
+    const nw = img.naturalWidth, nh = img.naturalHeight;
+    if (Math.max(nw, nh) <= maxDim || typeof document === 'undefined') return null;
+    try {
+      const ratio = maxDim / Math.max(nw, nh);
+      const sw = Math.max(1, Math.round(nw * ratio));
+      const sh = Math.max(1, Math.round(nh * ratio));
+      const c = (typeof OffscreenCanvas !== 'undefined')
+        ? new OffscreenCanvas(sw, sh)
+        : Object.assign(document.createElement('canvas'), { width: sw, height: sh });
+      const ctx = c.getContext('2d');
+      if (!ctx) return null;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, sw, sh);
+      return c;
+    } catch (e) { return null; }
   },
 
   preloadImage(src, onOk) {
@@ -153,6 +173,7 @@ const SpriteMgr = {
     return new Promise(res => {
       const img = new Image();
       img.onload = async () => {
+        img._scaled = this.prescaleImage(img, 114);
         this.sprites[heroId] = img;
         if (saveToDB) {
           this.customFlags[heroId] = true;

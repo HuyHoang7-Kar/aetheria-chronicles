@@ -1,62 +1,173 @@
 /* ============================================================================
-   OBJECT POOLING ENGINE — ZERO-GC 60 FPS PARTICLES & BOUNCY FLOATING NUMBERS
+   OBJECT POOLING & SPATIAL HASH GRID ENGINE — ZERO-GC 60 FPS COMBAT
+   Swap-and-pop pools for particles, projectiles, damage numbers & dash ghosts
+   + 128x128 Spatial Hash Grid eliminating O(N^2) collision & push loops
    ============================================================================ */
 const Pools = {
   particles: [],
   particleFree: [],
   floats: [],
   floatFree: [],
-  MAX_PARTICLES: 650,
-  MAX_FLOATS: 180,
+  projFree: [],
+  eProjFree: [],
+  ghostFree: [],
+  MAX_PARTICLES: 280,
+  MAX_FLOATS: 35,
+  _ptWriteIdx: 0,
+  _flWriteIdx: 0,
+
+  applyQuality(caps) {
+    if (!caps) return;
+    this.MAX_PARTICLES = caps.maxParticles || 280;
+    this.MAX_FLOATS = caps.maxFloats || 35;
+    while (this.particles.length > this.MAX_PARTICLES) {
+      this.particleFree.push(this.particles.pop());
+    }
+    while (this.floats.length > this.MAX_FLOATS) {
+      this.floatFree.push(this.floats.pop());
+    }
+  },
 
   spawnParticle(x, y, vx, vy, life, color, size) {
-    let p = this.particleFree.pop();
-    if (!p) {
-      if (this.particles.length >= this.MAX_PARTICLES) {
-        p = this.particles.shift();
-      } else {
-        p = {};
-      }
+    let p = null;
+    if (this.particles.length >= this.MAX_PARTICLES) {
+      if (this.MAX_PARTICLES <= 0) return null;
+      this._ptWriteIdx = this._ptWriteIdx % this.particles.length;
+      p = this.particles[this._ptWriteIdx++];
+    } else {
+      p = this.particleFree.pop() || {};
+      this.particles.push(p);
     }
     p.x = x; p.y = y; p.vx = vx; p.vy = vy;
     p.life = life; p.maxLife = life;
     p.color = color; p.size = size;
-    this.particles.push(p);
     return p;
   },
 
   spawnFloat(x, y, text, color, size, life, isCrit = false) {
-    let f = this.floatFree.pop();
-    if (!f) {
-      if (this.floats.length >= this.MAX_FLOATS) {
-        f = this.floats.shift();
-      } else {
-        f = {};
-      }
+    let f = null;
+    if (this.floats.length >= this.MAX_FLOATS) {
+      this._flWriteIdx = this._flWriteIdx % this.floats.length;
+      f = this.floats[this._flWriteIdx++];
+    } else {
+      f = this.floatFree.pop() || {};
+      this.floats.push(f);
     }
     f.x = x; f.y = y;
-    f.vx = isCrit ? rand(-48, 48) : rand(-16, 16);
-    f.vy = isCrit ? -96 : -54;
-    f.gravity = isCrit ? 175 : 55;
+    f.vx = isCrit ? rand(-44, 44) : rand(-14, 14);
+    f.vy = isCrit ? -92 : -52;
+    f.gravity = isCrit ? 170 : 54;
     f.text = text; f.color = color;
     f.size = size; f.life = life; f.maxLife = life;
     f.isCrit = isCrit;
-    this.floats.push(f);
     return f;
   },
 
+  allocProj(opts) {
+    const pr = this.projFree.pop() || { hits: new Set() };
+    pr.hits.clear();
+    pr.ownerId = opts.ownerId;
+    pr.ownerActor = opts.ownerActor;
+    pr.flatAtk = opts.flatAtk;
+    pr.visualOnly = !!opts.visualOnly;
+    pr.x = opts.x; pr.y = opts.y;
+    pr.vx = opts.vx; pr.vy = opts.vy;
+    pr.r = opts.r; pr.life = opts.life;
+    pr.mult = opts.mult;
+    pr.pierce = opts.pierce ?? 1;
+    pr.color = opts.color;
+    pr.status = opts.status || null;
+    pr.vfx = opts.vfx || null;
+    pr.homing = !!opts.homing;
+    pr.explodeR = opts.explodeR || 0;
+    pr.knockback = opts.knockback || 0;
+    pr.armorBreak = !!opts.armorBreak;
+    pr.forceCrit = !!opts.forceCrit;
+    pr.extraMult = opts.extraMult || 1;
+    pr.extraPen = opts.extraPen || 0;
+    pr.longRangeBonus = !!opts.longRangeBonus;
+    pr.originX = opts.originX;
+    pr.originY = opts.originY;
+    pr.boomerang = !!opts.boomerang;
+    pr.boomerangT = opts.boomerangT || 0;
+    pr._reversed = false;
+    pr.orbitTime = opts.orbitTime || 0;
+    pr.bounceLeft = opts.bounceLeft || 0;
+    pr.bleedOnCrit = !!opts.bleedOnCrit;
+    pr.shatterOnFreeze = !!opts.shatterOnFreeze;
+    pr.doubleChill = !!opts.doubleChill;
+    pr.splitOnHit = opts.splitOnHit || 0;
+    pr.chainWind = opts.chainWind || 0;
+    pr.healOwnerAndSummons = !!opts.healOwnerAndSummons;
+    pr.poisonCloud = !!opts.poisonCloud;
+    pr.leaveBurn = !!opts.leaveBurn;
+    pr.drainHeal = !!opts.drainHeal;
+    pr.mpOnHit = opts.mpOnHit || 0;
+    pr.primeShotOnHit = !!opts.primeShotOnHit;
+    return pr;
+  },
+
+  freeProj(pr) {
+    if (!pr) return;
+    pr.ownerActor = null;
+    if (pr.hits) pr.hits.clear();
+    if (this.projFree.length < 256) this.projFree.push(pr);
+  },
+
+  allocEProj(x, y, vx, vy, r, life, dmg, color) {
+    const ep = this.eProjFree.pop() || {};
+    ep.x = x; ep.y = y; ep.vx = vx; ep.vy = vy;
+    ep.r = r; ep.life = life; ep.dmg = dmg; ep.color = color;
+    ep.netId = 0;
+    return ep;
+  },
+
+  freeEProj(ep) {
+    if (ep && this.eProjFree.length < 256) this.eProjFree.push(ep);
+  },
+
+  spawnGhost(ghosts, x, y, facing, life = 0.22) {
+    if (!ghosts) return;
+    if (ghosts.length >= 12) {
+      const oldest = ghosts.shift();
+      this.ghostFree.push(oldest);
+    }
+    const g = this.ghostFree.pop() || {};
+    g.x = x; g.y = y; g.facing = facing; g.life = life;
+    ghosts.push(g);
+  },
+
+  updateGhosts(ghosts, dt) {
+    if (!ghosts) return;
+    for (let i = ghosts.length - 1; i >= 0; i--) {
+      const g = ghosts[i];
+      g.life -= dt;
+      if (g.life <= 0) {
+        const last = ghosts.pop();
+        if (i < ghosts.length) ghosts[i] = last;
+        if (this.ghostFree.length < 64) this.ghostFree.push(g);
+      }
+    }
+  },
+
+  swapPop(arr, i) {
+    const last = arr.pop();
+    if (i < arr.length) arr[i] = last;
+  },
+
   update(dt) {
+    const damp = Math.pow(0.06, dt);
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vx *= 0.96;
-      p.vy *= 0.96;
+      p.vx *= damp;
+      p.vy *= damp;
       p.life -= dt;
       if (p.life <= 0) {
         const last = this.particles.pop();
         if (i < this.particles.length) this.particles[i] = last;
-        this.particleFree.push(p);
+        if (this.particleFree.length < 320) this.particleFree.push(p);
       }
     }
     for (let i = this.floats.length - 1; i >= 0; i--) {
@@ -68,7 +179,7 @@ const Pools = {
       if (f.life <= 0) {
         const last = this.floats.pop();
         if (i < this.floats.length) this.floats[i] = last;
-        this.floatFree.push(f);
+        if (this.floatFree.length < 64) this.floatFree.push(f);
       }
     }
   },
@@ -76,5 +187,88 @@ const Pools = {
   clear() {
     while (this.particles.length) this.particleFree.push(this.particles.pop());
     while (this.floats.length) this.floatFree.push(this.floats.pop());
+    this._ptWriteIdx = 0;
+    this._flWriteIdx = 0;
+  }
+};
+
+/* ==================== SPATIAL HASH GRID (128x128px O(1) BUCKETS) ==================== */
+const SpatialGrid = {
+  CELL: 128,
+  STRIDE: 4096,
+  _cells: new Map(),
+  _used: [],
+  _pool: [],
+  _queryBuf: [],
+  _seenStamp: 1,
+
+  rebuild(entities) {
+    for (let i = 0; i < this._used.length; i++) {
+      const arr = this._used[i];
+      arr.length = 0;
+      if (this._pool.length < 512) this._pool.push(arr);
+    }
+    this._used.length = 0;
+    this._cells.clear();
+    if (!entities || entities.length === 0) return;
+
+    const inv = 1 / this.CELL;
+    const stride = this.STRIDE;
+    for (let i = 0; i < entities.length; i++) {
+      const e = entities[i];
+      if (!e || e.hp <= 0) continue;
+      const cx = (e.x * inv) | 0;
+      const cy = (e.y * inv) | 0;
+      const key = cx + cy * stride;
+      let bucket = this._cells.get(key);
+      if (!bucket) {
+        bucket = this._pool.pop() || [];
+        this._cells.set(key, bucket);
+        this._used.push(bucket);
+      }
+      bucket.push(e);
+    }
+  },
+
+  query(x, y, r, outArr) {
+    const out = outArr || this._queryBuf;
+    out.length = 0;
+    const inv = 1 / this.CELL;
+    const stride = this.STRIDE;
+    const pad = r + 32;
+    const minX = ((x - pad) * inv) | 0;
+    const maxX = ((x + pad) * inv) | 0;
+    const minY = ((y - pad) * inv) | 0;
+    const maxY = ((y + pad) * inv) | 0;
+    for (let cy = minY; cy <= maxY; cy++) {
+      const rowOff = cy * stride;
+      for (let cx = minX; cx <= maxX; cx++) {
+        const bucket = this._cells.get(cx + rowOff);
+        if (!bucket) continue;
+        for (let k = 0; k < bucket.length; k++) out.push(bucket[k]);
+      }
+    }
+    return out;
+  },
+
+  queryBox(minPx, minPy, maxPx, maxPy, pad, outArr) {
+    const out = outArr || this._queryBuf;
+    out.length = 0;
+    const inv = 1 / this.CELL;
+    const stride = this.STRIDE;
+    const p = pad + 32;
+    const minX = ((minPx - p) * inv) | 0;
+    const maxX = ((maxPx + p) * inv) | 0;
+    const minY = ((minPy - p) * inv) | 0;
+    const maxY = ((maxPy + p) * inv) | 0;
+    for (let cy = minY; cy <= maxY; cy++) {
+      const rowOff = cy * stride;
+      for (let cx = minX; cx <= maxX; cx++) {
+        const bucket = this._cells.get(cx + rowOff);
+        if (!bucket) continue;
+        for (let k = 0; k < bucket.length; k++) out.push(bucket[k]);
+      }
+    }
+    return out;
   }
 };

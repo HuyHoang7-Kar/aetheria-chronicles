@@ -2,6 +2,11 @@
    MAIN GAME ENGINE v7.0 — ANIMATED TITLE BACKDROP, INTEGER NET-IDS, SEEDED MAPS,
    STRICT HOST/CLIENT SEPARATION & 7 INSTANCED MAPS
    ============================================================================ */
+const _gridBufProj = [];
+const _gridBufAoe = [];
+const _gridBufHom = [];
+const _gridBufSep = [];
+
 const Game = {
   state: 'TITLE', // 'TITLE' | 'SELECT' | 'PLAYING' | 'MODAL' | 'DIALOGUE' | 'DEAD'
   prevStateBeforeModal: 'TITLE',
@@ -141,6 +146,10 @@ const Game = {
     this.initTouchJoystick();
 
     Account.load();
+    this.resize();
+    if (typeof Pools !== 'undefined' && Pools.applyQuality && Account.getQualityCaps) {
+      Pools.applyQuality(Account.getQualityCaps());
+    }
     UI.renderTitleScreen();
     UI.renderCharSelect();
     await SpriteMgr.init();
@@ -158,10 +167,13 @@ const Game = {
   },
 
   resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.canvas.width = window.innerWidth * dpr;
-    this.canvas.height = window.innerHeight * dpr;
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (!this.canvas || !this.ctx) return;
+    const caps = (typeof Account !== 'undefined' && Account.getQualityCaps) ? Account.getQualityCaps() : null;
+    const maxDpr = caps ? caps.maxDpr : 1.5;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    this.canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
+    this.canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+    if (this.ctx.setTransform) this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   },
 
   bindInputs() {
@@ -360,7 +372,9 @@ const Game = {
     Account.currentMapId = m.id;
     SFX.setTrack(m.id);
 
-    // Clear all previous map entities completely (zero bleed-over!)
+    // Clear all previous map entities completely & recycle pooled bullets (zero memory leak across map changes!)
+    for (let i = 0; i < this.projs.length; i++) Pools.freeProj(this.projs[i]);
+    for (let i = 0; i < this.eProjs.length; i++) Pools.freeEProj(this.eProjs[i]);
     this.enemies = []; this.summons = []; this.projs = []; this.eProjs = [];
     this.telegraphs = []; this.zones = []; this.loots = []; this.pickups = [];
     this.slashArcs = []; this.beams = [];
@@ -370,6 +384,11 @@ const Game = {
     this.bossUlt = null;
     this.camZoom = 1.0;
     this.targetCamZoom = 1.0;
+    this._minimapLastTime = -1;
+    if (typeof MapChunkCache !== 'undefined') MapChunkCache.clear();
+    if (typeof WallRowCache !== 'undefined') WallRowCache.clear();
+    if (typeof SpatialGrid !== 'undefined') SpatialGrid.rebuild(null);
+    if (typeof UI !== 'undefined' && UI.resetHudCache) UI.resetHudCache();
     this.setLetterbox(false);
     if (NetMgr.isClient() && typeof NetInterpolator !== 'undefined' && NetInterpolator.clearMapEntities) {
       NetInterpolator.clearMapEntities();
@@ -520,8 +539,11 @@ const Game = {
 
   initWeatherParticles(m) {
     this.weatherPts = [];
+    const caps = (typeof Account !== 'undefined' && Account.getQualityCaps) ? Account.getQualityCaps() : { weatherScale: 1 };
+    if (!caps || caps.weatherScale <= 0) return;
     const w = window.innerWidth, h = window.innerHeight;
-    const count = m.weather === 'snow' || m.weather === 'sand' ? 68 : 40;
+    const baseCount = m.weather === 'snow' || m.weather === 'sand' ? 68 : 40;
+    const count = Math.round(baseCount * caps.weatherScale);
     const cols = {
       goldmotes: '#fde047', leaves: '#86efac', spores: '#a3e635',
       sand: '#fcd34d', embers: '#fb923c', snow: '#e0f2fe', void: '#c084fc'
@@ -1165,17 +1187,16 @@ const Game = {
     }
 
     const pushProj = (opts) => {
-      this.projs.push({
+      this.projs.push(Pools.allocProj({
         ownerId: actorId,
         ownerActor: actor,
         flatAtk: st.atk,
         visualOnly: !!visualOnly,
-        hits: new Set(),
         pierce: 1,
         color: col,
         status: null,
         ...opts
-      });
+      }));
     };
 
     // Storm 6-Piece Set Bonus: Every 4th attack fires Chain Lightning
@@ -1360,9 +1381,14 @@ const Game = {
     const meleeStatus = (heroId === 'ryujin' && basicMod.branch === 'B' && actor.atkCount % 3 === 0) ? 'burn' : baseStatus;
     let didHit = false;
 
+    const cands = (typeof SpatialGrid !== 'undefined' && SpatialGrid._used.length > 0)
+      ? SpatialGrid.query(actor.x, actor.y, effRange + 28, _gridBufProj)
+      : this.enemies;
     for (let h = 0; h < hitsCount; h++) {
       const mult = (hitsCount === 2 ? 0.56 : 1.0) * dmgScale;
-      for (const e of [...this.enemies]) {
+      for (let ei = 0; ei < cands.length; ei++) {
+        const e = cands[ei];
+        if (!e || e.hp <= 0) continue;
         if (dist(actor.x, actor.y, e.x, e.y) <= effRange + e.r) {
           const da = Math.abs(Math.atan2(Math.sin(Math.atan2(e.y - actor.y, e.x - actor.x) - aim), Math.cos(Math.atan2(e.y - actor.y, e.x - actor.x) - aim)));
           if (da < arcSpan) {
@@ -1375,7 +1401,7 @@ const Game = {
               e.poison = 4.5; e.poisonDmg = Math.max(8, Math.round(st.atk * 0.55));
             }
             this.hitEnemy(e, mult, meleeStatus, st.atk, extraForceCrit, extraCritMult, actor);
-            if (knock > 0 && !e.isBoss) {
+            if (knock > 0 && !e.isBoss && e.hp > 0) {
               const ka = Math.atan2(e.y - actor.y, e.x - actor.x);
               const moved = this.moveEntityInWorld ? this.moveEntityInWorld(e.x, e.y, e.x + Math.cos(ka) * knock, e.y + Math.sin(ka) * knock, e.r) : { x: e.x + Math.cos(ka) * knock, y: e.y + Math.sin(ka) * knock };
               e.x = moved.x; e.y = moved.y;
@@ -1420,7 +1446,12 @@ const Game = {
   hitLine(x1, y1, x2, y2, width, mult, status, actor = this.p) {
     const st = this.getActorStats(actor);
     const dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy || 1;
-    for (const e of [...this.enemies]) {
+    const cands = (typeof SpatialGrid !== 'undefined' && SpatialGrid._used.length > 0)
+      ? SpatialGrid.queryBox(Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2), width, _gridBufAoe)
+      : this.enemies;
+    for (let i = 0; i < cands.length; i++) {
+      const e = cands[i];
+      if (!e || e.hp <= 0) continue;
       const t = clamp(((e.x - x1) * dx + (e.y - y1) * dy) / len2, 0, 1);
       const px = x1 + t * dx, py = y1 + t * dy;
       if (dist(px, py, e.x, e.y) <= width + e.r) this.hitEnemy(e, mult, status, st.atk, false, 1.0, actor);
@@ -1441,6 +1472,7 @@ const Game = {
           for (let k = 0; k < 5; k++) Pools.spawnParticle(sw.cx + rand(-18, 18), sw.cy + rand(-18, 18), rand(-90, 90), rand(-90, 90), 0.35, '#a8a29e', 4.5);
           if (sw.hp <= 0) {
             sw.opened = true;
+            if (typeof MapChunkCache !== 'undefined') MapChunkCache.invalidateRect(sw.x, sw.y, sw.w, sw.h);
             if (this.dungeonState) {
               this.dungeonState.openedSecretWalls[sw.id] = true;
               if (sw.roomId >= 0) this.dungeonState.discoveredRooms[sw.roomId] = true;
@@ -1559,7 +1591,7 @@ const Game = {
       this.playSkillVisual(actor, k, aim, tx, ty, mod);
       if (k === 'E') {
         if (heroId === 'vesper' || heroId === 'ryujin' || heroId === 'nyx') {
-          actor.ghosts.push({ x: actor.x, y: actor.y, facing: actor.facing, life: 0.25 });
+          if (Account.getQualityCaps().ghosts) Pools.spawnGhost(actor.ghosts, actor.x, actor.y, actor.facing, 0.25);
           this.moveActorClamped(actor, actor.x + Math.cos(aim) * (heroId === 'nyx' ? 240 : 205), actor.y + Math.sin(aim) * (heroId === 'nyx' ? 240 : 205));
           actor.iFrame = 0.6;
         } else if (heroId === 'sylvan' || heroId === 'vance') {
@@ -1582,7 +1614,7 @@ const Game = {
     const dmgScale = mod.dmgMult || 1.0;
     const rngScale = mod.rangeMult || 1.0;
     const bp = mod.branchPower || 1.0;
-    const addProj = (opts) => this.projs.push({ ownerId: actorId, ownerActor: actor, flatAtk: st.atk, hits: new Set(), pierce: 1, status: null, ...opts });
+    const addProj = (opts) => this.projs.push(Pools.allocProj({ ownerId: actorId, ownerActor: actor, flatAtk: st.atk, pierce: 1, status: null, ...opts }));
     const addZone = (opts) => this.zones.push({ ownerId: actorId, ownerActor: actor, flatAtk: st.atk, ...opts });
 
     if (heroId === 'kael') {
@@ -1719,9 +1751,14 @@ const Game = {
     } else if (heroId === 'ragnar') {
       if (k === 'Q') {
         const swings = mod.branch === 'A' ? 2 : 1;
+        const rcR = 190 * rngScale;
+        const cands = (typeof SpatialGrid !== 'undefined' && SpatialGrid._used.length > 0) ? SpatialGrid.query(actor.x, actor.y, rcR, _gridBufAoe) : this.enemies;
         for (let s = 0; s < swings; s++) {
-          this.slashArcs.push({ x: actor.x, y: actor.y, angle: aim + (s * 0.45 - 0.22), r: 190 * rngScale, span: 1.4, life: 0.22, maxLife: 0.22, color: '#f97316' });
-          for (const e of [...this.enemies]) if (dist(actor.x, actor.y, e.x, e.y) <= 190 * rngScale + e.r) this.hitEnemy(e, (swings === 2 ? 1.6 : 2.75) * dmgScale, 'bleed', st.atk, false, 1.0, actor);
+          this.slashArcs.push({ x: actor.x, y: actor.y, angle: aim + (s * 0.45 - 0.22), r: rcR, span: 1.4, life: 0.22, maxLife: 0.22, color: '#f97316' });
+          for (let ei = 0; ei < cands.length; ei++) {
+            const e = cands[ei];
+            if (e && e.hp > 0 && dist(actor.x, actor.y, e.x, e.y) <= rcR + e.r) this.hitEnemy(e, (swings === 2 ? 1.6 : 2.75) * dmgScale, 'bleed', st.atk, false, 1.0, actor);
+          }
         }
         if (mod.branch === 'B' || mod.awakened) {
           addZone({ type: 'meteor', x: actor.x + Math.cos(aim) * 140, y: actor.y + Math.sin(aim) * 140, r: 135, t: 0, delay: 0.16, mult: 2.1 * dmgScale, color: '#ea580c', status: 'stun' });
@@ -1812,7 +1849,7 @@ const Game = {
         }
       } else if (k === 'E') {
         actor.iFrame = 0.55;
-        actor.ghosts.push({ x: actor.x, y: actor.y, facing: actor.facing, life: 0.28 });
+        if (Account.getQualityCaps().ghosts) Pools.spawnGhost(actor.ghosts, actor.x, actor.y, actor.facing, 0.28);
         const sx = actor.x, sy = actor.y;
         this.moveActorClamped(actor, actor.x + Math.cos(aim) * 210, actor.y + Math.sin(aim) * 210);
         if (mod.awakened) addZone({ type: 'dash_trail', x: (sx + actor.x) / 2, y: (sy + actor.y) / 2, r: 85, life: 3.0, tick: 0, mult: 0.85 * dmgScale, color: '#fb923c', status: 'burn' });
@@ -2000,11 +2037,16 @@ const Game = {
     }
     const st = this.getActorStats(actor);
     const skillBonus = (!flatAtk && isSkill && st.sets && st.sets.void6) ? 1.45 : 1.0;
-    for (const e of [...this.enemies]) {
+    const cands = (typeof SpatialGrid !== 'undefined' && SpatialGrid._used.length > 0)
+      ? SpatialGrid.query(x, y, r, _gridBufAoe)
+      : this.enemies;
+    for (let i = 0; i < cands.length; i++) {
+      const e = cands[i];
+      if (!e || e.hp <= 0) continue;
       if (dist(x, y, e.x, e.y) <= r + e.r) {
         if (isSkill && st.sets && st.sets.void6) e.armorBreak = 4.0;
         this.hitEnemy(e, mult * skillBonus, status, flatAtk, false, 1.0, actor);
-        if (knockback > 0 && !e.isBoss) {
+        if (knockback > 0 && !e.isBoss && e.hp > 0) {
           const ka = Math.atan2(e.y - y, e.x - x);
           const moved = this.moveEntityInWorld ? this.moveEntityInWorld(e.x, e.y, e.x + Math.cos(ka) * knockback, e.y + Math.sin(ka) * knockback, e.r) : { x: e.x + Math.cos(ka) * knockback, y: e.y + Math.sin(ka) * knockback };
           e.x = moved.x; e.y = moved.y;
@@ -2255,7 +2297,7 @@ const Game = {
   killEnemy(e, killerActor = this.p) {
     const idx = this.enemies.indexOf(e);
     if (idx < 0) return;
-    this.enemies.splice(idx, 1);
+    Pools.swapPop(this.enemies, idx);
     const p = this.p, ka = killerActor || p, hd = Account.heroes[p.id], m = this.currentMap;
     const kaHero = this.getActorHeroId(ka), kaSt = this.getActorStats(ka);
     const wtM = 1 + (Account.worldTier - 1) * 0.42;
@@ -2769,12 +2811,7 @@ const Game = {
         this.aoe(actor.x, actor.y, 175, 2.0, '#60a5fa', 'stun', 80, true, st.atk, actor);
       }
     }
-    if (actor.ghosts) {
-      for (let gi = actor.ghosts.length - 1; gi >= 0; gi--) {
-        actor.ghosts[gi].life -= dt;
-        if (actor.ghosts[gi].life <= 0) actor.ghosts.splice(gi, 1);
-      }
-    }
+    if (actor.ghosts) Pools.updateGhosts(actor.ghosts, dt);
   },
 
   handleRemoteClientAction(peerId, data) {
@@ -3879,7 +3916,7 @@ const Game = {
 
   /* ==================== MASTER LOOP ==================== */
   masterLoop(now) {
-    const rawDt = Math.min(0.05, (now - this.lastTime) / 1000);
+    const rawDt = Math.min(0.05, Math.max(0, (now - this.lastTime) / 1000));
     this.lastTime = now;
     this.time += rawDt;
 
@@ -3959,7 +3996,7 @@ const Game = {
           const l = Math.hypot(mx, my); if (l > 1) { mx /= l; my /= l; }
           if (Math.abs(mx) > 0.05) p.facing = mx > 0 ? 1 : -1;
           const spd = p.downed ? 75 : st.spd * (p.dashT > 0 ? 3.0 : 1) * (p.buffs.spd > 0 ? 1.25 : 1) * (p.hazardSlow ? 0.65 : 1);
-          if (p.dashT > 0 && !p.downed) p.ghosts.push({ x: p.x, y: p.y, facing: p.facing, life: 0.22 });
+          if (p.dashT > 0 && !p.downed && Account.getQualityCaps().ghosts) Pools.spawnGhost(p.ghosts, p.x, p.y, p.facing, 0.22);
           this.moveActorClamped(p, p.x + mx * spd * dt, p.y + my * spd * dt);
           if (Math.random() < dt * 8) Pools.spawnParticle(p.x, p.y + 18, rand(-18, 18), rand(-10, 5), 0.22, '#e2e8f0', 3.2);
         }
@@ -3972,7 +4009,7 @@ const Game = {
       for (let i = this.projs.length - 1; i >= 0; i--) {
         const pr = this.projs[i];
         pr.x += pr.vx * dt; pr.y += pr.vy * dt; pr.life -= dt;
-        if (pr.life <= 0) this.projs.splice(i, 1);
+        if (pr.life <= 0) { Pools.freeProj(pr); Pools.swapPop(this.projs, i); }
       }
 
       this.camX += (p.x - this.camX) * Math.min(1, dt * 10);
@@ -3982,10 +4019,14 @@ const Game = {
       Input.wy = this.camY + (Input.my - vh / 2) / zm;
       this.detectInteractable();
       Pools.update(dt);
-      this.slashArcs.forEach(sa => sa.life -= dt);
-      this.slashArcs = this.slashArcs.filter(sa => sa.life > 0);
-      this.beams.forEach(bm => bm.life -= dt);
-      this.beams = this.beams.filter(bm => bm.life > 0);
+      for (let i = this.slashArcs.length - 1; i >= 0; i--) {
+        this.slashArcs[i].life -= dt;
+        if (this.slashArcs[i].life <= 0) Pools.swapPop(this.slashArcs, i);
+      }
+      for (let i = this.beams.length - 1; i >= 0; i--) {
+        this.beams[i].life -= dt;
+        if (this.beams[i].life <= 0) Pools.swapPop(this.beams, i);
+      }
       this.zones = [];
       this.shake = Math.max(0, this.shake - dt * 24);
       NetMgr.tick(dt, this);
@@ -4139,7 +4180,7 @@ const Game = {
           }
         } else if (act.whirlBranch === 'B') {
           const axA = this.time * 6;
-          this.projs.push({ ownerId: this.getActorId(act), ownerActor: act, flatAtk: ast.atk, x: act.x, y: act.y, vx: Math.cos(axA) * 560, vy: Math.sin(axA) * 560, r: 12, life: 0.75, mult: 0.9, pierce: 2, hits: new Set(), color: '#fb923c', status: 'burn', vfx: 'shuriken' });
+          this.projs.push(Pools.allocProj({ ownerId: this.getActorId(act), ownerActor: act, flatAtk: ast.atk, x: act.x, y: act.y, vx: Math.cos(axA) * 560, vy: Math.sin(axA) * 560, r: 12, life: 0.75, mult: 0.9, pierce: 2, color: '#fb923c', status: 'burn', vfx: 'shuriken' }));
         }
         if (act.whirlAwakened && act.buffs.whirl <= dt * 1.6) {
           this.aoe(act.x, act.y, 220, 2.5, '#ef4444', 'burn', 90, true, ast.atk, act);
@@ -4161,17 +4202,20 @@ const Game = {
             aim = Math.atan2(btgt.y - act.y, btgt.x - act.x);
           }
           if (act === p) SFX.play('shoot');
-          this.projs.push({
+          this.projs.push(Pools.allocProj({
             ownerId: this.getActorId(act), ownerActor: act, flatAtk: ast.atk,
             x: act.x, y: act.y, vx: Math.cos(aim) * 920, vy: Math.sin(aim) * 920,
             r: 9, life: 1.05, mult: act.bulletAwakened ? 1.12 : 0.95, pierce: act.bulletAwakened ? 3 : 1,
             bounceLeft: act.bulletBranch === 'B' ? 2 : 0,
-            hits: new Set(), color: act.bulletAwakened ? '#fde047' : '#fbbf24', homing: true,
+            color: act.bulletAwakened ? '#fde047' : '#fbbf24', homing: true,
             vfx: act.bulletAwakened ? 'vance4th' : 'bullet'
-          });
+          }));
         }
       }
     }
+
+    // Rebuild 128x128 Spatial Hash Grid once per frame BEFORE attacks/summons/projectiles/separation!
+    if (typeof SpatialGrid !== 'undefined') SpatialGrid.rebuild(this.enemies);
 
     // Player Movement with Ice Friction + Dungeon Wall Sliding Collision
     let mx = Input.joyX, my = Input.joyY;
@@ -4187,7 +4231,7 @@ const Game = {
       const l = Math.hypot(mx, my);
       if (l > 1) { mx /= l; my /= l; }
       if (Math.abs(mx) > 0.05) p.facing = mx > 0 ? 1 : -1;
-      if (p.dashT > 0 && !p.downed) p.ghosts.push({ x: p.x, y: p.y, facing: p.facing, life: 0.22 });
+      if (p.dashT > 0 && !p.downed && Account.getQualityCaps().ghosts) Pools.spawnGhost(p.ghosts, p.x, p.y, p.facing, 0.22);
       if (p.onIce) {
         p.iceVx = lerp(p.iceVx || 0, mx * spd * 1.15, Math.min(1, dt * 3.5));
         p.iceVy = lerp(p.iceVy || 0, my * spd * 1.15, Math.min(1, dt * 3.5));
@@ -4223,9 +4267,10 @@ const Game = {
       if (sm.life <= 0 || sm.hp <= 0) {
         if (sm.isBoneGolem) {
           this.aoe(sm.x, sm.y, 130, 1.85, '#84cc16', 'poison', 50, true, sm.atk, owner);
-          for (const e of this.enemies) if (dist(sm.x, sm.y, e.x, e.y) <= 135) e.armorBreak = 5.0;
+          const sc = SpatialGrid.query(sm.x, sm.y, 135, _gridBufAoe);
+          for (let ei = 0; ei < sc.length; ei++) if (dist(sm.x, sm.y, sc[ei].x, sc[ei].y) <= 135) sc[ei].armorBreak = 5.0;
         }
-        this.summons.splice(i, 1);
+        Pools.swapPop(this.summons, i);
         continue;
       }
       if (sm.isDrone && owner) {
@@ -4233,16 +4278,22 @@ const Game = {
         sm.x = owner.x + Math.cos(oa) * 52; sm.y = owner.y + Math.sin(oa) * 52;
       }
       let tgt = null, bd = sm.isTurret ? 460 : 540;
-      for (const e of this.enemies) { const d = dist(sm.x, sm.y, e.x, e.y); if (d < bd) { bd = d; tgt = e; } }
+      const smCands = SpatialGrid.query(sm.x, sm.y, bd, _gridBufHom);
+      for (let ei = 0; ei < smCands.length; ei++) {
+        const e = smCands[ei];
+        if (!e || e.hp <= 0) continue;
+        const d = dist(sm.x, sm.y, e.x, e.y);
+        if (d < bd) { bd = d; tgt = e; }
+      }
       if (sm.isTurret) {
         if (tgt) {
           sm.aim = Math.atan2(tgt.y - sm.y, tgt.x - sm.x);
           if (sm.atkCd <= 0) {
             sm.atkCd = sm.overdrive ? 0.28 : 0.52;
             if (sm.isShadowClone) {
-              this.projs.push({ ownerId: this.getActorId(owner), ownerActor: owner, flatAtk: sm.atk, x: sm.x, y: sm.y, vx: Math.cos(sm.aim) * 760, vy: Math.sin(sm.aim) * 760, r: 7.5, life: 0.65, mult: 1.0, pierce: 2, hits: new Set(), color: '#22d3ee' });
+              this.projs.push(Pools.allocProj({ ownerId: this.getActorId(owner), ownerActor: owner, flatAtk: sm.atk, x: sm.x, y: sm.y, vx: Math.cos(sm.aim) * 760, vy: Math.sin(sm.aim) * 760, r: 7.5, life: 0.65, mult: 1.0, pierce: 2, color: '#22d3ee', vfx: 'shuriken' }));
             } else {
-              this.beams.push({ x1: sm.x, y1: sm.y - 10, x2: tgt.x, y2: tgt.y, life: 0.14, maxLife: 0.14, color: sm.isDrone ? '#facc15' : '#22d3ee' });
+              this.beams.push({ x1: sm.x, y1: sm.y - 10, x2: tgt.x, y2: tgt.y, life: 0.14, maxLife: 0.14, color: sm.isDrone ? '#facc15' : '#22d3ee', jagged: true });
               this.hitEnemy(tgt, 1.0, null, sm.atk, false, 1.0, owner, sm.isDrone ? 0.35 : 0);
             }
           }
@@ -4263,7 +4314,7 @@ const Game = {
           if (sm.isArcher && bd < 320) {
             if (sm.atkCd <= 0) {
               sm.atkCd = 0.9 / frenMult;
-              this.projs.push({ ownerId: this.getActorId(owner), ownerActor: owner, flatAtk: sm.atk, x: sm.x, y: sm.y, vx: Math.cos(a) * 680, vy: Math.sin(a) * 680, r: 7, life: 0.65, mult: atkMult, pierce: 1, hits: new Set(), color: '#84cc16', status: 'poison' });
+              this.projs.push(Pools.allocProj({ ownerId: this.getActorId(owner), ownerActor: owner, flatAtk: sm.atk, x: sm.x, y: sm.y, vx: Math.cos(a) * 680, vy: Math.sin(a) * 680, r: 7, life: 0.65, mult: atkMult, pierce: 1, color: '#84cc16', status: 'poison', vfx: 'arrow' }));
             }
           } else if (bd > sm.r + tgt.r + 6) {
             const moved = this.moveEntityInWorld(sm.x, sm.y, sm.x + Math.cos(a) * sm.spd * frenMult * dt, sm.y + Math.sin(a) * sm.spd * frenMult * dt, sm.r);
@@ -4290,11 +4341,11 @@ const Game = {
         z.t += dt;
         if (z.t >= z.delay) {
           this.aoe(z.x, z.y, z.r, z.mult, z.color, z.status || 'stun', 0, true, z.flatAtk ?? zSt.atk, zOwner);
+          this.shake = Math.max(this.shake, 7);
+          Pools.swapPop(this.zones, i);
           if (z.leaveBurn) {
             this.zones.push({ ownerActor: zOwner, ownerId: z.ownerId, flatAtk: zSt.atk, type: 'dash_trail', x: z.x, y: z.y, r: z.r * 0.72, life: 2.6, tick: 0, mult: 0.55, color: z.color || '#fb923c', status: 'burn' });
           }
-          this.shake = Math.max(this.shake, 7);
-          this.zones.splice(i, 1);
         }
       } else {
         z.life -= dt; z.tick -= dt;
@@ -4315,9 +4366,12 @@ const Game = {
             }
           } else {
             const pull = (z.type === 'blackhole' ? 220 : 175) * (z.pullPower || 1);
-            for (const e of this.enemies) {
+            const zPullCands = SpatialGrid.query(z.x, z.y, z.r, _gridBufProj);
+            for (let ei = 0; ei < zPullCands.length; ei++) {
+              const e = zPullCands[ei];
+              if (!e || e.hp <= 0 || e.isBoss) continue;
               const d = dist(e.x, e.y, z.x, z.y);
-              if (d < z.r && d > 12 && !e.isBoss) {
+              if (d < z.r && d > 12) {
                 const a = Math.atan2(z.y - e.y, z.x - e.x);
                 const moved = this.moveEntityInWorld(e.x, e.y, e.x + Math.cos(a) * pull * dt, e.y + Math.sin(a) * pull * dt, e.r);
                 e.x = moved.x; e.y = moved.y;
@@ -4342,11 +4396,16 @@ const Game = {
             for (const ta of activeActors) if (ta && !ta.downed && dist(ta.x, ta.y, z.x, z.y) <= z.r) this.damageActor(ta, (ta.maxHp || 200) * 0.09);
           } else {
             const stType = z.status || (z.type === 'deathfield' ? 'poison' : z.type === 'blizzard' ? 'freeze' : z.type === 'orbital' ? 'burn' : null);
-            for (const e of [...this.enemies]) if (dist(e.x, e.y, z.x, z.y) <= z.r + e.r) {
-              if (z.armorBreakZone) e.armorBreak = 3.5;
-              if (z.fragile) { e.fragileMult = 1.25; e.slow = Math.max(e.slow || 0, 2.0); }
-              this.hitEnemy(e, z.mult, stType, z.flatAtk ?? zSt.atk, false, 1.0, zOwner);
-              if (z.type === 'deathfield' || z.drainHeal) this.healActor(zOwner, (zSt.maxHp || 200) * 0.015);
+            const zHitCands = SpatialGrid.query(z.x, z.y, z.r, _gridBufProj);
+            for (let ei = 0; ei < zHitCands.length; ei++) {
+              const e = zHitCands[ei];
+              if (!e || e.hp <= 0) continue;
+              if (dist(e.x, e.y, z.x, z.y) <= z.r + e.r) {
+                if (z.armorBreakZone) e.armorBreak = 3.5;
+                if (z.fragile) { e.fragileMult = 1.25; e.slow = Math.max(e.slow || 0, 2.0); }
+                this.hitEnemy(e, z.mult, stType, z.flatAtk ?? zSt.atk, false, 1.0, zOwner);
+                if (z.type === 'deathfield' || z.drainHeal) this.healActor(zOwner, (zSt.maxHp || 200) * 0.015);
+              }
             }
             if (z.healTeam) {
               for (const ally of activeActors) if (ally && !ally.downed && dist(ally.x, ally.y, z.x, z.y) <= z.r) {
@@ -4365,12 +4424,12 @@ const Game = {
           } else if (z.awakened && z.type === 'rain') {
             this.aoe(z.x, z.y, z.r, 2.2, '#4ade80', 'stun', 0, true, z.flatAtk ?? zSt.atk, zOwner);
           }
-          this.zones.splice(i, 1);
+          Pools.swapPop(this.zones, i);
         }
       }
     }
 
-    // Player & Remote Ally Projectiles (with Dungeon Wall & Secret Wall collision!)
+    // Player & Remote Ally Projectiles (SpatialHashGrid O(1) collision + Pooled bullets!)
     for (let i = this.projs.length - 1; i >= 0; i--) {
       const pr = this.projs[i];
       const prOwner = pr.ownerActor || p;
@@ -4388,7 +4447,13 @@ const Game = {
         }
         if (pr.homing && this.enemies.length > 0) {
           let best = null, bd = 460;
-          for (const e of this.enemies) if (!pr.hits.has(e.id)) { const d = dist(pr.x, pr.y, e.x, e.y); if (d < bd) { bd = d; best = e; } }
+          const hCands = SpatialGrid.query(pr.x, pr.y, 460, _gridBufHom);
+          for (let ei = 0; ei < hCands.length; ei++) {
+            const e = hCands[ei];
+            if (!e || e.hp <= 0 || pr.hits.has(e.id)) continue;
+            const d = dist(pr.x, pr.y, e.x, e.y);
+            if (d < bd) { bd = d; best = e; }
+          }
           if (best) {
             const sp = Math.hypot(pr.vx, pr.vy) || 520, a = Math.atan2(best.y - pr.y, best.x - pr.x);
             pr.vx += (Math.cos(a) * sp - pr.vx) * 6.5 * dt; pr.vy += (Math.sin(a) * sp - pr.vy) * 6.5 * dt;
@@ -4397,18 +4462,21 @@ const Game = {
         pr.x += pr.vx * dt; pr.y += pr.vy * dt;
       }
       pr.life -= dt;
-      if (pr.life <= 0) { this.projs.splice(i, 1); continue; }
+      if (pr.life <= 0) { Pools.freeProj(pr); Pools.swapPop(this.projs, i); continue; }
 
       if (this.dungeon && typeof DungeonGen !== 'undefined') {
         const hitWall = DungeonGen.checkProjectileCollision(this.dungeon, this.dungeonState, pr.x, pr.y, pr.r * 0.65);
         if (hitWall) {
           if (hitWall.kind === 'secret_wall') this.hitDungeonTargets(pr.x, pr.y, pr.r + 18, pr.flatAtk ?? prSt.atk, false, !!pr.forceCrit);
           for (let k = 0; k < 4; k++) Pools.spawnParticle(pr.x, pr.y, rand(-90, 90), rand(-90, 90), 0.2, pr.color || '#fff', 3);
-          this.projs.splice(i, 1); continue;
+          Pools.freeProj(pr); Pools.swapPop(this.projs, i); continue;
         }
       }
 
-      for (const e of [...this.enemies]) {
+      const pCands = SpatialGrid.query(pr.x, pr.y, pr.r + 28, _gridBufProj);
+      for (let ei = 0; ei < pCands.length; ei++) {
+        const e = pCands[ei];
+        if (!e || e.hp <= 0) continue;
         if (!pr.hits.has(e.id) && dist(pr.x, pr.y, e.x, e.y) < pr.r + e.r) {
           pr.hits.add(e.id);
           if (pr.armorBreak) e.armorBreak = 4.0;
@@ -4425,14 +4493,20 @@ const Game = {
           if (pr.splitOnHit) {
             for (let s = 0; s < pr.splitOnHit; s++) {
               const sa = (Math.PI * 2 / pr.splitOnHit) * s;
-              this.projs.push({ ownerId: pr.ownerId, ownerActor: prOwner, flatAtk: pr.flatAtk, x: e.x, y: e.y, vx: Math.cos(sa) * 520, vy: Math.sin(sa) * 520, r: 8, life: 0.75, mult: 0.65, pierce: 1, homing: true, explodeR: 65, hits: new Set([e.id]), color: '#e879f9' });
+              const spPr = Pools.allocProj({ ownerId: pr.ownerId, ownerActor: prOwner, flatAtk: pr.flatAtk, x: e.x, y: e.y, vx: Math.cos(sa) * 520, vy: Math.sin(sa) * 520, r: 8, life: 0.75, mult: 0.65, pierce: 1, homing: true, explodeR: 65, color: '#e879f9', vfx: 'star_orb' });
+              spPr.hits.add(e.id);
+              this.projs.push(spPr);
             }
           }
           if (pr.chainWind) {
             let chained = 0;
-            for (const ne of this.enemies) if (ne !== e && dist(e.x, e.y, ne.x, ne.y) < 260 && chained < pr.chainWind) {
-              chained++; this.beams.push({ x1: e.x, y1: e.y, x2: ne.x, y2: ne.y, life: 0.16, maxLife: 0.16, color: '#4ade80' });
-              this.hitEnemy(ne, pr.mult * 0.55, null, pr.flatAtk ?? prSt.atk, false, 1.0, prOwner);
+            const chCands = SpatialGrid.query(e.x, e.y, 260, _gridBufAoe);
+            for (let ci = 0; ci < chCands.length && chained < pr.chainWind; ci++) {
+              const ne = chCands[ci];
+              if (ne && ne !== e && ne.hp > 0 && dist(e.x, e.y, ne.x, ne.y) < 260) {
+                chained++; this.beams.push({ x1: e.x, y1: e.y, x2: ne.x, y2: ne.y, life: 0.16, maxLife: 0.16, color: '#4ade80' });
+                this.hitEnemy(ne, pr.mult * 0.55, null, pr.flatAtk ?? prSt.atk, false, 1.0, prOwner);
+              }
             }
           }
           if (pr.healOwnerAndSummons) {
@@ -4442,7 +4516,7 @@ const Game = {
           if (pr.poisonCloud) this.zones.push({ ownerId: pr.ownerId, ownerActor: prOwner, flatAtk: prSt.atk, type: 'dash_trail', x: e.x, y: e.y, r: 80, life: 3.0, tick: 0, mult: 0.5, color: '#84cc16', status: 'poison' });
           if (pr.leaveBurn) this.zones.push({ ownerId: pr.ownerId, ownerActor: prOwner, flatAtk: prSt.atk, type: 'dash_trail', x: e.x, y: e.y, r: 85, life: 2.5, tick: 0, mult: 0.55, color: '#fb923c', status: 'burn' });
           if (pr.primeShotOnHit && prOwner) prOwner.atkCount = (prOwner.atkCount || 0) + 1;
-          if (pr.knockback && !e.isBoss) {
+          if (pr.knockback && !e.isBoss && e.hp > 0) {
             const ka = Math.atan2(pr.vy, pr.vx);
             const moved = this.moveEntityInWorld(e.x, e.y, e.x + Math.cos(ka) * pr.knockback, e.y + Math.sin(ka) * pr.knockback, e.r);
             e.x = moved.x; e.y = moved.y;
@@ -4454,27 +4528,27 @@ const Game = {
       if (pr.life > 0) this.hitDungeonTargets(pr.x, pr.y, pr.r + 8, (pr.flatAtk ?? prSt.atk) * pr.mult, false, !!pr.forceCrit);
     }
 
-    // Enemy Projectiles & Telegraphs (blocked by Dungeon walls & Stone Pillars!)
+    // Enemy Projectiles & Telegraphs (blocked by Dungeon walls & Stone Pillars, pooled + swap-and-pop!)
     for (let i = this.eProjs.length - 1; i >= 0; i--) {
       const ep = this.eProjs[i]; ep.x += ep.vx * dt; ep.y += ep.vy * dt; ep.life -= dt;
-      if (ep.life <= 0) { this.eProjs.splice(i, 1); continue; }
+      if (ep.life <= 0) { Pools.freeEProj(ep); Pools.swapPop(this.eProjs, i); continue; }
       if (this.dungeon && typeof DungeonGen !== 'undefined') {
         const wHit = DungeonGen.checkProjectileCollision(this.dungeon, this.dungeonState, ep.x, ep.y, ep.r * 0.7);
         if (wHit) {
           for (let k = 0; k < 3; k++) Pools.spawnParticle(ep.x, ep.y, rand(-70, 70), rand(-70, 70), 0.18, ep.color || '#f43f5e', 3);
-          this.eProjs.splice(i, 1); continue;
+          Pools.freeEProj(ep); Pools.swapPop(this.eProjs, i); continue;
         }
       }
       if (dist(ep.x, ep.y, p.x, p.y) < ep.r + p.r - 3) {
         this.hitPlayer(ep.dmg);
-        this.eProjs.splice(i, 1);
+        Pools.freeEProj(ep); Pools.swapPop(this.eProjs, i);
         continue;
       }
       if (NetMgr.isHost()) {
         for (const cp of this.coopPlayers.values()) {
           if (!cp.downed && dist(ep.x, ep.y, cp.x, cp.y) < ep.r + cp.r - 3) {
             this.damageCoopPlayer(cp, ep.dmg);
-            this.eProjs.splice(i, 1);
+            Pools.freeEProj(ep); Pools.swapPop(this.eProjs, i);
             break;
           }
         }
@@ -4492,8 +4566,10 @@ const Game = {
         if (tg.friendlyFire) {
           this.slashArcs.push({ x: tg.x, y: tg.y, angle: 0, r: tg.r, life: 0.25, maxLife: 0.25, color: '#e879f9', full: true });
           this.shake = Math.max(this.shake, 5);
-          for (const e of [...this.enemies]) {
-            if (dist(e.x, e.y, tg.x, tg.y) <= tg.r + e.r) {
+          const ffCands = SpatialGrid.query(tg.x, tg.y, tg.r, _gridBufAoe);
+          for (let ei = 0; ei < ffCands.length; ei++) {
+            const e = ffCands[ei];
+            if (e && e.hp > 0 && dist(e.x, e.y, tg.x, tg.y) <= tg.r + e.r) {
               const mdmg = Math.round(e.isBoss ? e.maxHp * 0.08 : e.maxHp * 0.55);
               e.hp -= mdmg; e.hitFlash = 0.14;
               Pools.spawnFloat(e.x, e.y - 26, `☄️-${fmt(mdmg)}`, '#e879f9', 17, 0.8, true);
@@ -4501,7 +4577,7 @@ const Game = {
             }
           }
         }
-        this.telegraphs.splice(i, 1);
+        Pools.swapPop(this.telegraphs, i);
       }
     }
 
@@ -4512,7 +4588,7 @@ const Game = {
       const tp = this.getNearestTargetPlayer(e.x, e.y);
       const d = dist(e.x, e.y, tp.x, tp.y);
       if (!m.isRift && !e.isBoss && !e.isCaravan && !e.roomGuard && !(this.rescueState && this.rescueState.ambushIds.includes(e.id)) && dist(e.x, e.y, p.x, p.y) > 1350) {
-        this.enemies.splice(i, 1);
+        Pools.swapPop(this.enemies, i);
         continue;
       }
       e.hitFlash = Math.max(0, e.hitFlash - dt); e.slow = Math.max(0, (e.slow || 0) - dt);
@@ -4534,7 +4610,7 @@ const Game = {
         e.coinCd -= dt;
         if (e.coinCd <= 0) { e.coinCd = 0.45; this.pickups.push({ x: e.x, y: e.y, kind: 'gold', life: 25 }); }
         if (dist(e.x, e.y, ex, ey) < 42) {
-          this.enemies.splice(i, 1);
+          Pools.swapPop(this.enemies, i);
           UI.toast('💨 Một Goblin Kho Báu đã tẩu thoát qua Cổng Vàng!', 'text-amber-300');
           continue;
         }
@@ -4550,7 +4626,25 @@ const Game = {
         }
       }
       if (d > e.r + tp.r + 4 && (!e.roomGuard || d < 720)) {
-        const moved = this.moveEntityInWorld(e.x, e.y, e.x + Math.cos(a) * e.spd * slowMult * dt, e.y + Math.sin(a) * e.spd * slowMult * dt, e.r);
+        // SpatialHashGrid O(N) soft push-apart prevents mob pile-ups without O(N^2) scans
+        let pushX = 0, pushY = 0;
+        if (!e.isBoss && typeof SpatialGrid !== 'undefined') {
+          const nb = SpatialGrid.query(e.x, e.y, e.r * 2.2, _gridBufSep);
+          const minSep = e.r * 1.75;
+          for (let ni = 0; ni < nb.length; ni++) {
+            const o = nb[ni];
+            if (!o || o === e || o.isBoss) continue;
+            const dx = e.x - o.x, dy = e.y - o.y;
+            const d2 = dx * dx + dy * dy;
+            if (d2 > 0.25 && d2 < minSep * minSep) {
+              const sd = Math.sqrt(d2);
+              const f = (minSep - sd) / minSep * 85;
+              pushX += (dx / sd) * f;
+              pushY += (dy / sd) * f;
+            }
+          }
+        }
+        const moved = this.moveEntityInWorld(e.x, e.y, e.x + (Math.cos(a) * e.spd * slowMult + pushX) * dt, e.y + (Math.sin(a) * e.spd * slowMult + pushY) * dt, e.r);
         e.x = moved.x; e.y = moved.y;
         this.clampMobToOwnerRoom(e);
         if (this.dungeon && typeof DungeonGen !== 'undefined' && DungeonGen.isPointStuckInWall(this.dungeon, this.dungeonState, e.x, e.y, Math.max(10, e.r - 3))) {
@@ -4588,7 +4682,7 @@ const Game = {
           if (e.pat === 0) {
             const cnt = e.phase === 3 ? 18 : e.phase === 2 ? 14 : 9;
             const bCol = (typeof BOSS_AURA_COLORS !== 'undefined' && BOSS_AURA_COLORS[e.bossSprite]) || (e.mType === 'frostgolem' ? '#38bdf8' : '#fb923c');
-            for (let k = 0; k < cnt; k++) { const ba = (Math.PI * 2 / cnt) * k + this.time; this.eProjs.push({ x: e.x, y: e.y, vx: Math.cos(ba) * 240, vy: Math.sin(ba) * 240, r: 8.5, life: 3, dmg: e.atk, color: bCol }); }
+            for (let k = 0; k < cnt; k++) { const ba = (Math.PI * 2 / cnt) * k + this.time; this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(ba) * 240, Math.sin(ba) * 240, 8.5, 3, e.atk, bCol)); }
           } else if (e.pat === 1) {
             for (let k = 0; k < e.phase + 2; k++) this.telegraphs.push({ x: tp.x + rand(-120, 120), y: tp.y + rand(-120, 120), r: 74, t: 0, dur: 1.05, dmg: e.atk * 1.5 });
           } else if (e.pat === 3) {
@@ -4597,12 +4691,12 @@ const Game = {
               this.telegraphs.push({ x: e.x + Math.cos(ra) * 165, y: e.y + Math.sin(ra) * 165, r: 72, t: 0, dur: 1.1, dmg: e.atk * 1.65 });
             }
           } else {
-            for (let k = -2; k <= 2; k++) this.eProjs.push({ x: e.x, y: e.y, vx: Math.cos(a + k * 0.18) * 315, vy: Math.sin(a + k * 0.18) * 315, r: 8, life: 2.4, dmg: e.atk, color: '#f43f5e' });
+            for (let k = -2; k <= 2; k++) this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.18) * 315, Math.sin(a + k * 0.18) * 315, 8, 2.4, e.atk, '#f43f5e'));
           }
         } else if (e.isElite || e.mType === 'bat') {
           e.atkCd = 2.4;
           if (e.isElite) this.telegraphs.push({ x: tp.x, y: tp.y, r: 54, t: 0, dur: 1.0, dmg: e.atk * 1.4 });
-          else this.eProjs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 265, vy: Math.sin(a) * 265, r: 6, life: 2.2, dmg: e.atk, color: '#c084fc' });
+          else this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a) * 265, Math.sin(a) * 265, 6, 2.2, e.atk, '#c084fc'));
         }
       }
     }
@@ -4610,7 +4704,7 @@ const Game = {
     // Pickups (Blood Gems & Caravan Gold Coins)
     for (let i = this.pickups.length - 1; i >= 0; i--) {
       const pk = this.pickups[i]; pk.life -= dt;
-      if (pk.life <= 0) { this.pickups.splice(i, 1); continue; }
+      if (pk.life <= 0) { Pools.swapPop(this.pickups, i); continue; }
       const pd = dist(p.x, p.y, pk.x, pk.y);
       if (pd < 150) { const pa = Math.atan2(p.y - pk.y, p.x - pk.x); pk.x += Math.cos(pa) * 340 * dt; pk.y += Math.sin(pa) * 340 * dt; }
       if (pd < 42) {
@@ -4623,28 +4717,32 @@ const Game = {
           if (this.activeEvent.gems >= 20 && !this.activeEvent.bossSpawned) this.summonBloodwolfBoss();
         }
         SFX.play('equip');
-        this.pickups.splice(i, 1);
+        Pools.swapPop(this.pickups, i);
       }
     }
 
     // Loot Drops
     for (let i = this.loots.length - 1; i >= 0; i--) {
       const l = this.loots[i]; l.life -= dt;
-      if (l.life <= 0) { this.loots.splice(i, 1); continue; }
+      if (l.life <= 0) { Pools.swapPop(this.loots, i); continue; }
       const ld = dist(p.x, p.y, l.x, l.y);
       if (ld < 145 && Account.bag.length < MAX_BAG_SIZE) { const la = Math.atan2(p.y - l.y, p.x - l.x); l.x += Math.cos(la) * 320 * dt; l.y += Math.sin(la) * 320 * dt; }
       if (ld < 48 && Account.bag.length < MAX_BAG_SIZE) {
         Account.bag.push(l.item);
         Pools.spawnFloat(p.x, p.y - 34, `+ ${l.item.name}`, RARITIES[l.item.rarity].color, 14, 0.95, false);
-        this.loots.splice(i, 1);
+        Pools.swapPop(this.loots, i);
       }
     }
 
     Pools.update(dt);
-    this.slashArcs.forEach(sa => sa.life -= dt);
-    this.slashArcs = this.slashArcs.filter(sa => sa.life > 0);
-    this.beams.forEach(bm => bm.life -= dt);
-    this.beams = this.beams.filter(bm => bm.life > 0);
+    for (let i = this.slashArcs.length - 1; i >= 0; i--) {
+      this.slashArcs[i].life -= dt;
+      if (this.slashArcs[i].life <= 0) Pools.swapPop(this.slashArcs, i);
+    }
+    for (let i = this.beams.length - 1; i >= 0; i--) {
+      this.beams[i].life -= dt;
+      if (this.beams[i].life <= 0) Pools.swapPop(this.beams, i);
+    }
     this.shake = Math.max(0, this.shake - dt * 24);
 
     if (NetMgr.isHost()) this.updateCoopHost(dt);
@@ -4673,37 +4771,42 @@ const Game = {
   renderWorld() {
     const ctx = this.ctx, w = window.innerWidth, h = window.innerHeight, p = this.p, m = this.currentMap;
     if (!p) return;
-    const shakeAmt = (Account.settings && Account.settings.screenShake === false) ? 0 : this.shake;
+    const caps = (typeof Account !== 'undefined' && Account.getQualityCaps) ? Account.getQualityCaps() : { shake: true, ghosts: true };
+    const shakeAmt = (!caps.shake || (Account.settings && Account.settings.screenShake === false)) ? 0 : this.shake;
     const camX = this.camX - w / 2 + (Math.random() - 0.5) * shakeAmt;
     const camY = this.camY - h / 2 + (Math.random() - 0.5) * shakeAmt;
     const zm = this.camZoom || 1;
-    const halfW = (w / 2) / zm + 180, halfH = (h / 2) / zm + 180;
+    const halfW = (w / 2) / zm + 120, halfH = (h / 2) / zm + 120;
     const viewRect = { left: this.camX - halfW, right: this.camX + halfW, top: this.camY - halfH, bottom: this.camY + halfH };
+    const inView = (x, y, pad = 0) => x >= viewRect.left - pad && x <= viewRect.right + pad && y >= viewRect.top - pad && y <= viewRect.bottom + pad;
 
     ctx.save();
     ctx.translate(w / 2, h / 2);
     ctx.scale(zm, zm);
     ctx.translate(-w / 2 - camX, -h / 2 - camY);
 
-    ctx.fillStyle = MapPatterns[m.id] || m.ground;
-    ctx.fillRect(0, 0, m.w, m.h);
-    drawMapBorders(ctx, m, this.time);
+    const usedChunks = (typeof MapChunkCache !== 'undefined') ? MapChunkCache.drawVisible(ctx, this, m, viewRect) : false;
+    if (!usedChunks) {
+      ctx.fillStyle = MapPatterns[m.id] || m.ground;
+      ctx.fillRect(0, 0, m.w, m.h);
+      drawMapBorders(ctx, m, this.time, viewRect);
+    }
 
     if (this.dungeon) {
-      if (typeof drawDungeonFloorObjects === 'function') drawDungeonFloorObjects(ctx, this, viewRect, this.time);
+      if (typeof drawDungeonFloorObjects === 'function') drawDungeonFloorObjects(ctx, this, viewRect, this.time, usedChunks);
       else if (typeof drawDungeonWorld === 'function') drawDungeonWorld(ctx, this, this.time);
     }
 
-    if (m.isHub && m.waystone) drawWaystone(ctx, m.waystone.x, m.waystone.y, this.time);
-    if (m.returnPortal) drawPortal(ctx, m.returnPortal.x, m.returnPortal.y, '🏛️ Cổng Về Thánh Địa', true, '#38bdf8', this.time);
-    if (m.nextPortal) {
+    if (m.isHub && m.waystone && inView(m.waystone.x, m.waystone.y, 110)) drawWaystone(ctx, m.waystone.x, m.waystone.y, this.time);
+    if (m.returnPortal && inView(m.returnPortal.x, m.returnPortal.y, 100)) drawPortal(ctx, m.returnPortal.x, m.returnPortal.y, '🏛️ Cổng Về Thánh Địa', true, '#38bdf8', this.time);
+    if (m.nextPortal && inView(m.nextPortal.x, m.nextPortal.y, 100)) {
       const bossDead = m.isHub || !!(Account.defeatedBossMaps && Account.defeatedBossMaps[m.id]) || !!(this.dungeonState && this.dungeonState.bossRitualState === 'defeated');
       const unl = bossDead && Account.isMapUnlocked(m.nextPortal.targetMapId);
       const lockMsg = unl ? '' : `Hạ gục ${m.bossName} để mở khóa`;
       drawPortal(ctx, m.nextPortal.x, m.nextPortal.y, m.nextPortal.label, unl, '#fbbf24', this.time, lockMsg);
     }
 
-    if (!m.isHub && !m.isRift && m.bossPos && !this.dungeon) {
+    if (!m.isHub && !m.isRift && m.bossPos && !this.dungeon && inView(m.bossPos.x, m.bossPos.y, 260)) {
       const snapBc = NetMgr.isClient() && NetInterpolator.getLastSnapshot() ? (NetInterpolator.getLastSnapshot().bc || 0) : 0;
       const bossCd = NetMgr.isClient() ? snapBc : Math.ceil(this.getBossCooldownSec(m.id));
       ctx.beginPath(); ctx.arc(m.bossPos.x, m.bossPos.y, 235, 0, Math.PI * 2);
@@ -4721,12 +4824,12 @@ const Game = {
 
     const isCliRender = NetMgr.isClient();
     const zonesToDraw = isCliRender && NetInterpolator.getZonesView ? NetInterpolator.getZonesView() : this.zones;
-    for (const z of zonesToDraw) drawZoneVfx(ctx, z, this.time);
+    for (const z of zonesToDraw) if (inView(z.x, z.y, z.r || 120)) drawZoneVfx(ctx, z, this.time);
 
     const cEvView = isCliRender && NetInterpolator.getEventView ? NetInterpolator.getEventView() : null;
     const cRiftView = isCliRender && NetInterpolator.getRiftView ? NetInterpolator.getRiftView() : null;
     const tgsToDraw = isCliRender ? NetInterpolator.getTelegraphsView() : this.telegraphs;
-    for (const tg of tgsToDraw) drawTelegraphVfx(ctx, tg, this.time);
+    for (const tg of tgsToDraw) if (inView(tg.x, tg.y, tg.r || 80)) drawTelegraphVfx(ctx, tg, this.time);
 
     if (cEvView) {
       if (cEvView.k === 'ml') {
@@ -4741,6 +4844,7 @@ const Game = {
     }
 
     for (const l of this.loots) {
+      if (!inView(l.x, l.y, 40)) continue;
       const col = RARITIES[l.item.rarity].color;
       if (l.item.rarity >= 2) {
         const bh = 70 + l.item.rarity * 13;
@@ -4761,8 +4865,9 @@ const Game = {
     const projsToDraw = isCliRender ? [...remoteProjVals.filter(pr => pr.ownerType === 0), ...this.projs] : this.projs;
     const eProjsToDraw = isCliRender ? remoteProjVals.filter(pr => pr.ownerType === 1) : this.eProjs;
 
-    for (const pr of this.props) if (dist(p.x, p.y, pr.x, pr.y) < 1050) renderList.push({ y: pr.y, fn: () => drawProp(ctx, pr, this.time) });
+    for (const pr of this.props) if (inView(pr.x, pr.y, 64)) renderList.push({ y: pr.y, fn: () => drawProp(ctx, pr, this.time) });
     for (const npc of this.mapNpcs) {
+      if (!inView(npc.x, npc.y, 80)) continue;
       let marker = null;
       if (npc.id === 'eldrin') marker = Account.hasClaimableStory() ? '?' : (Account.getCurrentStoryQuest() ? '!' : null);
       else if (npc.id === 'knight') marker = (this.rescueState && this.rescueState.rescued && !this.rescueState.talked) ? '?' : '!';
@@ -4776,8 +4881,8 @@ const Game = {
         }
       });
     }
-    for (const sm of summonsToDraw) renderList.push({ y: sm.y, fn: () => drawMonster(ctx, sm, this.time) });
-    for (const e of enemiesToDraw) renderList.push({ y: e.y, fn: () => drawMonster(ctx, e, this.time) });
+    for (const sm of summonsToDraw) if (inView(sm.x, sm.y, 60)) renderList.push({ y: sm.y, fn: () => drawMonster(ctx, sm, this.time) });
+    for (const e of enemiesToDraw) if (inView(e.x, e.y, e.isBoss ? 140 : 60)) renderList.push({ y: e.y, fn: () => drawMonster(ctx, e, this.time) });
 
     const teammates = NetMgr.isHost()
       ? [...this.coopPlayers.values()]
@@ -4786,6 +4891,7 @@ const Game = {
         : [];
     for (const tm of teammates) {
       if (tm.downed) downedTeammates.push(tm);
+      if (!inView(tm.x, tm.y, 80)) continue;
       const customAv = NetMgr.getRemoteAvatars().get(tm.id);
       const bubble = NetMgr.getChatBubbles().get(tm.id);
       renderList.push({
@@ -4811,10 +4917,12 @@ const Game = {
     const myBubble = NetMgr.getChatBubbles().get(NetMgr.getLocalId());
     renderList.push({
       y: p.y, fn: () => {
-        for (const g of p.ghosts) {
-          ctx.save(); ctx.globalAlpha = clamp(g.life * 2.1, 0, 0.48);
-          drawHeroVisual(ctx, p.id, { x: g.x, y: g.y, time: this.time, moving: true, facing: g.facing, showWeapon: false });
-          ctx.restore();
+        if (caps.ghosts) {
+          for (const g of p.ghosts) {
+            ctx.save(); ctx.globalAlpha = clamp(g.life * 2.1, 0, 0.45);
+            drawHeroVisual(ctx, p.id, { x: g.x, y: g.y, time: this.time, moving: true, facing: g.facing, showWeapon: false });
+            ctx.restore();
+          }
         }
         drawHeroVisual(ctx, p.id, {
           x: p.x, y: p.y, time: this.time, moving: p.moving, facing: p.facing,
@@ -4833,7 +4941,7 @@ const Game = {
       collectDungeonRenderables(ctx, this, renderList, viewRect, this.time);
     }
     renderList.sort((a, b) => a.y - b.y);
-    for (const r of renderList) r.fn();
+    for (let ri = 0; ri < renderList.length; ri++) renderList[ri].fn();
 
     if (this.dungeon && typeof drawDungeonForeground === 'function') {
       drawDungeonForeground(ctx, this, this.time);
@@ -4847,20 +4955,33 @@ const Game = {
       ctx.restore();
     }
 
-    for (const bm of this.beams) drawBeamVfx(ctx, bm);
-    for (const sa of this.slashArcs) drawSlashVfx(ctx, sa);
+    for (const bm of this.beams) {
+      if (inView(bm.x1, bm.y1, 20) || inView(bm.x2, bm.y2, 20)) drawBeamVfx(ctx, bm);
+    }
+    for (const sa of this.slashArcs) {
+      if (inView(sa.x, sa.y, sa.r || 100)) drawSlashVfx(ctx, sa);
+    }
 
     const riftOpen = (this.riftState && this.riftState.nextPortalOpen) || (cRiftView && cRiftView.nextPortalOpen);
-    if (riftOpen) {
+    if (riftOpen && inView(1200, 1200, 100)) {
       const flNum = (this.riftState && this.riftState.floor) || (cRiftView ? cRiftView.floor : 1);
       drawPortal(ctx, 1200, 1200, `🌀 Sang Tầng ${flNum + 1} [F]`, true, '#38bdf8', this.time);
     }
 
-    for (const pr of projsToDraw) drawProjectileVfx(ctx, pr, this.time);
-    for (const ep of eProjsToDraw) { ctx.fillStyle = ep.color || ep.c || '#f43f5e'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(ep.x, ep.y, ep.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
-    for (const pt of Pools.particles) { ctx.globalAlpha = clamp(pt.life / pt.maxLife, 0, 1); ctx.fillStyle = pt.color; ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill(); }
+    for (const pr of projsToDraw) if (inView(pr.x, pr.y, (pr.r || 12) + 20)) drawProjectileVfx(ctx, pr, this.time);
+    for (const ep of eProjsToDraw) {
+      if (!inView(ep.x, ep.y, (ep.r || 10) + 16)) continue;
+      ctx.fillStyle = ep.color || ep.c || '#f43f5e'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(ep.x, ep.y, ep.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+    for (const pt of Pools.particles) {
+      if (!inView(pt.x, pt.y, pt.size + 6)) continue;
+      ctx.globalAlpha = clamp(pt.life / pt.maxLife, 0, 1); ctx.fillStyle = pt.color;
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill();
+    }
     ctx.globalAlpha = 1; ctx.textAlign = 'center';
     for (const fl of Pools.floats) {
+      if (!inView(fl.x, fl.y, 72)) continue;
       const ratio = clamp(fl.life / fl.maxLife, 0, 1);
       const popScale = fl.isCrit && ratio > 0.78 ? 1.28 : 1.0;
       ctx.globalAlpha = Math.min(1, fl.life * 2.0);
@@ -4902,7 +5023,11 @@ const Game = {
       ctx.fillRect(0, 0, w, h);
     }
 
-    this.renderMinimap();
+    // Throttle Minimap redraw to 10Hz (every 100ms) instead of 60Hz!
+    if (this._minimapLastTime === undefined || this._minimapLastTime < 0 || this.time - this._minimapLastTime >= 0.1) {
+      this._minimapLastTime = this.time;
+      this.renderMinimap();
+    }
   },
 
   renderMinimap() {
