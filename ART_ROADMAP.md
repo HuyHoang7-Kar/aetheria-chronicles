@@ -24,10 +24,10 @@
 - [x] Hoàn thiện `assets/bosses/mimic_king.png` (`406×492`, tách nền BFS, Vua Rương Quái Vật)
 - [x] Khai báo `bloodwolf` và `mimic_king` vào `ASSET_MANIFEST.bosses` + nâng cấp `drawBossPhaseAura` (hào quang Pha 2/Pha 3 xoay 60 FPS & bộ đệm `ArtCache` Offscreen 2x)
 
-## ĐỢT 2: 8 QUÁI THƯỜNG, TRIỆU HỒI & HAO QUANG ELITE
-- [ ] Hoàn thiện đồ họa PNG/Offscreen Cel-Shaded 2x cho các quái còn thiếu: `skeleton`, `skeleton_ally` (Morwen, mắt lửa xanh lục), `skeleton_archer`, `golem`, `voidknight`, `turret` (Tháp pháo 3 chân Nova & Drone tự xoay theo `aim`)
-- [ ] Bảo toàn 4 sprite sẵn có (`slime`, `goblin`, `goblin_caravan`, `bat`) + thêm cache/tinh chỉnh hiển thị
-- [ ] Nâng cấp Quái Tinh Anh (Elite 1.38x) với vòng hào quang điện/lửa xoay dưới chân và chỉ dấu dễ nhận diện giữa đám đông
+## ĐỢT 2: 8 QUÁI THƯỜNG, TRIỆU HỒI & HÀO QUANG ELITE
+- [x] Hoàn thiện PNG 5 quái/triệu hồi còn thiếu (`skeleton.png`, `skeleton_ally.png`, `golem.png`, `voidknight.png`, `turret.png`) tách nền BFS Flood-Fill
+- [x] Bảo toàn 4 sprite sẵn có (`slime`, `goblin`, `goblin_caravan`, `bat`) + đăng ký đủ 9 mob/summon vào `ASSET_MANIFEST.mobs`
+- [x] Nâng cấp Quái Tinh Anh (Elite 1.38x) với vòng hào quang xoay & 3 hạt năng lượng + `drawTurret` (Tháp pháo 3 chân & Drone hộ vệ Nova) + hỗ trợ `skeleton_archer` / `giant` cho Morwen
 
 ## ĐỢT 3: 5 NPC TOÀN THÂN & CHÂN DUNG HỘI THOẠI RPG
 - [ ] Hoàn thiện đồ họa + render 5 NPC: `eldrin` (giữ PNG gốc), `borin` (giữ PNG gốc + lò lửa bập bùng & đe sắt cạnh bên), `seraphina`, `shade`, `knight`

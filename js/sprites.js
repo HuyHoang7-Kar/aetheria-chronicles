@@ -23,7 +23,7 @@ const SpriteMgr = {
   // Adding any future PNG to assets/ and listing its key here enables it automatically!
   ASSET_MANIFEST: {
     bosses:  ['slime_king', 'treant', 'bone_dragon', 'magma', 'frost_dragon', 'void_lord', 'bloodwolf', 'mimic_king'],
-    mobs:    ['slime', 'goblin', 'goblin_caravan', 'bat'],
+    mobs:    ['slime', 'goblin', 'goblin_caravan', 'bat', 'skeleton', 'skeleton_ally', 'golem', 'voidknight', 'turret'],
     npcs:    ['eldrin', 'borin'],
     props:   ['waypoint_hub', 'portal_locked', 'portal_open'],
     weapons: ['inferno_blade'],

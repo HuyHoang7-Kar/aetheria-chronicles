@@ -566,27 +566,54 @@ function drawHeroVisual(ctx, heroId, opts) {
 
 function drawTurret(ctx, sm, time) {
   ctx.save(); ctx.translate(sm.x, sm.y);
-  const tImg = typeof SpriteMgr !== 'undefined' && SpriteMgr.mobSprites ? SpriteMgr.mobSprites.turret : null;
-  if (tImg && tImg.complete && tImg.naturalWidth > 0) {
-    ctx.fillStyle = 'rgba(10,7,20,0.42)'; ctx.beginPath(); ctx.ellipse(0, 16, 20, 7, 0, 0, Math.PI * 2); ctx.fill();
-    const targetH = 54;
-    const targetW = targetH * (tImg.naturalWidth / tImg.naturalHeight);
-    ctx.scale(Math.cos(sm.aim || 0) >= 0 ? 1 : -1, 1);
-    ctx.drawImage(tImg, -targetW / 2, -targetH + 20, targetW, targetH);
+  const aimA = sm.aim || 0;
+  const ovCol = sm.overdrive ? '#facc15' : '#38bdf8';
+
+  if (sm.isDrone) {
+    // Floating tactical Nova Guard Drone (Branch B)
+    const bob = Math.sin(time * 8 + sm.id * 5) * 4;
+    ctx.fillStyle = 'rgba(10,7,20,0.36)'; ctx.beginPath(); ctx.ellipse(0, 14, 14, 5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.translate(0, -10 + bob);
+    ctx.strokeStyle = ovCol; ctx.lineWidth = 2; ctx.globalAlpha = 0.55;
+    ctx.beginPath(); ctx.arc(0, 0, 20 + Math.sin(time * 10) * 2, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 2.4; ctx.strokeStyle = INK;
+    ctx.fillStyle = '#334155'; ctx.beginPath(); ctx.arc(-11, 2, 5, 0, Math.PI * 2); ctx.arc(11, 2, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.ellipse(0, 0, 14, 11, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#22d3ee'; ctx.beginPath(); ctx.arc(Math.cos(aimA) * 5, Math.sin(aimA) * 3, 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.restore();
   } else {
-    ctx.lineWidth = 2.4; ctx.strokeStyle = INK;
-    ctx.fillStyle = 'rgba(10,7,20,0.4)'; ctx.beginPath(); ctx.ellipse(0, 14, 18, 6, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#475569'; ctx.beginPath(); ctx.roundRect(-14, -4, 28, 16, 5); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(0, -10, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    const pulse = 4 + Math.sin(time * 12) * 1.2;
-    ctx.fillStyle = '#22d3ee';
-    ctx.beginPath(); ctx.arc(Math.cos(sm.aim || 0) * 5, -10 + Math.sin(sm.aim || 0) * 5, pulse, 0, Math.PI * 2); ctx.fill();
+    const tImg = typeof SpriteMgr !== 'undefined' && SpriteMgr.mobSprites ? SpriteMgr.mobSprites.turret : null;
+    ctx.fillStyle = 'rgba(10,7,20,0.44)'; ctx.beginPath(); ctx.ellipse(0, 16, 22, 7.5, 0, 0, Math.PI * 2); ctx.fill();
+    // Base targeting tech ring
+    ctx.save();
+    ctx.translate(0, 14); ctx.scale(1, 0.36); ctx.rotate(time * 2.2);
+    ctx.strokeStyle = ovCol; ctx.lineWidth = 2.6; ctx.setLineDash([10, 8]);
+    ctx.beginPath(); ctx.arc(0, 0, 28, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
     ctx.restore();
+
+    if (tImg && tImg.complete && tImg.naturalWidth > 0) {
+      const targetH = 58;
+      const targetW = targetH * (tImg.naturalWidth / tImg.naturalHeight);
+      ctx.scale(Math.cos(aimA) >= 0 ? 1 : -1, 1);
+      if (sm.overdrive) { ctx.shadowColor = '#facc15'; ctx.shadowBlur = 10; }
+      ctx.drawImage(tImg, -targetW / 2, -targetH + 20, targetW, targetH);
+      ctx.shadowBlur = 0;
+      ctx.restore();
+    } else {
+      ctx.lineWidth = 2.4; ctx.strokeStyle = INK;
+      ctx.fillStyle = '#475569'; ctx.beginPath(); ctx.roundRect(-14, -4, 28, 16, 5); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(0, -10, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      const pulse = 4 + Math.sin(time * 12) * 1.2;
+      ctx.fillStyle = '#22d3ee';
+      ctx.beginPath(); ctx.arc(Math.cos(aimA) * 5, -10 + Math.sin(aimA) * 5, pulse, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
   }
   const bw = 34;
-  ctx.fillStyle = INK; ctx.fillRect(sm.x - bw / 2 - 1, sm.y - 38, bw + 2, 6);
-  ctx.fillStyle = '#38bdf8'; ctx.fillRect(sm.x - bw / 2, sm.y - 37, bw * clamp(sm.life / 20, 0, 1), 4);
+  ctx.fillStyle = INK; ctx.fillRect(sm.x - bw / 2 - 1, sm.y - 42, bw + 2, 6);
+  ctx.fillStyle = '#38bdf8'; ctx.fillRect(sm.x - bw / 2, sm.y - 41, bw * clamp(sm.life / 20, 0, 1), 4);
 }
 
 const BOSS_AURA_COLORS = {
@@ -744,11 +771,11 @@ function drawMonster(ctx, e, time) {
 
   // 2) Built-in Transparent Mob / Summon PNGs
   const mobKey = !e.isBoss
-    ? (e.isCaravan ? 'goblin_caravan' : (e.isAlly && e.mType === 'skeleton') ? 'skeleton_ally' : e.mType)
+    ? (e.isCaravan ? 'goblin_caravan' : (e.isAlly && (e.mType === 'skeleton' || e.mType === 'skeleton_archer')) ? 'skeleton_ally' : e.mType)
     : null;
   const mSprite = mobKey && typeof SpriteMgr !== 'undefined' && SpriteMgr.mobSprites ? SpriteMgr.mobSprites[mobKey] : null;
   if (mSprite && mSprite.complete && mSprite.naturalWidth > 0) {
-    const s = e.isElite ? 1.38 : 1.0;
+    const s = e.isElite ? 1.38 : e.giant > 0 ? 1.45 : 1.0;
     const targetH = (MOB_SPRITE_HEIGHTS[mobKey] || 54) * s;
     const targetW = targetH * (mSprite.naturalWidth / mSprite.naturalHeight);
     const isBat = mobKey === 'bat';
@@ -762,15 +789,29 @@ function drawMonster(ctx, e, time) {
     const nativeDir = mobKey === 'goblin_caravan' ? -1 : 1;
     const flipX = (e.facing || 1) * nativeDir;
 
-    ctx.fillStyle = 'rgba(10, 7, 20, 0.38)';
+    ctx.fillStyle = 'rgba(10, 7, 20, 0.40)';
     ctx.beginPath(); ctx.ellipse(0, 16 * s, 16 * s, 6 * s, 0, 0, Math.PI * 2); ctx.fill();
 
-    if (e.isElite || e.isCaravan) {
-      ctx.strokeStyle = e.isCaravan ? '#facc15' : '#f59e0b';
-      ctx.lineWidth = 2.6;
-      ctx.globalAlpha = 0.65 + Math.sin(time * 7) * 0.2;
-      ctx.beginPath(); ctx.ellipse(0, 16 * s, 22 * s, 8 * s, 0, 0, Math.PI * 2); ctx.stroke();
-      ctx.globalAlpha = 1;
+    if (e.isElite || e.isCaravan || e.frenzy > 0) {
+      const auraCol = e.isCaravan ? '#facc15' : e.frenzy > 0 ? '#a3e635' : '#f59e0b';
+      ctx.save();
+      ctx.translate(0, 16 * s);
+      ctx.scale(1, 0.36);
+      ctx.rotate(time * (e.isElite ? 2.6 : 1.8));
+      ctx.strokeStyle = auraCol;
+      ctx.lineWidth = 3.2 * s;
+      ctx.setLineDash([14, 9]);
+      ctx.globalAlpha = 0.72 + Math.sin(time * 7) * 0.2;
+      ctx.beginPath(); ctx.arc(0, 0, 23 * s, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      if (e.isElite) {
+        for (let k = 0; k < 3; k++) {
+          const oa = time * 4.2 + (Math.PI * 2 / 3) * k;
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath(); ctx.arc(Math.cos(oa) * 24 * s, Math.sin(oa) * 24 * s, 3.2, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      ctx.restore();
     }
 
     ctx.save();
