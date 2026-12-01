@@ -4724,11 +4724,12 @@ const Game = {
       if (npc.id === 'eldrin') marker = Account.hasClaimableStory() ? '?' : (Account.getCurrentStoryQuest() ? '!' : null);
       else if (npc.id === 'knight') marker = (this.rescueState && this.rescueState.rescued && !this.rescueState.talked) ? '?' : '!';
       else if (npc.id === 'shade') marker = '!';
+      const inRange = !!(this.nearbyInteract && this.nearbyInteract.kind === 'npc' && this.nearbyInteract.npc === npc);
       renderList.push({
         y: npc.y, fn: () => {
-          drawNPCVisual(ctx, npc.id, npc.x, npc.y, this.time, 1, marker);
+          drawNPCVisual(ctx, npc.id, npc.x, npc.y, this.time, 1, marker, inRange);
           ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
-          ctx.strokeText(npc.name, npc.x, npc.y + 36); ctx.fillStyle = npc.color; ctx.fillText(npc.name, npc.x, npc.y + 36);
+          ctx.strokeText(npc.name, npc.x, npc.y + 36); ctx.fillStyle = inRange ? '#fef08a' : npc.color; ctx.fillText(npc.name, npc.x, npc.y + 36);
         }
       });
     }

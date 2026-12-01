@@ -30,9 +30,9 @@
 - [x] Nâng cấp Quái Tinh Anh (Elite 1.38x) với vòng hào quang xoay & 3 hạt năng lượng + `drawTurret` (Tháp pháo 3 chân & Drone hộ vệ Nova) + hỗ trợ `skeleton_archer` / `giant` cho Morwen
 
 ## ĐỢT 3: 5 NPC TOÀN THÂN & CHÂN DUNG HỘI THOẠI RPG
-- [ ] Hoàn thiện đồ họa + render 5 NPC: `eldrin` (giữ PNG gốc), `borin` (giữ PNG gốc + lò lửa bập bùng & đe sắt cạnh bên), `seraphina`, `shade`, `knight`
-- [ ] Hệ thống tự cắt nửa thân trên sắc nét làm ảnh chân dung trong hộp thoại RPG (`dlgPortrait`)
-- [ ] Thêm dấu `!` vàng / `?` xanh nhún nhảy mượt và vòng viền sáng tương tác khi người chơi bước vào tầm `[F]`
+- [x] Hoàn thiện PNG 3 NPC còn thiếu (`seraphina.png`, `shade.png`, `knight.png` `372px`) + bảo toàn `eldrin.png` & `borin.png` + lò lửa bập bùng & đe sắt Borin + sách cổ bay Eldrin
+- [x] Hệ thống tự cắt nửa thân trên sắc nét làm ảnh chân dung trong khung hội thoại RPG (`dlgPortrait` `scale > 1.2`)
+- [x] Dấu `!` vàng / `?` xanh nhún nhảy mượt & vòng viền sáng `[F]` khi người chơi áp sát tầm nói chuyện
 
 ## ĐỢT 4: NỀN MAP 7 VÙNG ĐẤT, TƯỜNG 2.5D, CỘT & VẬT THỂ SỰ KIỆN
 - [ ] Nâng cấp Offscreen-Cached Seamless Patterns cho đủ 7 vùng đất (đặc biệt Ch.III–VI & Rift tương phản thấp dịu mắt)
