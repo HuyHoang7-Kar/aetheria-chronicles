@@ -561,11 +561,11 @@ const DEVIL_PACTS = [
 /* ==================== BORIN BOSS-MATERIAL CRAFTING RECIPES ==================== */
 const BOSS_CRAFT_RECIPES = [
   { id: 'craft_inferno',  name: 'Hỏa Ngục Đại Kiếm',   subType: 'Đại Kiếm',    matId: 'mat_magma',  matNeed: 1, gold: 3200, ess: 250, unique: 'inferno_blade', desc: 'Vũ khí Thần Thoại độc nhất — Sóng Lửa Dung Nham (Kael, Ragnar).' },
-  { id: 'craft_slime',    name: 'Kiếm Hoàng Kim Cổ',   subType: 'Kiếm Đơn',    matId: 'mat_slime',  matNeed: 1, gold: 1400, ess: 120, minRar: 4, desc: 'Vũ khí Trấn Phái Huyền Thoại cho Kael / Vlad.' },
-  { id: 'craft_treant',   name: 'Cung Trường Cổ Thụ',  subType: 'Cung Trường', matId: 'mat_treant', matNeed: 1, gold: 1800, ess: 160, minRar: 4, desc: 'Vũ khí Trấn Phái Huyền Thoại cho Sylvan / Vance.' },
-  { id: 'craft_bone',     name: 'Lưỡi Hái Pharaoh',    subType: 'Lưỡi Hái',    matId: 'mat_bone',   matNeed: 1, gold: 2400, ess: 200, minRar: 5, desc: 'Vũ khí Trấn Phái Thần Thoại cho Morwen.' },
-  { id: 'craft_frost',    name: 'Cầu Pha Lê Băng Tâm', subType: 'Cầu Pha Lê',  matId: 'mat_frost',  matNeed: 1, gold: 3500, ess: 280, minRar: 5, desc: 'Vũ khí Trấn Phái Thần Thoại cho Freya / Lyra / Nyx.' },
-  { id: 'craft_void',     name: 'Song Đao Hư Không',   subType: 'Song Đao',    matId: 'mat_void',   matNeed: 1, gold: 5000, ess: 420, minRar: 6, desc: 'Vũ khí Trấn Phái Nguyên Sơ cho Vesper / Vlad / Ryujin.' }
+  { id: 'craft_slime',    name: 'Kiếm Hoàng Kim Cổ',   subType: 'Kiếm Đơn',    sprite: 'golden_ancient_sword', matId: 'mat_slime',  matNeed: 1, gold: 1400, ess: 120, minRar: 4, desc: 'Vũ khí Trấn Phái Huyền Thoại cho Kael / Vlad.' },
+  { id: 'craft_treant',   name: 'Cung Trường Cổ Thụ',  subType: 'Cung Trường', sprite: 'treant_longbow',       matId: 'mat_treant', matNeed: 1, gold: 1800, ess: 160, minRar: 4, desc: 'Vũ khí Trấn Phái Huyền Thoại cho Sylvan / Vance.' },
+  { id: 'craft_bone',     name: 'Lưỡi Hái Pharaoh',    subType: 'Lưỡi Hái',    sprite: 'pharaoh_scythe',       matId: 'mat_bone',   matNeed: 1, gold: 2400, ess: 200, minRar: 5, desc: 'Vũ khí Trấn Phái Thần Thoại cho Morwen.' },
+  { id: 'craft_frost',    name: 'Cầu Pha Lê Băng Tâm', subType: 'Cầu Pha Lê',  sprite: 'frostheart_orb',       matId: 'mat_frost',  matNeed: 1, gold: 3500, ess: 280, minRar: 5, desc: 'Vũ khí Trấn Phái Thần Thoại cho Freya / Lyra / Nyx.' },
+  { id: 'craft_void',     name: 'Song Đao Hư Không',   subType: 'Song Đao',    sprite: 'void_twin_daggers',    matId: 'mat_void',   matNeed: 1, gold: 5000, ess: 420, minRar: 6, desc: 'Vũ khí Trấn Phái Nguyên Sơ cho Vesper / Vlad / Ryujin.' }
 ];
 
 /* ==================== UTILITY HELPERS ==================== */
@@ -612,23 +612,78 @@ const WEAPON_SPRITE_MAP = {
   'Súng Plasma': 'plasma_gun'
 };
 
+const GEM_COLORS = {
+  ruby:     { dark: '#9f1239', mid: '#f43f5e', hi: '#fecdd3' },
+  emerald:  { dark: '#065f46', mid: '#10b981', hi: '#a7f3d0' },
+  sapphire: { dark: '#1e3a8a', mid: '#38bdf8', hi: '#e0f2fe' },
+  topaz:    { dark: '#92400e', mid: '#facc15', hi: '#fef9c3' },
+  amethyst: { dark: '#581c87', mid: '#c084fc', hi: '#f3e8ff' }
+};
+
 function getGemVisualHTML(gemId, size = 18) {
   const gd = getGemDef(gemId);
   const key = 'gem_' + gd.id;
   if (typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('items', key)) {
     return `<img src="assets/items/${key}.png" alt="${gd.name}" style="width:${size}px;height:${size}px;object-fit:contain;display:inline-block;vertical-align:middle;filter:drop-shadow(0 0 4px rgba(251,191,36,0.45))">`;
   }
-  return gd.icon;
+  const gc = GEM_COLORS[gd.id] || GEM_COLORS.ruby;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" style="display:inline-block;vertical-align:middle;filter:drop-shadow(0 0 3px ${gc.mid})" xmlns="http://www.w3.org/2000/svg"><polygon points="12,2 21,9 18,21 6,21 3,9" fill="${gc.dark}" stroke="#14101f" stroke-width="2" stroke-linejoin="round"/><polygon points="12,3 19,9 16,19 8,19 5,9" fill="${gc.mid}"/><polygon points="12,5 15,9 12,15 9,9" fill="${gc.hi}" opacity="0.88"/><circle cx="9.5" cy="7.5" r="1.4" fill="#ffffff"/></svg>`;
+}
+
+function getWeaponIconMarkup(wk, color) {
+  const hilt = '<path d="M5 27L11 21M7 19L13 25" stroke="#fbbf24" stroke-width="2.6" stroke-linecap="round"/><path d="M4.5 27.5L10.5 21.5" stroke="#14101f" stroke-width="1" stroke-linecap="round"/>';
+  if (wk === 'inferno_blade') return `<path d="M26 3L29 6L15 21L10 16L26 3Z" fill="#f97316" stroke="#14101f" stroke-width="2"/><path d="M25 6L14 18" stroke="#fef08a" stroke-width="2"/>${hilt}`;
+  if (wk === 'golden_ancient_sword' || wk === 'sword' || wk === 'greatsword' || wk === 'katana') {
+    const w = wk === 'greatsword' ? 'M26 3L29 6L14 22L9 17Z' : wk === 'katana' ? 'M27 4Q20 12 12 20L10 18Q18 10 25 3Z' : 'M26 4L28 6L14 20L11 17Z';
+    const bladeCol = wk === 'golden_ancient_sword' ? '#facc15' : color;
+    return `<path d="${w}" fill="${bladeCol}" stroke="#14101f" stroke-width="2" stroke-linejoin="round"/><path d="M13 18L24 7" stroke="#ffffff" stroke-width="1.4" opacity="0.7"/>${hilt}`;
+  }
+  if (wk === 'daggers' || wk === 'void_twin_daggers') {
+    const c1 = wk === 'void_twin_daggers' ? '#c084fc' : color;
+    return `<path d="M25 5L14 16L11 13L22 4Z" fill="${c1}" stroke="#14101f" stroke-width="1.8"/><path d="M27 16L16 27L13 24L24 15Z" fill="#f472b6" stroke="#14101f" stroke-width="1.8"/><path d="M9 15L6 18M11 26L8 29" stroke="#fbbf24" stroke-width="2.4" stroke-linecap="round"/>`;
+  }
+  if (wk === 'spear') return `<line x1="5" y1="27" x2="22" y2="10" stroke="#92400e" stroke-width="3" stroke-linecap="round"/><polygon points="27,5 24,14 21,11 18,8" fill="${color}" stroke="#14101f" stroke-width="1.8"/>`;
+  if (wk === 'shuriken') return `<polygon points="16,3 19,13 29,16 19,19 16,29 13,19 3,16 13,13" fill="${color}" stroke="#14101f" stroke-width="2" stroke-linejoin="round"/><circle cx="16" cy="16" r="3" fill="#14101f"/>`;
+  if (wk === 'staff' || wk === 'bone_staff') {
+    const rod = wk === 'bone_staff' ? '#e7e5e4' : '#78350f';
+    const gem = wk === 'bone_staff' ? '#4ade80' : '#c084fc';
+    return `<line x1="6" y1="26" x2="21" y2="11" stroke="${rod}" stroke-width="3.2" stroke-linecap="round"/><circle cx="23" cy="9" r="5" fill="${gem}" stroke="#14101f" stroke-width="2"/><circle cx="22" cy="7.5" r="1.6" fill="#ffffff"/>`;
+  }
+  if (wk === 'grimoire') return `<rect x="7" y="6" width="18" height="21" rx="3" fill="${color}" stroke="#14101f" stroke-width="2"/><rect x="9" y="8" width="4" height="17" fill="#14101f" opacity="0.25"/><circle cx="17" cy="16" r="4" fill="#fde047" stroke="#14101f" stroke-width="1.5"/>`;
+  if (wk === 'orb' || wk === 'frostheart_orb') {
+    const oc = wk === 'frostheart_orb' ? '#38bdf8' : color;
+    return `<circle cx="16" cy="16" r="10" fill="${oc}" stroke="#14101f" stroke-width="2"/><ellipse cx="13" cy="12" rx="4" ry="2.5" transform="rotate(-35 13 12)" fill="#ffffff" opacity="0.78"/><ellipse cx="16" cy="16" rx="13" ry="4" transform="rotate(-30 16 16)" stroke="#fde047" stroke-width="1.8" fill="none"/>`;
+  }
+  if (wk === 'longbow' || wk === 'treant_longbow') {
+    const wc = wk === 'treant_longbow' ? '#4ade80' : '#d97706';
+    return `<path d="M8 25C4 16 16 4 25 8" stroke="${wc}" stroke-width="3.6" stroke-linecap="round" fill="none"/><line x1="8" y1="25" x2="25" y2="8" stroke="#e2e8f0" stroke-width="1.3"/><line x1="8" y1="24" x2="26" y2="6" stroke="${color}" stroke-width="2"/><polygon points="27,5 21,6 26,11" fill="#fde047" stroke="#14101f" stroke-width="1.3"/>`;
+  }
+  if (wk === 'crossbow') return `<path d="M9 11Q16 5 25 14" stroke="#92400e" stroke-width="3.2" fill="none"/><line x1="7" y1="25" x2="24" y2="8" stroke="${color}" stroke-width="3.5" stroke-linecap="round"/><polygon points="27,5 21,7 25,11" fill="#fde047" stroke="#14101f" stroke-width="1.4"/>`;
+  if (wk === 'scythe' || wk === 'pharaoh_scythe') {
+    const sc = wk === 'pharaoh_scythe' ? '#fbbf24' : '#4ade80';
+    return `<line x1="6" y1="27" x2="23" y2="10" stroke="#334155" stroke-width="3.2" stroke-linecap="round"/><path d="M22 10Q10 2 5 11Q15 11 21 14Z" fill="${sc}" stroke="#14101f" stroke-width="2" stroke-linejoin="round"/>`;
+  }
+  if (wk === 'censer') return `<line x1="7" y1="25" x2="18" y2="14" stroke="#78350f" stroke-width="2.5"/><circle cx="21" cy="11" r="6" fill="${color}" stroke="#14101f" stroke-width="2"/><path d="M19 6C19 3 23 3 23 6" stroke="#fde047" stroke-width="2"/>`;
+  if (wk === 'battle_axe') return `<line x1="6" y1="26" x2="24" y2="8" stroke="#78350f" stroke-width="3" stroke-linecap="round"/><path d="M17 9Q26 3 27 14Q21 15 16 12Z" fill="${color}" stroke="#14101f" stroke-width="2"/><path d="M19 15Q25 22 14 23Q14 17 17 14Z" fill="${color}" stroke="#14101f" stroke-width="2"/>`;
+  if (wk === 'warhammer') return `<line x1="6" y1="26" x2="22" y2="10" stroke="#78350f" stroke-width="3" stroke-linecap="round"/><rect x="15" y="4" width="13" height="9" rx="2" transform="rotate(45 21 9)" fill="${color}" stroke="#14101f" stroke-width="2"/>`;
+  if (wk === 'gauntlets') return `<rect x="7" y="10" width="17" height="15" rx="5" fill="${color}" stroke="#14101f" stroke-width="2"/><path d="M9 14H22M11 19H20" stroke="#fde047" stroke-width="2.2" stroke-linecap="round"/>`;
+  if (wk === 'revolver' || wk === 'plasma_gun') {
+    const gc = wk === 'plasma_gun' ? '#38bdf8' : '#94a3b8';
+    return `<path d="M6 25L10 17H24V12H11L6 20Z" fill="${gc}" stroke="#14101f" stroke-width="2" stroke-linejoin="round"/><rect x="22" y="11" width="5" height="6" fill="${wk === 'plasma_gun' ? '#fde047' : '#cbd5e1'}" stroke="#14101f" stroke-width="1.5"/>`;
+  }
+  return `<path d="M24 4L28 8L15 21L11 17L24 4Z" fill="${color}" stroke="#14101f" stroke-width="2"/>${hilt}`;
 }
 
 function getSlotVisualHTML(itemOrSlot, color = '#fbbf24', size = 28) {
   const hasMgr = typeof SpriteMgr !== 'undefined';
+  let wk = null;
   if (itemOrSlot && typeof itemOrSlot === 'object') {
     if (itemOrSlot.customSprite && hasMgr && SpriteMgr.hasAsset('weapons', itemOrSlot.customSprite)) {
       return `<img src="assets/weapons/${itemOrSlot.customSprite}.png" alt="${itemOrSlot.name || 'Vũ khí'}" style="width:${size + 6}px;height:${size + 6}px;object-fit:contain;filter:drop-shadow(0 0 6px ${color})">`;
     }
-    if (itemOrSlot.slot === 'weapon' && itemOrSlot.subType) {
-      const wk = WEAPON_SPRITE_MAP[itemOrSlot.subType];
+    if (itemOrSlot.customSprite) wk = itemOrSlot.customSprite;
+    if (!wk && itemOrSlot.slot === 'weapon' && itemOrSlot.subType) {
+      wk = WEAPON_SPRITE_MAP[itemOrSlot.subType] || null;
       if (wk && hasMgr && SpriteMgr.hasAsset('weapons', wk)) {
         return `<img src="assets/weapons/${wk}.png" alt="${itemOrSlot.subType}" style="width:${size + 4}px;height:${size + 4}px;object-fit:contain;filter:drop-shadow(0 0 5px ${color})">`;
       }
@@ -639,13 +694,13 @@ function getSlotVisualHTML(itemOrSlot, color = '#fbbf24', size = 28) {
   if (slot !== 'weapon' && hasMgr && SpriteMgr.hasAsset('items', itemKey)) {
     return `<img src="assets/items/${itemKey}.png" alt="${slot}" style="width:${size + 4}px;height:${size + 4}px;object-fit:contain;filter:drop-shadow(0 0 4px ${color})">`;
   }
-  const s = `<svg width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">`;
-  if (slot === 'weapon') return `${s}<path d="M24 4L28 8L15 21L11 17L24 4Z" fill="${color}" stroke="#14101f" stroke-width="2"/><path d="M8 15L17 24M10 22L5 27" stroke="#fbbf24" stroke-width="3" stroke-linecap="round"/></svg>`;
-  if (slot === 'armor')  return `${s}<path d="M7 7L12 5H20L25 7L27 13L23 15V26H9V15L5 13L7 7Z" fill="${color}" stroke="#14101f" stroke-width="2"/><path d="M16 9V22" stroke="#14101f" stroke-width="2" opacity="0.45"/></svg>`;
-  if (slot === 'helmet') return `${s}<path d="M7 18C7 10 11 6 16 6C21 6 25 10 25 18V24H20V19H12V24H7V18Z" fill="${color}" stroke="#14101f" stroke-width="2"/><path d="M16 6V15" stroke="#fde047" stroke-width="2.5"/></svg>`;
-  if (slot === 'boots')  return `${s}<path d="M9 6H17V17L25 19V25H8V6H9Z" fill="${color}" stroke="#14101f" stroke-width="2"/><path d="M8 22H25" stroke="#14101f" stroke-width="2"/></svg>`;
-  if (slot === 'ring')   return `${s}<circle cx="16" cy="18" r="8" stroke="${color}" stroke-width="4"/><polygon points="16,5 20,10 16,13 12,10" fill="#fde047" stroke="#14101f" stroke-width="1.5"/></svg>`;
-  return `${s}<path d="M10 6C10 11 13 14 16 14C19 14 22 11 22 6" stroke="#fde047" stroke-width="2.2"/><polygon points="16,13 23,20 16,28 9,20" fill="${color}" stroke="#14101f" stroke-width="2"/></svg>`;
+  const s = `<svg width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" style="filter:drop-shadow(0 0 3px ${color}55)" xmlns="http://www.w3.org/2000/svg">`;
+  if (slot === 'weapon') return `${s}${getWeaponIconMarkup(wk || 'sword', color)}</svg>`;
+  if (slot === 'armor')  return `${s}<path d="M7 7L12 5H20L25 7L27 13L23 15V26H9V15L5 13L7 7Z" fill="${color}" stroke="#14101f" stroke-width="2" stroke-linejoin="round"/><path d="M12 6H20V14L16 17L12 14Z" fill="#ffffff" opacity="0.22"/><path d="M16 9V24" stroke="#14101f" stroke-width="2" opacity="0.45"/><circle cx="16" cy="12" r="2.2" fill="#fde047" stroke="#14101f" stroke-width="1.2"/></svg>`;
+  if (slot === 'helmet') return `${s}<path d="M7 18C7 9 11 5 16 5C21 5 25 9 25 18V25H20V19H12V25H7V18Z" fill="${color}" stroke="#14101f" stroke-width="2" stroke-linejoin="round"/><path d="M16 5V16" stroke="#fde047" stroke-width="3" stroke-linecap="round"/><path d="M9 13C11 9 14 7 16 7" stroke="#ffffff" stroke-width="1.5" opacity="0.45"/></svg>`;
+  if (slot === 'boots')  return `${s}<path d="M8 6H18V16L25 18V25H7V6H8Z" fill="${color}" stroke="#14101f" stroke-width="2" stroke-linejoin="round"/><rect x="7" y="21" width="18" height="4" fill="#14101f" opacity="0.45"/><path d="M8 10H18" stroke="#fde047" stroke-width="2.2"/></svg>`;
+  if (slot === 'ring')   return `${s}<circle cx="16" cy="18" r="8" stroke="#14101f" stroke-width="5.5"/><circle cx="16" cy="18" r="8" stroke="${color}" stroke-width="3"/><polygon points="16,4 21,9 16,14 11,9" fill="#fde047" stroke="#14101f" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+  return `${s}<path d="M9 6C9 11 12 14 16 14C20 14 23 11 23 6" stroke="#fde047" stroke-width="2.4" stroke-linecap="round"/><polygon points="16,12 24,20 16,28 8,20" fill="${color}" stroke="#14101f" stroke-width="2" stroke-linejoin="round"/><circle cx="16" cy="20" r="3" fill="#ffffff" opacity="0.55"/></svg>`;
 }
 const lerp = (a, b, t) => a + (b - a) * t;
 

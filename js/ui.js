@@ -1573,7 +1573,7 @@ const UI = {
           return `
             <div class="rpg-card p-3 flex flex-col justify-between gap-2 ${r.unique ? 'rar-5' : 'border-amber-400/50'}">
               <div class="flex items-center gap-3">
-                <div class="p-1.5 rounded-xl bg-slate-950 border border-amber-400/60 shrink-0">${getSlotVisualHTML({ slot: 'weapon', subType: r.subType, customSprite: r.unique || null, name: r.name }, '#fbbf24', 44)}</div>
+                <div class="p-1.5 rounded-xl bg-slate-950 border border-amber-400/60 shrink-0">${getSlotVisualHTML({ slot: 'weapon', subType: r.subType, customSprite: r.unique || r.sprite || null, name: r.name }, '#fbbf24', 44)}</div>
                 <div>
                   <div class="font-cartoon text-lg font-extrabold text-amber-300">${r.name} <span class="text-xs text-cyan-300">(${r.subType})</span></div>
                   <div class="text-slate-300">${r.desc}</div>
@@ -1597,7 +1597,10 @@ const UI = {
     Account.bossMats[r.matId] -= r.matNeed; Account.gold -= r.gold; Account.essence -= r.ess;
     const lv = Math.max(15, Account.heroes[Account.activeHeroId].level);
     const it = r.unique ? LootSys.createUnique(r.unique, lv) : LootSys.generate(lv, 'weapon', r.minRar, 120, r.subType);
-    if (!r.unique) it.name = r.name;
+    if (!r.unique) {
+      it.name = r.name;
+      if (r.sprite) it.customSprite = r.sprite;
+    }
     Account.bag.push(it);
     SFX.play('lvl'); Account.save(false);
     this.toast(`🔥 Borin đã rèn thành công: ${it.name}! Vào Kho Đồ để trang bị!`, 'text-amber-300');

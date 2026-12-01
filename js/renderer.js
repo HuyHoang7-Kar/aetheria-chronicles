@@ -504,8 +504,8 @@ function drawNPCVisual(ctx, npcId, x, y, time, scale = 1, marker = null, inRange
   ctx.restore();
 }
 
-/* ==================== 19 WEAPON PROPS IN HAND ==================== */
-function drawWeaponProp(ctx, type, rarityId, angle, customSprite = null) {
+/* ==================== 19 WEAPON PROPS + 5 BOSS CRAFTS IN HAND ==================== */
+function drawWeaponProp(ctx, type, rarityId, angle, customSprite = null, time = 0) {
   const col = RARITIES[rarityId || 0].color;
   ctx.save();
   ctx.rotate(angle);
@@ -525,76 +525,122 @@ function drawWeaponProp(ctx, type, rarityId, angle, customSprite = null) {
     }
   }
 
-  ctx.lineWidth = 2.2; ctx.strokeStyle = INK; ctx.lineJoin = 'round';
-  if (rarityId >= 3) { ctx.shadowColor = col; ctx.shadowBlur = 9 + rarityId * 2; }
+  if (rarityId >= 2) { ctx.shadowColor = col; ctx.shadowBlur = 6 + rarityId * 2.4; }
+  const wk = customSprite || wMap[type] || 'sword';
+  const cKey = `wep_${wk}_r${rarityId || 0}`;
+  ArtCache.draw(ctx, cKey, 64, 84, 32, 68, g => {
+    g.lineWidth = 2.3; g.strokeStyle = INK; g.lineJoin = 'round'; g.lineCap = 'round';
+    const bladeCol = rarityId >= 2 ? col : '#e2e8f0';
 
-  if (type === 'Kiếm Đơn' || type === 'Đại Kiếm' || type === 'Song Đao' || type === 'Katana') {
-    const len = type === 'Song Đao' ? 28 : type === 'Đại Kiếm' ? 48 : type === 'Katana' ? 44 : 38;
-    const w = type === 'Song Đao' ? 5 : type === 'Đại Kiếm' ? 11 : type === 'Katana' ? 5.5 : 7.5;
-    ctx.fillStyle = '#78350f'; ctx.fillRect(-2.5, -5, 5, 9); ctx.strokeRect(-2.5, -5, 5, 9);
-    ctx.fillStyle = '#fbbf24'; ctx.fillRect(-8, -7, 16, 3.5); ctx.strokeRect(-8, -7, 16, 3.5);
-    ctx.fillStyle = rarityId >= 2 ? col : '#e2e8f0';
-    ctx.beginPath(); ctx.moveTo(-w/2, -7); ctx.lineTo(-w/2, -len); ctx.lineTo(0, -len - 8); ctx.lineTo(w/2, -len); ctx.lineTo(w/2, -7); ctx.closePath();
-    ctx.fill(); ctx.stroke();
-  } else if (type === 'Thương') {
-    ctx.fillStyle = '#78350f'; ctx.fillRect(-2, -46, 4, 54); ctx.strokeRect(-2, -46, 4, 54);
-    ctx.fillStyle = rarityId >= 2 ? col : '#e2e8f0';
-    ctx.beginPath(); ctx.moveTo(0, -60); ctx.lineTo(7, -42); ctx.lineTo(0, -36); ctx.lineTo(-7, -42); ctx.closePath(); ctx.fill(); ctx.stroke();
-  } else if (type === 'Phi Tiêu') {
-    ctx.fillStyle = rarityId >= 2 ? col : '#cbd5e1';
-    ctx.beginPath();
-    for (let i = 0; i < 4; i++) {
-      const a = i * Math.PI / 2;
-      ctx.lineTo(Math.cos(a) * 14, -18 + Math.sin(a) * 14);
-      ctx.lineTo(Math.cos(a + 0.78) * 4, -18 + Math.sin(a + 0.78) * 4);
+    if (wk === 'golden_ancient_sword' || wk === 'sword' || wk === 'greatsword' || wk === 'katana' || wk === 'daggers' || wk === 'void_twin_daggers') {
+      const len = (wk === 'daggers' || wk === 'void_twin_daggers') ? 28 : wk === 'greatsword' ? 50 : wk === 'katana' ? 46 : 38;
+      const bw = (wk === 'daggers' || wk === 'void_twin_daggers') ? 5.5 : wk === 'greatsword' ? 12 : wk === 'katana' ? 5.5 : 8;
+      const fillC = wk === 'golden_ancient_sword' ? '#facc15' : wk === 'void_twin_daggers' ? '#c084fc' : bladeCol;
+      g.fillStyle = '#78350f'; g.fillRect(-2.5, -5, 5, 10); g.strokeRect(-2.5, -5, 5, 10);
+      g.fillStyle = wk === 'void_twin_daggers' ? '#a855f7' : '#fbbf24';
+      g.beginPath(); g.roundRect(-8, -8, 16, 4, 2); g.fill(); g.stroke();
+      g.fillStyle = fillC;
+      g.beginPath();
+      if (wk === 'katana') {
+        g.moveTo(-2.5, -8); g.quadraticCurveTo(-5, -len * 0.6, -2, -len - 7); g.lineTo(2.5, -len); g.quadraticCurveTo(0, -len * 0.55, 2.5, -8);
+      } else {
+        g.moveTo(-bw / 2, -8); g.lineTo(-bw / 2, -len); g.lineTo(0, -len - 8); g.lineTo(bw / 2, -len); g.lineTo(bw / 2, -8);
+      }
+      g.closePath(); g.fill(); g.stroke();
+      g.strokeStyle = '#ffffff'; g.lineWidth = 1.4; g.globalAlpha = 0.65;
+      g.beginPath(); g.moveTo(-bw * 0.18, -11); g.lineTo(-bw * 0.12, -len - 2); g.stroke();
+      g.globalAlpha = 1;
+      if (wk === 'golden_ancient_sword' || wk === 'greatsword') {
+        g.fillStyle = '#fef08a'; g.beginPath(); g.arc(0, -14, 2.6, 0, Math.PI * 2); g.fill();
+      }
+    } else if (wk === 'spear') {
+      g.fillStyle = '#78350f'; g.fillRect(-2, -46, 4, 54); g.strokeRect(-2, -46, 4, 54);
+      g.fillStyle = '#fbbf24'; g.fillRect(-4, -42, 8, 4); g.strokeRect(-4, -42, 8, 4);
+      g.fillStyle = bladeCol;
+      g.beginPath(); g.moveTo(0, -63); g.lineTo(7.5, -42); g.lineTo(0, -35); g.lineTo(-7.5, -42); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#ffffff'; g.globalAlpha = 0.55; g.beginPath(); g.moveTo(0, -61); g.lineTo(-3, -43); g.lineTo(0, -40); g.closePath(); g.fill();
+    } else if (wk === 'shuriken') {
+      g.fillStyle = bladeCol;
+      g.beginPath();
+      for (let i = 0; i < 4; i++) {
+        const a = i * Math.PI / 2;
+        g.lineTo(Math.cos(a) * 14, -18 + Math.sin(a) * 14);
+        g.lineTo(Math.cos(a + 0.78) * 4.5, -18 + Math.sin(a + 0.78) * 4.5);
+      }
+      g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = INK; g.beginPath(); g.arc(0, -18, 3, 0, Math.PI * 2); g.fill();
+    } else if (wk === 'gauntlets') {
+      g.fillStyle = rarityId >= 2 ? col : '#fb923c';
+      g.beginPath(); g.roundRect(-9, -17, 18, 18, 6); g.fill(); g.stroke();
+      g.fillStyle = '#fde047'; g.fillRect(-7, -14, 14, 4.5); g.strokeRect(-7, -14, 14, 4.5);
+      g.fillStyle = '#ea580c'; g.fillRect(-7, -7, 14, 4);
+    } else if (wk === 'revolver' || wk === 'plasma_gun') {
+      const bodyCol = wk === 'plasma_gun' ? '#0284c7' : '#94a3b8';
+      g.fillStyle = wk === 'plasma_gun' ? '#1e293b' : '#78350f';
+      g.beginPath(); g.roundRect(-5, -9, 9, 13, 3); g.fill(); g.stroke();
+      g.fillStyle = bodyCol;
+      g.beginPath(); g.roundRect(-5, -23, 21, 10, 3); g.fill(); g.stroke();
+      g.fillStyle = wk === 'plasma_gun' ? '#38bdf8' : '#e2e8f0';
+      g.fillRect(0, -21, 13, 4);
+      if (wk === 'plasma_gun') { g.fillStyle = '#fde047'; g.beginPath(); g.arc(15, -18, 3.2, 0, Math.PI * 2); g.fill(); }
+    } else if (wk === 'battle_axe' || wk === 'warhammer') {
+      g.fillStyle = '#78350f'; g.fillRect(-2.5, -38, 5, 46); g.strokeRect(-2.5, -38, 5, 46);
+      g.fillStyle = bladeCol;
+      if (wk === 'warhammer') {
+        g.beginPath(); g.roundRect(-16, -44, 32, 18, 4); g.fill(); g.stroke();
+        g.fillStyle = '#fde047'; g.fillRect(-13, -38, 26, 5);
+      } else {
+        g.beginPath();
+        g.moveTo(-2, -34); g.quadraticCurveTo(-20, -40, -17, -18); g.quadraticCurveTo(-8, -22, -2, -20);
+        g.moveTo(2, -34); g.quadraticCurveTo(20, -40, 17, -18); g.quadraticCurveTo(8, -22, 2, -20);
+        g.fill(); g.stroke();
+      }
+    } else if (wk === 'longbow' || wk === 'treant_longbow' || wk === 'crossbow') {
+      const woodCol = wk === 'treant_longbow' ? '#4ade80' : '#92400e';
+      if (wk === 'crossbow') {
+        g.fillStyle = '#78350f'; g.fillRect(-3, -24, 6, 30); g.strokeRect(-3, -24, 6, 30);
+        g.strokeStyle = col; g.lineWidth = 4;
+        g.beginPath(); g.arc(0, -16, 15, Math.PI * 1.15, Math.PI * 1.85); g.stroke();
+      } else {
+        g.strokeStyle = INK; g.lineWidth = 6.5; g.beginPath(); g.arc(0, -6, 18, -Math.PI * 0.65, Math.PI * 0.65); g.stroke();
+        g.strokeStyle = woodCol; g.lineWidth = 3.8; g.beginPath(); g.arc(0, -6, 18, -Math.PI * 0.65, Math.PI * 0.65); g.stroke();
+        g.strokeStyle = '#e2e8f0'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(-8, -22); g.lineTo(-8, 10); g.stroke();
+      }
+      g.strokeStyle = col; g.lineWidth = 2.6; g.beginPath(); g.moveTo(-8, -6); g.lineTo(18, -6); g.stroke();
+      g.fillStyle = '#fde047'; g.beginPath(); g.moveTo(21, -6); g.lineTo(14, -10); g.lineTo(14, -2); g.closePath(); g.fill();
+    } else if (wk === 'grimoire') {
+      g.fillStyle = col; g.beginPath(); g.roundRect(-10, -24, 20, 24, 4); g.fill(); g.stroke();
+      g.fillStyle = '#14101f'; g.globalAlpha = 0.25; g.fillRect(-9, -22, 5, 20); g.globalAlpha = 1;
+      g.fillStyle = '#fde047'; g.beginPath(); g.arc(2, -12, 4.5, 0, Math.PI * 2); g.fill(); g.stroke();
+    } else if (wk === 'orb' || wk === 'frostheart_orb' || wk === 'censer') {
+      const oc = wk === 'frostheart_orb' ? '#38bdf8' : rarityId >= 1 ? col : '#38bdf8';
+      if (wk === 'censer') { g.fillStyle = '#78350f'; g.fillRect(-2, -14, 4, 20); g.strokeRect(-2, -14, 4, 20); }
+      g.fillStyle = oc; g.beginPath(); g.arc(0, -20, 10.5, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.fillStyle = '#ffffff'; g.globalAlpha = 0.72; g.beginPath(); g.arc(-3.5, -23.5, 3, 0, Math.PI * 2); g.fill();
+      g.globalAlpha = 1; g.strokeStyle = '#fde047'; g.lineWidth = 1.8;
+      g.beginPath(); g.ellipse(0, -20, 14, 4.5, -0.45, 0, Math.PI * 2); g.stroke();
+    } else if (wk === 'staff' || wk === 'bone_staff') {
+      g.fillStyle = wk === 'bone_staff' ? '#e7e5e4' : '#78350f';
+      g.fillRect(-2.5, -36, 5, 44); g.strokeRect(-2.5, -36, 5, 44);
+      g.fillStyle = wk === 'bone_staff' ? '#4ade80' : rarityId >= 1 ? col : '#c084fc';
+      g.beginPath(); g.moveTo(0, -52); g.lineTo(9, -40); g.lineTo(0, -29); g.lineTo(-9, -40); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#ffffff'; g.globalAlpha = 0.65; g.beginPath(); g.arc(-2, -42, 2.5, 0, Math.PI * 2); g.fill();
+    } else { // scythe / pharaoh_scythe
+      const sCol = wk === 'pharaoh_scythe' ? '#fbbf24' : rarityId >= 2 ? col : '#84cc16';
+      g.fillStyle = '#334155'; g.fillRect(-2.5, -40, 5, 48); g.strokeRect(-2.5, -40, 5, 48);
+      g.fillStyle = sCol;
+      g.beginPath(); g.moveTo(0, -40); g.quadraticCurveTo(26, -40, 22, -14); g.quadraticCurveTo(11, -27, 0, -29); g.closePath();
+      g.fill(); g.stroke();
+      if (wk === 'pharaoh_scythe') {
+        g.fillStyle = '#2dd4bf'; g.beginPath(); g.arc(3, -34, 3.2, 0, Math.PI * 2); g.fill();
+      }
     }
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-  } else if (type === 'Quyền Thủ') {
-    ctx.fillStyle = rarityId >= 2 ? col : '#fb923c';
-    ctx.beginPath(); ctx.roundRect(-8, -14, 16, 16, 5); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#fde047'; ctx.fillRect(-6, -12, 12, 4);
-  } else if (type === 'Súng Lục' || type === 'Súng Plasma') {
-    ctx.fillStyle = type === 'Súng Plasma' ? '#0284c7' : '#78350f';
-    ctx.fillRect(-4, -8, 8, 12); ctx.strokeRect(-4, -8, 8, 12);
-    ctx.fillStyle = type === 'Súng Plasma' ? '#38bdf8' : '#cbd5e1';
-    ctx.fillRect(-4, -22, 18, 9); ctx.strokeRect(-4, -22, 18, 9);
-  } else if (type === 'Rìu Chiến' || type === 'Chùy Khổng Lồ') {
-    ctx.fillStyle = '#78350f'; ctx.fillRect(-2.5, -36, 5, 44); ctx.strokeRect(-2.5, -36, 5, 44);
-    ctx.fillStyle = rarityId >= 2 ? col : '#cbd5e1';
-    if (type === 'Chùy Khổng Lồ') {
-      ctx.beginPath(); ctx.roundRect(-15, -42, 30, 18, 4); ctx.fill(); ctx.stroke();
-    } else {
-      ctx.beginPath();
-      ctx.moveTo(-2, -32); ctx.quadraticCurveTo(-18, -38, -16, -18); ctx.quadraticCurveTo(-7, -22, -2, -20);
-      ctx.moveTo(2, -32); ctx.quadraticCurveTo(18, -38, 16, -18); ctx.quadraticCurveTo(7, -22, 2, -20);
-      ctx.fill(); ctx.stroke();
-    }
-  } else if (type === 'Cung Trường' || type === 'Nỏ Liên Thanh') {
-    ctx.strokeStyle = '#78350f'; ctx.lineWidth = 3.8;
-    ctx.beginPath(); ctx.arc(0, -4, 17, -Math.PI * 0.65, Math.PI * 0.65); ctx.stroke();
-    ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 1.4;
-    ctx.beginPath(); ctx.moveTo(-7, -19); ctx.lineTo(-7, 11); ctx.stroke();
-    ctx.strokeStyle = col; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.moveTo(-7, -4); ctx.lineTo(18, -4); ctx.stroke();
-  } else if (type === 'Sách Ma Thuật' || type === 'Cầu Pha Lê' || type === 'Lư Hương Linh Hồn') {
-    if (type === 'Sách Ma Thuật') {
-      ctx.fillStyle = col; ctx.fillRect(-9, -22, 18, 22); ctx.strokeRect(-9, -22, 18, 22);
-      ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(0, -11, 4, 0, Math.PI * 2); ctx.fill();
-    } else {
-      ctx.fillStyle = rarityId >= 1 ? col : '#38bdf8';
-      ctx.beginPath(); ctx.arc(0, -18, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    }
-  } else if (type === 'Trượng Phép' || type === 'Trượng Xương') {
-    ctx.fillStyle = type === 'Trượng Xương' ? '#e7e5e4' : '#78350f';
-    ctx.fillRect(-2.5, -34, 5, 42); ctx.strokeRect(-2.5, -34, 5, 42);
-    ctx.fillStyle = rarityId >= 1 ? col : '#c084fc';
-    ctx.beginPath(); ctx.moveTo(0, -48); ctx.lineTo(8, -38); ctx.lineTo(0, -28); ctx.lineTo(-8, -38); ctx.closePath();
-    ctx.fill(); ctx.stroke();
-  } else { // Lưỡi Hái
-    ctx.fillStyle = '#334155'; ctx.fillRect(-2.5, -38, 5, 46); ctx.strokeRect(-2.5, -38, 5, 46);
-    ctx.fillStyle = rarityId >= 2 ? col : '#84cc16';
-    ctx.beginPath(); ctx.moveTo(0, -38); ctx.quadraticCurveTo(24, -38, 21, -14); ctx.quadraticCurveTo(11, -26, 0, -28); ctx.closePath();
-    ctx.fill(); ctx.stroke();
+  });
+
+  if (rarityId >= 5 && time > 0) {
+    const ox = Math.cos(time * 5) * 9, oy = -26 + Math.sin(time * 5) * 9;
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath(); ctx.arc(ox, oy, 2.4, 0, Math.PI * 2); ctx.fill();
   }
   ctx.restore();
 }
@@ -634,6 +680,9 @@ function drawHeroVisual(ctx, heroId, opts) {
     ctx.globalAlpha = 0.55;
   }
 
+  const isDual = weaponType === 'Song Đao' || weaponType === 'Quyền Thủ' || weaponSprite === 'void_twin_daggers';
+  const sw = swingProgress > 0 ? -1.45 + swingProgress * 2.9 : 0.42 + Math.sin(time * 4) * 0.08;
+
   if (customImg && customImg.complete && customImg.naturalWidth > 0) {
     const targetH = 70;
     const targetW = targetH * (customImg.naturalWidth / customImg.naturalHeight);
@@ -647,10 +696,15 @@ function drawHeroVisual(ctx, heroId, opts) {
     ctx.filter = 'none';
 
     if (showWeapon && weaponType) {
+      if (isDual) {
+        ctx.save();
+        ctx.translate(-targetW * 0.3, -12);
+        drawWeaponProp(ctx, weaponType, weaponRarity, -sw * 0.85, weaponSprite, time);
+        ctx.restore();
+      }
       ctx.save();
       ctx.translate(targetW * 0.34, -14);
-      const sw = swingProgress > 0 ? -1.45 + swingProgress * 2.9 : 0.42 + Math.sin(time * 4) * 0.08;
-      drawWeaponProp(ctx, weaponType, weaponRarity, sw, weaponSprite);
+      drawWeaponProp(ctx, weaponType, weaponRarity, sw, weaponSprite, time);
       ctx.restore();
     }
     ctx.restore();
@@ -662,6 +716,12 @@ function drawHeroVisual(ctx, heroId, opts) {
   ctx.fillStyle = hDef.accent; ctx.strokeStyle = INK; ctx.lineWidth = 2.4;
   ctx.beginPath(); ctx.arc(0, -16, 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   ctx.beginPath(); ctx.roundRect(-11, -4, 22, 18, 6); ctx.fill(); ctx.stroke();
+  if (showWeapon && weaponType) {
+    ctx.save();
+    ctx.translate(facing * 16, -6);
+    drawWeaponProp(ctx, weaponType, weaponRarity, sw, weaponSprite, time);
+    ctx.restore();
+  }
   ctx.restore();
   ctx.restore();
 }

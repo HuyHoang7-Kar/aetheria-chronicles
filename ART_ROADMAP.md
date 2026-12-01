@@ -41,9 +41,9 @@
 - [x] Nâng cấp 3 Trụ Phong Ấn (tia liên kết & mảnh vỡ bay về Cổng Boss), 3 PNG mới (`cursed_monolith.png`, `blood_altar.png`, `devil_shrine.png`), `ArtCache` `void_crystal` / `giant_chest` / Props, Lửa Trại có khói & 6 Vật thể Nghi thức Boss riêng từng Chương
 
 ## ĐỢT 5: 19 LOẠI VŨ KHÍ, 5 VŨ KHÍ BOSS, 6 Ô TRANG BỊ & NGỌC KHẢM
-- [ ] Đồ họa nghiêng 45° hướng trên-phải (khớp `inferno_blade.png`) cho đủ **19 loại vũ khí** & **5 Vũ khí Boss** (`golden_ancient_sword`, `treant_longbow`, `pharaoh_scythe`, `frostheart_orb`, `void_twin_daggers`)
-- [ ] Đồ họa cho **5 ô trang bị** (`armor`, `helmet`, `boots`, `ring`, `relic`) & **5 loại Ngọc Khảm** (`gem_ruby` sẵn có + `emerald`, `sapphire`, `topaz`, `amethyst`/`void`)
-- [ ] Đồng bộ cầm vũ khí trên tay nhân vật đúng trang bị + hào quang theo 7 bậc hiếm + SVG/Canvas icon sắc nét trong Kho Đồ / Lò Rèn Borin
+- [x] Đồ họa nghiêng 45° hướng trên-phải (khớp `inferno_blade.png`) & Offscreen 2x `drawWeaponProp` cho đủ **19 loại vũ khí** & **5 Vũ khí Boss** (`golden_ancient_sword`, `treant_longbow`, `pharaoh_scythe`, `frostheart_orb`, `void_twin_daggers`)
+- [x] Đồ họa SVG cel-shading viền `#14101f` cho **5 ô trang bị** (`armor`, `helmet`, `boots`, `ring`, `amulet`/`relic`) & **5 loại Ngọc Khảm** (`gem_ruby.png` sẵn có + `emerald`, `sapphire`, `topaz`, `amethyst`)
+- [x] Đồng bộ cầm vũ khí trên tay (bao gồm song cầm `Song Đao` / `Quyền Thủ`) đúng trang bị + hào quang theo 7 bậc hiếm + SVG/Canvas icon sắc nét trong Kho Đồ / Lò Rèn Borin (`craftBossRecipe`)
 
 ## ĐỢT 6: NÂNG CẤP VFX CHIÊU THỨC 60 FPS CHO ĐỦ 12 TƯỚNG
 - [ ] Hệ thống VFX riêng biệt cho Đánh thường / Trấn phái / Q / E / R của toàn bộ **12 Tướng** (`kael`, `vesper`, `lyra`, `sylvan`, `morwen`, `ragnar`, `freya`, `nova`, `vlad`, `ryujin`, `vance`, `nyx`)
