@@ -25,7 +25,7 @@ const SpriteMgr = {
     bosses:  ['slime_king', 'treant', 'bone_dragon', 'magma', 'frost_dragon', 'void_lord', 'bloodwolf', 'mimic_king'],
     mobs:    ['slime', 'goblin', 'goblin_caravan', 'bat', 'skeleton', 'skeleton_ally', 'golem', 'voidknight', 'turret'],
     npcs:    ['eldrin', 'borin', 'seraphina', 'shade', 'knight'],
-    props:   ['waypoint_hub', 'portal_locked', 'portal_open'],
+    props:   ['waypoint_hub', 'portal_locked', 'portal_open', 'cursed_monolith', 'blood_altar', 'devil_shrine'],
     weapons: ['inferno_blade'],
     items:   ['gem_ruby'],
     tiles:   {

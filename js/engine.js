@@ -1444,6 +1444,11 @@ const Game = {
               this.dungeonState.openedSecretWalls[sw.id] = true;
               if (sw.roomId >= 0) this.dungeonState.discoveredRooms[sw.roomId] = true;
             }
+            for (let k = 0; k < 16; k++) {
+              const ang = rand(0, Math.PI * 2), spd = rand(80, 240);
+              Pools.spawnParticle(sw.cx + rand(-22, 22), sw.cy + rand(-22, 22), Math.cos(ang) * spd, Math.sin(ang) * spd, rand(0.35, 0.7), k % 3 === 0 ? '#fde047' : '#94a3b8', rand(4, 8));
+            }
+            this.slashArcs.push({ x: sw.cx, y: sw.cy, angle: 0, r: 68, life: 0.25, maxLife: 0.25, color: '#cbd5e1', full: true });
             const rm = this.dungeon.rooms && this.dungeon.rooms[sw.roomId];
             if (rm) rm.discovered = true;
             SFX.play('lvl');
@@ -2275,6 +2280,11 @@ const Game = {
               stateDirty = true;
               SFX.play('lvl');
               this.triggerBossForeshadow(m.id, brokenCount);
+              for (let k = 0; k < 16; k++) {
+                const ang = rand(0, Math.PI * 2), spd = rand(70, 210);
+                Pools.spawnParticle(sp.x, sp.y - 12, Math.cos(ang) * spd, Math.sin(ang) * spd, rand(0.4, 0.75), k % 2 === 0 ? '#fde047' : '#c084fc', rand(4, 7.5));
+              }
+              this.slashArcs.push({ x: sp.x, y: sp.y, angle: 0, r: 72, life: 0.3, maxLife: 0.3, color: '#fbbf24', full: true });
               const doorPos = this.dungeon.bossDoor ? { x: this.dungeon.bossDoor.cx, y: this.dungeon.bossDoor.cy } : this.dungeon.bossPos;
               if (doorPos) this.beams.push({ x1: sp.x, y1: sp.y, x2: doorPos.x, y2: doorPos.y, life: 0.9, maxLife: 0.9, color: '#fbbf24' });
               if (brokenCount >= 3 && this.dungeon.bossDoor) {
@@ -2307,6 +2317,13 @@ const Game = {
                 this.dungeonState.clearedLockdowns[rmId] = true;
                 delete this.dungeonState.lockedRoomMobs[rmIdStr];
                 SFX.play('lvl');
+                if (this.dungeon.lockdownGates) {
+                  for (const g of this.dungeon.lockdownGates) {
+                    if (g.roomId !== rmId) continue;
+                    const gx = g.x + g.w / 2, gy = g.y + g.h / 2;
+                    for (let k = 0; k < 10; k++) Pools.spawnParticle(gx + rand(-g.w * 0.4, g.w * 0.4), gy + rand(-g.h * 0.4, g.h * 0.4), rand(-120, 120), rand(-120, 120), 0.55, k % 2 === 0 ? '#fb7185' : '#fde047', rand(3.5, 6.5));
+                  }
+                }
                 if (rm && this.dungeon.chests) {
                   const cPos = typeof DungeonGen !== 'undefined'
                     ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, rm.cx, rm.cy, 22, rm, { clearance: 26 })
@@ -3375,6 +3392,7 @@ const Game = {
       cs: Object.keys(ds.claimedSteles || {}).filter(k => ds.claimedSteles[k]),
       ch: Object.keys(ds.openedChests || {}).filter(k => ds.openedChests[k]),
       ap: (ds.arenaPillars || [true, true, true, true]).map(b => b ? 1 : 0),
+      pc: (ds.pillarCracked || [false, false, false, false]).map(b => b ? 1 : 0),
       ic: ds.iceCrystalsHp || [],
       lm
     };
@@ -3427,6 +3445,9 @@ const Game = {
     if (dState.ap) {
       ds.arenaPillars = dState.ap.map(Boolean);
       if (dg.arenaPillars) dg.arenaPillars.forEach((pObj, i) => { pObj.intact = !!ds.arenaPillars[i]; });
+    }
+    if (dState.pc) {
+      ds.pillarCracked = dState.pc.map(Boolean);
     }
     if (dState.ic && dState.ic.length > 0) {
       ds.iceCrystalsHp = [...dState.ic];
@@ -3583,6 +3604,13 @@ const Game = {
               delete ds.lockedRoomMobs[rmIdStr];
               stateDirty = true;
               SFX.play('lvl');
+              if (dg.lockdownGates) {
+                for (const g of dg.lockdownGates) {
+                  if (g.roomId !== rmId) continue;
+                  const gx = g.x + g.w / 2, gy = g.y + g.h / 2;
+                  for (let k = 0; k < 10; k++) Pools.spawnParticle(gx + rand(-g.w * 0.4, g.w * 0.4), gy + rand(-g.h * 0.4, g.h * 0.4), rand(-120, 120), rand(-120, 120), 0.55, k % 2 === 0 ? '#fb7185' : '#fde047', rand(3.5, 6.5));
+                }
+              }
               if (rm && dg.chests) {
                 const cPos = (typeof DungeonGen !== 'undefined')
                   ? DungeonGen.findSafeSpawnPoint(dg, ds, rm.cx, rm.cy, 22, rm, { clearance: 26 })
@@ -3715,11 +3743,24 @@ const Game = {
           }
         }
         if (hitPillars.size > 0) {
+          ds.pillarCracked = ds.pillarCracked || [false, false, false, false];
           for (const pi of hitPillars) {
-            ds.arenaPillars[pi] = false;
-            if (dg.arenaPillars && dg.arenaPillars[pi]) {
-              dg.arenaPillars[pi].intact = false;
-              this.slashArcs.push({ x: dg.arenaPillars[pi].x, y: dg.arenaPillars[pi].y, angle: 0, r: 90, life: 0.3, maxLife: 0.3, color: '#94a3b8', full: true });
+            const pObj = dg.arenaPillars && dg.arenaPillars[pi];
+            if (!ds.pillarCracked[pi]) {
+              ds.pillarCracked[pi] = true;
+              if (pObj) {
+                for (let k = 0; k < 14; k++) Pools.spawnParticle(pObj.x + rand(-18, 18), pObj.y + rand(-18, 18), rand(-150, 150), rand(-160, 120), 0.55, k % 3 === 0 ? '#fb923c' : '#94a3b8', rand(4, 7.5));
+                this.slashArcs.push({ x: pObj.x, y: pObj.y, angle: 0, r: 78, life: 0.25, maxLife: 0.25, color: '#fb923c', full: true });
+                Pools.spawnFloat(pObj.x, pObj.y - 36, '🪨 CỘT ĐÁ BỊ NỨT!', '#fb923c', 15, 0.9, true);
+              }
+            } else {
+              ds.arenaPillars[pi] = false;
+              if (pObj) {
+                pObj.intact = false;
+                for (let k = 0; k < 18; k++) Pools.spawnParticle(pObj.x + rand(-22, 22), pObj.y + rand(-22, 22), rand(-200, 200), rand(-200, 150), 0.65, '#64748b', rand(5, 9));
+                this.slashArcs.push({ x: pObj.x, y: pObj.y, angle: 0, r: 96, life: 0.3, maxLife: 0.3, color: '#94a3b8', full: true });
+                Pools.spawnFloat(pObj.x, pObj.y - 36, '💥 CỘT ĐÁ ĐÃ SẬP!', '#cbd5e1', 15, 0.9, true);
+              }
             }
           }
           if (NetMgr.isHost()) NetMgr.emitDungeonState(this.getSerializableDungeonState());

@@ -35,10 +35,10 @@
 - [x] Dấu `!` vàng / `?` xanh nhún nhảy mượt & vòng viền sáng `[F]` khi người chơi áp sát tầm nói chuyện
 
 ## ĐỢT 4: NỀN MAP 7 VÙNG ĐẤT, TƯỜNG 2.5D, CỘT & VẬT THỂ SỰ KIỆN
-- [ ] Nâng cấp Offscreen-Cached Seamless Patterns cho đủ 7 vùng đất (đặc biệt Ch.III–VI & Rift tương phản thấp dịu mắt)
-- [ ] Hoàn thiện kiến trúc Tường Mê Cung 2.5D 6 Chương (Top Cap + Front Face 32–36px + bóng đổ + Secret Wall vỡ mảnh + Lockdown Gate hạt sáng tan biến)
-- [ ] Nâng cấp 4 Cột Đá Điện Boss với **3 trạng thái**: `Nguyên vẹn` → `Nứt vỡ tỏa khói` → `Đống gạch vụn` + nón che mờ Ult
-- [ ] Nâng cấp 3 Trụ Phong Ấn (tia liên kết & mảnh vỡ bay về Cổng Boss), Bàn Đá Dịch Chuyển, Cổng Cổ Ngữ Khóa/Mở, 5 Vật thể Sự kiện, Lửa Trại & 6 Vật thể Nghi thức Boss
+- [x] Nâng cấp Offscreen-Cached Seamless Patterns cho đủ 7 vùng đất (đặc biệt Ch.III–VI & Rift tương phản thấp dịu mắt, bảo toàn `tile_hub`/`tile_ch1_meadow`/`tile_ch2_swamp`)
+- [x] Hoàn thiện kiến trúc Tường Mê Cung 2.5D 6 Chương (Top Cap + Front Face 32–36px + bóng đổ + Secret Wall nứt vỡ nổ mảnh + Lockdown Gate hạt sáng tan biến)
+- [x] Nâng cấp 4 Cột Đá Điện Boss với **3 trạng thái**: `Nguyên vẹn` → `Nứt vỡ tỏa khói` (`pillarCracked`) → `Đống gạch vụn` + nón che mờ Ult + đồng bộ Co-op `pc`
+- [x] Nâng cấp 3 Trụ Phong Ấn (tia liên kết & mảnh vỡ bay về Cổng Boss), 3 PNG mới (`cursed_monolith.png`, `blood_altar.png`, `devil_shrine.png`), `ArtCache` `void_crystal` / `giant_chest` / Props, Lửa Trại có khói & 6 Vật thể Nghi thức Boss riêng từng Chương
 
 ## ĐỢT 5: 19 LOẠI VŨ KHÍ, 5 VŨ KHÍ BOSS, 6 Ô TRANG BỊ & NGỌC KHẢM
 - [ ] Đồ họa nghiêng 45° hướng trên-phải (khớp `inferno_blade.png`) cho đủ **19 loại vũ khí** & **5 Vũ khí Boss** (`golden_ancient_sword`, `treant_longbow`, `pharaoh_scythe`, `frostheart_orb`, `void_twin_daggers`)
