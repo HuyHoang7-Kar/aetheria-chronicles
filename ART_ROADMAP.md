@@ -1,0 +1,50 @@
+# 🎨 ART ROADMAP — CHIẾN DỊCH HOÀN THIỆN ĐỒ HỌA & VFX (AETHERIA CHRONICLES)
+
+> Tuân thủ 100% chuẩn Production Bible: **2D Dark Fantasy Anime Chibi**, viền mực `#14101f` (2.5–3.5px), cel-shading 2–3 lớp, góc nhìn Top-Down 3/4 (~35°–45°), quay chếch PHẢI, không bóng đất tĩnh trong PNG. Kết hợp chiến lược **2 Tầng**:
+> - **Tầng 1:** Sinh PNG nền trắng + tách nền BFS Flood-Fill + resize chuẩn vào `assets/` (nếu tool tạo ảnh khả dụng).
+> - **Tầng 2:** Offscreen-Cached 2D Cel-Shaded Vector Renderer (cache canvas 2x mịn sắc nét ở 60 FPS) + tự ưu tiên nạp PNG nếu file tồn tại.
+
+---
+
+## BƯỚC 0: QUÉT & BẢO TOÀN ASSET HIỆN CÓ (`assets/`)
+- [x] **12/12 Tướng (`assets/heroes/*.png`):** `kael`, `vesper`, `lyra`, `sylvan`, `morwen`, `ragnar`, `freya`, `nova`, `vlad`, `ryujin`, `vance`, `nyx` (`372px` height — bảo toàn nguyên vẹn)
+- [x] **6/8 Boss (`assets/bosses/*.png`):** `slime_king`, `treant`, `bone_dragon`, `magma`, `frost_dragon`, `void_lord` (`491–492px` height — bảo toàn nguyên vẹn)
+- [x] **4/9 Quái (`assets/mobs/*.png`):** `slime`, `goblin`, `goblin_caravan`, `bat` (`193–252px` — bảo toàn nguyên vẹn)
+- [x] **2/5 NPC (`assets/npcs/*.png`):** `eldrin`, `borin` (`372px` height — bảo toàn nguyên vẹn)
+- [x] **3/8 Vật thể (`assets/props/*.png`):** `waypoint_hub`, `portal_open`, `portal_locked` (bảo toàn nguyên vẹn)
+- [x] **3/7 Ground Tiles (`assets/tiles/*.png`):** `tile_hub`, `tile_ch1_meadow`, `tile_ch2_swamp` (`256×256` seamless — bảo toàn nguyên vẹn)
+- [x] **1/24 Vũ khí (`assets/weapons/inferno_blade.png`):** `332×332` góc chéo 45° (bảo toàn nguyên vẹn)
+- [x] **1/10 Vật phẩm/Ngọc (`assets/items/gem_ruby.png`):** `186×204` (bảo toàn nguyên vẹn)
+
+---
+
+## ĐỢT 1: 6 BOSS CHƯƠNG & 2 BOSS SỰ KIỆN + HÀO QUANG ĐA PHA
+- [x] Bảo toàn 6 PNG Boss Chương (`slime_king`, `treant`, `bone_dragon`, `magma`, `frost_dragon`, `void_lord`)
+- [x] Hoàn thiện `assets/bosses/bloodwolf.png` (`474×492`, tách nền BFS, Huyết Lang Ma Vương nổi bật trong Fog of War)
+- [x] Hoàn thiện `assets/bosses/mimic_king.png` (`406×492`, tách nền BFS, Vua Rương Quái Vật)
+- [x] Khai báo `bloodwolf` và `mimic_king` vào `ASSET_MANIFEST.bosses` + nâng cấp `drawBossPhaseAura` (hào quang Pha 2/Pha 3 xoay 60 FPS & bộ đệm `ArtCache` Offscreen 2x)
+
+## ĐỢT 2: 8 QUÁI THƯỜNG, TRIỆU HỒI & HAO QUANG ELITE
+- [ ] Hoàn thiện đồ họa PNG/Offscreen Cel-Shaded 2x cho các quái còn thiếu: `skeleton`, `skeleton_ally` (Morwen, mắt lửa xanh lục), `skeleton_archer`, `golem`, `voidknight`, `turret` (Tháp pháo 3 chân Nova & Drone tự xoay theo `aim`)
+- [ ] Bảo toàn 4 sprite sẵn có (`slime`, `goblin`, `goblin_caravan`, `bat`) + thêm cache/tinh chỉnh hiển thị
+- [ ] Nâng cấp Quái Tinh Anh (Elite 1.38x) với vòng hào quang điện/lửa xoay dưới chân và chỉ dấu dễ nhận diện giữa đám đông
+
+## ĐỢT 3: 5 NPC TOÀN THÂN & CHÂN DUNG HỘI THOẠI RPG
+- [ ] Hoàn thiện đồ họa + render 5 NPC: `eldrin` (giữ PNG gốc), `borin` (giữ PNG gốc + lò lửa bập bùng & đe sắt cạnh bên), `seraphina`, `shade`, `knight`
+- [ ] Hệ thống tự cắt nửa thân trên sắc nét làm ảnh chân dung trong hộp thoại RPG (`dlgPortrait`)
+- [ ] Thêm dấu `!` vàng / `?` xanh nhún nhảy mượt và vòng viền sáng tương tác khi người chơi bước vào tầm `[F]`
+
+## ĐỢT 4: NỀN MAP 7 VÙNG ĐẤT, TƯỜNG 2.5D, CỘT & VẬT THỂ SỰ KIỆN
+- [ ] Nâng cấp Offscreen-Cached Seamless Patterns cho đủ 7 vùng đất (đặc biệt Ch.III–VI & Rift tương phản thấp dịu mắt)
+- [ ] Hoàn thiện kiến trúc Tường Mê Cung 2.5D 6 Chương (Top Cap + Front Face 32–36px + bóng đổ + Secret Wall vỡ mảnh + Lockdown Gate hạt sáng tan biến)
+- [ ] Nâng cấp 4 Cột Đá Điện Boss với **3 trạng thái**: `Nguyên vẹn` → `Nứt vỡ tỏa khói` → `Đống gạch vụn` + nón che mờ Ult
+- [ ] Nâng cấp 3 Trụ Phong Ấn (tia liên kết & mảnh vỡ bay về Cổng Boss), Bàn Đá Dịch Chuyển, Cổng Cổ Ngữ Khóa/Mở, 5 Vật thể Sự kiện, Lửa Trại & 6 Vật thể Nghi thức Boss
+
+## ĐỢT 5: 19 LOẠI VŨ KHÍ, 5 VŨ KHÍ BOSS, 6 Ô TRANG BỊ & NGỌC KHẢM
+- [ ] Đồ họa nghiêng 45° hướng trên-phải (khớp `inferno_blade.png`) cho đủ **19 loại vũ khí** & **5 Vũ khí Boss** (`golden_ancient_sword`, `treant_longbow`, `pharaoh_scythe`, `frostheart_orb`, `void_twin_daggers`)
+- [ ] Đồ họa cho **5 ô trang bị** (`armor`, `helmet`, `boots`, `ring`, `relic`) & **5 loại Ngọc Khảm** (`gem_ruby` sẵn có + `emerald`, `sapphire`, `topaz`, `amethyst`/`void`)
+- [ ] Đồng bộ cầm vũ khí trên tay nhân vật đúng trang bị + hào quang theo 7 bậc hiếm + SVG/Canvas icon sắc nét trong Kho Đồ / Lò Rèn Borin
+
+## ĐỢT 6: NÂNG CẤP VFX CHIÊU THỨC 60 FPS CHO ĐỦ 12 TƯỚNG
+- [ ] Hệ thống VFX riêng biệt cho Đánh thường / Trấn phái / Q / E / R của toàn bộ **12 Tướng** (`kael`, `vesper`, `lyra`, `sylvan`, `morwen`, `ragnar`, `freya`, `nova`, `vlad`, `ryujin`, `vance`, `nyx`)
+- [ ] Vòng hào quang vàng **25x Combo (Fever Mode)**, tàn ảnh Dash, vòng Telegraph Boss đa lớp sắc nét, Object Pooling mở rộng giữ vững 60 FPS kể cả Co-op 4 người

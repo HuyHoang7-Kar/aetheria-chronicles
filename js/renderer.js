@@ -600,6 +600,89 @@ const BOSS_AURA_COLORS = {
   mimic_king: '#fbbf24'
 };
 
+/* ==================== OFFSCREEN-CACHED 2x CEL-SHADED VECTOR ENGINE ==================== */
+const ArtCache = {
+  _map: new Map(),
+  get(key, w, h, drawFn) {
+    let c = this._map.get(key);
+    if (c) return c;
+    if (typeof document === 'undefined') return null;
+    try {
+      const scale = 2;
+      c = (typeof OffscreenCanvas !== 'undefined')
+        ? new OffscreenCanvas(w * scale, h * scale)
+        : Object.assign(document.createElement('canvas'), { width: w * scale, height: h * scale });
+      const ctx = c.getContext('2d');
+      if (!ctx) return null;
+      ctx.save();
+      ctx.scale(scale, scale);
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      drawFn(ctx, w, h);
+      ctx.restore();
+      this._map.set(key, c);
+      return c;
+    } catch (e) {
+      return null;
+    }
+  }
+};
+
+function drawBossPhaseAura(ctx, e, bKey, time) {
+  const baseCol = BOSS_AURA_COLORS[bKey] || '#fb923c';
+  const ph = e.phase || 1;
+  ctx.save();
+  // Ground shadow
+  ctx.fillStyle = 'rgba(10, 7, 20, 0.54)';
+  ctx.beginPath(); ctx.ellipse(0, 48, 58, 19, 0, 0, Math.PI * 2); ctx.fill();
+
+  // Outer runic ring
+  const ringCol = ph >= 3 ? '#ef4444' : ph === 2 ? '#fb923c' : baseCol;
+  ctx.strokeStyle = ringCol;
+  ctx.lineWidth = ph >= 3 ? 4.5 : ph === 2 ? 3.5 : 3;
+  ctx.globalAlpha = 0.52 + Math.sin(time * (ph >= 3 ? 11 : 6)) * 0.22;
+  ctx.beginPath(); ctx.ellipse(0, 48, 70, 23, 0, 0, Math.PI * 2); ctx.stroke();
+
+  if (ph >= 2) {
+    // Rotating arcane segments on Boss arena floor
+    ctx.save();
+    ctx.translate(0, 48);
+    ctx.scale(1, 0.34);
+    ctx.rotate(time * (ph >= 3 ? 2.4 : 1.25));
+    ctx.strokeStyle = ph >= 3 ? '#f43f5e' : baseCol;
+    ctx.lineWidth = 4;
+    ctx.setLineDash([18, 12]);
+    ctx.beginPath(); ctx.arc(0, 0, 82, 0, Math.PI * 2); ctx.stroke();
+    ctx.rotate(-time * 2.1);
+    ctx.lineWidth = 3;
+    ctx.setLineDash([10, 14]);
+    ctx.strokeStyle = ph >= 3 ? '#fde047' : '#f8fafc';
+    ctx.beginPath(); ctx.arc(0, 0, 62, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // Orbiting elemental embers/sparks rising around Boss body
+    const orbCnt = ph >= 3 ? 8 : 5;
+    for (let i = 0; i < orbCnt; i++) {
+      const a = time * (ph >= 3 ? 3.2 : 1.9) + (Math.PI * 2 / orbCnt) * i;
+      const ox = Math.cos(a) * 66;
+      const oy = 30 + Math.sin(a) * 16 - ((time * 36 + i * 19) % 44);
+      ctx.fillStyle = ph >= 3 ? (i % 2 === 0 ? '#ef4444' : '#fde047') : baseCol;
+      ctx.globalAlpha = 0.78;
+      ctx.beginPath(); ctx.arc(ox, oy, ph >= 3 ? 4.2 : 3.2, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  if (bKey === 'bloodwolf') {
+    const grd = ctx.createRadialGradient(0, -18, 12, 0, -18, 86);
+    grd.addColorStop(0, 'rgba(244, 63, 94, 0.28)');
+    grd.addColorStop(1, 'rgba(244, 63, 94, 0)');
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = grd;
+    ctx.beginPath(); ctx.arc(0, -18, 86, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
 const MOB_SPRITE_HEIGHTS = {
   slime: 44,
   goblin: 54,
@@ -637,22 +720,22 @@ function drawMonster(ctx, e, time) {
   if (bSprite && bSprite.complete && bSprite.naturalWidth > 0) {
     const hop = e.freeze > 0 ? 0 : Math.abs(Math.sin(time * 4.5 + e.id * 10)) * 6;
     const breathe = 1 + Math.sin(time * 3.8 + e.id) * 0.025;
-    const targetH = bKey === 'slime_king' ? 148 : 162;
+    const targetH = bKey === 'slime_king' ? 148 : bKey === 'mimic_king' ? 152 : 164;
     const targetW = targetH * (bSprite.naturalWidth / bSprite.naturalHeight);
-    ctx.fillStyle = 'rgba(10, 7, 20, 0.5)'; ctx.beginPath(); ctx.ellipse(0, 48, 56, 18, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = e.phase >= 2 ? '#ef4444' : (BOSS_AURA_COLORS[bKey] || '#fb923c');
-    ctx.lineWidth = e.phase >= 3 ? 5 : 4;
-    ctx.globalAlpha = 0.55 + Math.sin(time * (e.phase >= 3 ? 11 : 6)) * 0.22;
-    ctx.beginPath(); ctx.ellipse(0, 48, 68, 22, 0, 0, Math.PI * 2); ctx.stroke();
-    ctx.globalAlpha = 1;
+    drawBossPhaseAura(ctx, e, bKey, time);
 
     ctx.save();
     ctx.translate(0, -hop);
     ctx.scale((e.facing || 1) / breathe, breathe);
+    if (e.phase >= 2) {
+      ctx.shadowColor = e.phase >= 3 ? '#ef4444' : (BOSS_AURA_COLORS[bKey] || '#fb923c');
+      ctx.shadowBlur = e.phase >= 3 ? 22 : 13;
+    }
     if (e.hitFlash > 0) ctx.filter = 'brightness(2.2) saturate(0.25)';
     else if (e.freeze > 0) ctx.filter = 'hue-rotate(175deg) brightness(1.25)';
     ctx.drawImage(bSprite, -targetW / 2, -targetH + 54, targetW, targetH);
     ctx.filter = 'none';
+    ctx.shadowBlur = 0;
     ctx.restore();
     ctx.restore();
     drawStatusOverlays(ctx, e, time, 2.6);

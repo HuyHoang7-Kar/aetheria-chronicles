@@ -22,7 +22,7 @@ const SpriteMgr = {
   // Only list PNG files present in assets/ to prevent 404 console spam on static hosting.
   // Adding any future PNG to assets/ and listing its key here enables it automatically!
   ASSET_MANIFEST: {
-    bosses:  ['slime_king', 'treant', 'bone_dragon', 'magma', 'frost_dragon', 'void_lord'],
+    bosses:  ['slime_king', 'treant', 'bone_dragon', 'magma', 'frost_dragon', 'void_lord', 'bloodwolf', 'mimic_king'],
     mobs:    ['slime', 'goblin', 'goblin_caravan', 'bat'],
     npcs:    ['eldrin', 'borin'],
     props:   ['waypoint_hub', 'portal_locked', 'portal_open'],
