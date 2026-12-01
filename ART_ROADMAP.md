@@ -46,5 +46,5 @@
 - [x] Đồng bộ cầm vũ khí trên tay (bao gồm song cầm `Song Đao` / `Quyền Thủ`) đúng trang bị + hào quang theo 7 bậc hiếm + SVG/Canvas icon sắc nét trong Kho Đồ / Lò Rèn Borin (`craftBossRecipe`)
 
 ## ĐỢT 6: NÂNG CẤP VFX CHIÊU THỨC 60 FPS CHO ĐỦ 12 TƯỚNG
-- [ ] Hệ thống VFX riêng biệt cho Đánh thường / Trấn phái / Q / E / R của toàn bộ **12 Tướng** (`kael`, `vesper`, `lyra`, `sylvan`, `morwen`, `ragnar`, `freya`, `nova`, `vlad`, `ryujin`, `vance`, `nyx`)
-- [ ] Vòng hào quang vàng **25x Combo (Fever Mode)**, tàn ảnh Dash, vòng Telegraph Boss đa lớp sắc nét, Object Pooling mở rộng giữ vững 60 FPS kể cả Co-op 4 người
+- [x] Hệ thống VFX riêng biệt 60 FPS (`drawProjectileVfx`, `drawZoneVfx`, `drawSlashVfx`, `drawBeamVfx`, `playSkillVisual`) cho toàn bộ **12 Tướng** (`kael`, `vesper`, `lyra`, `sylvan`, `morwen`, `ragnar`, `freya`, `nova`, `vlad`, `ryujin`, `vance`, `nyx`)
+- [x] Vòng hào quang vàng xoay **25x Combo (Fever Mode)**, tàn ảnh Dash mờ dần, vòng Telegraph Boss xoay đa lớp sắc nét (`drawTelegraphVfx`), Object Pooling mở rộng (`MAX_PARTICLES: 650`, `MAX_FLOATS: 180`) giữ vững 60 FPS kể cả Co-op 4 người

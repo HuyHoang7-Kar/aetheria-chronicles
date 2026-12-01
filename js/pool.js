@@ -6,8 +6,8 @@ const Pools = {
   particleFree: [],
   floats: [],
   floatFree: [],
-  MAX_PARTICLES: 420,
-  MAX_FLOATS: 150,
+  MAX_PARTICLES: 650,
+  MAX_FLOATS: 180,
 
   spawnParticle(x, y, vx, vy, life, color, size) {
     let p = this.particleFree.pop();

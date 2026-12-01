@@ -1184,7 +1184,7 @@ const Game = {
       let prevX = actor.x, prevY = actor.y;
       for (const te of targets) {
         if (dist(prevX, prevY, te.x, te.y) <= 460) {
-          this.beams.push({ x1: prevX, y1: prevY - 8, x2: te.x, y2: te.y - 8, life: 0.22, maxLife: 0.22, color: '#38bdf8' });
+          this.beams.push({ x1: prevX, y1: prevY - 8, x2: te.x, y2: te.y - 8, life: 0.22, maxLife: 0.22, color: '#38bdf8', jagged: true });
           this.hitEnemy(te, 1.8, 'stun', st.atk, false, 1.0, actor);
           prevX = te.x; prevY = te.y;
         }
@@ -1202,18 +1202,18 @@ const Game = {
     // Inferno Runeblade / Ryujin Dragon Form / Kael / Vlad / Sylvan / Nyx / Vesper BASIC extra waves
     if (hasInferno && actor.atkCount % 3 === 0) {
       if (actor === this.p) SFX.play('skill');
-      pushProj({ x: actor.x + Math.cos(aim) * 24, y: actor.y + Math.sin(aim) * 24, vx: Math.cos(aim) * 640, vy: Math.sin(aim) * 640, r: 26, life: 0.65, mult: 2.0 * dmgScale, pierce: 99, color: '#f97316', status: 'burn' });
+      pushProj({ x: actor.x + Math.cos(aim) * 24, y: actor.y + Math.sin(aim) * 24, vx: Math.cos(aim) * 640, vy: Math.sin(aim) * 640, r: 26, life: 0.65, mult: 2.0 * dmgScale, pierce: 99, color: '#f97316', status: 'burn', vfx: 'inferno_wave' });
     }
     if (heroId === 'kael') {
       if (basicMod.branch === 'A' && actor.atkCount % 2 === 0) {
-        pushProj({ x: actor.x + Math.cos(aim) * 20, y: actor.y + Math.sin(aim) * 20, vx: Math.cos(aim) * 640, vy: Math.sin(aim) * 640, r: 16, life: 0.36, mult: 0.72 * dmgScale * basicMod.branchPower, pierce: 6, color: '#93c5fd' });
+        pushProj({ x: actor.x + Math.cos(aim) * 20, y: actor.y + Math.sin(aim) * 20, vx: Math.cos(aim) * 640, vy: Math.sin(aim) * 640, r: 16, life: 0.36, mult: 0.72 * dmgScale * basicMod.branchPower, pierce: 6, color: '#93c5fd', vfx: 'holy_wave' });
       }
       if ((isSig || basicMod.awakened) && actor.atkCount % 3 === 0) {
         if (!visualOnly) actor.shield = Math.min(st.maxHp, (actor.shield || 0) + st.maxHp * 0.08);
         const cnt = basicMod.awakened ? 3 : 1;
         for (let i = 0; i < cnt; i++) {
           const wa = aim + (cnt === 3 ? (i - 1) * 0.26 : 0);
-          pushProj({ x: actor.x + Math.cos(wa) * 22, y: actor.y + Math.sin(wa) * 22, vx: Math.cos(wa) * 630, vy: Math.sin(wa) * 630, r: 20, life: 0.54, mult: 1.45 * dmgScale, pierce: 99, color: '#60a5fa' });
+          pushProj({ x: actor.x + Math.cos(wa) * 22, y: actor.y + Math.sin(wa) * 22, vx: Math.cos(wa) * 630, vy: Math.sin(wa) * 630, r: 20, life: 0.54, mult: 1.45 * dmgScale, pierce: 99, color: '#60a5fa', vfx: 'holy_wave' });
         }
       }
     }
@@ -1224,7 +1224,7 @@ const Game = {
       if (buffs.dragonForm > 0 || (basicMod.awakened && (actor.qiStacks || 0) >= 5)) {
         const waveMult = (buffs.dragonForm > 0 ? 1.35 : 0.75) * dmgScale;
         const critF = buffs.dragonForm > 0 && basicMod.awakened;
-        pushProj({ x: actor.x + Math.cos(aim) * 20, y: actor.y + Math.sin(aim) * 20, vx: Math.cos(aim) * 680, vy: Math.sin(aim) * 680, r: buffs.dragonForm > 0 ? 22 : 13, life: 0.48, mult: waveMult, pierce: 99, forceCrit: critF, color: '#fb923c', status: 'burn' });
+        pushProj({ x: actor.x + Math.cos(aim) * 20, y: actor.y + Math.sin(aim) * 20, vx: Math.cos(aim) * 680, vy: Math.sin(aim) * 680, r: buffs.dragonForm > 0 ? 22 : 13, life: 0.48, mult: waveMult, pierce: 99, forceCrit: critF, color: '#fb923c', status: 'burn', vfx: 'dragon_wave' });
       }
     }
     if (heroId === 'nova' && isSig && actor.atkCount % 3 === 0 && !visualOnly) {
@@ -1234,11 +1234,11 @@ const Game = {
     if (heroId === 'vesper' && basicMod.awakened && actor.atkCount % 3 === 0) {
       for (let i = -1; i <= 1; i += 2) {
         const a = aim + i * 0.22;
-        pushProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 800, vy: Math.sin(a) * 800, r: 8, life: 0.5, mult: 0.85 * dmgScale, pierce: 2, color: '#06b6d4', status: 'bleed' });
+        pushProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 800, vy: Math.sin(a) * 800, r: 8, life: 0.5, mult: 0.85 * dmgScale, pierce: 2, color: '#06b6d4', status: 'bleed', vfx: 'shuriken' });
       }
     }
     if (heroId === 'vlad' && basicMod.awakened && actor.atkCount % 3 === 0) {
-      pushProj({ x: actor.x + Math.cos(aim) * 20, y: actor.y + Math.sin(aim) * 20, vx: Math.cos(aim) * 650, vy: Math.sin(aim) * 650, r: 22, life: 0.55, mult: 1.45 * dmgScale, pierce: 99, color: '#f43f5e', status: 'bleed', drainHeal: true });
+      pushProj({ x: actor.x + Math.cos(aim) * 20, y: actor.y + Math.sin(aim) * 20, vx: Math.cos(aim) * 650, vy: Math.sin(aim) * 650, r: 22, life: 0.55, mult: 1.45 * dmgScale, pierce: 99, color: '#f43f5e', status: 'bleed', drainHeal: true, vfx: 'wave' });
     }
 
     const baseStatus = hasInferno ? 'burn' : heroId === 'freya' ? 'slow' : heroId === 'morwen' ? 'poison'
@@ -1257,11 +1257,11 @@ const Game = {
         const cnt = (heroId === 'sylvan' && basicMod.awakened && actor.atkCount % 3 === 0) ? 5 : 3;
         for (let i = 0; i < cnt; i++) {
           const a = aim + (i - (cnt - 1) / 2) * 0.14;
-          pushProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 820, vy: Math.sin(a) * 820, r: 7, life: effRange / 820, mult: 0.65 * dmgScale, explodeR: (heroId === 'nova' && basicMod.branch === 'B') ? 55 : 0, forceCrit: extraForceCrit, extraMult: extraCritMult, status: baseStatus });
+          pushProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 820, vy: Math.sin(a) * 820, r: 7, life: effRange / 820, mult: 0.65 * dmgScale, explodeR: (heroId === 'nova' && basicMod.branch === 'B') ? 55 : 0, forceCrit: extraForceCrit, extraMult: extraCritMult, status: baseStatus, vfx: heroId === 'nova' ? 'bullet' : 'arrow' });
         }
         if (heroId === 'nova' && basicMod.awakened && actor.atkCount % 3 === 0) {
           const bx = actor.x + Math.cos(aim) * effRange, by = actor.y + Math.sin(aim) * effRange;
-          this.beams.push({ x1: actor.x, y1: actor.y - 6, x2: bx, y2: by, life: 0.16, maxLife: 0.16, color: '#facc15' });
+          this.beams.push({ x1: actor.x, y1: actor.y - 6, x2: bx, y2: by, life: 0.16, maxLife: 0.16, color: '#facc15', jagged: true });
           if (!visualOnly) this.hitLine(actor.x, actor.y, bx, by, 24, 1.35 * dmgScale, 'burn', actor);
         }
       } else if (shape === 'homing_pair') {
@@ -1272,12 +1272,12 @@ const Game = {
             x: actor.x, y: actor.y, vx: Math.cos(a) * 560, vy: Math.sin(a) * 560, r: 9, life: 1.15,
             mult: 0.78 * dmgScale, homing: true, explodeR: (heroId === 'nyx' && basicMod.awakened && actor.atkCount % 3 === 0) ? 75 : 0,
             extraPen: (heroId === 'nyx' && basicMod.branch === 'B') ? 0.15 : 0,
-            status: (heroId === 'nyx' && basicMod.branch === 'B') ? 'slow' : baseStatus
+            status: (heroId === 'nyx' && basicMod.branch === 'B') ? 'slow' : baseStatus, vfx: 'galaxy_orb'
           });
         }
       } else if (shape === 'beam') {
         const bx = actor.x + Math.cos(aim) * effRange, by = actor.y + Math.sin(aim) * effRange;
-        this.beams.push({ x1: actor.x, y1: actor.y - 6, x2: bx, y2: by, life: 0.18, maxLife: 0.18, color: heroId === 'freya' ? '#38bdf8' : col });
+        this.beams.push({ x1: actor.x, y1: actor.y - 6, x2: bx, y2: by, life: 0.18, maxLife: 0.18, color: heroId === 'freya' ? '#38bdf8' : col, jagged: heroId === 'nova' });
         if (!visualOnly) {
           const freya4th = heroId === 'freya' && basicMod.awakened && actor.atkCount % 4 === 0;
           this.hitLine(actor.x, actor.y, bx, by, 26, ((heroId === 'freya' && isSig) ? 1.25 : 1.05) * dmgScale, freya4th ? 'freeze' : baseStatus, actor);
@@ -1292,18 +1292,18 @@ const Game = {
           r: 12, life: effRange / spd, mult: 1.08 * dmgScale, explodeR,
           homing: heroId === 'lyra' && basicMod.awakened,
           mpOnHit: (heroId === 'lyra' && basicMod.branch === 'B') ? 2 : 0,
-          status: baseStatus
+          status: baseStatus, vfx: 'star_orb'
         });
         if (heroId === 'lyra' && basicMod.branch === 'A' && actor.atkCount % 2 === 0) {
           const a2 = aim + (Math.random() < 0.5 ? 0.18 : -0.18);
-          pushProj({ x: actor.x, y: actor.y, vx: Math.cos(a2) * 740, vy: Math.sin(a2) * 740, r: 8, life: 0.65, mult: 0.62 * dmgScale, homing: true, explodeR: 48, color: '#e879f9' });
+          pushProj({ x: actor.x, y: actor.y, vx: Math.cos(a2) * 740, vy: Math.sin(a2) * 740, r: 8, life: 0.65, mult: 0.62 * dmgScale, homing: true, explodeR: 48, color: '#e879f9', vfx: 'star_orb' });
         }
       } else if (shape === 'homing_skull') {
-        pushProj({ x: actor.x, y: actor.y, vx: Math.cos(aim) * 520, vy: Math.sin(aim) * 520, r: 11, life: 1.3, mult: 1.1 * dmgScale, homing: true, color: '#84cc16', status: 'poison', explodeR: (heroId === 'morwen' && basicMod.branch === 'A') ? 68 : 0 });
+        pushProj({ x: actor.x, y: actor.y, vx: Math.cos(aim) * 520, vy: Math.sin(aim) * 520, r: 11, life: 1.3, mult: 1.1 * dmgScale, homing: true, color: '#84cc16', status: 'poison', explodeR: (heroId === 'morwen' && basicMod.branch === 'A') ? 68 : 0, vfx: 'skull' });
       } else if (shape === 'shuriken') {
         pushProj({
           x: actor.x, y: actor.y, vx: Math.cos(aim) * 860, vy: Math.sin(aim) * 860, r: 9, life: effRange / 860,
-          mult: 0.98 * dmgScale, pierce: 3, forceCrit: extraForceCrit, extraMult: extraCritMult, status: baseStatus
+          mult: 0.98 * dmgScale, pierce: 3, forceCrit: extraForceCrit, extraMult: extraCritMult, status: baseStatus, vfx: 'shuriken'
         });
       } else {
         const speed = (heroId === 'vance' && isSig) || (basicMod.branch === 'A' && heroId === 'sylvan') ? 980 : 800;
@@ -1322,7 +1322,8 @@ const Game = {
             longRangeBonus: (heroId === 'sylvan' && isSig),
             explodeR: (vance4th && heroId === 'vance' && basicMod.awakened) ? 95 : ((heroId === 'nova' && basicMod.branch === 'B') ? 55 : 0),
             originX: actor.x, originY: actor.y,
-            color: vance4th ? '#fde047' : col, status: (heroId === 'sylvan' && basicMod.branch === 'B') ? 'slow' : baseStatus
+            color: vance4th ? '#fde047' : col, status: (heroId === 'sylvan' && basicMod.branch === 'B') ? 'slow' : baseStatus,
+            vfx: vance4th ? 'vance4th' : (heroId === 'vance' || heroId === 'nova') ? 'bullet' : 'arrow'
           });
         }
       }
@@ -1352,7 +1353,7 @@ const Game = {
 
     const arcSpan = shape === 'reap' ? 2.15 : shape === 'wide_arc' ? 1.55 : 1.18;
     const hitsCount = shape === 'double_arc' ? 2 : 1;
-    this.slashArcs.push({ x: actor.x, y: actor.y, angle: aim, r: effRange, span: arcSpan, life: 0.16, maxLife: 0.16, color: hasInferno ? '#fb923c' : col });
+    this.slashArcs.push({ x: actor.x, y: actor.y, angle: aim, r: effRange, span: arcSpan, life: 0.16, maxLife: 0.16, color: hasInferno ? '#fb923c' : col, xSlash: heroId === 'vesper' || shape === 'double_arc' });
     if (visualOnly) return true;
 
     const knock = (shape === 'heavy_arc' || (heroId === 'ragnar' && isSig) || (heroId === 'ryujin' && basicMod.branch === 'B' && actor.atkCount % 3 === 0)) ? 75 : 0;
@@ -1589,7 +1590,7 @@ const Game = {
         const cnt = mod.branch === 'A' ? 2 : 1;
         for (let i = 0; i < cnt; i++) {
           const a = aim + (cnt === 2 ? (i === 0 ? -0.18 : 0.18) : 0);
-          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 690, vy: Math.sin(a) * 690, r: mod.branch === 'B' ? 46 : 28 * rngScale, life: 0.65, mult: (mod.branch === 'B' ? 3.05 : 2.6) * dmgScale, pierce: 99, color: '#fbbf24', knockback: mod.branch === 'B' ? 90 : 0, armorBreak: mod.branch === 'B', explodeR: mod.awakened ? 95 : 0 });
+          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 690, vy: Math.sin(a) * 690, r: mod.branch === 'B' ? 46 : 28 * rngScale, life: 0.65, mult: (mod.branch === 'B' ? 3.05 : 2.6) * dmgScale, pierce: 99, color: '#fbbf24', knockback: mod.branch === 'B' ? 90 : 0, armorBreak: mod.branch === 'B', explodeR: mod.awakened ? 95 : 0, vfx: 'holy_wave' });
         }
       } else if (k === 'E') {
         const shAmt = st.maxHp * 0.32 * dmgScale;
@@ -1612,11 +1613,11 @@ const Game = {
         }
       } else {
         if (mod.branch === 'A') {
-          addZone({ type: 'meteor', x: tx, y: ty, r: 155 * rngScale, t: 0, delay: 0.32, mult: 2.8 * dmgScale * bp, color: '#fde047', status: 'stun', leaveBurn: true });
+          addZone({ type: 'meteor', isHolySword: true, x: tx, y: ty, r: 155 * rngScale, t: 0, delay: 0.32, mult: 2.8 * dmgScale * bp, color: '#fde047', status: 'stun', leaveBurn: true });
         } else if (mod.branch === 'B') {
           addZone({ type: 'holy_sanctuary', x: tx, y: ty, r: 190 * rngScale, life: 5.5, tick: 0, mult: 1.15 * dmgScale, color: '#60a5fa', healTeam: true });
         } else {
-          for (let i = 0; i < 5; i++) addZone({ type: 'meteor', x: tx + rand(-115, 115), y: ty + rand(-115, 115), r: 88 * rngScale, t: 0, delay: 0.2 + i * 0.14, mult: 1.55 * dmgScale, color: '#fde047', status: 'stun' });
+          for (let i = 0; i < 5; i++) addZone({ type: 'meteor', isHolySword: true, x: tx + rand(-115, 115), y: ty + rand(-115, 115), r: 88 * rngScale, t: 0, delay: 0.2 + i * 0.14, mult: 1.55 * dmgScale, color: '#fde047', status: 'stun' });
         }
         if (mod.awakened) addZone({ type: 'holy_smite', x: tx, y: ty, r: 210, life: 3.0, tick: 0, mult: 0.9 * dmgScale, color: '#fde047' });
       }
@@ -1625,7 +1626,7 @@ const Game = {
         const half = mod.branch === 'A' ? 4 : 2;
         for (let i = -half; i <= half; i++) {
           const a = aim + i * (mod.branch === 'A' ? 0.12 : 0.15);
-          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 820, vy: Math.sin(a) * 820, r: 8, life: mod.branch === 'B' ? 0.95 : 0.55, mult: 1.65 * dmgScale, pierce: 5, boomerang: mod.branch === 'B', boomerangT: 0.36, bleedOnCrit: mod.awakened, color: '#22d3ee' });
+          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 820, vy: Math.sin(a) * 820, r: 8, life: mod.branch === 'B' ? 0.95 : 0.55, mult: 1.65 * dmgScale, pierce: 5, boomerang: mod.branch === 'B', boomerangT: 0.36, bleedOnCrit: mod.awakened, color: '#22d3ee', vfx: 'shuriken' });
         }
       } else if (k === 'E') {
         this.aoe(actor.x, actor.y, 148 * rngScale, 2.2 * dmgScale, '#22d3ee', null, 0, true, st.atk, actor);
@@ -1643,7 +1644,7 @@ const Game = {
         this.aoe(actor.x, actor.y, 235 * rngScale, 5.5 * dmgScale, '#06b6d4', mod.branch === 'A' ? 'bleed' : null, 0, true, st.atk, actor);
         if (mod.branch === 'B') actor.iFrame = 1.6;
         if (mod.awakened) addZone({ type: 'meteor', x: actor.x, y: actor.y, r: 225, t: 0, delay: 0.55, mult: 3.1 * dmgScale, color: '#22d3ee', status: 'bleed' });
-        for (let i = 0; i < 6; i++) this.slashArcs.push({ x: actor.x + rand(-40, 40), y: actor.y + rand(-40, 40), angle: rand(0, 6.28), r: 175 * rngScale, span: 1.2, life: 0.26, maxLife: 0.26, color: '#22d3ee' });
+        for (let i = 0; i < 6; i++) this.slashArcs.push({ x: actor.x + rand(-40, 40), y: actor.y + rand(-40, 40), angle: rand(0, 6.28), r: 175 * rngScale, span: 1.2, life: 0.26, maxLife: 0.26, color: '#22d3ee', xSlash: true });
       }
     } else if (heroId === 'lyra') {
       const rs = 1.15 * rngScale;
@@ -1652,7 +1653,7 @@ const Game = {
           x: actor.x, y: actor.y, vx: Math.cos(aim) * (mod.branch === 'B' ? 370 : 490), vy: Math.sin(aim) * (mod.branch === 'B' ? 370 : 490),
           r: mod.branch === 'B' ? 22 : 15, life: 1.35, mult: 2.85 * dmgScale * (mod.branch === 'B' ? 1.25 : 1), color: '#c084fc', homing: true,
           explodeR: (mod.branch === 'B' ? 245 : 135) * rs, status: mod.branch === 'B' ? 'stun' : (mod.awakened ? 'burn' : null),
-          splitOnHit: mod.branch === 'A' ? 3 : 0, leaveBurn: mod.awakened
+          splitOnHit: mod.branch === 'A' ? 3 : 0, leaveBurn: mod.awakened, vfx: 'star_orb'
         });
       } else if (k === 'E') {
         addZone({ type: 'vortex', x: tx, y: ty, r: 175 * rs, life: 3.5 + (mod.branch === 'A' ? 1.5 : 0), tick: 0, mult: 0.68 * dmgScale, pullPower: mod.branch === 'A' ? 2.1 : 1.0, resonance: mod.branch === 'B', explodeOnEnd: mod.awakened, color: '#a855f7' });
@@ -1671,7 +1672,7 @@ const Game = {
           x: actor.x, y: actor.y, vx: Math.cos(aim) * sp, vy: Math.sin(aim) * sp, r: 14, life: 0.9,
           mult: 2.95 * dmgScale, pierce: 99, color: '#4ade80', originX: actor.x, originY: actor.y,
           longRangeBonus: mod.branch === 'B', chainWind: mod.branch === 'A' ? 3 : 0, armorPen: mod.awakened ? 1.0 : 0,
-          status: mod.awakened ? 'stun' : null
+          status: mod.awakened ? 'stun' : null, vfx: 'arrow'
         });
       } else if (k === 'E') {
         this.aoe(actor.x, actor.y, 165 * rngScale, 2.25 * dmgScale, '#22c55e', 'stun', 0, true, st.atk, actor);
@@ -1688,7 +1689,7 @@ const Game = {
         const cnt = mod.branch === 'A' ? 5 : 3;
         for (let i = 0; i < cnt; i++) {
           const a = aim + (i - (cnt - 1) / 2) * 0.28;
-          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 480, vy: Math.sin(a) * 480, r: 11, life: 1.5, mult: 1.55 * dmgScale, homing: true, color: '#84cc16', status: 'poison', healOwnerAndSummons: mod.branch === 'B', poisonCloud: mod.awakened });
+          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 480, vy: Math.sin(a) * 480, r: 11, life: 1.5, mult: 1.55 * dmgScale, homing: true, color: '#84cc16', status: 'poison', healOwnerAndSummons: mod.branch === 'B', poisonCloud: mod.awakened, vfx: 'skull' });
         }
       } else if (k === 'E') {
         const isGolem = mod.branch === 'B';
@@ -1742,7 +1743,7 @@ const Game = {
         const half = mod.branch === 'A' ? 2 : 1;
         for (let i = -half; i <= half; i++) {
           const a = aim + i * 0.14;
-          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 820, vy: Math.sin(a) * 820, r: 12, life: 0.72, mult: 1.85 * dmgScale, pierce: mod.awakened ? 99 : 6, shatterOnFreeze: mod.branch === 'B', doubleChill: mod.awakened, color: '#38bdf8', status: 'slow' });
+          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 820, vy: Math.sin(a) * 820, r: 12, life: 0.72, mult: 1.85 * dmgScale, pierce: mod.awakened ? 99 : 6, shatterOnFreeze: mod.branch === 'B', doubleChill: mod.awakened, color: '#38bdf8', status: 'slow', vfx: 'frost_lance' });
         }
       } else if (k === 'E') {
         actor.shield = Math.min(st.maxHp, (actor.shield || 0) + st.maxHp * 0.32 * dmgScale);
@@ -1759,7 +1760,7 @@ const Game = {
         const cnt = mod.branch === 'A' ? 6 : 3;
         for (let i = 0; i < cnt; i++) {
           const a = aim + (i - (cnt - 1) / 2) * 0.22;
-          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 560, vy: Math.sin(a) * 560, r: 12, life: 1.35, mult: (mod.branch === 'A' ? 1.25 : 1.75) * dmgScale, homing: true, explodeR: (mod.awakened ? 155 : 105) * rngScale, armorBreak: mod.branch === 'B', color: '#facc15', status: mod.branch === 'B' ? 'stun' : 'burn' });
+          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 560, vy: Math.sin(a) * 560, r: 12, life: 1.35, mult: (mod.branch === 'A' ? 1.25 : 1.75) * dmgScale, homing: true, explodeR: (mod.awakened ? 155 : 105) * rngScale, armorBreak: mod.branch === 'B', color: '#facc15', status: mod.branch === 'B' ? 'stun' : 'burn', vfx: 'rocket' });
         }
       } else if (k === 'E') {
         if (mod.branch === 'B') {
@@ -1786,7 +1787,7 @@ const Game = {
         const cnt = mod.branch === 'A' ? 7 : 4;
         for (let i = 0; i < cnt; i++) {
           const a = aim + (i - (cnt - 1) / 2) * 0.2;
-          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 570, vy: Math.sin(a) * 570, r: 11, life: 1.25, mult: 1.65 * dmgScale, pierce: mod.awakened ? 4 : 2, color: '#f43f5e', homing: true, status: 'bleed', drainHeal: true, explodeR: mod.branch === 'B' ? 88 : 0 });
+          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 570, vy: Math.sin(a) * 570, r: 11, life: 1.25, mult: 1.65 * dmgScale, pierce: mod.awakened ? 4 : 2, color: '#f43f5e', homing: true, status: 'bleed', drainHeal: true, explodeR: mod.branch === 'B' ? 88 : 0, vfx: 'bat' });
         }
       } else if (k === 'E') {
         buffs.mist = 1.45; actor.iFrame = 1.5; buffs.spd = mod.branch === 'B' ? 2.6 : 1.6;
@@ -1798,7 +1799,7 @@ const Game = {
         if (mod.branch === 'A') addZone({ type: 'deathfield', x: actor.x, y: actor.y, r: 215, life: 4.0, tick: 0, mult: 0.85 * dmgScale, drainHeal: true, color: '#be123c' });
         if (mod.awakened) for (let i = 0; i < 6; i++) {
           const a = (Math.PI * 2 / 6) * i;
-          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 540, vy: Math.sin(a) * 540, r: 10, life: 1.3, mult: 1.25 * dmgScale, homing: true, color: '#fb7185', drainHeal: true });
+          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 540, vy: Math.sin(a) * 540, r: 10, life: 1.3, mult: 1.25 * dmgScale, homing: true, color: '#fb7185', drainHeal: true, vfx: 'bat' });
         }
       }
     } else if (heroId === 'ryujin') {
@@ -1807,7 +1808,7 @@ const Game = {
         const cnt = mod.branch === 'A' ? 2 : 1;
         for (let i = 0; i < cnt; i++) {
           const a = aim + (cnt === 2 ? (i === 0 ? -0.14 : 0.14) : 0);
-          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 720, vy: Math.sin(a) * 720, r: mod.branch === 'B' ? 42 : 30 * rngScale, life: 0.58, mult: 2.7 * dmgScale, pierce: 99, color: '#fb923c', status: 'burn', knockback: mod.branch === 'B' ? 85 : 0, explodeR: mod.awakened ? 110 : 0 });
+          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 720, vy: Math.sin(a) * 720, r: mod.branch === 'B' ? 42 : 30 * rngScale, life: 0.58, mult: 2.7 * dmgScale, pierce: 99, color: '#fb923c', status: 'burn', knockback: mod.branch === 'B' ? 85 : 0, explodeR: mod.awakened ? 110 : 0, vfx: 'dragon_wave' });
         }
       } else if (k === 'E') {
         actor.iFrame = 0.55;
@@ -1829,7 +1830,7 @@ const Game = {
         const bursts = mod.branch === 'A' ? 10 : 6;
         for (let i = 0; i < bursts; i++) {
           const a = aim + (i - (bursts - 1) / 2) * 0.095;
-          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 940, vy: Math.sin(a) * 940, r: 7.5, life: 0.58, mult: 1.4 * dmgScale, pierce: mod.branch === 'B' ? 99 : 2, armorBreak: mod.branch === 'B', primeShotOnHit: mod.awakened, color: '#fbbf24' });
+          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 940, vy: Math.sin(a) * 940, r: 7.5, life: 0.58, mult: 1.4 * dmgScale, pierce: mod.branch === 'B' ? 99 : 2, armorBreak: mod.branch === 'B', primeShotOnHit: mod.awakened, color: '#fbbf24', vfx: 'bullet' });
         }
       } else if (k === 'E') {
         const bx = actor.x, by = actor.y;
@@ -1852,7 +1853,7 @@ const Game = {
             x: actor.x, y: actor.y, vx: Math.cos(a) * 550, vy: Math.sin(a) * 550, r: 12, life: 1.35,
             mult: 1.85 * dmgScale, pierce: 1, homing: true,
             orbitTime: mod.branch === 'A' ? 0.45 : 0, extraPen: mod.branch === 'B' ? 0.5 : 0, armorBreak: mod.branch === 'B',
-            color: '#c084fc'
+            color: '#c084fc', vfx: 'void_crystal'
           });
         }
       } else if (k === 'E') {
@@ -1862,7 +1863,7 @@ const Game = {
         actor.iFrame = 0.55;
         this.aoe(actor.x, actor.y, 155 * rngScale, 2.5 * dmgScale, '#e879f9', null, 0, true, st.atk, actor);
         if (mod.branch === 'A') {
-          this.beams.push({ x1: ox, y1: oy - 6, x2: actor.x, y2: actor.y - 6, life: 0.25, maxLife: 0.25, color: '#e879f9' });
+          this.beams.push({ x1: ox, y1: oy - 6, x2: actor.x, y2: actor.y - 6, life: 0.25, maxLife: 0.25, color: '#e879f9', jagged: true });
           this.hitLine(ox, oy, actor.x, actor.y, 38, 2.4 * dmgScale, 'stun', actor);
         }
         if (mod.branch === 'B') addZone({ type: 'void_slow', x: actor.x, y: actor.y, r: 175 * rngScale, life: 4.0, tick: 0, mult: 0.45 * dmgScale, color: '#9333ea', status: 'slow' });
@@ -1887,10 +1888,25 @@ const Game = {
     const castR = (k === 'R' ? 175 : k === 'E' ? 145 : 120) * (mod ? mod.rangeMult || 1 : 1);
     const fxX = k === 'E' ? actor.x : tx || (actor.x + Math.cos(aim) * (k === 'R' ? 110 : 75));
     const fxY = k === 'E' ? actor.y : ty || (actor.y + Math.sin(aim) * (k === 'R' ? 110 : 75));
-    this.slashArcs.push({ x: fxX, y: fxY, angle: aim, r: castR, span: 1.4, life: 0.26, maxLife: 0.26, color: skCol, full: k !== 'Q' });
-    for (let i = 0; i < (k === 'R' ? 18 : 10); i++) {
-      const pa = rand(0, Math.PI * 2), ps = rand(70, castR * 1.9);
-      Pools.spawnParticle(fxX, fxY, Math.cos(pa) * ps, Math.sin(pa) * ps, 0.32, skCol, rand(3.5, 6.5));
+    const isX = heroId === 'vesper' && k !== 'E';
+    this.slashArcs.push({ x: fxX, y: fxY, angle: aim, r: castR, span: 1.4, life: 0.26, maxLife: 0.26, color: skCol, full: k !== 'Q', xSlash: isX });
+
+    // Per-hero signature flourish particles & secondary beam/ring accents (Solo + Co-op synced)
+    const pCount = k === 'R' ? 22 : 12;
+    const altCol = heroId === 'kael' ? '#60a5fa' : heroId === 'vesper' ? '#22d3ee' : heroId === 'lyra' ? '#f97316'
+      : heroId === 'sylvan' ? '#86efac' : heroId === 'morwen' ? '#bef264' : heroId === 'ragnar' ? '#ef4444'
+      : heroId === 'freya' ? '#e0f2fe' : heroId === 'nova' ? '#22d3ee' : heroId === 'vlad' ? '#fb7185'
+      : heroId === 'ryujin' ? '#fde047' : heroId === 'vance' ? '#fef08a' : '#e879f9';
+
+    if (k === 'R' && (heroId === 'kael' || heroId === 'nova')) {
+      this.beams.push({ x1: fxX, y1: fxY - 380, x2: fxX, y2: fxY, life: 0.3, maxLife: 0.3, color: skCol, jagged: heroId === 'nova' });
+    }
+    if (heroId === 'ragnar' || heroId === 'vlad' || heroId === 'ryujin') {
+      this.slashArcs.push({ x: fxX, y: fxY, angle: aim, r: castR * 0.65, life: 0.24, maxLife: 0.24, color: altCol, full: true });
+    }
+    for (let i = 0; i < pCount; i++) {
+      const pa = (Math.PI * 2 / pCount) * i + rand(-0.2, 0.2), ps = rand(75, castR * 2.0);
+      Pools.spawnParticle(fxX, fxY, Math.cos(pa) * ps, Math.sin(pa) * ps, k === 'R' ? 0.42 : 0.32, i % 2 === 0 ? skCol : altCol, rand(3.5, 6.8));
     }
   },
 
@@ -4123,7 +4139,7 @@ const Game = {
           }
         } else if (act.whirlBranch === 'B') {
           const axA = this.time * 6;
-          this.projs.push({ ownerId: this.getActorId(act), ownerActor: act, flatAtk: ast.atk, x: act.x, y: act.y, vx: Math.cos(axA) * 560, vy: Math.sin(axA) * 560, r: 12, life: 0.75, mult: 0.9, pierce: 2, hits: new Set(), color: '#fb923c', status: 'burn' });
+          this.projs.push({ ownerId: this.getActorId(act), ownerActor: act, flatAtk: ast.atk, x: act.x, y: act.y, vx: Math.cos(axA) * 560, vy: Math.sin(axA) * 560, r: 12, life: 0.75, mult: 0.9, pierce: 2, hits: new Set(), color: '#fb923c', status: 'burn', vfx: 'shuriken' });
         }
         if (act.whirlAwakened && act.buffs.whirl <= dt * 1.6) {
           this.aoe(act.x, act.y, 220, 2.5, '#ef4444', 'burn', 90, true, ast.atk, act);
@@ -4150,7 +4166,8 @@ const Game = {
             x: act.x, y: act.y, vx: Math.cos(aim) * 920, vy: Math.sin(aim) * 920,
             r: 9, life: 1.05, mult: act.bulletAwakened ? 1.12 : 0.95, pierce: act.bulletAwakened ? 3 : 1,
             bounceLeft: act.bulletBranch === 'B' ? 2 : 0,
-            hits: new Set(), color: act.bulletAwakened ? '#fde047' : '#fbbf24', homing: true
+            hits: new Set(), color: act.bulletAwakened ? '#fde047' : '#fbbf24', homing: true,
+            vfx: act.bulletAwakened ? 'vance4th' : 'bullet'
           });
         }
       }
@@ -4704,27 +4721,12 @@ const Game = {
 
     const isCliRender = NetMgr.isClient();
     const zonesToDraw = isCliRender && NetInterpolator.getZonesView ? NetInterpolator.getZonesView() : this.zones;
-    for (const z of zonesToDraw) {
-      ctx.save();
-      ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2);
-      ctx.fillStyle = (z.color || '#a855f7') + '28'; ctx.fill();
-      ctx.strokeStyle = z.color || '#a855f7'; ctx.lineWidth = 3; ctx.stroke();
-      if (z.type === 'meteor') { ctx.beginPath(); ctx.arc(z.x, z.y, z.r * clamp((z.t || 0) / (z.delay || 1), 0, 1), 0, Math.PI * 2); ctx.fillStyle = (z.color || '#fde047') + '55'; ctx.fill(); }
-      else if (z.type === 'orbital') { ctx.fillStyle = 'rgba(34,211,238,0.35)'; ctx.fillRect(z.x - z.r * 0.35, z.y - 700, z.r * 0.7, 700); }
-      else if (z.type === 'blackhole') { ctx.fillStyle = '#090514'; ctx.beginPath(); ctx.arc(z.x, z.y, 34 + Math.sin(this.time * 12) * 5, 0, Math.PI * 2); ctx.fill(); }
-      ctx.restore();
-    }
+    for (const z of zonesToDraw) drawZoneVfx(ctx, z, this.time);
 
     const cEvView = isCliRender && NetInterpolator.getEventView ? NetInterpolator.getEventView() : null;
     const cRiftView = isCliRender && NetInterpolator.getRiftView ? NetInterpolator.getRiftView() : null;
     const tgsToDraw = isCliRender ? NetInterpolator.getTelegraphsView() : this.telegraphs;
-    for (const tg of tgsToDraw) {
-      ctx.beginPath(); ctx.arc(tg.x, tg.y, tg.r, 0, Math.PI * 2);
-      ctx.fillStyle = tg.friendlyFire ? 'rgba(232,121,249,0.22)' : 'rgba(239,68,68,0.18)'; ctx.fill();
-      ctx.strokeStyle = tg.friendlyFire ? '#e879f9' : '#ef4444'; ctx.lineWidth = 2.5; ctx.stroke();
-      ctx.beginPath(); ctx.arc(tg.x, tg.y, tg.r * (tg.t / tg.dur), 0, Math.PI * 2);
-      ctx.fillStyle = tg.friendlyFire ? 'rgba(239,68,68,0.42)' : 'rgba(239,68,68,0.4)'; ctx.fill();
-    }
+    for (const tg of tgsToDraw) drawTelegraphVfx(ctx, tg, this.time);
 
     if (cEvView) {
       if (cEvView.k === 'ml') {
@@ -4810,7 +4812,7 @@ const Game = {
     renderList.push({
       y: p.y, fn: () => {
         for (const g of p.ghosts) {
-          ctx.save(); ctx.globalAlpha = g.life * 2.2;
+          ctx.save(); ctx.globalAlpha = clamp(g.life * 2.1, 0, 0.48);
           drawHeroVisual(ctx, p.id, { x: g.x, y: g.y, time: this.time, moving: true, facing: g.facing, showWeapon: false });
           ctx.restore();
         }
@@ -4845,20 +4847,8 @@ const Game = {
       ctx.restore();
     }
 
-    for (const bm of this.beams) {
-      ctx.save(); ctx.globalAlpha = bm.life / bm.maxLife;
-      ctx.strokeStyle = bm.color; ctx.lineWidth = 5;
-      ctx.beginPath(); ctx.moveTo(bm.x1, bm.y1); ctx.lineTo(bm.x2, bm.y2); ctx.stroke(); ctx.restore();
-    }
-    for (const sa of this.slashArcs) {
-      ctx.save(); ctx.globalAlpha = sa.life / sa.maxLife;
-      ctx.strokeStyle = sa.color; ctx.lineWidth = sa.full ? 8 : 14;
-      ctx.beginPath();
-      const sp = sa.span || 1.15;
-      if (sa.full) ctx.arc(sa.x, sa.y, sa.r, 0, Math.PI * 2);
-      else ctx.arc(sa.x, sa.y, sa.r * 0.78, sa.angle - sp, sa.angle + sp);
-      ctx.stroke(); ctx.restore();
-    }
+    for (const bm of this.beams) drawBeamVfx(ctx, bm);
+    for (const sa of this.slashArcs) drawSlashVfx(ctx, sa);
 
     const riftOpen = (this.riftState && this.riftState.nextPortalOpen) || (cRiftView && cRiftView.nextPortalOpen);
     if (riftOpen) {
@@ -4866,7 +4856,7 @@ const Game = {
       drawPortal(ctx, 1200, 1200, `🌀 Sang Tầng ${flNum + 1} [F]`, true, '#38bdf8', this.time);
     }
 
-    for (const pr of projsToDraw) { ctx.fillStyle = pr.color || pr.c || '#fff'; ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(pr.x, pr.y, pr.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    for (const pr of projsToDraw) drawProjectileVfx(ctx, pr, this.time);
     for (const ep of eProjsToDraw) { ctx.fillStyle = ep.color || ep.c || '#f43f5e'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(ep.x, ep.y, ep.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
     for (const pt of Pools.particles) { ctx.globalAlpha = clamp(pt.life / pt.maxLife, 0, 1); ctx.fillStyle = pt.color; ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill(); }
     ctx.globalAlpha = 1; ctx.textAlign = 'center';

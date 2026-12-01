@@ -663,9 +663,21 @@ function drawHeroVisual(ctx, heroId, opts) {
   ctx.scale(scale, scale);
 
   if (fever) {
-    ctx.save(); ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 3;
-    ctx.globalAlpha = 0.55 + Math.sin(time * 10) * 0.2;
-    ctx.beginPath(); ctx.ellipse(0, 22, 28, 10, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.save();
+    ctx.translate(0, 22);
+    ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 3;
+    ctx.globalAlpha = 0.65 + Math.sin(time * 10) * 0.2;
+    ctx.beginPath(); ctx.ellipse(0, 0, 32, 12, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.save(); ctx.scale(1, 0.38); ctx.rotate(time * 2.8);
+    ctx.strokeStyle = '#fef08a'; ctx.lineWidth = 2.2; ctx.setLineDash([7, 6]);
+    ctx.beginPath(); ctx.arc(0, 0, 38, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI * 0.5;
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath(); ctx.arc(Math.cos(a) * 38, Math.sin(a) * 38, 3.2, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
     ctx.restore();
   }
 
@@ -2306,4 +2318,262 @@ function drawDungeonMinimap(mc, game) {
     }
   }
   mc.fillStyle = '#fde047'; mc.beginPath(); mc.arc(game.p.x * sx, game.p.y * sy, 3.5, 0, Math.PI * 2); mc.fill();
+}
+
+/* ==================== 60 FPS COMBAT VFX & SKILL RENDERERS ==================== */
+function drawZoneVfx(ctx, z, time) {
+  const col = z.color || '#a855f7';
+  const r = z.r || 100;
+  ctx.save();
+  ctx.translate(z.x, z.y);
+
+  // Ground field base
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = col + '26'; ctx.fill();
+  ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.stroke();
+
+  if (z.type === 'meteor') {
+    const prog = clamp((z.t || 0) / (z.delay || 1), 0, 1);
+    ctx.beginPath(); ctx.arc(0, 0, r * prog, 0, Math.PI * 2);
+    ctx.fillStyle = col + '44'; ctx.fill();
+    const fallY = -280 * (1 - prog);
+    const fallX = (1 - prog) * 45;
+    if (z.isHolySword || z.color === '#fde047') {
+      // Kael Giant Golden Sky Sword
+      ctx.save(); ctx.translate(0, fallY);
+      ctx.fillStyle = '#fef08a'; ctx.strokeStyle = INK; ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.moveTo(-11, -78); ctx.lineTo(11, -78); ctx.lineTo(9, 10); ctx.lineTo(0, 32); ctx.lineTo(-9, 10); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#f59e0b'; ctx.fillRect(-24, -84, 48, 8); ctx.strokeRect(-24, -84, 48, 8);
+      ctx.restore();
+    } else {
+      // Lyra / Ragnar / Vlad Falling Meteor/Bomb
+      ctx.strokeStyle = col; ctx.lineWidth = 6; ctx.globalAlpha = 0.45;
+      ctx.beginPath(); ctx.moveTo(fallX + 26, fallY - 56); ctx.lineTo(fallX, fallY); ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = col; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(fallX, fallY, Math.max(12, r * 0.2), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(fallX - 3, fallY - 3, Math.max(5, r * 0.08), 0, Math.PI * 2); ctx.fill();
+    }
+  } else if (z.type === 'orbital') {
+    // Nova Tactical Laser Reticle + Sky Pillar
+    ctx.save(); ctx.rotate(time * 2.4);
+    ctx.strokeStyle = col; ctx.lineWidth = 2.4; ctx.setLineDash([12, 8]);
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+    const bw = r * (0.42 + Math.sin(time * 24) * 0.06);
+    ctx.fillStyle = z.color === '#f97316' ? 'rgba(249,115,22,0.34)' : 'rgba(34,211,238,0.34)';
+    ctx.fillRect(-bw, -720, bw * 2, 720);
+    ctx.fillStyle = 'rgba(255,255,255,0.78)';
+    ctx.fillRect(-bw * 0.35, -720, bw * 0.7, 720);
+  } else if (z.type === 'blackhole') {
+    // Nyx Cosmic Accretion Disk & Black Hole Core
+    ctx.save(); ctx.rotate(time * 3.8);
+    for (let arm = 0; arm < 3; arm++) {
+      ctx.rotate((Math.PI * 2) / 3);
+      ctx.strokeStyle = arm % 2 === 0 ? '#e879f9' : '#a855f7';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(r * 0.22, 0, r * 0.56, 0.2, Math.PI * 1.15);
+      ctx.stroke();
+    }
+    ctx.restore();
+    const coreR = 32 + Math.sin(time * 12) * 5;
+    ctx.fillStyle = '#090514'; ctx.strokeStyle = '#e879f9'; ctx.lineWidth = 3.5;
+    ctx.beginPath(); ctx.arc(0, 0, coreR, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  } else if (z.type === 'blizzard') {
+    // Freya Rotating 6-Petal Snowflake Mandala
+    ctx.save(); ctx.rotate(time * 1.4);
+    ctx.strokeStyle = '#bae6fd'; ctx.lineWidth = 2.4;
+    for (let i = 0; i < 6; i++) {
+      const a = (Math.PI / 3) * i;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * r * 0.85, Math.sin(a) * r * 0.85); ctx.stroke();
+    }
+    ctx.restore();
+  } else if (z.type === 'deathfield' || z.type === 'holy_sanctuary' || z.type === 'holy_smite') {
+    // Rotating Rune Circle with 4 Soul/Holy Sigils
+    ctx.save(); ctx.rotate(time * 1.8);
+    ctx.strokeStyle = col; ctx.lineWidth = 2.2; ctx.setLineDash([10, 8]);
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI * 0.5;
+      ctx.fillStyle = z.type === 'deathfield' ? '#bef264' : '#fef08a';
+      ctx.beginPath(); ctx.arc(Math.cos(a) * r * 0.72, Math.sin(a) * r * 0.72, 5.5, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  } else if (z.type === 'vortex' || z.type === 'void_slow') {
+    ctx.save(); ctx.rotate(-time * 3.5);
+    ctx.strokeStyle = col; ctx.lineWidth = 3;
+    for (let s = 0; s < 2; s++) {
+      ctx.rotate(Math.PI);
+      ctx.beginPath(); ctx.arc(r * 0.18, 0, r * 0.5, 0, Math.PI * 1.35); ctx.stroke();
+    }
+    ctx.restore();
+  } else if (z.type === 'rain') {
+    // Sylvan Rain of Arrows & Thorns
+    ctx.save();
+    for (let i = 0; i < 5; i++) {
+      const seed = (time * 4.5 + i * 0.37) % 1;
+      const ax = Math.cos(i * 2.1) * r * 0.65;
+      const ay = Math.sin(i * 2.1) * r * 0.45;
+      const dropY = -120 * (1 - seed);
+      ctx.strokeStyle = '#86efac'; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(ax, ay + dropY - 20); ctx.lineTo(ax, ay + dropY); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawTelegraphVfx(ctx, tg, time) {
+  const prog = clamp((tg.t || 0) / (tg.dur || 1), 0, 1);
+  const edgeCol = tg.friendlyFire ? '#e879f9' : '#ef4444';
+  ctx.save(); ctx.translate(tg.x, tg.y);
+  ctx.fillStyle = tg.friendlyFire ? 'rgba(232,121,249,0.2)' : 'rgba(239,68,68,0.16)';
+  ctx.beginPath(); ctx.arc(0, 0, tg.r, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = edgeCol; ctx.lineWidth = 2.6; ctx.stroke();
+  ctx.save(); ctx.rotate(time * 2.6);
+  ctx.strokeStyle = '#fecaca'; ctx.lineWidth = 1.8; ctx.setLineDash([8, 8]);
+  ctx.beginPath(); ctx.arc(0, 0, Math.max(8, tg.r - 6), 0, Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+  ctx.fillStyle = tg.friendlyFire ? 'rgba(239,68,68,0.44)' : 'rgba(239,68,68,0.38)';
+  ctx.beginPath(); ctx.arc(0, 0, tg.r * prog, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+function drawBeamVfx(ctx, bm) {
+  const alpha = clamp((bm.life || 0.1) / (bm.maxLife || 0.2), 0, 1);
+  const col = bm.color || '#38bdf8';
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.lineCap = 'round';
+  // Outer colored beam halo
+  ctx.strokeStyle = col; ctx.lineWidth = 10 * alpha + 2;
+  ctx.beginPath();
+  if (bm.jagged) {
+    const segs = 5;
+    ctx.moveTo(bm.x1, bm.y1);
+    for (let i = 1; i < segs; i++) {
+      const f = i / segs;
+      const j = (i % 2 === 0 ? 1 : -1) * 11 * alpha;
+      ctx.lineTo(lerp(bm.x1, bm.x2, f) + j, lerp(bm.y1, bm.y2, f) - j * 0.6);
+    }
+    ctx.lineTo(bm.x2, bm.y2);
+  } else {
+    ctx.moveTo(bm.x1, bm.y1); ctx.lineTo(bm.x2, bm.y2);
+  }
+  ctx.stroke();
+  // Crisp inner white core
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = Math.max(2, 4 * alpha);
+  ctx.beginPath(); ctx.moveTo(bm.x1, bm.y1); ctx.lineTo(bm.x2, bm.y2); ctx.stroke();
+  ctx.restore();
+}
+
+function drawSlashVfx(ctx, sa) {
+  const alpha = clamp((sa.life || 0.1) / (sa.maxLife || 0.2), 0, 1);
+  const col = sa.color || '#fde047';
+  const sp = sa.span || 1.15;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.lineCap = 'round';
+  if (sa.full) {
+    const r = sa.r * (1.06 - alpha * 0.14);
+    ctx.strokeStyle = col; ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.arc(sa.x, sa.y, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.6;
+    ctx.beginPath(); ctx.arc(sa.x, sa.y, r * 0.92, 0, Math.PI * 2); ctx.stroke();
+  } else {
+    const r = sa.r * 0.78;
+    ctx.strokeStyle = col; ctx.lineWidth = 15 * alpha + 3;
+    ctx.beginPath(); ctx.arc(sa.x, sa.y, r, sa.angle - sp, sa.angle + sp); ctx.stroke();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4 * alpha + 1;
+    ctx.beginPath(); ctx.arc(sa.x, sa.y, r + 3, sa.angle - sp * 0.85, sa.angle + sp * 0.85); ctx.stroke();
+    if (sa.xSlash) {
+      ctx.strokeStyle = col; ctx.lineWidth = 8 * alpha + 2;
+      ctx.beginPath(); ctx.arc(sa.x, sa.y, r * 0.92, sa.angle - sp * 0.7, sa.angle + sp * 0.7); ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function drawProjectileVfx(ctx, pr, time) {
+  const col = pr.color || pr.c || '#fff';
+  const r = pr.r || 8;
+  const vfx = pr.vfx || (r >= 18 ? 'wave' : null);
+  const ang = (pr.vx || pr.vy) ? Math.atan2(pr.vy, pr.vx) : (time * 4);
+  ctx.save();
+  ctx.translate(pr.x, pr.y);
+  ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.lineJoin = 'round';
+
+  if (vfx === 'shuriken') {
+    ctx.rotate(time * 22);
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const a = (Math.PI / 2) * i;
+      ctx.lineTo(Math.cos(a) * (r + 5), Math.sin(a) * (r + 5));
+      ctx.lineTo(Math.cos(a + 0.78) * (r * 0.45), Math.sin(a + 0.78) * (r * 0.45));
+    }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(0, 0, 2.5, 0, Math.PI * 2); ctx.fill();
+  } else if (vfx === 'arrow' || vfx === 'frost_lance') {
+    ctx.rotate(ang);
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(r + 8, 0); ctx.lineTo(-r * 0.3, -r * 0.65); ctx.lineTo(-r - 7, 0); ctx.lineTo(-r * 0.3, r * 0.65);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(r + 5, 0); ctx.lineTo(-r * 0.3, -2); ctx.lineTo(-r * 0.3, 2); ctx.closePath(); ctx.fill();
+  } else if (vfx === 'bullet' || vfx === 'vance4th') {
+    ctx.rotate(ang);
+    const len = vfx === 'vance4th' ? r * 2.3 : r * 1.6;
+    ctx.fillStyle = vfx === 'vance4th' ? '#fef08a' : col;
+    ctx.beginPath(); ctx.roundRect(-len, -r * 0.55, len * 2, r * 1.1, r * 0.5); ctx.fill(); ctx.stroke();
+    if (vfx === 'vance4th') { ctx.fillStyle = '#f97316'; ctx.fillRect(-len - 8, -2, 10, 4); }
+  } else if (vfx === 'wave' || vfx === 'inferno_wave' || vfx === 'dragon_wave' || vfx === 'holy_wave') {
+    ctx.rotate(ang);
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.12, -1.25, 1.25);
+    ctx.quadraticCurveTo(r * 0.25, 0, Math.cos(-1.25) * r * 1.12, Math.sin(-1.25) * r * 1.12);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = '#fef08a'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.85, -0.9, 0.9); ctx.stroke();
+  } else if (vfx === 'bat') {
+    ctx.rotate(ang);
+    const flap = Math.sin(time * 28) * 5;
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(6, 0); ctx.quadraticCurveTo(-2, -r - flap, -r, -4); ctx.lineTo(-4, 0);
+    ctx.lineTo(-r, 4); ctx.quadraticCurveTo(-2, r + flap, 6, 0);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  } else if (vfx === 'skull') {
+    ctx.fillStyle = '#d9f99d';
+    ctx.beginPath(); ctx.arc(0, -1, r * 0.95, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = INK;
+    ctx.beginPath(); ctx.arc(-r * 0.32, -2, 2.2, 0, Math.PI * 2); ctx.arc(r * 0.32, -2, 2.2, 0, Math.PI * 2); ctx.fill();
+  } else if (vfx === 'void_crystal') {
+    ctx.rotate(time * 10);
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.moveTo(0, -r - 3); ctx.lineTo(r * 0.78, 0); ctx.lineTo(0, r + 3); ctx.lineTo(-r * 0.78, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fdf4ff'; ctx.beginPath(); ctx.arc(-2, -2, 2.5, 0, Math.PI * 2); ctx.fill();
+  } else if (vfx === 'rocket') {
+    ctx.rotate(ang);
+    ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect(-r, -r * 0.55, r * 2.1, r * 1.1, 4); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(r * 0.8, 0, r * 0.4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(-r - 4, 0, 4, 0, Math.PI * 2); ctx.fill();
+  } else {
+    // Star Orb / Galaxy Orb / General Glowing Spell Sphere
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffffff'; ctx.globalAlpha = 0.75;
+    ctx.beginPath(); ctx.arc(-r * 0.28, -r * 0.28, Math.max(2, r * 0.32), 0, Math.PI * 2); ctx.fill();
+    if (vfx === 'star_orb' || vfx === 'galaxy_orb') {
+      ctx.globalAlpha = 0.9;
+      const sx = Math.cos(time * 12) * (r + 4), sy = Math.sin(time * 12) * (r + 4);
+      ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(sx, sy, 2.4, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  ctx.restore();
 }
