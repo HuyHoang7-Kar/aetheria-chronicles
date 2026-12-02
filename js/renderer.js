@@ -1184,11 +1184,28 @@ function drawBossPhaseAura(ctx, e, bKey, time) {
 
 const MOB_SPRITE_HEIGHTS = {
   slime: 44,
+  slime_grass: 48,
   goblin: 54,
+  goblin_club: 54,
+  goblin_archer: 56,
   goblin_caravan: 58,
+  slime_toxic: 48,
+  swamp_crab: 54,
+  lizardman: 60,
+  scorpion: 52,
+  desert_assassin: 56,
+  desert_mage: 58,
+  scarab: 50,
   bat: 50,
   skeleton: 56,
   skeleton_ally: 54,
+  fire_golem: 68,
+  fire_lizard: 58,
+  slime_fire: 48,
+  slime_ice: 48,
+  ice_mage: 58,
+  ice_golem: 68,
+  ice_troll: 72,
   golem: 64,
   voidknight: 62
 };

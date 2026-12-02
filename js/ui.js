@@ -1635,7 +1635,9 @@ const UI = {
             ? `<img src="assets/mobs/${entry.id}.png" alt="${entry.name}" class="w-9 h-9 object-contain rounded-lg bg-slate-900/90 p-0.5 border border-slate-700 shrink-0">`
             : SpriteMgr.hasAsset('bosses', entry.id === 'mimic' ? 'mimic_king' : entry.id)
               ? `<img src="assets/bosses/${entry.id === 'mimic' ? 'mimic_king' : entry.id}.png" alt="${entry.name}" class="w-9 h-9 object-contain rounded-lg bg-slate-900/90 p-0.5 border border-slate-700 shrink-0">`
-              : `<span class="w-9 h-9 rounded-lg bg-slate-900/90 border border-slate-700 flex items-center justify-center text-xl shrink-0">${entry.icon}</span>`;
+              : (typeof MobSpriteLib !== 'undefined' && MobSpriteLib.has(entry.id))
+                ? `<canvas width="44" height="44" data-mob-preview="${entry.id}" class="w-9 h-9 rounded-lg bg-slate-900/90 p-0.5 border border-slate-700 shrink-0"></canvas>`
+                : `<span class="w-9 h-9 rounded-lg bg-slate-900/90 border border-slate-700 flex items-center justify-center text-xl shrink-0">${entry.icon}</span>`;
           return `
             <div class="rpg-card p-3 ${done ? 'border-emerald-400 bg-emerald-950/30' : ''}">
               <div class="flex items-center justify-between gap-2">
@@ -1650,6 +1652,15 @@ const UI = {
             </div>`;
         }).join('')}
       </div>`;
+    if (typeof MobSpriteLib !== 'undefined') {
+      document.querySelectorAll('#modalBody canvas[data-mob-preview]').forEach(cv => {
+        const spr = MobSpriteLib.renderMobSprite(cv.getAttribute('data-mob-preview'));
+        if (spr) {
+          const g = cv.getContext('2d');
+          if (g) { g.clearRect(0, 0, cv.width, cv.height); g.drawImage(spr, 0, 0, cv.width, cv.height); }
+        }
+      });
+    }
   },
 
   /* ==================== BORIN'S FORGE (CRAFT BOSS WEAPONS) ==================== */
