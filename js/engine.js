@@ -2398,7 +2398,7 @@ const Game = {
     if (st.sets && st.sets.void4) defMult -= 0.20;
     if (e.armorBreak > 0) defMult -= 0.35;
     const effDef = Math.max(0, (e.def || 0) * Math.max(0.1, defMult));
-    const shellScale = (e.shellTimer || 0) > 0 ? 0.35 : 1.0; // Swamp Crab shell guard (-65% DMG)
+    const shellScale = (e.shellTimer || 0) > 0 ? 0.50 : 1.0; // Swamp Crab shell guard (-50% DMG for 2s)
     dmg = Math.max(1, Math.round(dmg * (100 / (100 + effDef)) * shellScale));
 
     e.hp -= dmg; e.hitFlash = 0.1; e.noHitTimer = 0;
@@ -5384,8 +5384,8 @@ const Game = {
             if (act === p) Pools.spawnFloat(act.x, act.y - 44, '❄️ ĐÓNG BĂNG CHẬM!', '#7dd3fc', 14, 0.8, false);
           }
           if (tg.microStun) {
-            act.stunned = Math.max(act.stunned || 0, 0.45);
-            if (act === p) Pools.spawnFloat(act.x, act.y - 44, '💫 CHOÁNG!', '#facc15', 14, 0.7, true);
+            act.stunned = Math.max(act.stunned || 0, 0.7);
+            if (act === p) Pools.spawnFloat(act.x, act.y - 44, '💫 CHOÁNG (0.7s)!', '#facc15', 14, 0.75, true);
           }
         };
         if (dist(p.x, p.y, tg.x, tg.y) < tg.r + p.r) applyTgHit(p);
@@ -5483,6 +5483,19 @@ const Game = {
         }
       }
 
+      // Scarab 0.5s wind-up telegraph -> high-speed straight cannonball charge!
+      if ((e.scarabWindup || 0) > 0) {
+        e.scarabWindup -= dt;
+        e.scarabAim = a;
+        if (e.scarabWindup <= 0 && !isRooted) {
+          const sa = e.scarabAim !== undefined ? e.scarabAim : a;
+          e.chargeTimer = 0.56;
+          e.chargeVx = Math.cos(sa) * 440;
+          e.chargeVy = Math.sin(sa) * 440;
+          this.slashArcs.push({ x: e.x, y: e.y, angle: sa, r: 46, span: 1.0, life: 0.22, maxLife: 0.22, color: '#fbbf24' });
+        }
+      }
+
       // Active charge/lunge motion (Scarab, Lizardman, Desert Assassin, Voidknight, Vampire Lord dash)
       let didMoveCustom = false;
       if ((e.chargeTimer || 0) > 0 && !isRooted) {
@@ -5501,7 +5514,7 @@ const Game = {
       const prof = (typeof MOB_PROFILES !== 'undefined' && MOB_PROFILES[e.mType]) ? MOB_PROFILES[e.mType] : null;
       const isRangedMob = !e.isBoss && prof && prof.rangeMin && prof.rangeMax;
 
-      if (!didMoveCustom && !isRooted && (e.aimTimer || 0) <= 0 && (!e.roomGuard || d < 720)) {
+      if (!didMoveCustom && !isRooted && (e.aimTimer || 0) <= 0 && (e.scarabWindup || 0) <= 0 && (!e.roomGuard || d < 720)) {
         let moveDir = 0;
         if (isRangedMob) {
           if (d > prof.rangeMax) moveDir = 1;
@@ -5549,10 +5562,10 @@ const Game = {
       e.vx = dt > 0.001 ? (e.x - prevEx) / dt : 0;
       e.vy = dt > 0.001 ? (e.y - prevEy) / dt : 0;
 
-      // Contact damage + on-hit monster effects (Scorpion light poison, Slime Băng light slow!)
+      // Contact damage + on-hit monster effects (Scorpion 3s poison, Slime Băng slow!)
       if (tp === p && d < e.r + p.r + 4) {
         this.hitPlayer(e.atk * dt * 2.2);
-        if (e.mType === 'scorpion') p.poisoned = Math.max(p.poisoned || 0, 2.4);
+        if (e.mType === 'scorpion') p.poisoned = Math.max(p.poisoned || 0, 3.0);
         else if (e.mType === 'slime_ice') p.slowed = Math.max(p.slowed || 0, 1.8);
       }
 
@@ -5622,10 +5635,10 @@ const Game = {
             }
           }
         } else if (e.mType === 'goblin_archer' && d <= 420 && (e.aimTimer || 0) <= 0) {
-          e.aimTimer = 0.42; e.aimAngle = a; e.atkCd = 2.4;
+          e.aimTimer = 0.40; e.aimAngle = a; e.atkCd = 2.4;
         } else if (e.mType === 'swamp_crab' && e.specCd <= 0 && d < 260) {
-          e.shellTimer = 2.4; e.specCd = 6.2; e.atkCd = 1.6;
-          Pools.spawnFloat(e.x, e.y - 26, '🛡️ CO MAI!', '#94a3b8', 12, 0.7, false);
+          e.shellTimer = 2.0; e.specCd = 6.0; e.atkCd = 1.6;
+          Pools.spawnFloat(e.x, e.y - 26, '🛡️ CO MAI (-50% DMG)!', '#94a3b8', 12, 0.7, false);
         } else if ((e.mType === 'lizardman' || e.mType === 'desert_assassin' || e.mType === 'voidknight') && !isRooted && e.specCd <= 0 && d > 95 && d < 270) {
           const lSpd = e.mType === 'desert_assassin' ? 430 : 355;
           e.chargeTimer = 0.28; e.chargeVx = Math.cos(a) * lSpd; e.chargeVy = Math.sin(a) * lSpd;
@@ -5633,10 +5646,10 @@ const Game = {
         } else if (e.mType === 'desert_mage' && d <= 440) {
           e.atkCd = 3.2;
           this.telegraphs.push({ x: tp.x, y: tp.y, r: 62, t: 0, dur: 0.85, dmg: e.atk * 1.15, rootSand: true });
-        } else if (e.mType === 'scarab' && !isRooted && e.specCd <= 0 && d < 350) {
-          e.chargeTimer = 0.56; e.chargeVx = Math.cos(a) * 395; e.chargeVy = Math.sin(a) * 395;
-          e.specCd = 4.6; e.atkCd = 1.8;
-          this.slashArcs.push({ x: e.x, y: e.y, angle: a, r: 44, span: 1.0, life: 0.2, maxLife: 0.2, color: '#fbbf24' });
+        } else if (e.mType === 'scarab' && !isRooted && e.specCd <= 0 && (e.scarabWindup || 0) <= 0 && d < 360) {
+          e.scarabWindup = 0.50; e.scarabAim = a;
+          e.specCd = 4.6; e.atkCd = 1.9;
+          Pools.spawnFloat(e.x, e.y - 26, '🪲 LẤY ĐÀ HÚC!', '#facc15', 12, 0.55, false);
         } else if (e.mType === 'bat' && d <= 380) {
           e.atkCd = 2.2;
           this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a) * 290, Math.sin(a) * 290, 6.5, 2.2, e.atk, '#f43f5e'));
