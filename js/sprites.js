@@ -22,8 +22,14 @@ const SpriteMgr = {
   // Only list PNG files present in assets/ to prevent 404 console spam on static hosting.
   // Adding any future PNG to assets/ and listing its key here enables it automatically!
   ASSET_MANIFEST: {
-    bosses:  ['slime_king', 'treant', 'bone_dragon', 'magma', 'frost_dragon', 'void_lord', 'bloodwolf', 'mimic_king'],
-    mobs:    ['slime', 'goblin', 'goblin_caravan', 'bat', 'skeleton', 'skeleton_ally', 'golem', 'voidknight', 'turret', 'slime_grass', 'goblin_archer', 'lizardman'],
+    bosses:  ['slime_king', 'treant', 'bone_dragon', 'vampire_lord', 'magma', 'frost_dragon', 'void_lord', 'bloodwolf', 'mimic_king'],
+    mobs:    [
+      'slime', 'goblin', 'goblin_caravan', 'bat', 'skeleton', 'skeleton_ally', 'golem', 'voidknight', 'turret',
+      'slime_grass', 'goblin_club', 'goblin_archer',
+      'slime_toxic', 'swamp_crab', 'lizardman',
+      'scorpion', 'desert_assassin', 'desert_mage', 'scarab',
+      'fire_golem', 'fire_lizard'
+    ],
     npcs:    ['eldrin', 'borin', 'seraphina', 'shade', 'knight'],
     props:   ['waypoint_hub', 'portal_locked', 'portal_open', 'cursed_monolith', 'blood_altar', 'devil_shrine'],
     weapons: ['inferno_blade'],
@@ -83,30 +89,15 @@ const SpriteMgr = {
       });
     });
 
-    // Optional custom/future PNG auto-loader for all new Ch.1..7 mobs & Ch.4 Vampire Lord Boss.
-    // If a matching PNG is added later into assets/mobs/<id>.png or assets/bosses/vampire_lord.png,
-    // it automatically overrides the offscreen-cached Cel-Shaded Chibi 2D fallback!
-    const optionalMobs = [
-      'slime_grass', 'goblin_club', 'goblin_archer',
-      'slime_toxic', 'swamp_crab', 'lizardman',
-      'scorpion', 'desert_assassin', 'desert_mage', 'scarab',
-      'fire_golem', 'fire_lizard', 'slime_fire',
-      'slime_ice', 'ice_mage', 'ice_golem', 'ice_troll'
-    ];
+    // Optional custom/future PNG auto-loader for the remaining 5 Ch.5..6 mobs.
+    // Dropping any matching PNG into assets/mobs/<id>.png automatically overrides the Canvas fallback!
+    const optionalMobs = ['slime_fire', 'slime_ice', 'ice_mage', 'ice_golem', 'ice_troll'];
     optionalMobs.forEach(k => {
       if (this.ASSET_MANIFEST.mobs.includes(k)) return;
       this.preloadImage(`assets/mobs/${k}.png`, img => {
         img._scaled = this.prescaleImage(img, 114);
         this.mobSprites[k] = img;
         if (!this.ASSET_MANIFEST.mobs.includes(k)) this.ASSET_MANIFEST.mobs.push(k);
-      });
-    });
-    ['vampire_lord'].forEach(k => {
-      if (this.ASSET_MANIFEST.bosses.includes(k)) return;
-      this.preloadImage(`assets/bosses/${k}.png`, img => {
-        img._scaled = this.prescaleImage(img, 246);
-        this.bossSprites[k] = img;
-        if (!this.ASSET_MANIFEST.bosses.includes(k)) this.ASSET_MANIFEST.bosses.push(k);
       });
     });
 
