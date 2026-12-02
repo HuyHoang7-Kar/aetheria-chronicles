@@ -199,27 +199,16 @@ const ACHIEVEMENTS = [
   { id: 'ach_coop',    name: 'Chiến Hữu Đồng Hành', icon: '🌐', desc: 'Tham gia 1 trận Co-op Online',        check: a => (a.progress.coopGames || 0) >= 1, bonusKey: 'lifesteal', bonusVal: 3, bonusLabel: '+3% Hút Máu vĩnh viễn' }
 ];
 
-/* ==================== 19 WEAPON SUBTYPES (DISTINCT ATTACK SHAPES & FEEL) ==================== */
-const WEAPON_SUBTYPES = [
-  { name: 'Kiếm Đơn',          range: 142, spd: 1.14, atkMult: 1.18, ranged: false, shape: 'arc',          desc: 'Chém vòng cung linh hoạt' },
-  { name: 'Đại Kiếm',          range: 174, spd: 0.88, atkMult: 1.44, ranged: false, shape: 'wide_arc',     desc: 'Chém vòng rộng uy lực cực đại' },
-  { name: 'Thương',            range: 196, spd: 1.06, atkMult: 1.24, ranged: false, shape: 'thrust',       desc: 'Đâm thẳng xuyên nhiều mục tiêu' },
-  { name: 'Song Đao',          range: 116, spd: 1.54, atkMult: 0.88, ranged: false, shape: 'double_arc',   desc: 'Song trảm liên hoàn cực nhanh' },
-  { name: 'Katana',            range: 154, spd: 1.32, atkMult: 1.12, ranged: false, shape: 'crescent',     desc: 'Rút kiếm bán nguyệt sắc bén' },
-  { name: 'Phi Tiêu',          range: 420, spd: 1.48, atkMult: 0.90, ranged: true,  shape: 'shuriken',     desc: 'Phi tiêu xoáy xuyên kẻ địch' },
-  { name: 'Trượng Phép',       range: 445, spd: 1.04, atkMult: 1.18, ranged: true,  shape: 'orb',          desc: 'Cầu nguyên tố phát nổ diện rộng' },
-  { name: 'Sách Ma Thuật',     range: 425, spd: 1.18, atkMult: 0.80, ranged: true,  shape: 'homing_pair',  desc: 'Bắn cặp cầu phép tự tìm mục tiêu' },
-  { name: 'Cầu Pha Lê',        range: 435, spd: 1.12, atkMult: 1.14, ranged: true,  shape: 'beam',         desc: 'Tia lăng kính xuyên thẳng hàng' },
-  { name: 'Cung Trường',       range: 495, spd: 1.28, atkMult: 1.06, ranged: true,  shape: 'arrow',        desc: 'Mũi tên tầm xa xuyên phá' },
-  { name: 'Nỏ Liên Thanh',     range: 410, spd: 1.38, atkMult: 0.62, ranged: true,  shape: 'burst3',       desc: 'Bắn chùm 3 mũi tên liên thanh' },
-  { name: 'Lưỡi Hái',          range: 168, spd: 1.02, atkMult: 1.28, ranged: false, shape: 'reap',         desc: 'Quét lưỡi hái 240° thu hoạch linh hồn' },
-  { name: 'Trượng Xương',      range: 430, spd: 1.12, atkMult: 1.08, ranged: true,  shape: 'homing_skull', desc: 'Đầu lâu nguyền rủa tự truy đuổi' },
-  { name: 'Lư Hương Linh Hồn', range: 235, spd: 1.16, atkMult: 1.10, ranged: false, shape: 'aura_pulse',   desc: 'Sóng linh hồn tỏa tròn quanh thân' },
-  { name: 'Rìu Chiến',         range: 150, spd: 0.88, atkMult: 1.40, ranged: false, shape: 'heavy_arc',    desc: 'Bổ rìu cực nặng hất văng quái' },
-  { name: 'Chùy Khổng Lồ',     range: 158, spd: 0.82, atkMult: 1.48, ranged: false, shape: 'slam',         desc: 'Đập đất tạo chấn động diện rộng' },
-  { name: 'Quyền Thủ',         range: 112, spd: 1.56, atkMult: 0.92, ranged: false, shape: 'double_arc',   desc: 'Liên quyền tốc độ sấm sét' },
-  { name: 'Súng Lục',          range: 455, spd: 1.44, atkMult: 0.96, ranged: true,  shape: 'arrow',        desc: 'Đạn bạc tốc độ cao chuẩn xác' },
-  { name: 'Súng Plasma',       range: 440, spd: 1.26, atkMult: 1.10, ranged: true,  shape: 'orb',          desc: 'Đạn plasma bùng nổ năng lượng' }
+/* ==================== 8 STRICT WEAPON TYPES (1 WEAPON TYPE PER HERO) ==================== */
+const WEAPON_TYPES = [
+  { id: 'greatsword', name: 'Đại Kiếm',         icon: '⚔️', range: 174, spd: 0.96, atkMult: 1.38, ranged: false, shape: 'wide_arc',    sprite: 'greatsword', desc: 'Chém vòng rộng uy lực cực đại' },
+  { id: 'dagger',     name: 'Dao Găm',          icon: '🗡️', range: 122, spd: 1.54, atkMult: 0.90, ranged: false, shape: 'double_arc',  sprite: 'daggers',    desc: 'Liên trảm tốc độ chớp nhoáng' },
+  { id: 'staff',      name: 'Trượng',           icon: '🪄', range: 445, spd: 1.08, atkMult: 1.18, ranged: true,  shape: 'orb',         sprite: 'staff',      desc: 'Phóng cầu pháp thuật & tia nguyên tố tầm xa' },
+  { id: 'bow',        name: 'Cung',             icon: '🏹', range: 495, spd: 1.28, atkMult: 1.08, ranged: true,  shape: 'arrow',       sprite: 'longbow',    desc: 'Bắn mũi tên tầm xa xuyên phá chuẩn xác' },
+  { id: 'book',       name: 'Sách',             icon: '📖', range: 430, spd: 1.20, atkMult: 0.92, ranged: true,  shape: 'homing_pair', sprite: 'grimoire',   desc: 'Phóng phép truy đuổi từ cổ thư bí thuật' },
+  { id: 'axe',        name: 'Rìu',              icon: '🪓', range: 154, spd: 0.90, atkMult: 1.42, ranged: false, shape: 'heavy_arc',   sprite: 'battle_axe', desc: 'Bổ rìu cực nặng hất văng quái vật' },
+  { id: 'gun',        name: 'Súng',             icon: '🔫', range: 455, spd: 1.40, atkMult: 0.98, ranged: true,  shape: 'bullet',      sprite: 'revolver',   desc: 'Xả đạn tốc độ cao xuyên giáp tầm xa' },
+  { id: 'gloves',     name: 'Găng Tay Đấm Bốc', icon: '🥊', range: 118, spd: 1.56, atkMult: 0.94, ranged: false, shape: 'double_arc',  sprite: 'gauntlets',  desc: 'Liên quyền tốc độ sấm sét bộc phát hỏa khí' }
 ];
 
 const ROLE_GROUPS = [
@@ -231,17 +220,16 @@ const ROLE_GROUPS = [
   { key: 'summoner', label: 'Triệu Hồi',   icon: '💀' }
 ];
 
-/* ==================== 12 PLAYABLE HEROES WITH WEAPON CLASS RESTRICTIONS ==================== */
+/* ==================== 12 PLAYABLE HEROES (STRICT 1 WEAPON TYPE PER HERO) ==================== */
 const HEROES = [
   {
     id: 'kael', name: 'Kael', title: 'Hiệp Sĩ Thánh Quang', role: 'Hiệp Sĩ / Đấu Sĩ', roleKey: 'fighter',
     asset: 'assets/heroes/kael.png',
     matchKeywords: ['paladin', 'kael', 'knight', 'brave', 'silver'],
-    allowedWeapons: ['Kiếm Đơn', 'Đại Kiếm', 'Thương'],
-    signatureWeapon: 'Kiếm Đơn',
-    signatureDesc: 'Trấn Phái (Kiếm Đơn): Đòn thứ 3 phóng Sóng Kiếm Thánh Quang + hồi Khiên 8% HP!',
+    weaponType: 'greatsword',
+    defaultWeaponName: 'Đại Kiếm Khởi Nguyên',
     accent: '#60a5fa',
-    passive: 'Ý Chí Thánh Quang: Giảm 12% sát thương nhận vào & hồi nhẹ khi đánh trúng.',
+    passive: 'Ý Chí Thánh Quang: Giảm 12% sát thương nhận vào; đòn thứ 3 phóng Sóng Kiếm Thánh Quang + hồi Khiên 8% HP!',
     base: { hp: 295, atk: 27, def: 15, crit: 14, critDmg: 170, atkSpd: 1.24, spd: 256 },
     skills: {
       Q: { name: 'Trảm Thánh Quang', icon: '⚡', cd: 4.0, mp: 20, desc: 'Phóng sóng kiếm ánh sáng xuyên kẻ địch gây 260% ATK.' },
@@ -253,11 +241,10 @@ const HEROES = [
     id: 'vesper', name: 'Vesper', title: 'Sát Thủ Bóng Đêm', role: 'Sát Thủ / Chí Mạng', roleKey: 'assassin',
     asset: 'assets/heroes/vesper.png',
     matchKeywords: ['assassin', 'rogue', 'vesper', 'shadow', 'nimble', 'indi'],
-    allowedWeapons: ['Song Đao', 'Katana', 'Phi Tiêu'],
-    signatureWeapon: 'Song Đao',
-    signatureDesc: 'Trấn Phái (Song Đao): +18% Tốc Đánh và mọi đòn Chí Mạng gây Xuất Huyết!',
+    weaponType: 'dagger',
+    defaultWeaponName: 'Dao Găm Bóng Đêm',
     accent: '#22d3ee',
-    passive: 'Mắt Sát Thủ: +10% Chí Mạng và tăng tốc chạy 25% sau khi hạ quái.',
+    passive: 'Mắt Sát Thủ: +10% Chí Mạng, mọi đòn Chí Mạng gây Xuất Huyết và tăng 25% tốc chạy sau khi hạ quái.',
     base: { hp: 230, atk: 26, def: 9, crit: 25, critDmg: 198, atkSpd: 1.56, spd: 282 },
     skills: {
       Q: { name: 'Phi Tiêu Bóng Đêm', icon: '✴️', cd: 3.2, mp: 18, desc: 'Phóng quạt 5 phi tiêu xuyên thấu gây 165% ATK mỗi tiêu.' },
@@ -269,11 +256,10 @@ const HEROES = [
     id: 'lyra', name: 'Lyra', title: 'Pháp Sư Nguyên Tố', role: 'Pháp Sư / AoE', roleKey: 'mage',
     asset: 'assets/heroes/lyra.png',
     matchKeywords: ['mage', 'lyra', 'arcane', 'wizard', 'mystical', 'poin'],
-    allowedWeapons: ['Trượng Phép', 'Sách Ma Thuật', 'Cầu Pha Lê'],
-    signatureWeapon: 'Trượng Phép',
-    signatureDesc: 'Trấn Phái (Trượng Phép): Đòn đánh thường luôn nổ lan nguyên tố diện rộng!',
+    weaponType: 'staff',
+    defaultWeaponName: 'Trượng Tinh Tú',
     accent: '#c084fc',
-    passive: 'Tinh Tú Cộng Hưởng: Giảm 10% hồi chiêu & tăng 15% bán kính phép thuật.',
+    passive: 'Tinh Tú Cộng Hưởng: Giảm 10% hồi chiêu, +15% bán kính phép và đòn đánh thường nổ lan nguyên tố diện rộng.',
     base: { hp: 215, atk: 31, def: 8, crit: 15, critDmg: 175, atkSpd: 1.22, spd: 250 },
     skills: {
       Q: { name: 'Cầu Tinh Tú', icon: '🔮', cd: 3.8, mp: 24, desc: 'Bắn cầu tinh tú tự tìm mục tiêu và nổ AoE gây 285% ATK.' },
@@ -285,11 +271,10 @@ const HEROES = [
     id: 'sylvan', name: 'Sylvan', title: 'Cung Thủ Rừng Xanh', role: 'Cung Thủ / Cơ Động', roleKey: 'ranger',
     asset: 'assets/heroes/sylvan.png',
     matchKeywords: ['ranger', 'elven', 'sylvan', 'elf', 'archer', 'agile', 'emerald'],
-    allowedWeapons: ['Cung Trường', 'Nỏ Liên Thanh'],
-    signatureWeapon: 'Cung Trường',
-    signatureDesc: 'Trấn Phái (Cung Trường): Xuyên 2 mục tiêu & giữ khoảng cách > 220px tăng +28% sát thương!',
+    weaponType: 'bow',
+    defaultWeaponName: 'Cung Rừng Xanh',
     accent: '#4ade80',
-    passive: 'Gió Rừng Xanh: Tăng 12% Tốc Đánh & Tốc Chạy khi chiến đấu.',
+    passive: 'Gió Rừng Xanh: +12% Tốc Đánh & Tốc Chạy; mũi tên xuyên mục tiêu và tăng +28% ST khi bắn từ xa > 220px.',
     base: { hp: 225, atk: 25, def: 9, crit: 20, critDmg: 186, atkSpd: 1.48, spd: 274 },
     skills: {
       Q: { name: 'Tiễn Xuyên Phá', icon: '🏹', cd: 3.5, mp: 18, desc: 'Bắn mũi tên siêu tốc xuyên mọi mục tiêu trên đường thẳng gây 295% ATK.' },
@@ -301,11 +286,10 @@ const HEROES = [
     id: 'morwen', name: 'Morwen', title: 'Triệu Hồi Sư Tử Linh', role: 'Triệu Hồi / Độc', roleKey: 'summoner',
     asset: 'assets/heroes/morwen.png',
     matchKeywords: ['necromancer', 'morwen', 'skull', 'bone', 'sinister'],
-    allowedWeapons: ['Lưỡi Hái', 'Trượng Xương', 'Lư Hương Linh Hồn'],
-    signatureWeapon: 'Lưỡi Hái',
-    signatureDesc: 'Trấn Phái (Lưỡi Hái): Đánh trúng quái khiến Đệ Xương nổi điên (+60% Tốc Đánh & +25% ATK)!',
+    weaponType: 'book',
+    defaultWeaponName: 'Sách Tử Linh',
     accent: '#84cc16',
-    passive: 'Khế Ước Tử Linh: Đòn đánh kèm Độc rỉa máu và cường hóa Chiến Binh Xương.',
+    passive: 'Khế Ước Tử Linh: Đòn đánh từ Sách Tử Linh kèm Độc rỉa máu & kích hoạt Đệ Xương cuồng nộ (+60% Tốc Đánh)!',
     base: { hp: 240, atk: 28, def: 10, crit: 14, critDmg: 170, atkSpd: 1.22, spd: 252 },
     skills: {
       Q: { name: 'Linh Hồn Đeo Bám', icon: '💀', cd: 3.8, mp: 22, desc: 'Thả 3 đầu lâu nguyền rủa tự đuổi quái gây 155% ATK + Trúng Độc.' },
@@ -317,11 +301,10 @@ const HEROES = [
     id: 'ragnar', name: 'Ragnar', title: 'Cuồng Chiến Sĩ', role: 'Cuồng Chiến / Hút Máu', roleKey: 'fighter',
     asset: 'assets/heroes/ragnar.png',
     matchKeywords: ['berserker', 'ragnar', 'warrior', 'fierce', 'crimson'],
-    allowedWeapons: ['Rìu Chiến', 'Chùy Khổng Lồ', 'Đại Kiếm'],
-    signatureWeapon: 'Rìu Chiến',
-    signatureDesc: 'Trấn Phái (Rìu Chiến): Đánh hất văng quái cực mạnh & tăng thêm +15% Hút Máu theo % máu đã mất!',
+    weaponType: 'axe',
+    defaultWeaponName: 'Rìu Chiến Bắc Địa',
     accent: '#f97316',
-    passive: 'Máu Cuồng Chiến: Máu càng thấp càng tăng tới +60% ATK và +22% Hút Máu.',
+    passive: 'Máu Cuồng Chiến: Máu càng thấp càng tăng tới +60% ATK và +22% Hút Máu; bổ rìu hất văng quái cực mạnh.',
     base: { hp: 355, atk: 30, def: 17, crit: 13, critDmg: 172, atkSpd: 1.08, spd: 248 },
     skills: {
       Q: { name: 'Chém Cuồng Nộ', icon: '🪓', cd: 4.0, mp: 20, desc: 'Vung rìu vòng cung cực rộng gây 275% ATK và Chảy Máu.' },
@@ -333,11 +316,10 @@ const HEROES = [
     id: 'freya', name: 'Freya', title: 'Nữ Thần Băng Giá', role: 'Pháp Sư Băng', roleKey: 'mage',
     asset: 'assets/heroes/freya.png',
     matchKeywords: ['freya', 'ice', 'frost', 'valkyrie', 'snow'],
-    allowedWeapons: ['Cầu Pha Lê', 'Trượng Phép', 'Thương'],
-    signatureWeapon: 'Cầu Pha Lê',
-    signatureDesc: 'Trấn Phái (Cầu Pha Lê): Tia pha lê băng xuyên thấu + gây Làm Chậm tức thì!',
+    weaponType: 'staff',
+    defaultWeaponName: 'Trượng Băng Tinh',
     accent: '#38bdf8',
-    passive: 'Băng Giá Vĩnh Cửu: Đòn đánh làm chậm quái & gây +35% sát thương lên mục tiêu bị Đóng Băng.',
+    passive: 'Băng Giá Vĩnh Cửu: Tia băng xuyên thấu làm chậm tức thì & gây +35% sát thương lên mục tiêu bị Đóng Băng.',
     base: { hp: 255, atk: 29, def: 12, crit: 16, critDmg: 180, atkSpd: 1.25, spd: 256 },
     skills: {
       Q: { name: 'Thương Băng Xuyên Thấu', icon: '❄️', cd: 3.4, mp: 22, desc: 'Phóng 3 thương băng xuyên mục tiêu gây 185% ATK & Làm Chậm 45%.' },
@@ -349,11 +331,10 @@ const HEROES = [
     id: 'nova', name: 'Nova', title: 'Kỹ Sư Cơ Khí', role: 'Kỹ Sư Tháp Pháo', roleKey: 'summoner',
     asset: 'assets/heroes/nova.png',
     matchKeywords: ['nova', 'engineer', 'mecha', 'tech', 'goggles'],
-    allowedWeapons: ['Súng Plasma', 'Nỏ Liên Thanh', 'Súng Lục'],
-    signatureWeapon: 'Súng Plasma',
-    signatureDesc: 'Trấn Phái (Súng Plasma): Mỗi 3 đòn đánh giảm ngay 1s hồi chiêu Tháp Pháo Laser!',
+    weaponType: 'gun',
+    defaultWeaponName: 'Súng Cơ Khí Mk.I',
     accent: '#facc15',
-    passive: 'Lõi Năng Lượng: +15% Giảm Hồi Chiêu; Tháp Pháo kế thừa 100% Chí Mạng của Nova.',
+    passive: 'Lõi Năng Lượng: +15% Giảm Hồi Chiêu; mỗi 3 phát bắn giảm 1s hồi Tháp Pháo; Tháp Pháo kế thừa 100% Chí Mạng.',
     base: { hp: 245, atk: 26, def: 11, crit: 18, critDmg: 180, atkSpd: 1.38, spd: 262 },
     skills: {
       Q: { name: 'Tên Lửa Tầm Nhiệt', icon: '🚀', cd: 3.8, mp: 22, desc: 'Phóng 3 tên lửa tự tìm mục tiêu nổ AoE gây 175% ATK mỗi quả.' },
@@ -365,11 +346,10 @@ const HEROES = [
     id: 'vlad', name: 'Vlad', title: 'Lãnh Chúa Huyết Tộc', role: 'Sát Thủ Huyết Tộc', roleKey: 'assassin',
     asset: 'assets/heroes/vlad.png',
     matchKeywords: ['vlad', 'vampire', 'alucard', 'crimson', 'blood'],
-    allowedWeapons: ['Katana', 'Song Đao', 'Kiếm Đơn'],
-    signatureWeapon: 'Katana',
-    signatureDesc: 'Trấn Phái (Katana): Chém bán nguyệt gây Chảy Máu sâu & tăng tốc độ ra đòn!',
+    weaponType: 'book',
+    defaultWeaponName: 'Sách Huyết Tộc',
     accent: '#f43f5e',
-    passive: 'Huyết Mạch Cổ Đại: Mặc định hút 1.5% sát thương gây ra thành Máu (hồi tối đa bằng Max HP, không tạo giáp thừa).',
+    passive: 'Huyết Mạch Cổ Đại: Mặc định hút 1.5% sát thương gây ra thành Máu (tối đa bằng Max HP, không tạo giáp thừa); đòn đánh gây Chảy Máu.',
     base: { hp: 260, atk: 29, def: 11, crit: 20, critDmg: 188, atkSpd: 1.42, spd: 272 },
     skills: {
       Q: { name: 'Đàn Dơi Huyết Nguyệt', icon: '🦇', cd: 3.5, mp: 20, desc: 'Phóng 4 dơi huyết tộc tự đuổi quái gây 165% ATK + Chảy Máu.' },
@@ -381,11 +361,10 @@ const HEROES = [
     id: 'ryujin', name: 'Ryujin', title: 'Long Quyền Sư', role: 'Võ Sư Liên Kích', roleKey: 'fighter',
     asset: 'assets/heroes/ryujin.png',
     matchKeywords: ['ryujin', 'draco', 'dragon', 'monk', 'martial'],
-    allowedWeapons: ['Quyền Thủ', 'Song Đao', 'Thương'],
-    signatureWeapon: 'Quyền Thủ',
-    signatureDesc: 'Trấn Phái (Quyền Thủ): Đòn thứ 3 bộc phát Hỏa Long Quyền thiêu đốt xung quanh!',
+    weaponType: 'gloves',
+    defaultWeaponName: 'Găng Tay Đấm Bốc Long Quyền',
     accent: '#fb923c',
-    passive: 'Long Hồn Bùng Cháy: Đánh trúng tích Long Khí (tối đa 5 tầng: +35% ATK & +25% Tốc Đánh)!',
+    passive: 'Long Hồn Bùng Cháy: Đánh trúng tích Long Khí (tối đa 5 tầng: +35% ATK & +25% Tốc Đánh); đòn thứ 3 nổ Hỏa Long Quyền!',
     base: { hp: 300, atk: 28, def: 14, crit: 18, critDmg: 185, atkSpd: 1.5, spd: 276 },
     skills: {
       Q: { name: 'Hỏa Long Tức', icon: '🔥', cd: 3.6, mp: 20, desc: 'Phun luồng lửa rồng hình nón rộng (65°, 230px) trong 0.8s gây sát thương liên tục + Thiêu Đốt.' },
@@ -394,14 +373,13 @@ const HEROES = [
     }
   },
   {
-    id: 'vance', name: 'Vance', title: 'Thợ Săn Cơ Khí', role: 'Xạ Thủ Súng Lục', roleKey: 'ranger',
+    id: 'vance', name: 'Vance', title: 'Thợ Săn Cơ Khí', role: 'Xạ Thủ Súng', roleKey: 'ranger',
     asset: 'assets/heroes/vance.png',
     matchKeywords: ['vance', 'gunslinger', 'cowboy', 'hunter', 'steampunk'],
-    allowedWeapons: ['Súng Lục', 'Nỏ Liên Thanh', 'Cung Trường'],
-    signatureWeapon: 'Súng Lục',
-    signatureDesc: 'Trấn Phái (Súng Lục): +20% Sát Thương Chí Mạng và tăng tốc độ đạn!',
+    weaponType: 'gun',
+    defaultWeaponName: 'Súng Lục Đồng Cổ',
     accent: '#d97706',
-    passive: 'Mắt Diều Hâu: Mỗi phát bắn thứ 4 chắc chắn 100% Chí Mạng & xuyên toàn bộ mục tiêu!',
+    passive: 'Mắt Diều Hâu: +20% Sát Thương Chí Mạng; mỗi phát bắn thứ 4 chắc chắn 100% Chí Mạng & xuyên toàn bộ mục tiêu!',
     base: { hp: 235, atk: 27, def: 10, crit: 22, critDmg: 195, atkSpd: 1.52, spd: 268 },
     skills: {
       Q: { name: 'Loạt Đạn Bạc', icon: '🔫', cd: 3.3, mp: 18, desc: 'Xả quạt 6 viên đạn bạc tốc độ cao gây 140% ATK mỗi viên.' },
@@ -413,11 +391,10 @@ const HEROES = [
     id: 'nyx', name: 'Nyx', title: 'Sứ Giả Hư Không', role: 'Pháp Sư Hư Không', roleKey: 'mage',
     asset: 'assets/heroes/nyx.png',
     matchKeywords: ['nyx', 'void', 'galaxy', 'cosmic', 'phantom'],
-    allowedWeapons: ['Sách Ma Thuật', 'Cầu Pha Lê', 'Trượng Phép'],
-    signatureWeapon: 'Sách Ma Thuật',
-    signatureDesc: 'Trấn Phái (Sách Ma Thuật): Bắn thêm cầu thiên hà thứ 3 truy đuổi xuyên giáp!',
+    weaponType: 'book',
+    defaultWeaponName: 'Sách Hư Không',
     accent: '#a855f7',
-    passive: 'Vết Nứt Vũ Trụ: Toàn bộ sát thương xuyên 25% giáp của kẻ địch & Boss.',
+    passive: 'Vết Nứt Vũ Trụ: Xuyên 25% giáp mọi kẻ địch & phóng chùm 3 cầu thiên hà truy đuổi từ Sách Hư Không!',
     base: { hp: 220, atk: 32, def: 9, crit: 18, critDmg: 185, atkSpd: 1.28, spd: 262 },
     skills: {
       Q: { name: 'Tinh Thể Hư Không', icon: '✨', cd: 3.4, mp: 24, desc: 'Phóng 3 quả cầu thiên hà tự đuổi mục tiêu gây 185% ATK.' },
@@ -468,7 +445,7 @@ const NPCS = {
   borin: {
     id: 'borin', name: 'Thợ Rèn Borin', role: 'Bậc Thầy Lò Rèn', color: '#fb923c',
     x: 1240, y: 690,
-    greeting: 'Haha! Nghe tiếng búa đập chưa? Đem Vàng, Tinh Chất hoặc Nguyên Liệu từ các Boss chương tới đây, ta sẽ rèn cho ngươi những thanh Vũ Khí Trấn Phái sắc bén nhất lục địa!'
+    greeting: 'Haha! Nghe tiếng búa đập chưa? Đem Vàng, Tinh Chất hoặc Nguyên Liệu từ các Boss chương tới đây, ta sẽ rèn cho ngươi những món Vũ Khí sắc bén đúng chuẩn từng lớp tướng!'
   },
   seraphina: {
     id: 'seraphina', name: 'Nữ Tu Sĩ Seraphina', role: 'Người Giữ Ánh Sáng', color: '#f472b6',
@@ -492,8 +469,8 @@ const STORY_QUESTS = [
     desc: 'Tiến vào Thảo Nguyên Cổ Đại, tiêu diệt Vua Slime Hoàng Kim để mở khóa Cổng sang Đầm Lầy Độc.',
     eldrinIntro: 'Vết nứt đầu tiên xuất hiện ở Thảo Nguyên Cổ Đại. Đàn Slime Cỏ và Goblin đang tụ tập dưới trướng Vua Slime Hoàng Kim. Hãy bước qua Cổng Cổ Ngữ phía Bắc Thánh Địa và hạ gục nó!',
     checkKey: 'bossMap_1', target: 1,
-    rewardGold: 1200, rewardEss: 160, rewardText: '🪙1.200 + ✨160 + Vũ Khí Trấn Phái Sử Thi',
-    rewardSignature: 3
+    rewardGold: 1200, rewardEss: 160, rewardText: '🪙1.200 + ✨160 + Vũ Khí Sử Thi đúng hệ Tướng',
+    rewardWeapon: 3
   },
   {
     id: 'st_ch2', chapter: 2, title: 'Chương II: Bào Tử Mục Nát',
@@ -540,8 +517,8 @@ const STORY_QUESTS = [
     desc: 'Bước vào Vực Thẳm Hư Không và tiêu diệt Chúa Tể Hư Không để khai mở World Tier cao hơn!',
     eldrinIntro: 'Đây là trận chiến quyết định vận mệnh Aetheria! Chúa Tể Hư Không đang chờ ở tâm điểm Vực Thẳm Hư Không. Hãy tập hợp trang bị mạnh nhất và kết thúc tai ương này!',
     checkKey: 'bossMap_7', target: 1,
-    rewardGold: 13000, rewardEss: 1600, rewardText: '🌌 Vũ Khí Trấn Phái Nguyên Sơ + 🪙13.000',
-    rewardSignature: 6
+    rewardGold: 13000, rewardEss: 1600, rewardText: '🌌 Vũ Khí Nguyên Sơ đúng hệ Tướng + 🪙13.000',
+    rewardWeapon: 6
   }
 ];
 
@@ -640,15 +617,16 @@ const DEVIL_PACTS = [
   }
 ];
 
-/* ==================== BORIN BOSS-MATERIAL CRAFTING RECIPES ==================== */
+/* ==================== BORIN BOSS-MATERIAL CRAFTING RECIPES (STRICT 8 WEAPON TYPES) ==================== */
 const BOSS_CRAFT_RECIPES = [
-  { id: 'craft_inferno',  name: 'Hỏa Ngục Đại Kiếm',   subType: 'Đại Kiếm',    matId: 'mat_magma',   matNeed: 1, gold: 3200, ess: 250, unique: 'inferno_blade', desc: 'Vũ khí Thần Thoại độc nhất — Sóng Lửa Dung Nham (Kael, Ragnar).' },
-  { id: 'craft_slime',    name: 'Kiếm Hoàng Kim Cổ',   subType: 'Kiếm Đơn',    sprite: 'golden_ancient_sword', matId: 'mat_slime',   matNeed: 1, gold: 1400, ess: 120, minRar: 4, desc: 'Vũ khí Trấn Phái Huyền Thoại cho Kael / Vlad.' },
-  { id: 'craft_treant',   name: 'Cung Trường Cổ Thụ',  subType: 'Cung Trường', sprite: 'treant_longbow',       matId: 'mat_treant',  matNeed: 1, gold: 1800, ess: 160, minRar: 4, desc: 'Vũ khí Trấn Phái Huyền Thoại cho Sylvan / Vance.' },
-  { id: 'craft_bone',     name: 'Lưỡi Hái Pharaoh',    subType: 'Lưỡi Hái',    sprite: 'pharaoh_scythe',       matId: 'mat_bone',    matNeed: 1, gold: 2400, ess: 200, minRar: 5, desc: 'Vũ khí Trấn Phái Thần Thoại cho Morwen.' },
-  { id: 'craft_vampire',  name: 'Huyết Đao Bá Tước',   subType: 'Katana',      sprite: 'katana',               matId: 'mat_vampire', matNeed: 1, gold: 2800, ess: 230, minRar: 5, desc: 'Katana Huyết Tộc Thần Thoại rèn từ Huyết Ấn Bá Tước cho Vlad / Vesper.' },
-  { id: 'craft_frost',    name: 'Cầu Pha Lê Băng Tâm', subType: 'Cầu Pha Lê',  sprite: 'frostheart_orb',       matId: 'mat_frost',   matNeed: 1, gold: 3500, ess: 280, minRar: 5, desc: 'Vũ khí Trấn Phái Thần Thoại cho Freya / Lyra / Nyx.' },
-  { id: 'craft_void',     name: 'Song Đao Hư Không',   subType: 'Song Đao',    sprite: 'void_twin_daggers',    matId: 'mat_void',    matNeed: 1, gold: 5000, ess: 420, minRar: 6, desc: 'Vũ khí Trấn Phái Nguyên Sơ cho Vesper / Vlad / Ryujin.' }
+  { id: 'craft_inferno',     name: 'Hỏa Ngục Đại Kiếm',            weaponType: 'greatsword', subType: 'Đại Kiếm',         matId: 'mat_magma',   matNeed: 1, gold: 3200, ess: 250, unique: 'inferno_blade', desc: 'Đại Kiếm Thần Thoại độc nhất — Sóng Lửa Dung Nham (Kael).' },
+  { id: 'craft_slime',       name: 'Rìu Hoàng Kim Cổ',             weaponType: 'axe',        subType: 'Rìu',              sprite: 'battle_axe',        matId: 'mat_slime',   matNeed: 1, gold: 1400, ess: 120, minRar: 4, desc: 'Rìu Huyền Thoại rèn từ Tinh Hạch Hoàng Kim (Ragnar).' },
+  { id: 'craft_treant',      name: 'Cung Cổ Thụ',                  weaponType: 'bow',        subType: 'Cung',             sprite: 'treant_longbow',    matId: 'mat_treant',  matNeed: 1, gold: 1800, ess: 160, minRar: 4, desc: 'Cung Huyền Thoại rèn từ Tâm Mộc Cổ Thụ (Sylvan).' },
+  { id: 'craft_bone',        name: 'Sách Cổ Ngữ Pharaoh',          weaponType: 'book',       subType: 'Sách',             sprite: 'grimoire',          matId: 'mat_bone',    matNeed: 1, gold: 2400, ess: 200, minRar: 5, desc: 'Sách Thần Thoại rèn từ Long Cốt Pharaoh (Morwen, Vlad, Nyx).' },
+  { id: 'craft_vampire',     name: 'Dao Găm Huyết Ảnh',            weaponType: 'dagger',     subType: 'Dao Găm',          sprite: 'void_twin_daggers', matId: 'mat_vampire', matNeed: 1, gold: 2800, ess: 230, minRar: 5, desc: 'Dao Găm Thần Thoại rèn từ Huyết Ấn Bá Tước (Vesper).' },
+  { id: 'craft_frost',       name: 'Trượng Băng Tâm',              weaponType: 'staff',      subType: 'Trượng',           sprite: 'staff',             matId: 'mat_frost',   matNeed: 1, gold: 3500, ess: 280, minRar: 5, desc: 'Trượng Thần Thoại rèn từ Tinh Thể Băng Tâm (Freya, Lyra).' },
+  { id: 'craft_void_gun',    name: 'Súng Hư Không Tối Thượng',     weaponType: 'gun',        subType: 'Súng',             sprite: 'revolver',          matId: 'mat_void',    matNeed: 1, gold: 5000, ess: 420, minRar: 6, desc: 'Súng Nguyên Sơ rèn từ Mảnh Hư Không (Nova, Vance).' },
+  { id: 'craft_void_gloves', name: 'Găng Tay Đấm Bốc Hư Không',    weaponType: 'gloves',     subType: 'Găng Tay Đấm Bốc', sprite: 'gauntlets',         matId: 'mat_void',    matNeed: 1, gold: 5000, ess: 420, minRar: 6, desc: 'Găng Tay Đấm Bốc Nguyên Sơ rèn từ Mảnh Hư Không (Ryujin).' }
 ];
 
 /* ==================== UTILITY HELPERS ==================== */
@@ -660,39 +638,44 @@ const randInt = (a, b) => Math.floor(rand(a, b + 1));
 const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : Math.floor(n).toString();
 const getHeroDef = id => HEROES.find(h => h.id === id) || HEROES[0];
 const getMapDef = id => MAPS.find(m => m.id === id) || MAPS[0];
-const getWeaponMeta = name => WEAPON_SUBTYPES.find(w => w.name === name) || WEAPON_SUBTYPES[0];
+const getWeaponMeta = idOrName => WEAPON_TYPES.find(w => w.id === idOrName || w.name === idOrName) || WEAPON_TYPES[0];
+const getWeaponTypeName = idOrName => getWeaponMeta(idOrName).name;
 
-function canHeroEquip(heroId, item) {
-  if (!item || item.slot !== 'weapon' || !item.subType) return true;
-  const h = getHeroDef(heroId);
-  return h.allowedWeapons.includes(item.subType);
+function canHeroEquipWeapon(heroOrId, item) {
+  if (!item || item.slot !== 'weapon') return true;
+  const h = (typeof heroOrId === 'string') ? getHeroDef(heroOrId) : heroOrId;
+  if (!h || !h.weaponType) return false;
+  const itemWt = item.weaponType || (item.subType ? getWeaponMeta(item.subType).id : null);
+  return itemWt === h.weaponType;
 }
 
-function getCompatibleHeroesLabel(weaponSubType) {
-  const names = HEROES.filter(h => h.allowedWeapons.includes(weaponSubType)).map(h => h.name);
+function canHeroEquip(heroId, item) {
+  return canHeroEquipWeapon(heroId, item);
+}
+
+function getCompatibleHeroesLabel(weaponIdOrName) {
+  const wt = getWeaponMeta(weaponIdOrName).id;
+  const names = HEROES.filter(h => h.weaponType === wt).map(h => h.name);
   return names.length ? names.join(', ') : 'Mọi lớp';
 }
 
 const WEAPON_SPRITE_MAP = {
-  'Kiếm Đơn': 'sword',
-  'Đại Kiếm': 'greatsword',
-  'Thương': 'spear',
-  'Song Đao': 'daggers',
-  'Katana': 'katana',
-  'Phi Tiêu': 'shuriken',
-  'Trượng Phép': 'staff',
-  'Sách Ma Thuật': 'grimoire',
-  'Cầu Pha Lê': 'orb',
-  'Cung Trường': 'longbow',
-  'Nỏ Liên Thanh': 'crossbow',
-  'Lưỡi Hái': 'scythe',
-  'Trượng Xương': 'bone_staff',
-  'Lư Hương Linh Hồn': 'censer',
-  'Rìu Chiến': 'battle_axe',
-  'Chùy Khổng Lồ': 'warhammer',
-  'Quyền Thủ': 'gauntlets',
-  'Súng Lục': 'revolver',
-  'Súng Plasma': 'plasma_gun'
+  greatsword:         'greatsword',
+  'Đại Kiếm':         'greatsword',
+  dagger:             'daggers',
+  'Dao Găm':          'daggers',
+  staff:              'staff',
+  'Trượng':           'staff',
+  bow:                'longbow',
+  'Cung':             'longbow',
+  book:               'grimoire',
+  'Sách':             'grimoire',
+  axe:                'battle_axe',
+  'Rìu':              'battle_axe',
+  gun:                'revolver',
+  'Súng':             'revolver',
+  gloves:             'gauntlets',
+  'Găng Tay Đấm Bốc': 'gauntlets'
 };
 
 const GEM_COLORS = {
@@ -765,10 +748,10 @@ function getSlotVisualHTML(itemOrSlot, color = '#fbbf24', size = 28) {
       return `<img src="assets/weapons/${itemOrSlot.customSprite}.png" alt="${itemOrSlot.name || 'Vũ khí'}" style="width:${size + 6}px;height:${size + 6}px;object-fit:contain;filter:drop-shadow(0 0 6px ${color})">`;
     }
     if (itemOrSlot.customSprite) wk = itemOrSlot.customSprite;
-    if (!wk && itemOrSlot.slot === 'weapon' && itemOrSlot.subType) {
-      wk = WEAPON_SPRITE_MAP[itemOrSlot.subType] || null;
+    if (!wk && itemOrSlot.slot === 'weapon' && (itemOrSlot.weaponType || itemOrSlot.subType)) {
+      wk = WEAPON_SPRITE_MAP[itemOrSlot.weaponType] || WEAPON_SPRITE_MAP[itemOrSlot.subType] || null;
       if (wk && hasMgr && SpriteMgr.hasAsset('weapons', wk)) {
-        return `<img src="assets/weapons/${wk}.png" alt="${itemOrSlot.subType}" style="width:${size + 4}px;height:${size + 4}px;object-fit:contain;filter:drop-shadow(0 0 5px ${color})">`;
+        return `<img src="assets/weapons/${wk}.png" alt="${itemOrSlot.subType || itemOrSlot.weaponType}" style="width:${size + 4}px;height:${size + 4}px;object-fit:contain;filter:drop-shadow(0 0 5px ${color})">`;
       }
     }
   }
@@ -778,7 +761,7 @@ function getSlotVisualHTML(itemOrSlot, color = '#fbbf24', size = 28) {
     return `<img src="assets/items/${itemKey}.png" alt="${slot}" style="width:${size + 4}px;height:${size + 4}px;object-fit:contain;filter:drop-shadow(0 0 4px ${color})">`;
   }
   const s = `<svg width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" style="filter:drop-shadow(0 0 3px ${color}55)" xmlns="http://www.w3.org/2000/svg">`;
-  if (slot === 'weapon') return `${s}${getWeaponIconMarkup(wk || 'sword', color)}</svg>`;
+  if (slot === 'weapon') return `${s}${getWeaponIconMarkup(wk || 'greatsword', color)}</svg>`;
   if (slot === 'armor')  return `${s}<path d="M7 7L12 5H20L25 7L27 13L23 15V26H9V15L5 13L7 7Z" fill="${color}" stroke="#14101f" stroke-width="2" stroke-linejoin="round"/><path d="M12 6H20V14L16 17L12 14Z" fill="#ffffff" opacity="0.22"/><path d="M16 9V24" stroke="#14101f" stroke-width="2" opacity="0.45"/><circle cx="16" cy="12" r="2.2" fill="#fde047" stroke="#14101f" stroke-width="1.2"/></svg>`;
   if (slot === 'helmet') return `${s}<path d="M7 18C7 9 11 5 16 5C21 5 25 9 25 18V25H20V19H12V25H7V18Z" fill="${color}" stroke="#14101f" stroke-width="2" stroke-linejoin="round"/><path d="M16 5V16" stroke="#fde047" stroke-width="3" stroke-linecap="round"/><path d="M9 13C11 9 14 7 16 7" stroke="#ffffff" stroke-width="1.5" opacity="0.45"/></svg>`;
   if (slot === 'boots')  return `${s}<path d="M8 6H18V16L25 18V25H7V6H8Z" fill="${color}" stroke="#14101f" stroke-width="2" stroke-linejoin="round"/><rect x="7" y="21" width="18" height="4" fill="#14101f" opacity="0.45"/><path d="M8 10H18" stroke="#fde047" stroke-width="2.2"/></svg>`;

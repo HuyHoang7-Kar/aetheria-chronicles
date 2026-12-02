@@ -153,9 +153,9 @@ const SkillTreeSys = (() => {
       element: 'poison',
       color: '#84cc16',
       BASIC: {
-        name: 'Lưỡi Hái Tử Linh',
-        icon: '💀',
-        branchA: { name: 'Độc Tố Ăn Mòn', desc: 'Đòn đánh thường gây Độc nặng hơn & lan sang quái bên cạnh.' },
+        name: 'Sách Tử Linh',
+        icon: '📖',
+        branchA: { name: 'Độc Tố Ăn Mòn', desc: 'Đòn đánh thường từ Sách Tử Linh gây Độc nặng hơn & lan sang quái bên cạnh.' },
         branchB: { name: 'Chỉ Huy Vong Linh', desc: 'Đánh trúng tăng +25% tốc đánh cho mọi Đệ Xương đang triệu hồi.' },
         lv5Desc: 'Thức Tỉnh: Đòn đánh có tỉ lệ hút sinh lực hồi cho cả Đệ Xương.'
       },
@@ -213,7 +213,7 @@ const SkillTreeSys = (() => {
       element: 'frost',
       color: '#38bdf8',
       BASIC: {
-        name: 'Pha Lê Vĩnh Cửu',
+        name: 'Trượng Băng Tinh',
         icon: '❄️',
         branchA: { name: 'Sương Giá Lan Tỏa', desc: 'Đòn đánh phát nổ vùng lạnh nhỏ làm chậm mọi quái gần đích.' },
         branchB: { name: 'Phá Băng Chí Mạng', desc: 'Tăng +25% ST Chí Mạng lên mục tiêu đang bị Làm Chậm/Đóng Băng.' },
@@ -243,10 +243,10 @@ const SkillTreeSys = (() => {
       element: 'tech',
       color: '#facc15',
       BASIC: {
-        name: 'Hỏa Lực Plasma',
+        name: 'Hỏa Lực Cơ Khí',
         icon: '🔫',
         branchA: { name: 'Nạp Năng Lượng', desc: 'Mỗi phát bắn giảm thêm 0.25s hồi chiêu Q & E.' },
-        branchB: { name: 'Đạn Plasma Nặng', desc: 'Đạn phát nổ diện nhỏ & gây Thiêu Đốt điện từ.' },
+        branchB: { name: 'Đạn Năng Lượng Nặng', desc: 'Đạn phát nổ diện nhỏ & gây Thiêu Đốt điện từ.' },
         lv5Desc: 'Thức Tỉnh: Bắn chùm tia laser kép mỗi phát thứ 3.'
       },
       Q: {
@@ -273,11 +273,11 @@ const SkillTreeSys = (() => {
       element: 'blood',
       color: '#f43f5e',
       BASIC: {
-        name: 'Huyết Kiếm Katana',
-        icon: '🩸',
+        name: 'Sách Huyết Tộc',
+        icon: '📖',
         branchA: { name: 'Huyết Mạch Tinh Khiết', desc: '+1.5% Hút Máu cơ bản (tối đa đầy Max HP, không tạo giáp thừa) & +12% tốc đánh.' },
-        branchB: { name: 'Huyết Nguyệt Trảm', desc: 'Tăng tầm chém bán nguyệt +25% & gây Xuất Huyết sâu hơn.' },
-        lv5Desc: 'Thức Tỉnh: Mỗi nhát chém thứ 3 phóng sóng máu xuyên thấu (hồi 1.5% ST gây ra).'
+        branchB: { name: 'Huyết Nguyệt Cổ Thư', desc: 'Tăng tầm phép +25% & gây Xuất Huyết sâu hơn.' },
+        lv5Desc: 'Thức Tỉnh: Mỗi đòn thứ 3 phóng sóng máu xuyên thấu (hồi 1.5% ST gây ra).'
       },
       Q: {
         name: 'Đàn Dơi',

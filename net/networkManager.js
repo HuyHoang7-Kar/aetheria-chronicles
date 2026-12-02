@@ -383,7 +383,7 @@ const NetMgr = (() => {
     const st = hd ? (hd.stats || Account.computeHeroStats(hId)) : {
       cp: 100, maxHp: 220, maxMp: 120, mpRegen: 6.8, atk: 24, def: 10,
       crit: 14, critDmg: 170, spd: 215, atkSpd: 1.6, cdr: 0, lifesteal: 0,
-      ranged: false, range: 95, weaponShape: 'arc', weaponType: 'Kiếm Đơn', hasSignature: false, sets: {}
+      ranged: false, range: 174, weaponShape: 'wide_arc', weaponType: 'greatsword', sets: {}
     };
     const wep = hd && hd.equip ? hd.equip.weapon : null;
     const out = {
@@ -410,13 +410,12 @@ const NetMgr = (() => {
       rg: st.ranged ? 1 : 0,
       rng: Math.round(st.range || 95),
       sh: st.weaponShape || 'arc',
-      wt: st.weaponType || 'Kiếm Đơn',
-      weaponType: st.weaponType || 'Kiếm Đơn',
+      wt: st.weaponType || 'greatsword',
+      weaponType: st.weaponType || 'greatsword',
       weaponId: wep ? wep.uid : '',
       wr: wep ? wep.rarity : 0,
       ws: wep ? (wep.customSprite || '') : '',
       wu: wep ? (wep.uniqueEffect || '') : '',
-      hasSignature: !!st.hasSignature,
       sets: st.sets || {},
       skillLevels: hd && hd.skillLevels ? { ...hd.skillLevels } : { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0 },
       skillBranches: hd && hd.skillBranches ? { ...hd.skillBranches } : { BASIC: null, Q: null, E: null, R: null, DASH: null }
@@ -596,7 +595,6 @@ const NetMgr = (() => {
     if (msg.weaponSprite !== undefined) p.weaponSprite = msg.weaponSprite;
     if (msg.wu !== undefined) p.weaponUnique = msg.wu;
     if (msg.weaponUnique !== undefined) p.weaponUnique = msg.weaponUnique;
-    if (msg.hasSignature !== undefined) p.hasSignature = !!msg.hasSignature;
     if (msg.sets) p.sets = msg.sets;
     if (msg.skillLevels) p.skillLevels = { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0, ...msg.skillLevels };
     if (msg.skillBranches) p.skillBranches = { BASIC: null, Q: null, E: null, R: null, DASH: null, ...msg.skillBranches };
@@ -630,8 +628,8 @@ const NetMgr = (() => {
         ranged: !!msg.rg, range: msg.rng || 95, weaponShape: msg.sh || 'arc',
         ready: false, avatarUrl: null, via: via || 'wss', lastSeen: Date.now(), ping: 0,
         mapReady: !started, mapWaitStart: Date.now(),
-        weaponType: msg.wt || 'Kiếm Đơn', weaponId: msg.weaponId || '', weaponRarity: msg.wr || 0,
-        weaponSprite: msg.ws || '', weaponUnique: msg.wu || '', hasSignature: !!msg.hasSignature,
+        weaponType: msg.wt || 'greatsword', weaponId: msg.weaponId || '', weaponRarity: msg.wr || 0,
+        weaponSprite: msg.ws || '', weaponUnique: msg.wu || '',
         sets: msg.sets || {},
         skillLevels: { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0 },
         skillBranches: { BASIC: null, Q: null, E: null, R: null, DASH: null },

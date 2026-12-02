@@ -1,22 +1,16 @@
 /* ============================================================================
-   ITEM GENERATOR (SMART LOOT 65/35), SIGNATURE WEAPONS & v5 ACCOUNT STATE
+   ITEM GENERATOR (STRICT 8 WEAPON TYPES), HARD SAVE WIPE & ACCOUNT STATE v3
    ============================================================================ */
-const LEGACY_WEAPON_MAP = {
-  'Kiếm': 'Kiếm Đơn',
-  'Trượng': 'Trượng Phép',
-  'Cung': 'Cung Trường',
-  'Rìu': 'Rìu Chiến',
-  'Sách Phép': 'Sách Ma Thuật'
-};
+const SAVE_SCHEMA_VERSION = 'v3_single_weapon_wipe';
 
 const LootSys = {
   uid: 1,
   PREFIX: ['Thánh Quang', 'Bóng Đêm', 'Tinh Tú', 'Rừng Xanh', 'Tử Linh', 'Cuồng Nộ', 'Băng Giá', 'Hư Không', 'Long Tộc', 'Pharaoh'],
 
   /**
-   * Smart Loot Generator:
-   * When dropping a weapon without forcedWeaponType, 65% rolls from activeHero's allowedWeapons,
-   * 35% rolls from other weapon classes to encourage trying all 12 heroes!
+   * Smart Loot Generator (STRICT 8 WEAPON TYPES ONLY):
+   * When dropping a weapon without forcedWeaponType, 65% rolls activeHero's exact weaponType,
+   * 35% rolls from the other 7 valid weapon types to encourage trying all 12 heroes!
    */
   generate(level, forcedSlot = null, minRar = 0, mf = 0, forcedWeaponType = null, activeHeroId = null) {
     const devilMult = (Account.devilPact && Account.devilPact.id === 'glass_loot' && Account.devilPact.rem > 0) ? 3.0 : 1.0;
@@ -35,24 +29,23 @@ const LootSys = {
     const slot = slotObj.key;
     const pre = this.PREFIX[randInt(0, this.PREFIX.length - 1)];
 
-    let subType = null, name = '', mainStat = {};
+    let weaponType = null, subType = null, name = '', mainStat = {};
     if (slot === 'weapon') {
       let wt = null;
       if (forcedWeaponType) {
-        const mapped = LEGACY_WEAPON_MAP[forcedWeaponType] || forcedWeaponType;
-        wt = getWeaponMeta(mapped);
+        wt = getWeaponMeta(forcedWeaponType);
       } else if (activeHeroId) {
         const hDef = getHeroDef(activeHeroId);
         if (Math.random() < 0.65) {
-          const pickName = hDef.allowedWeapons[randInt(0, hDef.allowedWeapons.length - 1)];
-          wt = getWeaponMeta(pickName);
+          wt = getWeaponMeta(hDef.weaponType);
         } else {
-          const others = WEAPON_SUBTYPES.filter(w => !hDef.allowedWeapons.includes(w.name));
-          wt = others.length ? others[randInt(0, others.length - 1)] : WEAPON_SUBTYPES[0];
+          const others = WEAPON_TYPES.filter(w => w.id !== hDef.weaponType);
+          wt = others.length ? others[randInt(0, others.length - 1)] : WEAPON_TYPES[0];
         }
       } else {
-        wt = WEAPON_SUBTYPES[randInt(0, WEAPON_SUBTYPES.length - 1)];
+        wt = WEAPON_TYPES[randInt(0, WEAPON_TYPES.length - 1)];
       }
+      weaponType = wt.id;
       subType = wt.name;
       name = `${wt.name} ${pre}`;
       mainStat = { key: 'atk', label: 'Công (ATK)', val: Math.round((16 + level * 3.8) * rar.mult * wt.atkMult * rand(0.92, 1.1)), sfx: '' };
@@ -88,9 +81,39 @@ const LootSys = {
 
     return {
       uid: 'it_' + Date.now() + '_' + (this.uid++),
-      slot, subType, name, rarity: r, level, enhance: 0, locked: false,
+      slot, weaponType, subType, name, rarity: r, level, enhance: 0, locked: false, isDefault: false,
       setId, sockets, gems: [],
       mainStat, substats
+    };
+  },
+
+  /** Create each hero's exact Uncommon Green (#4ade80) starter weapon — locked & unsellable */
+  createDefaultWeapon(heroDef) {
+    const h = (typeof heroDef === 'string') ? getHeroDef(heroDef) : heroDef;
+    const wt = getWeaponMeta(h.weaponType);
+    const rar = RARITIES[1]; // Uncommon Green (#4ade80)
+    return {
+      uid: `def_wep_${h.id}_${Date.now()}_${this.uid++}`,
+      slot: 'weapon',
+      weaponType: wt.id,
+      subType: wt.name,
+      name: h.defaultWeaponName || `${wt.name} Khởi Nguyên`,
+      rarity: 1,
+      level: 1,
+      enhance: 0,
+      locked: true,
+      isDefault: true,
+      setId: null,
+      sockets: 0,
+      gems: [],
+      mainStat: {
+        key: 'atk', label: 'Công (ATK)',
+        val: Math.round((16 + 3.8) * rar.mult * wt.atkMult), sfx: ''
+      },
+      substats: [
+        { key: 'crit', label: 'Chí Mạng', val: 2.5, sfx: '%' },
+        { key: 'atkSpd', label: 'Tốc Đánh', val: 5, sfx: '%' }
+      ]
     };
   },
 
@@ -101,6 +124,7 @@ const LootSys = {
     return {
       uid: 'unq_' + Date.now() + '_' + (this.uid++),
       slot: 'weapon',
+      weaponType: 'greatsword',
       subType: 'Đại Kiếm',
       customSprite: 'inferno_blade',
       uniqueEffect: 'inferno_wave',
@@ -110,6 +134,7 @@ const LootSys = {
       level: Math.max(15, level),
       enhance: isPrimal ? 5 : 2,
       locked: true,
+      isDefault: false,
       setId: 'set_void',
       sockets: 3,
       gems: [],
@@ -177,8 +202,8 @@ function detectDefaultGraphicsQuality() {
 }
 
 const Account = {
-  KEY: 'aetheria_chronicles_v5_save',
-  LEGACY_KEYS: ['aetheria_chronicles_v4_save', 'aetheria_chronicles_v3_save'],
+  KEY: 'aetheria_save_v3',
+  schemaVersion: SAVE_SCHEMA_VERSION,
   activeHeroId: 'kael',
   currentMapId: 0,
   unlockedMaps: { 0: true, 1: true },
@@ -196,7 +221,7 @@ const Account = {
   heroes: {},
   bossMats: { mat_slime: 0, mat_treant: 0, mat_bone: 0, mat_vampire: 0, mat_magma: 0, mat_frost: 0, mat_void: 0 },
   bestiary: {},
-  saveSchemaVersion: 9,
+  saveSchemaVersion: 10,
   storyClaimed: {},
   storyAccepted: { st_ch1: true },
   rescuedLore: {},
@@ -217,8 +242,7 @@ const Account = {
   },
 
   createHeroRecord(h) {
-    const startWep = LootSys.generate(1, 'weapon', 1, 0, h.signatureWeapon);
-    startWep.name = `${h.signatureWeapon} Khởi Nguyên`;
+    const startWep = LootSys.createDefaultWeapon(h);
     const startArm = LootSys.generate(1, 'armor', 0, 0);
     startArm.name = `Giáp Tập Sự`;
     const steleBonus = Object.keys(this.steleClaimed || {}).length;
@@ -235,6 +259,7 @@ const Account = {
   },
 
   createFresh() {
+    this.schemaVersion = SAVE_SCHEMA_VERSION;
     this.activeHeroId = 'kael';
     this.currentMapId = 0;
     this.unlockedMaps = { 0: true, 1: true };
@@ -253,7 +278,7 @@ const Account = {
     this.bossMats = { mat_slime: 0, mat_treant: 0, mat_bone: 0, mat_vampire: 0, mat_magma: 0, mat_frost: 0, mat_void: 0 };
     this.bestiary = {};
     for (const b of BESTIARY_DEFS) this.bestiary[b.id] = 0;
-    this.saveSchemaVersion = 9;
+    this.saveSchemaVersion = 10;
     this.storyClaimed = {};
     this.storyAccepted = { st_ch1: true };
     this.rescuedLore = {};
@@ -278,18 +303,18 @@ const Account = {
       this.heroes[h.id].mp = this.heroes[h.id].stats.maxMp;
     }
 
-    // Starter Shared Bag showing Weapon Restrictions & Signature Weapons across classes!
+    // Starter Shared Bag using STRICTLY the 8 valid weapon types + armor/accessories
     this.bag.push(
       LootSys.generate(2, 'helmet', 2, 0),
       LootSys.generate(2, 'boots', 2, 0),
-      LootSys.generate(2, 'ring', 3, 0),
-      LootSys.generate(2, 'amulet', 3, 0),
-      LootSys.generate(3, 'weapon', 3, 0, 'Thương'),
-      LootSys.generate(3, 'weapon', 3, 0, 'Katana'),
-      LootSys.generate(3, 'weapon', 3, 0, 'Trượng Phép'),
-      LootSys.generate(3, 'weapon', 3, 0, 'Nỏ Liên Thanh'),
-      LootSys.generate(3, 'weapon', 3, 0, 'Chùy Khổng Lồ'),
-      LootSys.generate(3, 'armor', 3, 0)
+      LootSys.generate(2, 'ring', 2, 0),
+      LootSys.generate(2, 'amulet', 2, 0),
+      LootSys.generate(3, 'weapon', 2, 0, 'greatsword'),
+      LootSys.generate(3, 'weapon', 2, 0, 'dagger'),
+      LootSys.generate(3, 'weapon', 2, 0, 'staff'),
+      LootSys.generate(3, 'weapon', 2, 0, 'bow'),
+      LootSys.generate(3, 'weapon', 2, 0, 'book'),
+      LootSys.generate(3, 'armor', 2, 0)
     );
   },
 
@@ -419,15 +444,13 @@ const Account = {
       }
     }
 
-    let weaponMeta = getWeaponMeta(def.signatureWeapon);
-    let hasSignature = false;
+    let weaponMeta = getWeaponMeta(def.weaponType);
 
     for (const sl of EQUIP_SLOTS) {
       const it = hd.equip[sl.key];
       if (!it) continue;
-      if (sl.key === 'weapon' && it.subType) {
-        weaponMeta = getWeaponMeta(it.subType);
-        if (it.subType === def.signatureWeapon) hasSignature = true;
+      if (sl.key === 'weapon' && (it.weaponType || it.subType)) {
+        weaponMeta = getWeaponMeta(it.weaponType || it.subType);
       }
       const m = LootSys.itemStatsMap(it);
       hp += m.hp; atk += m.atk; defVal += m.def;
@@ -451,11 +474,9 @@ const Account = {
     if (sets.storm4) { cdr += 18; }
     if (sets.void2) { atk *= 1.22; }
 
-    // Signature Weapon Passive Stat Bonuses
-    if (hasSignature) {
-      if (heroId === 'vesper') atkSpdPct += 18;
-      if (heroId === 'vance') critDmg += 20;
-    }
+    // Innate Hero Weapon Mastery Bonuses (always active with each hero's weapon class!)
+    if (heroId === 'vesper') atkSpdPct += 18;
+    if (heroId === 'vance') critDmg += 20;
 
     // Seraphina 10-minute Blessing Bonuses
     if (this.blessing && this.blessing.rem > 0) {
@@ -490,9 +511,9 @@ const Account = {
       cdr: Math.min(70, Math.round(cdr * 10) / 10),
       range: weaponMeta.range,
       ranged: weaponMeta.ranged,
-      weaponType: weaponMeta.name,
+      weaponType: weaponMeta.id,
+      weaponName: weaponMeta.name,
       weaponShape: weaponMeta.shape,
-      hasSignature,
       setCounts,
       sets
     };
@@ -522,7 +543,7 @@ const Account = {
   claimStoryQuest(qid) {
     const q = STORY_QUESTS.find(x => x.id === qid);
     if (!q || this.storyClaimed[qid] || !this.isStoryQuestComplete(q)) return false;
-    if ((q.rewardItem || q.rewardUnique || q.rewardSignature) && this.bag.length >= MAX_BAG_SIZE) {
+    if ((q.rewardItem || q.rewardUnique || q.rewardWeapon) && this.bag.length >= MAX_BAG_SIZE) {
       UI.toast(`Túi đồ đã đầy (${MAX_BAG_SIZE}/${MAX_BAG_SIZE}), hãy dọn bớt trước khi nhận thưởng!`, 'text-rose-400');
       return false;
     }
@@ -539,10 +560,10 @@ const Account = {
       const it = LootSys.createUnique(q.rewardUnique, Math.max(lv, 20));
       this.bag.push(it);
       UI.toast(`🔥 Nhận Vũ Khí Thần Thoại: ${it.name}!`, 'text-orange-300');
-    } else if (q.rewardSignature) {
-      const it = LootSys.generate(Math.max(lv, q.chapter * 12), 'weapon', q.rewardSignature, 80, hDef.signatureWeapon);
+    } else if (q.rewardWeapon) {
+      const it = LootSys.generate(Math.max(lv, q.chapter * 12), 'weapon', q.rewardWeapon, 80, hDef.weaponType);
       this.bag.push(it);
-      UI.toast(`⭐ Nhận Vũ Khí Trấn Phái: ${it.name}!`, 'text-amber-300');
+      UI.toast(`⚔️ Nhận Vũ Khí thưởng: ${it.name}!`, 'text-amber-300');
     } else if (q.rewardItem) {
       const it = LootSys.generate(Math.max(lv, q.chapter * 12), q.rewardItem.slot, q.rewardItem.minRar, 60);
       this.bag.push(it);
@@ -555,8 +576,11 @@ const Account = {
 
   normalizeItem(it) {
     if (!it) return null;
-    if (it.slot === 'weapon' && it.subType && LEGACY_WEAPON_MAP[it.subType]) {
-      it.subType = LEGACY_WEAPON_MAP[it.subType];
+    if (it.slot === 'weapon') {
+      const wt = getWeaponMeta(it.weaponType || it.subType);
+      it.weaponType = wt.id;
+      it.subType = wt.name;
+      if (it.isDefault) it.locked = true;
     }
     if (typeof it.sockets !== 'number') it.sockets = it.rarity >= 5 ? 3 : it.rarity >= 4 ? 2 : it.rarity >= 2 ? 1 : 0;
     if (!Array.isArray(it.gems)) it.gems = [];
@@ -627,10 +651,29 @@ const Account = {
     return true;
   },
 
+  /** One-time hard wipe of ALL legacy game keys from localStorage & sessionStorage */
+  wipeLegacyStorage() {
+    const matchRe = /aetheria|save|game|player|inventory|hero/i;
+    const sweep = (storage) => {
+      if (!storage) return;
+      try {
+        const toDel = [];
+        for (let i = 0; i < storage.length; i++) {
+          const k = storage.key(i);
+          if (k && matchRe.test(k)) toDel.push(k);
+        }
+        for (const k of toDel) storage.removeItem(k);
+      } catch (e) {}
+    };
+    if (typeof localStorage !== 'undefined') sweep(localStorage);
+    if (typeof sessionStorage !== 'undefined') sweep(sessionStorage);
+  },
+
   save(notify = false) {
     try {
       const payload = {
-        saveSchemaVersion: 9,
+        schemaVersion: SAVE_SCHEMA_VERSION,
+        saveSchemaVersion: 10,
         activeHeroId: this.activeHeroId,
         currentMapId: this.currentMapId,
         unlockedMaps: this.unlockedMaps,
@@ -673,31 +716,28 @@ const Account = {
   load() {
     try {
       let d = null;
-      if (typeof Security !== 'undefined') {
-        d = Security.secureLoad(this.KEY);
-        if (!d && Security.wasTampered()) {
-          if (typeof UI !== 'undefined' && UI.toast) {
-            setTimeout(() => UI.toast('🛡️ Phát hiện dữ liệu Save bị chỉnh sửa trái phép! Đã khôi phục trạng thái an toàn.', 'text-rose-400'), 400);
-          }
-          this.createFresh();
-          return false;
+      const hasNewKey = (typeof localStorage !== 'undefined') && !!localStorage.getItem(this.KEY);
+      if (hasNewKey) {
+        if (typeof Security !== 'undefined') {
+          d = Security.secureLoad(this.KEY);
+        } else {
+          const raw = localStorage.getItem(this.KEY);
+          if (raw) d = JSON.parse(raw);
         }
-        if (!d) {
-          for (const lk of this.LEGACY_KEYS) {
-            d = Security.secureLoad(lk);
-            if (d) break;
-          }
-        }
-      } else {
-        let raw = localStorage.getItem(this.KEY);
-        if (!raw) {
-          for (const lk of this.LEGACY_KEYS) { raw = localStorage.getItem(lk); if (raw) break; }
-        }
-        if (raw) d = JSON.parse(raw);
       }
-      if (!d) { this.createFresh(); this.hasExistingSave = false; return false; }
+
+      // STRICT HARD WIPE: if new key missing OR schemaVersion !== SAVE_SCHEMA_VERSION, wipe ALL old storage keys ONCE!
+      if (!d || d.schemaVersion !== SAVE_SCHEMA_VERSION) {
+        this.wipeLegacyStorage();
+        this.createFresh();
+        this.save(false); // Persist fresh v3_single_weapon_wipe immediately so subsequent F5 reloads keep new progress!
+        this.hasExistingSave = false;
+        return false;
+      }
+
       this.createFresh();
       this.hasExistingSave = true;
+      this.schemaVersion = SAVE_SCHEMA_VERSION;
       this.onboardingDismissed = !!d.onboardingDismissed;
       if (d.settings) {
         this.settings = { ...this.settings, ...d.settings };
@@ -710,29 +750,14 @@ const Account = {
         }
       }
       this.activeHeroId = d.activeHeroId && this.heroes[d.activeHeroId] ? d.activeHeroId : 'kael';
-      const isLegacy6Ch = (d.saveSchemaVersion || 0) < 9;
-      const remapMapId = (id) => {
-        const n = Number(id);
-        if (!isLegacy6Ch) return n;
-        if (n === 7) return 8; // Old Rift -> New Rift (8)
-        if (n >= 4 && n <= 6) return n + 1; // Old Ch.4/5/6 -> New Ch.5/6/7
-        return n;
-      };
-      const remapMapDict = (obj) => {
-        const out = {};
-        if (!obj || typeof obj !== 'object') return out;
-        for (const [k, v] of Object.entries(obj)) out[remapMapId(k)] = v;
-        return out;
-      };
-
-      const rawMapId = typeof d.currentMapId === 'number' ? remapMapId(d.currentMapId) : 0;
+      const rawMapId = typeof d.currentMapId === 'number' ? d.currentMapId : 0;
       this.currentMapId = MAPS.some(mm => mm.id === rawMapId) ? rawMapId : 0;
-      if (d.unlockedMaps) this.unlockedMaps = { 0: true, 1: true, ...remapMapDict(d.unlockedMaps) };
-      if (d.defeatedBossMaps) this.defeatedBossMaps = remapMapDict(d.defeatedBossMaps);
-      if (Array.isArray(d.defeatedBosses)) this.defeatedBosses = d.defeatedBosses.map(remapMapId);
+      if (d.unlockedMaps) this.unlockedMaps = { 0: true, 1: true, ...d.unlockedMaps };
+      if (d.defeatedBossMaps) this.defeatedBossMaps = { ...d.defeatedBossMaps };
+      if (Array.isArray(d.defeatedBosses)) this.defeatedBosses = d.defeatedBosses.map(Number);
       this.syncChapterProgression();
       if (!this.isMapUnlocked(this.currentMapId)) this.currentMapId = 0;
-      if (d.bossRespawnAt) this.bossRespawnAt = remapMapDict(d.bossRespawnAt);
+      if (d.bossRespawnAt) this.bossRespawnAt = { ...d.bossRespawnAt };
       this.gold = d.gold ?? 900;
       this.essence = d.essence ?? 180;
       this.potions = d.potions ?? 6;
@@ -741,51 +766,18 @@ const Account = {
       this.maxWorldTier = d.maxWorldTier ?? 1;
       if (Array.isArray(d.bag)) this.bag = d.bag.map(it => this.normalizeItem(it)).filter(Boolean);
       if (d.bossMats) this.bossMats = { ...this.bossMats, ...d.bossMats };
-      if (d.bestiary) {
-        this.bestiary = { ...this.bestiary, ...d.bestiary };
-        if (isLegacy6Ch) {
-          if (d.bestiary.slime && !this.bestiary.slime_grass) this.bestiary.slime_grass = d.bestiary.slime;
-          if (d.bestiary.goblin && !this.bestiary.goblin_club) this.bestiary.goblin_club = d.bestiary.goblin;
-        }
-      }
-      if (d.storyClaimed) {
-        if (isLegacy6Ch) {
-          const sc = { ...d.storyClaimed };
-          const remapped = {};
-          if (sc.st_ch1) remapped.st_ch1 = true;
-          if (sc.st_ch2) remapped.st_ch2 = true;
-          if (sc.st_ch3) remapped.st_ch3 = true;
-          if (sc.st_ch4) remapped.st_ch5 = true;
-          if (sc.st_ch5) remapped.st_ch6 = true;
-          if (sc.st_ch6) remapped.st_ch7 = true;
-          this.storyClaimed = remapped;
-        } else {
-          this.storyClaimed = { ...d.storyClaimed };
-        }
-      }
-      if (d.storyAccepted) {
-        if (isLegacy6Ch) {
-          const sa = { ...d.storyAccepted };
-          this.storyAccepted = { st_ch1: true };
-          if (sa.st_ch2) this.storyAccepted.st_ch2 = true;
-          if (sa.st_ch3) this.storyAccepted.st_ch3 = true;
-          if (sa.st_ch4 || this.storyClaimed.st_ch3) this.storyAccepted.st_ch4 = true;
-          if (sa.st_ch4) this.storyAccepted.st_ch5 = true;
-          if (sa.st_ch5) this.storyAccepted.st_ch6 = true;
-          if (sa.st_ch6) this.storyAccepted.st_ch7 = true;
-        } else {
-          this.storyAccepted = { st_ch1: true, ...d.storyAccepted };
-        }
-      }
-      if (d.rescuedLore) this.rescuedLore = remapMapDict(d.rescuedLore);
+      if (d.bestiary) this.bestiary = { ...this.bestiary, ...d.bestiary };
+      if (d.storyClaimed) this.storyClaimed = { ...d.storyClaimed };
+      if (d.storyAccepted) this.storyAccepted = { st_ch1: true, ...d.storyAccepted };
+      if (d.rescuedLore) this.rescuedLore = { ...d.rescuedLore };
       if (d.blessing) this.blessing = d.blessing;
       if (d.devilPact) this.devilPact = d.devilPact;
       if (Array.isArray(d.gems)) this.gems = d.gems;
       if (typeof d.maxRiftFloor === 'number') this.maxRiftFloor = d.maxRiftFloor;
       if (d.achievements) this.achievements = { ...d.achievements };
-      if (d.steleClaimed) this.steleClaimed = remapMapDict(d.steleClaimed);
+      if (d.steleClaimed) this.steleClaimed = { ...d.steleClaimed };
       if (d.progress) this.progress = { ...this.progress, ...d.progress };
-      this.saveSchemaVersion = 9;
+      this.saveSchemaVersion = 10;
 
       const steleBonus = Object.keys(this.steleClaimed || {}).length;
       if (d.heroes) {
@@ -793,38 +785,24 @@ const Account = {
           if (d.heroes[h.id]) {
             const rawHero = d.heroes[h.id];
             const merged = { ...this.heroes[h.id], ...rawHero };
-            // Backward-compatible migration: convert hero level into Skill Points if save lacks Skill Tree!
-            if (!rawHero.skillLevels) {
-              merged.skillLevels = { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0 };
-              merged.skillBranches = { BASIC: null, Q: null, E: null, R: null, DASH: null };
-              merged.skillPoints = Math.max(0, (merged.level || 1) - 1) + steleBonus;
-              merged.alloc = { str: 0, agi: 0, int: 0, vit: 0 };
-              merged.statPts = 0;
-            } else {
-              merged.skillLevels = { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0, ...rawHero.skillLevels };
-              merged.skillBranches = { BASIC: null, Q: null, E: null, R: null, DASH: null, ...rawHero.skillBranches };
-              // Migrate Morwen E <-> R swap cleanly for legacy saves so Skeleton Army levels move to R!
-              if (isLegacy6Ch && h.id === 'morwen') {
-                const tmpLv = merged.skillLevels.E;
-                merged.skillLevels.E = merged.skillLevels.R;
-                merged.skillLevels.R = tmpLv;
-                const tmpBr = merged.skillBranches.E;
-                merged.skillBranches.E = merged.skillBranches.R;
-                merged.skillBranches.R = tmpBr;
-              }
-              merged.skillPoints = typeof rawHero.skillPoints === 'number'
-                ? rawHero.skillPoints
-                : Math.max(0, (merged.level || 1) - 1) + steleBonus;
-            }
+            merged.skillLevels = { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0, ...(rawHero.skillLevels || {}) };
+            merged.skillBranches = { BASIC: null, Q: null, E: null, R: null, DASH: null, ...(rawHero.skillBranches || {}) };
+            merged.skillPoints = typeof rawHero.skillPoints === 'number'
+              ? rawHero.skillPoints
+              : Math.max(0, (merged.level || 1) - 1) + steleBonus;
             for (const sl of EQUIP_SLOTS) {
               if (merged.equip && merged.equip[sl.key]) {
                 merged.equip[sl.key] = this.normalizeItem(merged.equip[sl.key]);
-                // If migrated weapon is incompatible with hero, safely move to bag & give starter signature weapon
-                if (sl.key === 'weapon' && !canHeroEquip(h.id, merged.equip.weapon)) {
+                // Enforce strict 1-weapon-per-hero on load: if incompatible, move to bag & equip locked default weapon
+                if (sl.key === 'weapon' && !canHeroEquipWeapon(h, merged.equip.weapon)) {
                   if (this.bag.length < MAX_BAG_SIZE) this.bag.push(merged.equip.weapon);
-                  merged.equip.weapon = LootSys.generate(merged.level || 1, 'weapon', 1, 0, h.signatureWeapon);
+                  merged.equip.weapon = LootSys.createDefaultWeapon(h);
                 }
               }
+            }
+            if (!merged.equip || !merged.equip.weapon) {
+              merged.equip = merged.equip || {};
+              merged.equip.weapon = LootSys.createDefaultWeapon(h);
             }
             this.heroes[h.id] = merged;
           }
@@ -833,7 +811,10 @@ const Account = {
       }
       return true;
     } catch (e) {
+      this.wipeLegacyStorage();
       this.createFresh();
+      this.save(false);
+      this.hasExistingSave = false;
       return false;
     }
   }

@@ -756,7 +756,7 @@ function drawWeaponProp(ctx, type, rarityId, angle, customSprite = null, time = 
   }
 
   if (rarityId >= 3) drawGlowSprite(ctx, 0, -24, 24, col, 0.36);
-  const wk = customSprite || wMap[type] || 'sword';
+  const wk = customSprite || wMap[type] || 'greatsword';
   const cKey = `wep_${wk}_r${rarityId || 0}`;
   ArtCache.draw(ctx, cKey, 64, 84, 32, 68, g => {
     g.lineWidth = 2.3; g.strokeStyle = INK; g.lineJoin = 'round'; g.lineCap = 'round';
@@ -948,7 +948,7 @@ function drawHeroVisual(ctx, heroId, opts) {
     ctx.globalAlpha = 0.55;
   }
 
-  const isDual = weaponType === 'Song Đao' || weaponType === 'Quyền Thủ' || weaponSprite === 'void_twin_daggers';
+  const isDual = weaponType === 'dagger' || weaponType === 'Dao Găm' || weaponType === 'gloves' || weaponType === 'Găng Tay Đấm Bốc' || weaponSprite === 'void_twin_daggers';
   const sw = swingProgress > 0 ? -1.45 + swingProgress * 2.9 : 0.42 + Math.sin(time * 4) * 0.08;
 
   const drawHeroOverlays = () => {

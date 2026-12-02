@@ -92,8 +92,8 @@ const SyncProtocol = (() => {
 
   function packWeaponCode(weaponType, weaponRarity, weaponSprite) {
     let subIdx = 0;
-    if (typeof WEAPON_SUBTYPES !== 'undefined' && weaponType) {
-      const found = WEAPON_SUBTYPES.findIndex(w => w.name === weaponType);
+    if (typeof WEAPON_TYPES !== 'undefined' && weaponType) {
+      const found = WEAPON_TYPES.findIndex(w => w.id === weaponType || w.name === weaponType);
       if (found >= 0) subIdx = found & 31;
     }
     const rar = (weaponRarity || 0) & 7;
@@ -105,8 +105,8 @@ const SyncProtocol = (() => {
     const subIdx = code & 31;
     const weaponRarity = (code >> 5) & 7;
     const isInferno = (code >> 8) & 1;
-    const weaponType = (typeof WEAPON_SUBTYPES !== 'undefined' && WEAPON_SUBTYPES[subIdx])
-      ? WEAPON_SUBTYPES[subIdx].name : 'Kiếm Đơn';
+    const weaponType = (typeof WEAPON_TYPES !== 'undefined' && WEAPON_TYPES[subIdx])
+      ? WEAPON_TYPES[subIdx].id : 'greatsword';
     return { weaponType, weaponRarity, weaponSprite: isInferno ? 'inferno_blade' : '' };
   }
 

@@ -44,7 +44,7 @@ const UI = {
     const rlEl = document.getElementById('titleHeroRole');
     if (rlEl) { rlEl.textContent = h.title; rlEl.style.color = h.accent; }
     const wpEl = document.getElementById('titleHeroWep');
-    if (wpEl) wpEl.textContent = wep ? `⚔️ ${wep.name}${wep.enhance > 0 ? ' +' + wep.enhance : ''}` : `★ ${h.signatureWeapon}`;
+    if (wpEl) wpEl.textContent = wep ? `⚔️ ${wep.name}${wep.enhance > 0 ? ' +' + wep.enhance : ''}` : `⚔️ ${getWeaponTypeName(h.weaponType)}`;
     const mtEl = document.getElementById('titleHeroMeta');
     if (mtEl) mtEl.textContent = `⚔️ Lực chiến: ${fmt(st.cp || 0)} • 🪙 ${fmt(Account.gold)}`;
 
@@ -71,7 +71,7 @@ const UI = {
     const wep = hd && hd.equip ? hd.equip.weapon : null;
     drawHeroVisual(c, hId, {
       x: cv.width / 2, y: cv.height * 0.72, time: t, moving: true, facing: 1, showWeapon: true,
-      weaponType: hd && hd.stats ? hd.stats.weaponType : getHeroDef(hId).signatureWeapon,
+      weaponType: hd && hd.stats ? hd.stats.weaponType : getHeroDef(hId).weaponType,
       weaponRarity: wep ? wep.rarity : 1, weaponSprite: wep ? wep.customSprite : null, scale: 1.25
     });
   },
@@ -112,7 +112,7 @@ const UI = {
                 <button onclick="UI.inviteQuickPickHero('${h.id}')"
                         class="rpg-btn p-2 rounded-xl text-left ${sel ? 'bg-amber-400 text-slate-950' : 'bg-slate-900 text-slate-200'}">
                   <div class="font-extrabold text-xs truncate">${h.name}</div>
-                  <div class="text-[9px] font-bold opacity-80 truncate">Lv.${hd.level} • ${h.signatureWeapon}</div>
+                  <div class="text-[9px] font-bold opacity-80 truncate">Lv.${hd.level} • ${getWeaponTypeName(h.weaponType)}</div>
                 </button>`;
             }).join('')}
           </div>
@@ -228,8 +228,8 @@ const UI = {
     if (sName) sName.textContent = h.name;
     const sTitle = document.getElementById('stageHeroTitle');
     if (sTitle) { sTitle.textContent = h.title; sTitle.style.color = h.accent; }
-    const sSig = document.getElementById('stageSigWeapon');
-    if (sSig) sSig.textContent = `★ Vũ Khí Trấn Phái: ${h.signatureWeapon} (${h.allowedWeapons.join(' / ')})`;
+    const sWep = document.getElementById('stageWeaponType');
+    if (sWep) sWep.textContent = `⚔️ Vũ khí sử dụng: ${getWeaponTypeName(h.weaponType)}`;
 
     const barsEl = document.getElementById('stageStatBars');
     if (barsEl) {
@@ -271,8 +271,8 @@ const UI = {
             <div class="font-extrabold text-amber-300">✨ Nội Tại: ${h.name}</div>
             <div class="text-slate-200 mt-0.5 leading-snug">${h.passive}</div>
           </div>
-          <div class="bg-slate-950/90 p-2.5 rounded-xl border border-yellow-400/40 text-[11px] font-bold text-yellow-200">
-            ★ ${h.signatureDesc}
+          <div class="bg-slate-950/90 p-2 rounded-xl border border-cyan-400/40 text-[11px] font-extrabold text-cyan-300">
+            ⚔️ Vũ khí sử dụng: ${getWeaponTypeName(h.weaponType)} (${getWeaponMeta(h.weaponType).desc})
           </div>
           ${['Q', 'E', 'R'].map(k => {
             const sk = h.skills[k];
@@ -328,7 +328,7 @@ const UI = {
       if (!cv) return;
       const c = cv.getContext('2d'); c.clearRect(0, 0, cv.width, cv.height);
       const isSel = Account.activeHeroId === h.id, hd = Account.heroes[h.id], wep = hd && hd.equip.weapon;
-      drawHeroVisual(c, h.id, { x: cv.width / 2, y: cv.height * 0.72, time: t + i * 0.65, moving: isSel, facing: 1, showWeapon: false, weaponType: wep ? wep.subType : h.signatureWeapon, weaponRarity: wep ? wep.rarity : 1, scale: 0.78 });
+      drawHeroVisual(c, h.id, { x: cv.width / 2, y: cv.height * 0.72, time: t + i * 0.65, moving: isSel, facing: 1, showWeapon: false, weaponType: wep ? (wep.weaponType || wep.subType) : h.weaponType, weaponRarity: wep ? wep.rarity : 1, scale: 0.78 });
     });
     const stCv = document.getElementById('selStageCanvas');
     if (stCv) {
@@ -336,7 +336,7 @@ const UI = {
       const hId = Account.activeHeroId || 'kael', hd = Account.heroes[hId], wep = hd && hd.equip ? hd.equip.weapon : null;
       drawHeroVisual(c, hId, {
         x: stCv.width / 2, y: stCv.height * 0.72, time: t, moving: true, facing: 1, showWeapon: true,
-        weaponType: hd && hd.stats ? hd.stats.weaponType : getHeroDef(hId).signatureWeapon,
+        weaponType: hd && hd.stats ? hd.stats.weaponType : getHeroDef(hId).weaponType,
         weaponRarity: wep ? wep.rarity : 1, weaponSprite: wep ? wep.customSprite : null, scale: 1.62
       });
     }
@@ -569,7 +569,6 @@ const UI = {
 
     // Active Buffs, Seraphina Blessings & Devil Pacts Strip
     const buffs = [];
-    if (st.hasSignature) buffs.push(`★ Trấn Phái: ${st.weaponType}`);
     if (Account.blessing && Account.blessing.rem > 0) {
       const bl = BLESSINGS.find(b => b.id === Account.blessing.id);
       if (bl) buffs.push(`${bl.icon} ${bl.name} (${Math.ceil(Account.blessing.rem / 60)}p)`);
@@ -596,7 +595,7 @@ const UI = {
     if (p.buffs.skelFrenzy > 0) buffs.push('🦴 Đệ Xương Cuồng Nộ!');
     if (p.buffs.necroEmpowered > 0) buffs.push(`💚 Huyết Ấn Tử Linh (${Math.ceil(p.buffs.necroEmpowered)}s)`);
     if (p.buffs.ragnarShield > 0 && p.shield > 0) buffs.push(`🛡️ Giáp Chiến Hống (${Math.ceil(p.buffs.ragnarShield)}s)`);
-    if (p.buffs.bloodThirst > 0) buffs.push(`🩸 Khát Máu +${(p.buffs.bloodThirstLs || 6).toFixed(1)}% HM (${Math.ceil(p.buffs.bloodThirst)}s)`);
+    if (p.buffs.bloodThirst > 0) buffs.push(`🩸 Khát Máu +${(p.buffs.bloodThirstLs || 8).toFixed(1)}% HM (${Math.ceil(p.buffs.bloodThirst)}s)`);
     if (p.buffs.dragonSoul > 0) buffs.push(`🔥 Long Hồn +${Math.round(((p.buffs.dragonSoulMult || 1.35) - 1) * 100)}% ST (${Math.ceil(p.buffs.dragonSoul)}s)`);
     if (p.buffs.sylvanFieldSpd > 0) buffs.push('🌸 Rừng Rậm (+35% TChạy)');
     if ((p.rooted || 0) > 0) buffs.push(`🏜️ Trói Chân (${p.rooted.toFixed(1)}s)`);
@@ -838,7 +837,7 @@ const UI = {
                 ${HEROES.map(h => `
                   <button onclick="UI.lobbyPickHero('${h.id}')" class="rpg-btn p-2 rounded-xl text-left ${h.id === Account.activeHeroId ? 'bg-amber-400 text-slate-950' : 'bg-slate-900 text-slate-200'}">
                     <div class="font-extrabold text-xs truncate">${h.name}</div>
-                    <div class="text-[9px] opacity-80 truncate">Lv.${Account.heroes[h.id].level} • ${h.signatureWeapon}</div>
+                    <div class="text-[9px] opacity-80 truncate">Lv.${Account.heroes[h.id].level} • ${getWeaponTypeName(h.weaponType)}</div>
                   </button>`).join('')}
               </div>
             </div>` : ''}
@@ -907,7 +906,7 @@ const UI = {
                 ${HEROES.map(h => `
                   <button onclick="UI.lobbyPickHero('${h.id}')" class="rpg-btn p-2 rounded-xl text-left ${h.id === Account.activeHeroId ? 'bg-amber-400 text-slate-950' : 'bg-slate-900 text-slate-200'}">
                     <div class="font-extrabold text-xs truncate">${h.name}</div>
-                    <div class="text-[9px] opacity-80 truncate">Lv.${Account.heroes[h.id].level} • ${h.signatureWeapon}</div>
+                    <div class="text-[9px] opacity-80 truncate">Lv.${Account.heroes[h.id].level} • ${getWeaponTypeName(h.weaponType)}</div>
                   </button>`).join('')}
               </div>
             </div>` : ''}
@@ -1039,7 +1038,7 @@ const UI = {
     } else if (npcId === 'borin') {
       actions.push({ label: '🔥 Mở Lò Rèn & Chế Tạo Đồ Boss', cls: 'bg-orange-400 text-slate-950', fn: () => { UI.closeDialogue(); UI.openForgeModal(); } });
       actions.push({ label: '🎒 Mở Kho Đồ (Cường Hóa / Tẩy Dòng)', cls: 'bg-purple-500 text-white', fn: () => { UI.closeDialogue(); UI.openInventory(Account.activeHeroId); } });
-      actions.push({ label: '💬 Hỏi về Vũ Khí Trấn Phái', cls: 'bg-slate-700 text-slate-100', fn: () => UI.startTypewriter('Mỗi lớp tướng chỉ dùng được các loại vũ khí phù hợp! Đặc biệt, khi trang bị đúng VŨ KHÍ TRẤN PHÁI (có sao vàng ★), nhân vật sẽ kích hoạt hiệu ứng chiến đấu độc quyền cực mạnh!') });
+      actions.push({ label: '💬 Hỏi về Vũ Khí Theo Tướng', cls: 'bg-slate-700 text-slate-100', fn: () => UI.startTypewriter('Mỗi anh hùng chỉ tinh thông duy nhất 1 loại vũ khí cố định trong 8 dòng: Đại Kiếm, Dao Găm, Trượng, Cung, Sách, Rìu, Súng và Găng Tay Đấm Bốc. Toàn bộ hiệu ứng đánh thường độc quyền của tướng đều được mở sẵn tự nhiên!') });
     } else if (npcId === 'seraphina') {
       if (Game.p) {
         const st = Account.heroes[Game.p.id].stats;
@@ -1212,8 +1211,7 @@ const UI = {
               <div class="flex-1 min-w-0">
                 <div class="font-cartoon text-xl font-extrabold text-amber-300 leading-tight">${hDef.name}</div>
                 <div class="text-xs font-extrabold" style="color:${hDef.accent}">${hDef.title}</div>
-                <div class="text-[10px] text-cyan-300 font-bold mt-0.5">Vũ khí hợp lệ: ${hDef.allowedWeapons.join(', ')}</div>
-                <div class="text-[10px] font-extrabold ${st.hasSignature ? 'text-yellow-300' : 'text-slate-400'}">★ Trấn Phái: ${hDef.signatureWeapon} ${st.hasSignature ? '(ĐANG KÍCH HOẠT ✓)' : ''}</div>
+                <div class="text-[11px] text-cyan-300 font-extrabold mt-0.5">⚔️ Vũ khí sử dụng: ${getWeaponTypeName(hDef.weaponType)}</div>
                 <div class="text-xs font-extrabold text-amber-200 mt-1">⚔️ Lực Chiến: <span class="text-amber-400">${fmt(st.cp)}</span> • Lv.${hd.level}</div>
                 <div class="flex gap-1.5 mt-2">
                   <button onclick="UI.autoEquipBest()" class="rpg-btn flex-1 py-1 rounded-lg bg-emerald-500 text-slate-950 text-[11px] font-extrabold">⚡ Tự Mặc Hợp Hệ</button>
@@ -1230,12 +1228,11 @@ const UI = {
                   return `<div class="bg-slate-950/75 border-2 border-dashed border-slate-700 rounded-xl p-2 flex flex-col items-center justify-center min-h-[76px] text-slate-500">
                     ${getSlotVisualHTML(sl.key, '#475569', 24)}<span class="text-[10px] font-bold mt-0.5">${sl.label}</span><span class="text-[9px]">(Trống)</span></div>`;
                 }
-                const isSig = sl.key === 'weapon' && it.subType === hDef.signatureWeapon;
                 return `
                   <div onclick="UI.selectItem('equip','${it.uid}','${sl.key}')"
                        class="inv-slot-tile bg-slate-950/90 border-2 rar-${it.rarity} rounded-xl p-1.5 cursor-pointer flex flex-col items-center justify-between min-h-[76px] transition ${isSel ? 'ring-2 ring-white scale-[1.02]' : 'hover:brightness-110'}">
                     <div class="w-full flex items-center justify-between text-[9px] font-black">
-                      <span class="${isSig ? 'text-yellow-300' : 'text-slate-400'}">${isSig ? '★TP' : sl.label}</span>
+                      <span class="${it.isDefault ? 'text-emerald-300' : 'text-slate-400'}">${it.isDefault ? '🔒MĐ' : sl.label}</span>
                       <span class="text-amber-300">${it.enhance > 0 ? '+' + it.enhance : ''}</span>
                     </div>
                     ${getSlotVisualHTML(it, RARITIES[it.rarity].color, 26)}
@@ -1317,19 +1314,21 @@ const UI = {
                 ? `<div class="col-span-full text-center py-8 text-xs text-slate-400">Không có trang bị nào trong mục này.</div>`
                 : bagItems.map(it => {
                   const isSel = selItem && this.selectedItemRef.source === 'bag' && this.selectedItemRef.uid === it.uid;
-                  const compat = canHeroEquip(this.invHeroId, it);
-                  const isSig = it.slot === 'weapon' && it.subType === hDef.signatureWeapon;
+                  const compat = canHeroEquipWeapon(hDef, it);
                   const better = compat && LootSys.itemCP(it) > LootSys.itemCP(hd.equip[it.slot]);
+                  const heroWepLabel = getWeaponTypeName(hDef.weaponType);
                   return `
                     <div onclick="UI.selectItem('bag','${it.uid}','${it.slot}')"
-                         class="inv-slot-tile bg-slate-950/90 border-2 rar-${it.rarity} rounded-xl p-1.5 cursor-pointer flex flex-col items-center justify-between min-h-[84px] relative transition ${isSel ? 'ring-2 ring-white scale-[1.03]' : 'hover:brightness-110'} ${!compat ? 'opacity-65' : ''}">
+                         ondblclick="UI.quickEquipFromBag('${it.uid}')"
+                         title="${!compat ? `🔒 ${hDef.name} chỉ dùng được ${heroWepLabel}!` : 'Nhấp đúp để trang bị nhanh'}"
+                         class="inv-slot-tile bg-slate-950/90 border-2 rar-${it.rarity} rounded-xl p-1.5 cursor-pointer flex flex-col items-center justify-between min-h-[84px] relative transition ${isSel ? 'ring-2 ring-white scale-[1.03]' : 'hover:brightness-110'} ${!compat ? 'opacity-45 grayscale-[35%]' : ''}">
                       <div class="w-full flex items-center justify-between text-[9px] font-black">
-                        <span>${it.locked ? '🔒' : isSig ? '★TP' : 'iLv' + it.level}</span>
+                        <span>${it.isDefault || it.locked ? '🔒' : 'iLv' + it.level}</span>
                         <span class="${better ? 'text-emerald-400' : 'text-amber-300'}">${better ? '▲' : ''}${it.enhance > 0 ? '+' + it.enhance : ''}</span>
                       </div>
                       ${getSlotVisualHTML(it, RARITIES[it.rarity].color, 26)}
                       <div class="text-[10px] font-extrabold truncate w-full text-center">${it.name}</div>
-                      ${!compat ? `<div class="text-[8px] font-black text-rose-400 truncate w-full text-center">✕ Khác hệ</div>` : ''}
+                      ${!compat ? `<div class="text-[8px] font-black text-rose-400 truncate w-full text-center">🔒 Chỉ ${heroWepLabel}</div>` : ''}
                     </div>`;
                 }).join('')}
             </div>
@@ -1348,9 +1347,9 @@ const UI = {
     }
     const rar = RARITIES[item.rarity], hDef = getHeroDef(hd.id);
     const isBag = this.selectedItemRef.source === 'bag';
-    const compat = canHeroEquip(hd.id, item);
-    const isSig = item.slot === 'weapon' && item.subType === hDef.signatureWeapon;
-    const wepMeta = item.slot === 'weapon' && item.subType ? getWeaponMeta(item.subType) : null;
+    const compat = canHeroEquipWeapon(hDef, item);
+    const heroWepLabel = getWeaponTypeName(hDef.weaponType);
+    const wepMeta = item.slot === 'weapon' && (item.weaponType || item.subType) ? getWeaponMeta(item.weaponType || item.subType) : null;
     const cp = LootSys.itemCP(item), cpDiff = cp - LootSys.itemCP(hd.equip[item.slot]);
     const enhGold = (item.enhance + 1) * 180, enhEss = (item.enhance + 1) * 15;
 
@@ -1382,9 +1381,9 @@ const UI = {
             </div>
           </div>
 
-          ${wepMeta ? `<div class="mt-1.5 text-[11px] font-bold text-cyan-300">🎯 Lối đánh: ${wepMeta.desc} (Tầm ${wepMeta.range}px • Tốc x${wepMeta.spd})</div>` : ''}
-          ${!compat ? `<div class="mt-1.5 px-2.5 py-1 rounded-lg bg-rose-950/90 border border-rose-500 text-xs font-extrabold text-rose-300">⛔ Không tương thích với ${hDef.name}! Dùng cho: ${getCompatibleHeroesLabel(item.subType)}</div>` : ''}
-          ${isSig ? `<div class="mt-1.5 px-2.5 py-1 rounded-lg bg-amber-950/85 border border-amber-400 text-[11px] font-extrabold text-yellow-300">★ VŨ KHÍ TRẤN PHÁI: ${hDef.signatureDesc}</div>` : ''}
+          ${wepMeta ? `<div class="mt-1.5 text-[11px] font-bold text-cyan-300">🎯 Loại: <b>${wepMeta.name}</b> • ${wepMeta.desc} (Tầm ${wepMeta.range}px • Tốc x${wepMeta.spd})</div>` : ''}
+          ${!compat ? `<div class="mt-1.5 px-2.5 py-1 rounded-lg bg-rose-950/90 border border-rose-500 text-xs font-extrabold text-rose-300">🔒 ${hDef.name} chỉ dùng được ${heroWepLabel}! (Hợp với: ${getCompatibleHeroesLabel(item.weaponType || item.subType)})</div>` : ''}
+          ${item.isDefault ? `<div class="mt-1.5 px-2.5 py-1 rounded-lg bg-emerald-950/85 border border-emerald-400/70 text-[11px] font-extrabold text-emerald-300">🔒 Vũ khí mặc định của tướng — được khóa cố định, không thể bán hay phân giải.</div>` : ''}
           ${item.uniqueDesc ? `<div class="mt-1.5 p-2 rounded-lg bg-orange-950/75 border border-orange-500/60 text-xs font-extrabold text-orange-300">${item.uniqueDesc}</div>` : ''}
 
           <div class="mt-2 text-sm font-extrabold text-amber-300">★ ${item.mainStat.label}: +${LootSys.effMain(item)}${item.mainStat.sfx}</div>
@@ -1418,8 +1417,8 @@ const UI = {
 
         <div class="flex sm:flex-col flex-wrap gap-2 sm:w-44 shrink-0 justify-end">
           ${isBag
-            ? `<button onclick="UI.equipSelected()" ${!compat ? 'disabled' : ''} class="rpg-btn py-2.5 px-3.5 min-h-[44px] rounded-xl ${compat ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-rose-300'} text-xs font-extrabold">
-                ${compat ? `⚔️ Mặc Cho ${hDef.name}` : `⛔ Khác Hệ Tướng`}
+            ? `<button onclick="UI.equipSelected()" ${!compat ? 'disabled' : ''} class="rpg-btn py-2.5 px-3.5 min-h-[44px] rounded-xl ${compat ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-rose-300 opacity-65 cursor-not-allowed'} text-xs font-extrabold">
+                ${compat ? `⚔️ Mặc Cho ${hDef.name}` : `🔒 Chỉ dùng ${heroWepLabel}`}
               </button>`
             : `<button onclick="UI.unequipSelected()" class="rpg-btn py-2.5 px-3.5 min-h-[44px] rounded-xl bg-slate-600 text-white text-xs font-extrabold">📤 Tháo Về Túi</button>`
           }
@@ -1428,8 +1427,8 @@ const UI = {
           </button>
           <button onclick="UI.rerollSelected()" class="rpg-btn py-2 px-3.5 min-h-[44px] rounded-xl bg-cyan-400 text-slate-950 text-[11px] font-extrabold">🎲 Tẩy Dòng (✨35)</button>
           <div class="flex gap-1.5 flex-1 sm:flex-initial">
-            <button onclick="UI.toggleLockSelected()" class="rpg-btn flex-1 py-2 px-2.5 min-h-[42px] rounded-xl bg-slate-700 text-slate-100 text-[11px] font-extrabold">${item.locked ? '🔓 Mở' : '🔒 Khóa'}</button>
-            ${isBag ? `<button onclick="UI.salvageSelected()" ${item.locked ? 'disabled' : ''} class="rpg-btn flex-1 py-2 px-2.5 min-h-[42px] rounded-xl bg-rose-600 text-white text-[11px] font-extrabold">♻️ +${rar.salvage}✨</button>` : ''}
+            <button onclick="UI.toggleLockSelected()" ${item.isDefault ? 'disabled' : ''} class="rpg-btn flex-1 py-2 px-2.5 min-h-[42px] rounded-xl bg-slate-700 text-slate-100 text-[11px] font-extrabold ${item.isDefault ? 'opacity-60 cursor-not-allowed' : ''}">${item.isDefault ? '🔒 Mặc định' : item.locked ? '🔓 Mở' : '🔒 Khóa'}</button>
+            ${isBag ? `<button onclick="UI.salvageSelected()" ${(item.locked || item.isDefault) ? 'disabled' : ''} class="rpg-btn flex-1 py-2 px-2.5 min-h-[42px] rounded-xl bg-rose-600 text-white text-[11px] font-extrabold ${(item.locked || item.isDefault) ? 'opacity-45 cursor-not-allowed' : ''}">♻️ +${rar.salvage}✨</button>` : ''}
           </div>
         </div>
       </div>`;
@@ -1453,15 +1452,28 @@ const UI = {
     SFX.play('equip'); this.renderInventoryModal();
   },
 
+  quickEquipFromBag(uid) {
+    const it = Account.bag.find(x => x.uid === uid);
+    if (!it) return;
+    this.selectedItemRef = { source: 'bag', uid: it.uid, slot: it.slot };
+    this.equipSelected();
+  },
+
   equipSelected() {
     const it = this.getSelectedItemObj(); if (!it) return;
-    if (!canHeroEquip(this.invHeroId, it)) return this.toast(`⛔ Vũ khí này chỉ dùng cho: ${getCompatibleHeroesLabel(it.subType)}`, 'text-rose-400');
+    const hDef = getHeroDef(this.invHeroId);
+    if (!canHeroEquipWeapon(hDef, it)) {
+      SFX.play('blip');
+      return this.toast(`🔒 ${hDef.name} chỉ dùng được ${getWeaponTypeName(hDef.weaponType)}!`, 'text-rose-400');
+    }
     const hd = Account.heroes[this.invHeroId];
     const idx = Account.bag.findIndex(x => x.uid === it.uid); if (idx < 0) return;
     const old = hd.equip[it.slot]; Account.bag.splice(idx, 1); hd.equip[it.slot] = it;
     if (old) Account.bag.push(old);
     this.selectedItemRef = { source: 'equip', uid: it.uid, slot: it.slot };
-    Account.computeHeroStats(this.invHeroId); SFX.play('equip'); this.renderInventoryModal();
+    Account.computeHeroStats(this.invHeroId); Account.save(false);
+    if (typeof NetMgr !== 'undefined' && NetMgr.isCoop && NetMgr.isCoop() && NetMgr.syncHeroStats) NetMgr.syncHeroStats();
+    SFX.play('equip'); this.renderInventoryModal();
   },
 
   unequipSelected() {
@@ -1469,15 +1481,19 @@ const UI = {
     if (Account.bag.length >= MAX_BAG_SIZE) return this.toast(`Túi đồ đã đầy (${MAX_BAG_SIZE}/${MAX_BAG_SIZE})!`, 'text-rose-400');
     const hd = Account.heroes[this.invHeroId]; hd.equip[it.slot] = null; Account.bag.push(it);
     this.selectedItemRef = { source: 'bag', uid: it.uid, slot: it.slot };
-    Account.computeHeroStats(this.invHeroId); SFX.play('equip'); this.renderInventoryModal();
+    Account.computeHeroStats(this.invHeroId); Account.save(false);
+    if (typeof NetMgr !== 'undefined' && NetMgr.isCoop && NetMgr.isCoop() && NetMgr.syncHeroStats) NetMgr.syncHeroStats();
+    SFX.play('equip'); this.renderInventoryModal();
   },
 
   autoEquipBest() {
-    const hd = Account.heroes[this.invHeroId]; let changed = 0;
+    const hd = Account.heroes[this.invHeroId];
+    const hDef = getHeroDef(this.invHeroId);
+    let changed = 0;
     for (const sl of EQUIP_SLOTS) {
       let bestIdx = -1, bestCp = LootSys.itemCP(hd.equip[sl.key]);
       Account.bag.forEach((it, i) => {
-        if (it.slot === sl.key && canHeroEquip(this.invHeroId, it) && LootSys.itemCP(it) > bestCp) { bestCp = LootSys.itemCP(it); bestIdx = i; }
+        if (it.slot === sl.key && canHeroEquipWeapon(hDef, it) && LootSys.itemCP(it) > bestCp) { bestCp = LootSys.itemCP(it); bestIdx = i; }
       });
       if (bestIdx >= 0) {
         const chosen = Account.bag.splice(bestIdx, 1)[0];
@@ -1485,8 +1501,10 @@ const UI = {
         hd.equip[sl.key] = chosen; changed++;
       }
     }
-    Account.computeHeroStats(this.invHeroId); SFX.play('lvl');
-    this.toast(changed ? `⚡ Đã mặc ${changed} món hợp hệ mạnh nhất cho ${getHeroDef(hd.id).name}!` : 'Đang mặc trang bị hợp hệ mạnh nhất rồi!', 'text-emerald-300');
+    Account.computeHeroStats(this.invHeroId); Account.save(false);
+    if (typeof NetMgr !== 'undefined' && NetMgr.isCoop && NetMgr.isCoop() && NetMgr.syncHeroStats) NetMgr.syncHeroStats();
+    SFX.play('lvl');
+    this.toast(changed ? `⚡ Đã mặc ${changed} món hợp hệ mạnh nhất cho ${hDef.name}!` : 'Đang mặc trang bị hợp hệ mạnh nhất rồi!', 'text-emerald-300');
     this.selectedItemRef = null; this.renderInventoryModal();
   },
 
@@ -1521,7 +1539,15 @@ const UI = {
     Account.computeHeroStats(this.invHeroId); SFX.play('skill'); this.renderInventoryModal();
   },
 
-  toggleLockSelected() { const it = this.getSelectedItemObj(); if (!it) return; it.locked = !it.locked; this.renderInventoryModal(); },
+  toggleLockSelected() {
+    const it = this.getSelectedItemObj(); if (!it) return;
+    if (it.isDefault) {
+      it.locked = true;
+      return this.toast('🔒 Vũ khí mặc định luôn được khóa cố định, không thể bán hay phân giải!', 'text-amber-300');
+    }
+    it.locked = !it.locked;
+    this.renderInventoryModal();
+  },
 
   socketGem(gemUid) {
     const it = this.getSelectedItemObj(); if (!it) return;
@@ -1570,7 +1596,8 @@ const UI = {
   },
 
   salvageSelected() {
-    const it = this.getSelectedItemObj(); if (!it || it.locked) return;
+    const it = this.getSelectedItemObj(); if (!it) return;
+    if (it.isDefault || it.locked) return this.toast('🔒 Món đồ đã khóa hoặc là vũ khí mặc định — không thể bán/phân giải!', 'text-rose-400');
     const idx = Account.bag.findIndex(x => x.uid === it.uid); if (idx < 0) return;
     Account.bag.splice(idx, 1); const gain = RARITIES[it.rarity].salvage; Account.essence += gain;
     this.selectedItemRef = null; SFX.play('equip'); this.toast(`♻️ Nhận +${gain} Tinh Chất!`, 'text-cyan-300'); this.renderInventoryModal();
@@ -1578,7 +1605,7 @@ const UI = {
 
   salvageBulk(maxRar) {
     let gain = 0, cnt = 0;
-    Account.bag = Account.bag.filter(it => { if (!it.locked && it.rarity <= maxRar) { gain += RARITIES[it.rarity].salvage; cnt++; return false; } return true; });
+    Account.bag = Account.bag.filter(it => { if (!it.locked && !it.isDefault && it.rarity <= maxRar) { gain += RARITIES[it.rarity].salvage; cnt++; return false; } return true; });
     if (cnt > 0) { Account.essence += gain; this.selectedItemRef = null; SFX.play('loot', 2); this.toast(`♻️ Phân giải ${cnt} món nhận +${gain} Tinh Chất!`, 'text-cyan-300'); this.renderInventoryModal(); }
     else this.toast('Không có món đồ chưa khóa ≤ Tinh Anh nào.', 'text-slate-300');
   },
@@ -1642,7 +1669,7 @@ const UI = {
           return `
             <div class="rpg-card p-3 flex flex-col justify-between gap-2 ${r.unique ? 'rar-5' : 'border-amber-400/50'}">
               <div class="flex items-center gap-3">
-                <div class="p-1.5 rounded-xl bg-slate-950 border border-amber-400/60 shrink-0">${getSlotVisualHTML({ slot: 'weapon', subType: r.subType, customSprite: r.unique || r.sprite || null, name: r.name }, '#fbbf24', 44)}</div>
+                <div class="p-1.5 rounded-xl bg-slate-950 border border-amber-400/60 shrink-0">${getSlotVisualHTML({ slot: 'weapon', weaponType: r.weaponType, subType: r.subType, customSprite: r.unique || r.sprite || null, name: r.name }, '#fbbf24', 44)}</div>
                 <div>
                   <div class="font-cartoon text-lg font-extrabold text-amber-300">${r.name} <span class="text-xs text-cyan-300">(${r.subType})</span></div>
                   <div class="text-slate-300">${r.desc}</div>
@@ -1665,7 +1692,7 @@ const UI = {
     if ((Account.bossMats[r.matId] || 0) < r.matNeed || Account.gold < r.gold || Account.essence < r.ess) return this.toast('Chưa đủ nguyên liệu Boss hoặc Vàng/Tinh Chất!', 'text-rose-400');
     Account.bossMats[r.matId] -= r.matNeed; Account.gold -= r.gold; Account.essence -= r.ess;
     const lv = Math.max(15, Account.heroes[Account.activeHeroId].level);
-    const it = r.unique ? LootSys.createUnique(r.unique, lv) : LootSys.generate(lv, 'weapon', r.minRar, 120, r.subType);
+    const it = r.unique ? LootSys.createUnique(r.unique, lv) : LootSys.generate(lv, 'weapon', r.minRar, 120, r.weaponType || r.subType);
     if (!r.unique) {
       it.name = r.name;
       if (r.sprite) it.customSprite = r.sprite;
