@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="description" content="Aetheria Chronicles v7.0: Action RPG 2D • 12 Tướng • Co-op 4 Người 20Hz Không Giật Lag • Thanh Mana • Boss 3 Phút • Hầm Ngục Vô Tận.">
-  <title>AETHERIA CHRONICLES: BIÊN NIÊN SỬ 7 THÁNH VỰC (v7.0)</title>
+  <meta name="description" content="Aetheria Chronicles v9.0: Action RPG 2D • 12 Tướng (7 Bộ Chiêu Đại Tu) • 7 Chương Chiến Đấu + Đảo Ma Cà Rồng • Co-op 4 Người 20Hz Mượt 60 FPS • Hầm Ngục Vô Tận.">
+  <title>AETHERIA CHRONICLES: BIÊN NIÊN SỬ 7 CHƯƠNG (v9.0)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=7.0">
+  <link rel="stylesheet" href="css/style.css?v=9.0">
 </head>
 <body>
 
@@ -35,7 +35,7 @@
     <!-- Glowing Game Title -->
     <div class="text-center">
       <div class="inline-flex items-center gap-2 px-3.5 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/55 text-amber-200 text-[11px] font-extrabold tracking-wider uppercase mb-2">
-        ✨ v7.0 • Co-op 20Hz Mượt 60 FPS • 7 Vùng Đất • 12 Tướng • Săn Boss
+        ✨ v9.0 • 7 Chương &amp; Đảo Ma Cà Rồng • Đại Tu 7 Tướng • Co-op 60 FPS
       </div>
       <h1 class="font-cartoon text-4xl sm:text-5xl md:text-6xl font-extrabold tracking-wide bg-gradient-to-b from-amber-200 via-amber-400 to-purple-400 bg-clip-text text-transparent title-glow leading-tight">
         AETHERIA CHRONICLES
@@ -107,7 +107,7 @@
 
     <!-- Subtle bottom quick-badges -->
     <div class="flex flex-wrap items-center justify-center gap-2 text-[11px] font-extrabold text-slate-300/90">
-      <button onclick="UI.openQuestModal()" class="px-3 py-1 rounded-full bg-slate-900/80 border border-slate-700 hover:border-amber-400 transition">📜 Cốt Truyện 6 Chương</button>
+      <button onclick="UI.openQuestModal()" class="px-3 py-1 rounded-full bg-slate-900/80 border border-slate-700 hover:border-amber-400 transition">📜 Cốt Truyện 7 Chương</button>
       <button onclick="UI.openBestiaryModal()" class="px-3 py-1 rounded-full bg-slate-900/80 border border-slate-700 hover:border-emerald-400 transition">📖 Sổ Quái Vật</button>
       <button onclick="UI.openAchievementsModal()" class="px-3 py-1 rounded-full bg-slate-900/80 border border-slate-700 hover:border-yellow-400 transition">🏆 Thành Tựu</button>
       <button onclick="UI.openSaveModal()" class="px-3 py-1 rounded-full bg-slate-900/80 border border-slate-700 hover:border-sky-400 transition">💾 Quản Lý Save</button>
@@ -340,7 +340,7 @@
   <!-- Top-Right: Per-Map Minimap, Utility Buttons & Combo Meter -->
   <div id="hudTopRight" class="hud-top-right absolute top-3 right-3 pointer-events-auto flex flex-col items-end gap-1.5">
     <div id="hudMinimapCard" class="rpg-panel p-1.5 hud-minimap-box">
-      <canvas id="minimap" width="144" height="144" class="rounded-lg block cursor-pointer border-2 border-[#14101f]" title="Click mở Bản Đồ 7 Vùng Đất (M)"></canvas>
+      <canvas id="minimap" width="144" height="144" class="rounded-lg block cursor-pointer border-2 border-[#14101f]" title="Click mở Bản Đồ 7 Chương + Hầm Vô Tận (M)"></canvas>
       <div id="hudCoords" class="text-[10px] text-center font-bold text-slate-300 mt-0.5">900, 900</div>
     </div>
     <!-- Mobile Quick Touch Icon Bar (>=40x40px targets) -->
@@ -614,21 +614,21 @@
   </div>
 </div>
 
-<!-- ==================== MODULAR GAME SCRIPTS (CACHE-BUSTED v8.0) ==================== -->
-<script src="js/security.js?v=8.0"></script>
-<script src="js/data.js?v=8.0"></script>
-<script src="js/skillTrees.js?v=8.0"></script>
-<script src="js/dungeonGenerator.js?v=8.0"></script>
-<script src="js/audio.js?v=8.0"></script>
-<script src="js/pool.js?v=8.0"></script>
-<script src="js/sprites.js?v=8.0"></script>
-<script src="js/state.js?v=8.0"></script>
-<script src="net/syncProtocol.js?v=8.0"></script>
-<script src="net/interpolator.js?v=8.0"></script>
-<script src="net/networkManager.js?v=8.0"></script>
-<script src="js/renderer.js?v=8.0"></script>
-<script src="js/engine.js?v=8.0"></script>
-<script src="js/mobileControls.js?v=8.0"></script>
-<script src="js/ui.js?v=8.0"></script>
+<!-- ==================== MODULAR GAME SCRIPTS (CACHE-BUSTED v9.0) ==================== -->
+<script src="js/security.js?v=9.0"></script>
+<script src="js/data.js?v=9.0"></script>
+<script src="js/skillTrees.js?v=9.0"></script>
+<script src="js/dungeonGenerator.js?v=9.0"></script>
+<script src="js/audio.js?v=9.0"></script>
+<script src="js/pool.js?v=9.0"></script>
+<script src="js/sprites.js?v=9.0"></script>
+<script src="js/state.js?v=9.0"></script>
+<script src="net/syncProtocol.js?v=9.0"></script>
+<script src="net/interpolator.js?v=9.0"></script>
+<script src="net/networkManager.js?v=9.0"></script>
+<script src="js/renderer.js?v=9.0"></script>
+<script src="js/engine.js?v=9.0"></script>
+<script src="js/mobileControls.js?v=9.0"></script>
+<script src="js/ui.js?v=9.0"></script>
 </body>
 </html>

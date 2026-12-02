@@ -482,28 +482,28 @@ const DungeonGen = (() => {
       }
     }
 
-    // Build Biome Hazards inside Hazard Rooms
+    // Build Biome Hazards inside Hazard Rooms (7 Chapters: 1..7)
     const hazards = [];
     for (const rm of rooms) {
       if (rm.type !== 'hazard') continue;
       if (mapId === 1) {
-        // Ch.I: Bramble slow patches + timed spike traps
+        // Ch.I Thảo Nguyên: Bramble slow patches + timed spike traps
         for (let i = 0; i < 3; i++) {
           hazards.push({
             kind: 'bramble', roomId: rm.id,
             x: rm.cx + rInt(-150, 150), y: rm.cy + rInt(-150, 150),
-            r: 58, slow: 0.35
+            w: 112, h: 112, r: 56, slow: 0.35
           });
         }
         for (let i = 0; i < 3; i++) {
           hazards.push({
             kind: 'spikes', roomId: rm.id,
             x: rm.cx + (i - 1) * 145, y: rm.cy + (i % 2 === 0 ? -70 : 70),
-            r: 42, period: 3.2, phaseOffset: i * 0.9
+            r: 42, period: 3.2, timer: i * 0.9, active: false
           });
         }
       } else if (mapId === 2) {
-        // Ch.II: Poison mud pools + exploding spore mushrooms
+        // Ch.II Đầm Lầy Độc: Poison mud pools + exploding spore mushrooms
         for (let i = 0; i < 2; i++) {
           hazards.push({
             kind: 'mud', roomId: rm.id,
@@ -515,20 +515,36 @@ const DungeonGen = (() => {
           hazards.push({
             kind: 'spore_bomb', roomId: rm.id,
             x: rm.cx + rInt(-170, 170), y: rm.cy + rInt(-170, 170),
-            r: 24, blastR: 92, armed: false, timer: 0, cooldown: 0
+            r: 24, blastR: 92, armed: false, fuse: 0.85, cd: 0
           });
         }
       } else if (mapId === 3) {
-        // Ch.III: Periodic sandstorm wind gust pushing across room
-        const angle = rng() * Math.PI * 2;
+        // Ch.III Sa Mạc Pharaoh: Periodic sandstorm wind gust pushing across room
+        const dir = rng() < 0.5 ? 1 : -1;
         hazards.push({
           kind: 'sandwind', roomId: rm.id,
           x: rm.x, y: rm.y, w: rm.w, h: rm.h,
-          dx: Math.cos(angle), dy: Math.sin(angle),
-          force: 135, period: 5.0
+          dx: dir, dy: 0, dir,
+          force: 135, period: 4.5, timer: 0
         });
       } else if (mapId === 4) {
-        // Ch.IV: Lava pools bisecting room leaving 2 narrow stone bridges
+        // Ch.IV Đảo Ma Cà Rồng: Deep Sea-Tide Mist pools + periodic Cursed Blood-Sea Runes
+        for (let i = 0; i < 2; i++) {
+          hazards.push({
+            kind: 'sea_mist', roomId: rm.id,
+            x: rm.cx + (i === 0 ? -125 : 125), y: rm.cy + (i === 0 ? -65 : 65),
+            r: 76, slow: 0.32
+          });
+        }
+        for (let i = 0; i < 3; i++) {
+          hazards.push({
+            kind: 'blood_rune', roomId: rm.id,
+            x: rm.cx + (i - 1) * 145, y: rm.cy + (i % 2 === 0 ? -80 : 80),
+            r: 44, period: 3.3, timer: i * 1.05
+          });
+        }
+      } else if (mapId === 5) {
+        // Ch.V Vùng Núi Hỏa: Lava pools bisecting room leaving 2 narrow stone bridges
         const bridgeH = 92;
         const poolW = Math.round(rm.w * 0.38);
         const px = rm.cx - Math.round(poolW / 2);
@@ -540,22 +556,22 @@ const DungeonGen = (() => {
             { x: px - 6, y: rm.y + Math.round(rm.h * 0.75) - bridgeH / 2, w: poolW + 12, h: bridgeH }
           ]
         });
-      } else if (mapId === 5) {
-        // Ch.V: Slippery ice patches
+      } else if (mapId === 6) {
+        // Ch.VI Đỉnh Tuyết Vĩnh Cửu: Slippery ice patches
         for (let i = 0; i < 2; i++) {
           hazards.push({
             kind: 'ice_patch', roomId: rm.id,
             x: rm.cx + (i === 0 ? -155 : 25), y: rm.cy - 140,
-            w: 145, h: 280
+            w: 145, h: 280, r: 95
           });
         }
-      } else if (mapId === 6) {
-        // Ch.VI: Periodic Void Rift tiles shooting energy bolts
+      } else if (mapId === 7) {
+        // Ch.VII Vực Thẳm Hư Không: Periodic Void Rift tiles shooting energy bursts
         for (let i = 0; i < 3; i++) {
           hazards.push({
             kind: 'void_crack', roomId: rm.id,
             x: rm.cx + (i - 1) * 145, y: rm.cy + (i % 2 === 0 ? -85 : 85),
-            r: 46, period: 3.4, phaseOffset: i * 1.1
+            r: 46, period: 3.4, timer: i * 1.1
           });
         }
       }
@@ -655,7 +671,7 @@ const DungeonGen = (() => {
     });
     dgBase.shadeRoomPos = shadeRoomPos;
 
-    if (mapId === 5) {
+    if (mapId === 6) {
       const crystalTargets = [
         [bossRoom.cx - 150, bossRoom.cy + 120],
         [bossRoom.cx + 150, bossRoom.cy + 120],
@@ -821,7 +837,7 @@ const DungeonGen = (() => {
       if (dungeon.hazards) {
         for (const hz of dungeon.hazards) {
           if (hz.kind === 'lava_pool') {
-            const inPool = Math.abs(x - hz.x) < hz.w / 2 + radius && Math.abs(y - hz.y) < hz.h / 2 + radius;
+            const inPool = x >= hz.x - radius && x <= hz.x + hz.w + radius && y >= hz.y - radius && y <= hz.y + hz.h + radius;
             const onBridge = hz.bridges && hz.bridges.some(br => x >= br.x && x <= br.x + br.w && y >= br.y && y <= br.y + br.h);
             if (inPool && !onBridge) return false;
           }

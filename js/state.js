@@ -194,8 +194,9 @@ const Account = {
   maxWorldTier: 1,
   bag: [],
   heroes: {},
-  bossMats: { mat_slime: 0, mat_treant: 0, mat_bone: 0, mat_magma: 0, mat_frost: 0, mat_void: 0 },
-  bestiary: { slime: 0, goblin: 0, bat: 0, skeleton: 0, golem: 0, voidknight: 0, bloodwolf: 0, mimic: 0 },
+  bossMats: { mat_slime: 0, mat_treant: 0, mat_bone: 0, mat_vampire: 0, mat_magma: 0, mat_frost: 0, mat_void: 0 },
+  bestiary: {},
+  saveSchemaVersion: 9,
   storyClaimed: {},
   storyAccepted: { st_ch1: true },
   rescuedLore: {},
@@ -249,8 +250,10 @@ const Account = {
     this.maxWorldTier = 1;
     this.bag = [];
     this.heroes = {};
-    this.bossMats = { mat_slime: 0, mat_treant: 0, mat_bone: 0, mat_magma: 0, mat_frost: 0, mat_void: 0 };
-    this.bestiary = { slime: 0, goblin: 0, bat: 0, skeleton: 0, golem: 0, voidknight: 0, bloodwolf: 0, mimic: 0 };
+    this.bossMats = { mat_slime: 0, mat_treant: 0, mat_bone: 0, mat_vampire: 0, mat_magma: 0, mat_frost: 0, mat_void: 0 };
+    this.bestiary = {};
+    for (const b of BESTIARY_DEFS) this.bestiary[b.id] = 0;
+    this.saveSchemaVersion = 9;
     this.storyClaimed = {};
     this.storyAccepted = { st_ch1: true };
     this.rescuedLore = {};
@@ -291,18 +294,20 @@ const Account = {
   },
 
   syncChapterProgression() {
+    const maxChCap = (typeof MAX_CHAPTER_ID !== 'undefined') ? MAX_CHAPTER_ID : 7;
+    const riftId = (typeof RIFT_MAP_ID !== 'undefined') ? RIFT_MAP_ID : 8;
     this.defeatedBossMaps = this.defeatedBossMaps || {};
-    const list = new Set(Array.isArray(this.defeatedBosses) ? this.defeatedBosses.map(Number).filter(n => n >= 1 && n <= 6) : []);
-    for (let id = 1; id <= 6; id++) {
+    const list = new Set(Array.isArray(this.defeatedBosses) ? this.defeatedBosses.map(Number).filter(n => n >= 1 && n <= maxChCap) : []);
+    for (let id = 1; id <= maxChCap; id++) {
       if (this.defeatedBossMaps[id]) list.add(id);
     }
     this.defeatedBosses = [...list].sort((a, b) => a - b);
     for (const id of this.defeatedBosses) this.defeatedBossMaps[id] = true;
 
-    this.unlockedMaps = { 0: true, 1: true, 7: true };
+    this.unlockedMaps = { 0: true, 1: true, [riftId]: true };
     let maxCh = 1;
-    for (let ch = 2; ch <= 6; ch++) {
-      if (this.defeatedBossMaps[ch - 1]) {
+    for (let ch = 2; ch <= maxChCap; ch++) {
+      if (this.defeatedBossMaps[ch - 1] || this.defeatedBossMaps[ch]) {
         this.unlockedMaps[ch] = true;
         maxCh = ch;
       } else {
@@ -313,22 +318,25 @@ const Account = {
   },
 
   recordBossDefeat(mapId) {
+    const maxChCap = (typeof MAX_CHAPTER_ID !== 'undefined') ? MAX_CHAPTER_ID : 7;
     const id = Number(mapId);
-    if (!(id >= 1 && id <= 6)) return { wasFirst: false, nextMapId: null };
+    if (!(id >= 1 && id <= maxChCap)) return { wasFirst: false, nextMapId: null };
     this.defeatedBossMaps = this.defeatedBossMaps || {};
     const wasFirst = !this.defeatedBossMaps[id];
     this.defeatedBossMaps[id] = true;
     this.syncChapterProgression();
-    const nextMapId = id < 6 ? id + 1 : null;
+    const nextMapId = id < maxChCap ? id + 1 : null;
     this.save(false);
     return { wasFirst, nextMapId };
   },
 
   isMapUnlocked(mapId) {
+    const maxChCap = (typeof MAX_CHAPTER_ID !== 'undefined') ? MAX_CHAPTER_ID : 7;
+    const riftId = (typeof RIFT_MAP_ID !== 'undefined') ? RIFT_MAP_ID : 8;
     const id = Number(mapId);
-    if (id === 0 || id === 1 || id === 7) return true;
-    if (id >= 2 && id <= 6) {
-      return !!(this.defeatedBossMaps && this.defeatedBossMaps[id - 1]);
+    if (id === 0 || id === 1 || id === riftId) return true;
+    if (id >= 2 && id <= maxChCap) {
+      return !!(this.defeatedBossMaps && (this.defeatedBossMaps[id - 1] || this.defeatedBossMaps[id]));
     }
     return false;
   },
@@ -395,7 +403,7 @@ const Account = {
     let critDmg = def.base.critDmg + best.critDmg + ach.critDmg;
     let atkSpdPct = (heroId === 'sylvan' ? 12 : 0);
     let spd = def.base.spd + (heroId === 'sylvan' ? 22 : 0) + best.spd + ach.spd;
-    let lifesteal = (heroId === 'vlad' ? 12 : 0) + best.lifesteal + ach.lifesteal;
+    let lifesteal = (heroId === 'vlad' ? 1.5 : 0) + best.lifesteal + ach.lifesteal;
     let cdr = (heroId === 'lyra' ? 10 : 0) + (heroId === 'nova' ? 15 : 0);
 
     // Skill Evolution Tree Passive Stat Bonuses (BASIC branch perks)
@@ -405,7 +413,7 @@ const Account = {
         if (heroId === 'kael' || heroId === 'sylvan' || heroId === 'vance') atkSpdPct += 18 * bm.branchPower;
         if (heroId === 'vesper') crit += 15 * bm.branchPower;
         if (heroId === 'ragnar') lifesteal += 8 * bm.branchPower;
-        if (heroId === 'vlad') lifesteal += 6 * bm.branchPower;
+        if (heroId === 'vlad') { lifesteal += 1.5 * bm.branchPower; atkSpdPct += 12 * bm.branchPower; }
       } else if (bm.branch === 'B') {
         if (heroId === 'vance') critDmg += 45 * bm.branchPower;
       }
@@ -622,6 +630,7 @@ const Account = {
   save(notify = false) {
     try {
       const payload = {
+        saveSchemaVersion: 9,
         activeHeroId: this.activeHeroId,
         currentMapId: this.currentMapId,
         unlockedMaps: this.unlockedMaps,
@@ -657,7 +666,7 @@ const Account = {
         localStorage.setItem(this.KEY, JSON.stringify(payload));
       }
       this.hasExistingSave = true;
-      if (notify) UI.toast('💾 Đã lưu bảo mật toàn bộ 12 tướng, 7 vùng đất, Sổ Quái Vật & kho đồ!', 'text-emerald-300');
+      if (notify) UI.toast('💾 Đã lưu bảo mật toàn bộ 12 tướng, 7 Chương, Sổ Quái Vật & kho đồ!', 'text-emerald-300');
     } catch (e) {}
   },
 
@@ -701,13 +710,29 @@ const Account = {
         }
       }
       this.activeHeroId = d.activeHeroId && this.heroes[d.activeHeroId] ? d.activeHeroId : 'kael';
-      this.currentMapId = typeof d.currentMapId === 'number' && MAPS[d.currentMapId] ? d.currentMapId : 0;
-      if (d.unlockedMaps) this.unlockedMaps = { 0: true, 1: true, ...d.unlockedMaps };
-      if (d.defeatedBossMaps) this.defeatedBossMaps = { ...d.defeatedBossMaps };
-      if (Array.isArray(d.defeatedBosses)) this.defeatedBosses = [...d.defeatedBosses];
+      const isLegacy6Ch = (d.saveSchemaVersion || 0) < 9;
+      const remapMapId = (id) => {
+        const n = Number(id);
+        if (!isLegacy6Ch) return n;
+        if (n === 7) return 8; // Old Rift -> New Rift (8)
+        if (n >= 4 && n <= 6) return n + 1; // Old Ch.4/5/6 -> New Ch.5/6/7
+        return n;
+      };
+      const remapMapDict = (obj) => {
+        const out = {};
+        if (!obj || typeof obj !== 'object') return out;
+        for (const [k, v] of Object.entries(obj)) out[remapMapId(k)] = v;
+        return out;
+      };
+
+      const rawMapId = typeof d.currentMapId === 'number' ? remapMapId(d.currentMapId) : 0;
+      this.currentMapId = MAPS.some(mm => mm.id === rawMapId) ? rawMapId : 0;
+      if (d.unlockedMaps) this.unlockedMaps = { 0: true, 1: true, ...remapMapDict(d.unlockedMaps) };
+      if (d.defeatedBossMaps) this.defeatedBossMaps = remapMapDict(d.defeatedBossMaps);
+      if (Array.isArray(d.defeatedBosses)) this.defeatedBosses = d.defeatedBosses.map(remapMapId);
       this.syncChapterProgression();
       if (!this.isMapUnlocked(this.currentMapId)) this.currentMapId = 0;
-      if (d.bossRespawnAt) this.bossRespawnAt = { ...d.bossRespawnAt };
+      if (d.bossRespawnAt) this.bossRespawnAt = remapMapDict(d.bossRespawnAt);
       this.gold = d.gold ?? 900;
       this.essence = d.essence ?? 180;
       this.potions = d.potions ?? 6;
@@ -716,17 +741,51 @@ const Account = {
       this.maxWorldTier = d.maxWorldTier ?? 1;
       if (Array.isArray(d.bag)) this.bag = d.bag.map(it => this.normalizeItem(it)).filter(Boolean);
       if (d.bossMats) this.bossMats = { ...this.bossMats, ...d.bossMats };
-      if (d.bestiary) this.bestiary = { ...this.bestiary, ...d.bestiary };
-      if (d.storyClaimed) this.storyClaimed = { ...d.storyClaimed };
-      if (d.storyAccepted) this.storyAccepted = { st_ch1: true, ...d.storyAccepted };
-      if (d.rescuedLore) this.rescuedLore = { ...d.rescuedLore };
+      if (d.bestiary) {
+        this.bestiary = { ...this.bestiary, ...d.bestiary };
+        if (isLegacy6Ch) {
+          if (d.bestiary.slime && !this.bestiary.slime_grass) this.bestiary.slime_grass = d.bestiary.slime;
+          if (d.bestiary.goblin && !this.bestiary.goblin_club) this.bestiary.goblin_club = d.bestiary.goblin;
+        }
+      }
+      if (d.storyClaimed) {
+        if (isLegacy6Ch) {
+          const sc = { ...d.storyClaimed };
+          const remapped = {};
+          if (sc.st_ch1) remapped.st_ch1 = true;
+          if (sc.st_ch2) remapped.st_ch2 = true;
+          if (sc.st_ch3) remapped.st_ch3 = true;
+          if (sc.st_ch4) remapped.st_ch5 = true;
+          if (sc.st_ch5) remapped.st_ch6 = true;
+          if (sc.st_ch6) remapped.st_ch7 = true;
+          this.storyClaimed = remapped;
+        } else {
+          this.storyClaimed = { ...d.storyClaimed };
+        }
+      }
+      if (d.storyAccepted) {
+        if (isLegacy6Ch) {
+          const sa = { ...d.storyAccepted };
+          this.storyAccepted = { st_ch1: true };
+          if (sa.st_ch2) this.storyAccepted.st_ch2 = true;
+          if (sa.st_ch3) this.storyAccepted.st_ch3 = true;
+          if (sa.st_ch4 || this.storyClaimed.st_ch3) this.storyAccepted.st_ch4 = true;
+          if (sa.st_ch4) this.storyAccepted.st_ch5 = true;
+          if (sa.st_ch5) this.storyAccepted.st_ch6 = true;
+          if (sa.st_ch6) this.storyAccepted.st_ch7 = true;
+        } else {
+          this.storyAccepted = { st_ch1: true, ...d.storyAccepted };
+        }
+      }
+      if (d.rescuedLore) this.rescuedLore = remapMapDict(d.rescuedLore);
       if (d.blessing) this.blessing = d.blessing;
       if (d.devilPact) this.devilPact = d.devilPact;
       if (Array.isArray(d.gems)) this.gems = d.gems;
       if (typeof d.maxRiftFloor === 'number') this.maxRiftFloor = d.maxRiftFloor;
       if (d.achievements) this.achievements = { ...d.achievements };
-      if (d.steleClaimed) this.steleClaimed = { ...d.steleClaimed };
+      if (d.steleClaimed) this.steleClaimed = remapMapDict(d.steleClaimed);
       if (d.progress) this.progress = { ...this.progress, ...d.progress };
+      this.saveSchemaVersion = 9;
 
       const steleBonus = Object.keys(this.steleClaimed || {}).length;
       if (d.heroes) {
@@ -744,6 +803,15 @@ const Account = {
             } else {
               merged.skillLevels = { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0, ...rawHero.skillLevels };
               merged.skillBranches = { BASIC: null, Q: null, E: null, R: null, DASH: null, ...rawHero.skillBranches };
+              // Migrate Morwen E <-> R swap cleanly for legacy saves so Skeleton Army levels move to R!
+              if (isLegacy6Ch && h.id === 'morwen') {
+                const tmpLv = merged.skillLevels.E;
+                merged.skillLevels.E = merged.skillLevels.R;
+                merged.skillLevels.R = tmpLv;
+                const tmpBr = merged.skillBranches.E;
+                merged.skillBranches.E = merged.skillBranches.R;
+                merged.skillBranches.R = tmpBr;
+              }
               merged.skillPoints = typeof rawHero.skillPoints === 'number'
                 ? rawHero.skillPoints
                 : Math.max(0, (merged.level || 1) - 1) + steleBonus;

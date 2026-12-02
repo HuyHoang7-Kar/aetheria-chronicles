@@ -22,20 +22,38 @@ const SyncProtocol = (() => {
   ];
 
   const MOB_TYPES = [
-    { mType: 'slime',      bossSprite: '' },             // 0
-    { mType: 'goblin',     bossSprite: '' },             // 1
-    { mType: 'skeleton',   bossSprite: '' },             // 2
-    { mType: 'bat',        bossSprite: '' },             // 3
-    { mType: 'golem',      bossSprite: '' },             // 4
-    { mType: 'voidknight', bossSprite: '' },             // 5
-    { mType: 'treant',     bossSprite: 'treant' },       // 6
-    { mType: 'magma',      bossSprite: 'magma' },        // 7
-    { mType: 'frostgolem', bossSprite: 'frost_dragon' }, // 8
-    { mType: 'mimic',      bossSprite: 'mimic_king' },   // 9
-    { mType: 'bloodwolf',  bossSprite: 'bloodwolf' },    // 10
-    { mType: 'slime',      bossSprite: 'slime_king' },   // 11
-    { mType: 'skeleton',   bossSprite: 'bone_dragon' },  // 12
-    { mType: 'voidknight', bossSprite: 'void_lord' }     // 13
+    { mType: 'slime',           bossSprite: '' },             // 0
+    { mType: 'goblin',          bossSprite: '' },             // 1
+    { mType: 'skeleton',        bossSprite: '' },             // 2
+    { mType: 'bat',             bossSprite: '' },             // 3
+    { mType: 'golem',           bossSprite: '' },             // 4
+    { mType: 'voidknight',      bossSprite: '' },             // 5
+    { mType: 'treant',          bossSprite: 'treant' },       // 6
+    { mType: 'magma',           bossSprite: 'magma' },        // 7
+    { mType: 'frostgolem',      bossSprite: 'frost_dragon' }, // 8
+    { mType: 'mimic',           bossSprite: 'mimic_king' },   // 9
+    { mType: 'bloodwolf',       bossSprite: 'bloodwolf' },    // 10
+    { mType: 'slime',           bossSprite: 'slime_king' },   // 11
+    { mType: 'skeleton',        bossSprite: 'bone_dragon' },  // 12
+    { mType: 'voidknight',      bossSprite: 'void_lord' },    // 13
+    { mType: 'vampire_lord',    bossSprite: 'vampire_lord' }, // 14 (Ch.IV Boss)
+    { mType: 'slime_grass',     bossSprite: '' },             // 15 (Ch.I)
+    { mType: 'goblin_club',     bossSprite: '' },             // 16 (Ch.I)
+    { mType: 'goblin_archer',   bossSprite: '' },             // 17 (Ch.I)
+    { mType: 'slime_toxic',     bossSprite: '' },             // 18 (Ch.II)
+    { mType: 'swamp_crab',      bossSprite: '' },             // 19 (Ch.II)
+    { mType: 'lizardman',       bossSprite: '' },             // 20 (Ch.II)
+    { mType: 'scorpion',        bossSprite: '' },             // 21 (Ch.III)
+    { mType: 'desert_assassin', bossSprite: '' },             // 22 (Ch.III)
+    { mType: 'desert_mage',     bossSprite: '' },             // 23 (Ch.III)
+    { mType: 'scarab',          bossSprite: '' },             // 24 (Ch.III)
+    { mType: 'fire_golem',      bossSprite: '' },             // 25 (Ch.V)
+    { mType: 'fire_lizard',     bossSprite: '' },             // 26 (Ch.V)
+    { mType: 'slime_fire',      bossSprite: '' },             // 27 (Ch.V)
+    { mType: 'slime_ice',       bossSprite: '' },             // 28 (Ch.VI)
+    { mType: 'ice_mage',        bossSprite: '' },             // 29 (Ch.VI)
+    { mType: 'ice_golem',       bossSprite: '' },             // 30 (Ch.VI)
+    { mType: 'ice_troll',       bossSprite: '' }              // 31 (Ch.VI)
   ];
 
   const PROJ_STYLES = [
@@ -139,7 +157,7 @@ const SyncProtocol = (() => {
     };
   }
 
-  /** Pack enemy status flags into 7-bit integer bitmask */
+  /** Pack enemy status flags into 8-bit integer bitmask (including Root!) */
   function packStatus(e) {
     let st = 0;
     if (e.poison > 0) st |= 1;
@@ -149,6 +167,7 @@ const SyncProtocol = (() => {
     if (e.stun > 0) st |= 16;
     if (e.armorBreak > 0) st |= 32;
     if (e.hitFlash > 0) st |= 64;
+    if (e.root > 0) st |= 128;
     return st;
   }
 
@@ -160,6 +179,7 @@ const SyncProtocol = (() => {
     target.stun = (st & 16) ? 1 : 0;
     target.armorBreak = (st & 32) ? 1 : 0;
     target.hitFlash = (st & 64) ? 0.1 : 0;
+    target.root = (st & 128) ? 1 : 0;
   }
 
   function packPlayerStateFlags(p) {
@@ -193,9 +213,9 @@ const SyncProtocol = (() => {
     if (e.isCaravan) f |= 4;
     if ((e.facing || 1) < 0) f |= 8;
     const phase = Math.min(3, Math.max(1, e.phase || 1)) & 3;
-    const st = packStatus(e) & 127;
+    const st = packStatus(e) & 255;
     const lv = Math.min(511, Math.max(1, Math.round(e.level || 1)));
-    return f | (phase << 4) | (st << 6) | (lv << 13);
+    return f | (phase << 4) | (st << 6) | (lv << 14);
   }
 
   function unpackEnemyFlags(f, target) {
@@ -204,8 +224,8 @@ const SyncProtocol = (() => {
     target.isCaravan = !!(f & 4);
     target.facing = (f & 8) ? -1 : 1;
     target.phase = ((f >> 4) & 3) || 1;
-    unpackStatus((f >> 6) & 127, target);
-    target.level = ((f >> 13) & 511) || 1;
+    unpackStatus((f >> 6) & 255, target);
+    target.level = ((f >> 14) & 511) || 1;
   }
 
   /**
@@ -286,22 +306,39 @@ const SyncProtocol = (() => {
     pushProj(state.projs || [], 0);
     pushProj(state.eProjs || [], 1);
 
-    const summons = (state.summons || []).map(s => [
-      s.netId || Math.round(s.id),
-      s.isTurret ? 1 : 0,
-      Math.round(s.x),
-      Math.round(s.y),
-      Math.round((s.aim || 0) * 100),
-      Math.round(s.hp),
-      Math.round(s.maxHp)
-    ]);
+    const ZONE_TYPE_CODES = {
+      field: 0, blackhole: 1, orbital: 2, meteor: 3,
+      flower_bind: 4, blood_bats_domain: 5, dragon_breath: 6,
+      dragon_mother_lane: 7, quake_wave: 8, mega_laser: 9,
+      blizzard: 10, vortex: 11, rain: 12, deathfield: 13,
+      holy_sanctuary: 14, toxic_puddle: 15, frost_field: 16
+    };
+
+    const summons = (state.summons || []).map(s => {
+      const kindCode = s.isVesperClone ? 3
+        : s.isDrone ? 2
+        : s.isTurret ? 1
+        : s.isBoneGolem ? 4
+        : s.isArcher ? 5 : 0;
+      const flg = (s.frenzy > 0 ? 1 : 0) | (s.empowered > 0 ? 2 : 0) | (s.overdrive ? 4 : 0) | (s.hasNecroAura ? 8 : 0);
+      return [
+        s.netId || Math.round(s.id),
+        kindCode,
+        Math.round(s.x),
+        Math.round(s.y),
+        Math.round((s.aim || 0) * 100),
+        Math.round(s.hp),
+        Math.round(s.maxHp),
+        flg
+      ];
+    });
 
     const telegraphs = (state.telegraphs || []).slice(0, 20).map(tg => [
       Math.round(tg.x),
       Math.round(tg.y),
       Math.round(tg.r),
       Math.round(Math.min(1, tg.t / (tg.dur || 1)) * 100),
-      tg.friendlyFire ? 1 : 0
+      (tg.friendlyFire ? 1 : 0) | (tg.rootSand ? 2 : 0) | (tg.iceRing ? 4 : 0)
     ]);
 
     const out = { t: 'N', sq: state.seq || 0, m: state.mapId, p: players };
@@ -312,14 +349,28 @@ const SyncProtocol = (() => {
     if (telegraphs.length) out.tg = telegraphs;
 
     if (Array.isArray(state.zones) && state.zones.length > 0) {
-      out.zn = state.zones.slice(0, 14).map(z => [
-        Math.round(z.x),
-        Math.round(z.y),
-        Math.round(z.r),
-        projToStyleIdx(z.color, z.r),
-        z.type === 'blackhole' ? 1 : z.type === 'orbital' ? 2 : z.type === 'meteor' ? 3 : 0,
-        z.type === 'meteor' ? Math.round(Math.min(1, (z.t || 0) / (z.delay || 1)) * 100) : 100
-      ]);
+      out.zn = state.zones.slice(0, 18).map(z => {
+        const tc = ZONE_TYPE_CODES[z.type] ?? 0;
+        const p5 = z.type === 'meteor'
+          ? Math.round(Math.min(1, (z.t || 0) / (z.delay || 1)) * 100)
+          : (z.type === 'dragon_breath' || z.type === 'dragon_mother_lane' || z.type === 'mega_laser')
+            ? Math.round((z.angle || 0) * 100)
+            : Math.round(Math.min(1, (z.life || 1) / (z.maxLife || z.life || 1)) * 100);
+        const p6 = z.type === 'dragon_mother_lane' || z.type === 'mega_laser'
+          ? Math.round(z.len || 720)
+          : (z.type === 'dragon_breath' ? Math.round((z.halfAngle || 0.57) * 100) : Math.round(z.w || 0));
+        const p7 = z.type === 'dragon_mother_lane' || z.type === 'mega_laser'
+          ? Math.round(((z.t || 0) / (z.totalDur || z.chargeDur || 1)) * 100)
+          : (z.w ? Math.round(z.w) : 0);
+        const p8 = z.type === 'dragon_mother_lane' ? Math.round(z.w || 220) : (z.type === 'mega_laser' ? Math.round(z.w || 36) : 0);
+        return [
+          Math.round(z.x),
+          Math.round(z.y),
+          Math.round(z.r || 120),
+          projToStyleIdx(z.color, z.r),
+          tc, p5, p6, p7, p8
+        ];
+      });
     }
 
     const bc = Math.ceil(state.bossCooldown || 0);

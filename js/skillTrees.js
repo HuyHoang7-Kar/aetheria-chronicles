@@ -82,10 +82,10 @@ const SkillTreeSys = (() => {
         lv5Desc: 'Thức Tỉnh: Tăng 45% tốc chạy & bất tử hoàn toàn 1.2s sau khi lướt.'
       },
       R: {
-        name: 'Mưa Kiếm Tử Thần',
-        branchA: { name: 'Huyết Sát', desc: 'Gây chồng tầng Xuất Huyết rút máu cực mạnh lên Boss.' },
-        branchB: { name: 'Ảnh Vũ', desc: 'Vesper bất tử suốt thời gian tung chiêu và tự lướt chém theo mục tiêu gần nhất.' },
-        lv5Desc: 'Thức Tỉnh: Kích nổ ấn tử thần diện rộng khi kết thúc mưa kiếm.'
+        name: 'Phân Thân Bóng Đêm',
+        branchA: { name: 'Tam Ảnh Tuyệt Sát', desc: 'Tăng số phân thân lên 3 bóng và kéo dài thêm +3 giây tồn tại (11s).' },
+        branchB: { name: 'Bóng Tối Bạo Phát', desc: 'Khi phân thân hết giờ hoặc bị đánh vỡ sẽ phát nổ bóng tối diện rộng gây Xuất Huyết nặng!' },
+        lv5Desc: 'Thức Tỉnh: Phân thân gây +20% sát thương & mỗi đòn mô phỏng thứ 3 nổ tung nhát chém bóng tối.'
       }
     },
 
@@ -136,10 +136,10 @@ const SkillTreeSys = (() => {
         lv5Desc: 'Thức Tỉnh: Xuyên phá 100% giáp và chắc chắn gây choáng nhẹ.'
       },
       E: {
-        name: 'Bẫy Dây Leo',
-        branchA: { name: 'Bẫy Gai Độc', desc: 'Gây sát thương độc theo thời gian cực mạnh trong vùng bẫy.' },
-        branchB: { name: 'Phong Bộ', desc: 'Nhảy lùi xa hơn và tăng 50% tốc đánh trong 4s.' },
-        lv5Desc: 'Thức Tỉnh: Đặt 2 lớp bẫy gai liên hoàn kèm gió xoáy.'
+        name: 'Hoa Cỏ Trói Buộc',
+        branchA: { name: 'Hoa Độc', desc: 'Thảm hoa cỏ tỏa độc tố gây sát thương độc liên tục lên mọi quái bị trói bên trong.' },
+        branchB: { name: 'Rừng Rậm Lan Tỏa', desc: 'Tăng bán kính vùng hoa cỏ +40% (210px) và tăng +35% tốc chạy cho Sylvan khi đứng gần vùng hoa.' },
+        lv5Desc: 'Thức Tỉnh: Khi thảm hoa tàn sẽ bung đợt cánh hoa thứ hai làm mới Trói Chân 1s & gây sát thương diện rộng.'
       },
       R: {
         name: 'Bão Mưa Tên',
@@ -166,16 +166,16 @@ const SkillTreeSys = (() => {
         lv5Desc: 'Thức Tỉnh: Đầu lâu nổ để lại đám mây độc tố rỉa máu 3s.'
       },
       E: {
-        name: 'Đội Quân Xương',
-        branchA: { name: 'Quân Đoàn Tử Linh', desc: 'Tối đa 6 Đệ Xương (có cả Xương Cung Thủ bắn xa hỗ trợ!).' },
-        branchB: { name: 'Golem Xương Cảm Tử', desc: 'Gọi 2 Xương Khổng Lồ trâu bò, khi chết tự nổ vũng độc trừ 40% giáp Boss.' },
-        lv5Desc: 'Thức Tỉnh: Đệ Xương triệu hồi ra lập tức Cuồng Nộ trong 5s đầu.'
+        name: 'Huyết Ấn Tử Linh',
+        branchA: { name: 'Huyết Mạch Bất Tử', desc: 'Tăng lượng hồi máu lên 26% Max HP & giảm 25% sát thương nhận vào cho Morwen và toàn bộ Đệ Xương (7s).' },
+        branchB: { name: 'Cuồng Nộ Tử Khí', desc: 'Đẩy buff lên +55% Sát Thương, +40% Tốc Đánh và đòn đánh Đệ Xương nổ lan sóng độc!' },
+        lv5Desc: 'Thức Tỉnh: Mỗi 1.5s trong hiệu lực, Morwen và từng Đệ Xương phát ra sóng tử khí gây Độc xung quanh.'
       },
       R: {
-        name: 'Vòng Tròn Tử Thần',
-        branchA: { name: 'Tử Địa Vĩnh Hằng', desc: 'Mở rộng diện tích + kéo dài thêm 2.5s thời gian rút máu.' },
-        branchB: { name: 'Hiến Tế Hắc Ám', desc: 'Buff toàn bộ Đệ Xương khổng lồ hóa, tăng 100% tốc đánh và sát thương.' },
-        lv5Desc: 'Thức Tỉnh: Quái chết trong vòng tự động gọi thêm 1 Xương chiến đấu.'
+        name: 'Triệu Hồi Đội Quân Xương',
+        branchA: { name: 'Quân Đoàn Tử Linh', desc: 'Gọi tối đa 6 Chiến Binh Xương tinh nhuệ (kèm 2 Xương Cung Thủ bắn xa hỗ trợ!).' },
+        branchB: { name: 'Golem Xương Cảm Tử', desc: 'Gọi 2 Cự Nhân Xương khổng lồ trâu bò, khi vỡ phát nổ vũng độc trừ 40% giáp Boss.' },
+        lv5Desc: 'Thức Tỉnh: Toàn bộ Đệ Xương triệu hồi mang hào quang tử khí Cuồng Nộ ngay 6s đầu & tăng +25% chỉ số.'
       }
     },
 
@@ -196,16 +196,16 @@ const SkillTreeSys = (() => {
         lv5Desc: 'Thức Tỉnh: Bùng nổ dung nham dọc theo đường chém.'
       },
       E: {
-        name: 'Chiến Hống',
-        branchA: { name: 'Bất Tử Cuồng Huyết', desc: 'Trong 3.5s HP không thể tụt dưới 1!' },
-        branchB: { name: 'Hống Khiêu Khích', desc: 'Giảm 30% sát thương quái gây ra cho đồng đội Co-op và hút máu +15%.' },
-        lv5Desc: 'Thức Tỉnh: Tiếng gầm làm vỡ giáp toàn bộ kẻ địch trong tầm.'
+        name: 'Chiến Hống Tạo Giáp',
+        branchA: { name: 'Giáp Huyết Chiến', desc: 'Tăng độ dày Giáp Ảo lên 50% Max HP & giải ngay các hiệu ứng Làm Chậm/Trói Chân.' },
+        branchB: { name: 'Giáp Gai Phản Đòn', desc: 'Khi còn Giáp Ảo, kẻ địch đánh trúng Ragnar bị phản đòn sóng lửa (115% ATK + Chảy Máu) & giảm 20% ST lên đồng đội.' },
+        lv5Desc: 'Thức Tỉnh: Khi Giáp Ảo vỡ hoặc hết giờ sẽ nổ sóng âm làm choáng toàn bộ quái xung quanh 1.2s.'
       },
       R: {
-        name: 'Bão Rìu Hủy Diệt',
-        branchA: { name: 'Lốc Hút Địch', desc: 'Vừa xoay vừa hút mạnh quái xung quanh vào tầm rìu.' },
-        branchB: { name: 'Rìu Hỏa Diệm', desc: 'Vừa xoay vừa văng các lưỡi rìu lửa bay 360° ra xung quanh.' },
-        lv5Desc: 'Thức Tỉnh: Kết thúc lốc xoáy bằng cú đập rìu bùng cháy 360°.'
+        name: 'Rung Chấn Địa Ngục',
+        branchA: { name: 'Đại Địa Nứt Toác', desc: 'Mở rộng bán kính rung chấn +28% (tới 435px) và tung thêm đợt chấn động thứ 4!' },
+        branchB: { name: 'Áp Chế Phá Giáp', desc: 'Quái trúng rung chấn bị Vỡ Giáp (-35% DEF trong 5s) và chịu thêm +20% sát thương từ cả đội.' },
+        lv5Desc: 'Thức Tỉnh: Để lại các khe nứt nham thạch cháy rực khắp vùng rung chấn đốt & làm chậm quái trong 4s.'
       }
     },
 
@@ -262,10 +262,10 @@ const SkillTreeSys = (() => {
         lv5Desc: 'Thức Tỉnh: Tháp pháo & Drone bắn tia laser quá tải gấp đôi tốc độ.'
       },
       R: {
-        name: 'Pháo Quỹ Đạo',
-        branchA: { name: 'Tia Quét Liên Tục', desc: 'Tia laser quét đuổi theo mục tiêu trong 3s.' },
-        branchB: { name: 'Siêu Nổ Vệ Tinh', desc: '1 phát nổ siêu lớn + để lại trường từ tính giảm 30% phòng thủ Boss.' },
-        lv5Desc: 'Thức Tỉnh: Giáng thêm 2 tia vệ tinh phụ xung quanh tâm nổ.'
+        name: 'Cộng Hưởng Pháo Laser',
+        branchA: { name: 'Siêu Quang Xung Kích', desc: 'Tia Mega Laser rộng gấp 1.5 lần & để lại vệt cháy điện trên sàn thiêu đốt quái suốt 3s!' },
+        branchB: { name: 'Khóa Đích Đồng Bộ', desc: 'Tia Mega Laser tự khóa xoay nhẹ theo mục tiêu gần nhất và làm mới đầy thời gian tồn tại của toàn bộ Tháp Pháo!' },
+        lv5Desc: 'Thức Tỉnh: Tự đặt nhanh 1 Tháp Pháo Ảo nếu trên sân chưa có tháp, đồng thời tăng +25% sát thương Mega Laser.'
       }
     },
 
@@ -275,27 +275,27 @@ const SkillTreeSys = (() => {
       BASIC: {
         name: 'Huyết Kiếm Katana',
         icon: '🩸',
-        branchA: { name: 'Hút Sinh Lực', desc: '+6% Hút Máu & chuyển phần máu dư thành Khiên Máu dày hơn.' },
-        branchB: { name: 'Huyết Nguyệt Trảm', desc: 'Tăng tầm chém bán nguyệt & gây Xuất Huyết sâu hơn.' },
-        lv5Desc: 'Thức Tỉnh: Mỗi nhát chém thứ 3 phóng sóng máu xuyên thấu.'
+        branchA: { name: 'Huyết Mạch Tinh Khiết', desc: '+1.5% Hút Máu cơ bản (tối đa đầy Max HP, không tạo giáp thừa) & +12% tốc đánh.' },
+        branchB: { name: 'Huyết Nguyệt Trảm', desc: 'Tăng tầm chém bán nguyệt +25% & gây Xuất Huyết sâu hơn.' },
+        lv5Desc: 'Thức Tỉnh: Mỗi nhát chém thứ 3 phóng sóng máu xuyên thấu (hồi 1.5% ST gây ra).'
       },
       Q: {
         name: 'Đàn Dơi',
-        branchA: { name: 'Bầy 7 Dơi Hút Máu', desc: 'Hồi máu và tạo Khiên Máu cực nhanh với 7 dơi truy đuổi.' },
-        branchB: { name: 'Dơi Nổ Huyết', desc: 'Chạm đích nổ lan dấu ấn Huyết Nguyệt tăng 20% ST nhận vào.' },
+        branchA: { name: 'Bầy 7 Dơi Huyết', desc: 'Phóng 7 dơi truy đuổi cắn xé liên hoàn (tổng sát thương & hồi máu tối đa tới Max HP).' },
+        branchB: { name: 'Dơi Nổ Huyết', desc: 'Chạm đích nổ lan dấu ấn Huyết Nguyệt tăng +20% sát thương nhận vào lên mục tiêu.' },
         lv5Desc: 'Thức Tỉnh: Dơi bay xuyên thêm mục tiêu trước khi nổ.'
       },
       E: {
-        name: 'Hóa Sương Mù Đỏ',
-        branchA: { name: 'Sương Độc Huyết', desc: 'Đi xuyên qua quái gây sát thương lớn và hồi máu mạnh.' },
-        branchB: { name: 'Lướt Đôi Huyết Ảnh', desc: 'Giảm 35% hồi chiêu và tăng tốc độ chạy 40% sau khi hiện hình.' },
-        lv5Desc: 'Thức Tỉnh: Hiện hình kích nổ sóng huyết đẩy lùi xung quanh.'
+        name: 'Khát Máu Quý Tộc',
+        branchA: { name: 'Huyết Tốc Cuồng Nộ', desc: 'Tăng Tốc Chạy lên +35% và thêm +25% Tốc Đánh suốt 6 giây hiệu lực (không gây ST trực tiếp).' },
+        branchB: { name: 'Khát Máu Sâu Thẳm', desc: 'Cộng thêm +4% Hút Máu (tối đa +14% khi kích hoạt) & kéo dài thời gian thêm +2 giây (8s).' },
+        lv5Desc: 'Thức Tỉnh: Trong lúc kích hoạt, mỗi đòn đánh giảm 0.4s hồi chiêu Q và gây Chảy Máu sâu.'
       },
       R: {
-        name: 'Huyết Nguyệt Thôn Phệ',
-        branchA: { name: 'Huyết Trì', desc: 'Tạo hồ máu tồn tại 4s rút máu liên tục mọi kẻ địch bên trong.' },
-        branchB: { name: 'Chúa Tể Bất Diệt', desc: 'Chuyển toàn bộ sát thương gây ra thành Khiên Máu dày gấp đôi cho Vlad.' },
-        lv5Desc: 'Thức Tỉnh: Triệu hồi bầy dơi vây quanh rút máu liên hoàn.'
+        name: 'Huyết Vực Triệu Dơi',
+        branchA: { name: 'Đàn Dơi Ác Mộng', desc: 'Tăng +35% tốc độ cắn xé của đàn dơi & phá 25% giáp quái trong Huyết Vực.' },
+        branchB: { name: 'Huyết Vực Vĩnh Cửu', desc: 'Mở rộng bán kính Huyết Vực +25% (300px), kéo dài 6s & làm chậm 40% kẻ địch bên trong.' },
+        lv5Desc: 'Thức Tỉnh: Khi Huyết Vực kết thúc, phóng 8 dơi huyết truy đuổi cắn xé quanh sân (hồi 2% ST gây ra).'
       }
     },
 
@@ -310,22 +310,22 @@ const SkillTreeSys = (() => {
         lv5Desc: 'Thức Tỉnh: Khi đủ 5 tầng Long Khí, mọi đòn đánh bắn tia lửa nhỏ.'
       },
       Q: {
-        name: 'Long Quyền',
-        branchA: { name: 'Song Long Xuất Hải', desc: 'Đấm ra 2 đầu rồng lửa song song càn quét rộng.' },
-        branchB: { name: 'Hỏa Long Xuyên Thấu', desc: 'Đầu rồng to gấp rưỡi, đẩy lùi và gây Thiêu Đốt chồng tầng.' },
-        lv5Desc: 'Thức Tỉnh: Bùng nổ cột lửa tại vị trí va chạm mạnh nhất.'
+        name: 'Hỏa Long Tức',
+        branchA: { name: 'Liệt Hỏa Diện Rộng', desc: 'Mở rộng góc phun lửa lên 95° và tầm phun xa tới 300px thiêu rụi cả đàn quái.' },
+        branchB: { name: 'Hỏa Tức Xuyên Giáp', desc: 'Ngọn lửa xanh-vàng tăng +30% sát thương và gây Vỡ Giáp (-30% DEF) mục tiêu.' },
+        lv5Desc: 'Thức Tỉnh: Kết thúc luồng khè lửa bằng cú nổ chấn động rực cháy ở đầu nón lửa.'
       },
       E: {
-        name: 'Phi Long Hỏa Cước',
-        branchA: { name: 'Liên Hoàn Cước', desc: 'Đá trúng mục tiêu cho phép bấm E lần 2 trong 2 giây!' },
-        branchB: { name: 'Chấn Động Địa Long', desc: 'Hạ cánh gây sóng choáng diện rộng quanh mục tiêu.' },
-        lv5Desc: 'Thức Tỉnh: Để lại vệt đường lửa cháy rực trên lộ trình lao tới.'
+        name: 'Long Hồn Bộc Phát',
+        branchA: { name: 'Long Uy Bất Tận', desc: 'Tăng buff Sát Thương lên +50% ATK & cộng ngay +2 tầng Long Khí khi kích hoạt!' },
+        branchB: { name: 'Thân Pháp Hỏa Long', desc: 'Cộng thêm +25% Tốc Đánh, +20% Tốc Chạy và mỗi 2 đòn đánh phóng thêm sóng lửa!' },
+        lv5Desc: 'Thức Tỉnh: Đánh quái đang bị Thiêu Đốt trong lúc buff hồi 2% Max HP & giảm 0.3s hồi chiêu Q.'
       },
       R: {
-        name: 'Chân Long Gầm Thét',
-        branchA: { name: '5 Vòng Sóng Lửa', desc: 'Tăng từ 3 lên 5 vòng sóng chấn động liên tiếp.' },
-        branchB: { name: 'Hóa Long Trạng Thái', desc: 'Nhận ngay 5 tầng Long Khí tối đa, +40% tốc đánh & mọi đòn đánh thường bắn ra sóng lửa trong 8s!' },
-        lv5Desc: 'Thức Tỉnh: Sóng lửa Hóa Long gây chí mạng cháy nổ liên hoàn.'
+        name: 'Long Mẫu Giáng Thế',
+        branchA: { name: 'Hỏa Hải Vô Tận', desc: 'Mở rộng làn bay lên 300px và để lại biển lửa đốt cháy mặt đất suốt 3.5 giây!' },
+        branchB: { name: 'Long Mẫu Hộ Thể', desc: 'Tăng hồi máu cho Ryujin lên 38% Max HP (hồi 20% cho đồng đội Co-op trên làn) & tâm làn gây +65% ST lên Boss!' },
+        lv5Desc: 'Thức Tỉnh: Long Mẫu giáng thế lập tức đầy 5 tầng Long Khí & làm choáng 1.5s kẻ địch ở trục tâm làn bay!'
       }
     },
 

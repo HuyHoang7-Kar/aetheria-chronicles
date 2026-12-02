@@ -105,6 +105,7 @@ const NetInterpolator = (() => {
         if (cur.isBoss) {
           cur.name = mobMeta.bossSprite === 'mimic_king' ? 'Vua Rương Quái Vật'
             : mobMeta.bossSprite === 'bloodwolf' ? 'Huyết Lang Ma Vương'
+            : mobMeta.bossSprite === 'vampire_lord' ? 'Bá Tước Huyết Ảnh'
             : (mapDef && mapDef.bossName) ? mapDef.bossName : 'BOSS';
         }
         remoteEnemies.set(netId, cur);
@@ -142,34 +143,67 @@ const NetInterpolator = (() => {
     }
     for (const id of remoteProjs.keys()) if (!seenPr.has(id)) remoteProjs.delete(id);
 
-    // 4. Summons: [netId, isTurret, x, y, aimCenti, hp, maxHp]
+    // 4. Summons: [netId, kindCode, x, y, aimCenti, hp, maxHp, flags]
     const seenS = new Set();
     for (const row of (snap.sm || [])) {
       if (!Array.isArray(row) || row.length < 7) continue;
       const netId = row[0];
+      const kind = row[1] || 0;
+      const flg = row[7] || 0;
       seenS.add(netId);
       let cur = remoteSummons.get(netId);
+      const isTurret = kind === 1 || kind === 2;
+      const isDrone = kind === 2;
+      const isVesperClone = kind === 3;
+      const isBoneGolem = kind === 4;
+      const isArcher = kind === 5;
+      const mType = isBoneGolem ? 'golem' : isArcher ? 'skeleton_archer' : 'skeleton';
       if (!cur) {
-        cur = { id: netId, netId, isAlly: true, isTurret: !!row[1], mType: 'skeleton', x: row[2], y: row[3], tx: row[2], ty: row[3], aim: row[4] / 100, hp: row[5], maxHp: row[6] };
+        cur = {
+          id: netId, netId, isAlly: true, isTurret, isDrone, isVesperClone, isBoneGolem, isArcher,
+          mType, x: row[2], y: row[3], tx: row[2], ty: row[3], aim: row[4] / 100, hp: row[5], maxHp: row[6],
+          frenzy: (flg & 1) ? 1 : 0, empowered: (flg & 2) ? 1 : 0, overdrive: !!(flg & 4), hasNecroAura: !!(flg & 8),
+          life: 10
+        };
         remoteSummons.set(netId, cur);
       } else {
+        cur.isTurret = isTurret; cur.isDrone = isDrone; cur.isVesperClone = isVesperClone;
+        cur.isBoneGolem = isBoneGolem; cur.isArcher = isArcher; cur.mType = mType;
         cur.tx = row[2]; cur.ty = row[3]; cur.aim = row[4] / 100; cur.hp = row[5]; cur.maxHp = row[6];
+        cur.frenzy = (flg & 1) ? 1 : 0; cur.empowered = (flg & 2) ? 1 : 0;
+        cur.overdrive = !!(flg & 4); cur.hasNecroAura = !!(flg & 8);
       }
     }
     for (const id of remoteSummons.keys()) if (!seenS.has(id)) remoteSummons.delete(id);
 
-    // 5. Telegraphs: [x, y, r, pct, friendlyFire]
+    // 5. Telegraphs: [x, y, r, pct, flags]
     telegraphsCache = (snap.tg || []).map(row => ({
-      x: row[0], y: row[1], r: row[2], t: row[3], dur: 100, friendlyFire: !!row[4]
+      x: row[0], y: row[1], r: row[2], t: row[3], dur: 100,
+      friendlyFire: !!(row[4] & 1), rootSand: !!(row[4] & 2), iceRing: !!(row[4] & 4)
     }));
 
-    // 6. Active Ground Zones: [x, y, r, styleIdx, typeCode, pct]
+    // 6. Active Ground Zones & Beam/Lane VFX
+    const ZONE_BY_CODE = [
+      'field', 'blackhole', 'orbital', 'meteor',
+      'flower_bind', 'blood_bats_domain', 'dragon_breath',
+      'dragon_mother_lane', 'quake_wave', 'mega_laser',
+      'blizzard', 'vortex', 'rain', 'deathfield',
+      'holy_sanctuary', 'toxic_puddle', 'frost_field'
+    ];
     zonesCache = (snap.zn || []).map(row => {
       const st = SyncProtocol.styleIdxToProj(row[3]);
+      const type = ZONE_BY_CODE[row[4]] || 'field';
+      const isAngled = type === 'dragon_breath' || type === 'dragon_mother_lane' || type === 'mega_laser';
       return {
-        x: row[0], y: row[1], r: row[2], color: st.c,
-        type: row[4] === 1 ? 'blackhole' : row[4] === 2 ? 'orbital' : row[4] === 3 ? 'meteor' : 'field',
-        t: row[5] ?? 100, delay: 100
+        x: row[0], y: row[1], r: row[2], color: st.c, type,
+        t: isAngled ? (row[7] ?? 50) : (row[5] ?? 100),
+        delay: 100, totalDur: 100, chargeDur: type === 'mega_laser' ? 20 : 41,
+        angle: isAngled ? ((row[5] || 0) / 100) : 0,
+        halfAngle: type === 'dragon_breath' ? ((row[6] || 57) / 100) : 0.57,
+        len: (type === 'dragon_mother_lane' || type === 'mega_laser') ? (row[6] || 720) : 0,
+        w: (type === 'dragon_mother_lane' || type === 'mega_laser') ? (row[8] || (type === 'dragon_mother_lane' ? 220 : 36)) : (row[6] || 0),
+        life: isAngled ? 1 : ((row[5] ?? 100) / 100),
+        maxLife: 1
       };
     });
   }

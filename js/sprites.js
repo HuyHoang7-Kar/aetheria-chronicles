@@ -83,8 +83,35 @@ const SpriteMgr = {
       });
     });
 
-    // Automatically attempt loading optional 2.5D wall PNG textures (assets/walls/wall_ch1.png .. wall_ch6.png)
-    for (let ch = 1; ch <= 6; ch++) {
+    // Optional custom/future PNG auto-loader for all new Ch.1..7 mobs & Ch.4 Vampire Lord Boss.
+    // If a matching PNG is added later into assets/mobs/<id>.png or assets/bosses/vampire_lord.png,
+    // it automatically overrides the offscreen-cached Cel-Shaded Chibi 2D fallback!
+    const optionalMobs = [
+      'slime_grass', 'goblin_club', 'goblin_archer',
+      'slime_toxic', 'swamp_crab', 'lizardman',
+      'scorpion', 'desert_assassin', 'desert_mage', 'scarab',
+      'fire_golem', 'fire_lizard', 'slime_fire',
+      'slime_ice', 'ice_mage', 'ice_golem', 'ice_troll'
+    ];
+    optionalMobs.forEach(k => {
+      if (this.ASSET_MANIFEST.mobs.includes(k)) return;
+      this.preloadImage(`assets/mobs/${k}.png`, img => {
+        img._scaled = this.prescaleImage(img, 114);
+        this.mobSprites[k] = img;
+        if (!this.ASSET_MANIFEST.mobs.includes(k)) this.ASSET_MANIFEST.mobs.push(k);
+      });
+    });
+    ['vampire_lord'].forEach(k => {
+      if (this.ASSET_MANIFEST.bosses.includes(k)) return;
+      this.preloadImage(`assets/bosses/${k}.png`, img => {
+        img._scaled = this.prescaleImage(img, 246);
+        this.bossSprites[k] = img;
+        if (!this.ASSET_MANIFEST.bosses.includes(k)) this.ASSET_MANIFEST.bosses.push(k);
+      });
+    });
+
+    // Automatically attempt loading optional 2.5D wall PNG textures (assets/walls/wall_ch1.png .. wall_ch7.png)
+    for (let ch = 1; ch <= 7; ch++) {
       this.preloadImage(`assets/walls/wall_ch${ch}.png`, img => {
         this.wallSprites[ch] = img;
       });

@@ -274,7 +274,22 @@ function buildMapPatterns(mainCtx) {
         g.strokeStyle = 'rgba(45, 212, 191, 0.14)';
         g.beginPath(); g.arc(192, 96, 12, 0, Math.PI * 2); g.stroke();
       } else if (m.id === 4) {
-        // Ch.4 Volcano Obsidian: dark basalt flagstones with subtle deep magma fissures
+        // Ch.4 Vampire Island: weathered deep blue-slate gothic cobblestones with moonlit sea-moss joints
+        g.fillStyle = '#1b2b44';
+        g.fillRect(0, 0, 256, 256);
+        g.strokeStyle = 'rgba(11, 37, 69, 0.72)'; g.lineWidth = 2.2;
+        for (let y = 0; y < 256; y += 64) {
+          g.beginPath(); g.moveTo(0, y); g.lineTo(256, y); g.stroke();
+          const off = (y / 64) % 2 === 0 ? 16 : 80;
+          for (let x = off; x < 256; x += 128) { g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + 64); g.stroke(); }
+        }
+        for (let i = 0; i < 10; i++) {
+          const sx = (i * 73 + 14) % 240, sy = (i * 97 + 18) % 240;
+          g.fillStyle = i % 2 === 0 ? 'rgba(56, 189, 248, 0.11)' : 'rgba(15, 118, 110, 0.16)';
+          g.beginPath(); g.ellipse(sx, sy, 18, 9, (i % 4) * 0.4, 0, Math.PI * 2); g.fill();
+        }
+      } else if (m.id === 5) {
+        // Ch.5 Volcano Obsidian: dark basalt flagstones with subtle deep magma fissures
         g.strokeStyle = 'rgba(12, 8, 18, 0.45)'; g.lineWidth = 2;
         for (let y = 0; y < 256; y += 64) {
           g.beginPath(); g.moveTo(0, y); g.lineTo(256, y); g.stroke();
@@ -286,8 +301,8 @@ function buildMapPatterns(mainCtx) {
           g.beginPath(); g.moveTo(x, y); g.lineTo(x + 14, y + 10); g.lineTo(x + 30, y + 3); g.stroke();
           g.fillStyle = 'rgba(251, 146, 60, 0.18)'; g.beginPath(); g.arc(x + 14, y + 10, 3, 0, Math.PI * 2); g.fill();
         }
-      } else if (m.id === 5) {
-        // Ch.5 Frost Peak: frosted ice-slate joints, snowdrifts & crystal star fractures
+      } else if (m.id === 6) {
+        // Ch.6 Frost Peak: frosted ice-slate joints, snowdrifts & crystal star fractures
         g.strokeStyle = 'rgba(14, 116, 144, 0.22)'; g.lineWidth = 1.6;
         g.beginPath(); g.moveTo(0, 128); g.lineTo(256, 128); g.moveTo(128, 0); g.lineTo(128, 256); g.stroke();
         g.fillStyle = 'rgba(224, 242, 254, 0.08)';
@@ -299,14 +314,14 @@ function buildMapPatterns(mainCtx) {
           g.beginPath(); g.moveTo(x - 6, y); g.lineTo(x + 6, y); g.moveTo(x, y - 6); g.lineTo(x, y + 6); g.stroke();
         }
       } else {
-        // Ch.6 Void Abyss & Rift: dark cosmic flagstones, subtle purple rune borders & star dust
+        // Ch.7 Void Abyss & Endless Rift: dark cosmic flagstones, subtle purple rune borders & star dust
         const isRift = m.isRift;
-        g.strokeStyle = isRift ? 'rgba(244, 63, 94, 0.18)' : 'rgba(192, 132, 252, 0.16)';
+        g.strokeStyle = isRift ? 'rgba(56, 189, 248, 0.2)' : 'rgba(192, 132, 252, 0.16)';
         g.lineWidth = 1.8;
         g.strokeRect(4, 4, 120, 120); g.strokeRect(132, 4, 120, 120);
         g.strokeRect(4, 132, 120, 120); g.strokeRect(132, 132, 120, 120);
         for (let i = 0; i < 16; i++) {
-          g.fillStyle = i % 3 === 0 ? (isRift ? 'rgba(251, 113, 133, 0.28)' : 'rgba(232, 121, 249, 0.28)') : 'rgba(255, 255, 255, 0.16)';
+          g.fillStyle = i % 3 === 0 ? (isRift ? 'rgba(56, 189, 248, 0.28)' : 'rgba(232, 121, 249, 0.28)') : 'rgba(255, 255, 255, 0.16)';
           g.beginPath(); g.arc((i * 53 + 19) % 248, (i * 83 + 11) % 248, i % 4 === 0 ? 2 : 1.2, 0, Math.PI * 2); g.fill();
         }
       }
@@ -323,6 +338,7 @@ function drawMapBorders(ctx, m, time, viewRect = null) {
     cliff:     { fill: '#2a3b2e', edge: '#14101f', node: '#475569' },
     moss:      { fill: '#182c22', edge: '#65a30d', node: '#2e4d34' },
     canyon:    { fill: '#6e3f1c', edge: '#451a03', node: '#9a5b28' },
+    ocean:     { fill: '#0b2545', edge: '#38bdf8', node: '#1e3a5f' },
     lava:      { fill: '#230b09', edge: '#f97316', node: '#dc2626' },
     ice:       { fill: '#163147', edge: '#bae6fd', node: '#38bdf8' },
     void:      { fill: '#0b0616', edge: '#c084fc', node: '#6b21a8' }
@@ -330,24 +346,36 @@ function drawMapBorders(ctx, m, time, viewRect = null) {
   const st = styles[m.borderType] || styles.cliff;
 
   ctx.save();
-  // Outer dark abyss outside map bounds
+  // Outer dark abyss / deep midnight ocean outside map bounds
   ctx.fillStyle = st.fill;
   ctx.fillRect(-600, -600, W + 1200, 600 + b);
   ctx.fillRect(-600, H - b, W + 1200, 600 + b);
   ctx.fillRect(-600, b, 600 + b, H - b * 2);
   ctx.fillRect(W - b, b, 600 + b, H - b * 2);
 
+  // Ch.IV Vampire Island Deep Night Ocean bands & white wave crests
+  if (m.borderType === 'ocean') {
+    ctx.strokeStyle = '#134074'; ctx.lineWidth = 42;
+    ctx.strokeRect(b - 36, b - 36, W - b * 2 + 72, H - b * 2 + 72);
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.36)'; ctx.lineWidth = 3;
+    ctx.setLineDash([28, 22]);
+    ctx.strokeRect(b - 18, b - 18, W - b * 2 + 36, H - b * 2 + 36);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.28)';
+    ctx.strokeRect(b - 58, b - 58, W - b * 2 + 116, H - b * 2 + 116);
+    ctx.setLineDash([]);
+  }
+
   // Glowing / Solid Natural Rim Line (double concentric stroke replaces GPU shadowBlur)
-  if (m.borderType === 'lava' || m.borderType === 'void') {
+  if (m.borderType === 'lava' || m.borderType === 'void' || m.borderType === 'ocean') {
     ctx.strokeStyle = st.edge; ctx.globalAlpha = 0.28; ctx.lineWidth = 14;
     ctx.strokeRect(b, b, W - b * 2, H - b * 2);
     ctx.globalAlpha = 1;
   }
   ctx.strokeStyle = st.edge;
-  ctx.lineWidth = (m.borderType === 'lava' || m.borderType === 'void' || m.borderType === 'sanctuary') ? 7 : 5;
+  ctx.lineWidth = (m.borderType === 'lava' || m.borderType === 'void' || m.borderType === 'sanctuary' || m.borderType === 'ocean') ? 7 : 5;
   ctx.strokeRect(b, b, W - b * 2, H - b * 2);
 
-  // Repeating natural wall boulders / pillars / ice spikes / lava vents along inner perimeter (viewport-culled!)
+  // Repeating natural wall boulders / pillars / ice spikes / lava vents / mossy sea-cliffs along inner perimeter (viewport-culled!)
   ctx.lineWidth = 2.4; ctx.strokeStyle = INK;
   const step = 110;
   const drawWallNode = (wx, wy, seed) => {
@@ -356,6 +384,15 @@ function drawMapBorders(ctx, m, time, viewRect = null) {
     if (m.borderType === 'sanctuary') {
       ctx.fillRect(wx - 18, wy - 24, 36, 40); ctx.strokeRect(wx - 18, wy - 24, 36, 40);
       ctx.fillStyle = '#fbbf24'; ctx.fillRect(wx - 22, wy - 28, 44, 7); ctx.strokeRect(wx - 22, wy - 28, 44, 7);
+    } else if (m.borderType === 'ocean') {
+      // Mossy coastal sea-cliff boulder + white foam splash arc
+      ctx.fillStyle = '#1e3a5f';
+      ctx.beginPath(); ctx.arc(wx, wy, 30 + (seed % 8), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#0f766e';
+      ctx.beginPath(); ctx.ellipse(wx - 4, wy - 10, 16, 8, -0.2, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(224, 242, 254, 0.55)'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(wx, wy, 36, 0.3, 1.8); ctx.stroke();
+      ctx.strokeStyle = INK; ctx.lineWidth = 2.4;
     } else if (m.borderType === 'ice') {
       ctx.beginPath(); ctx.moveTo(wx - 24, wy + 18); ctx.lineTo(wx, wy - 34); ctx.lineTo(wx + 24, wy + 18); ctx.closePath(); ctx.fill(); ctx.stroke();
     } else if (m.borderType === 'lava') {
@@ -495,9 +532,9 @@ function drawWaystone(ctx, x, y, time) {
     }
 
     ctx.textAlign = 'center'; ctx.font = '800 13px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 4;
-    ctx.strokeText('🌀 Bàn Đá Dịch Chuyển (7 Vùng Đất)', 0, -targetH + 34);
+    ctx.strokeText('🌀 Bàn Đá Dịch Chuyển (7 Chương + Vô Tận)', 0, -targetH + 34);
     ctx.fillStyle = '#7dd3fc';
-    ctx.fillText('🌀 Bàn Đá Dịch Chuyển (7 Vùng Đất)', 0, -targetH + 34);
+    ctx.fillText('🌀 Bàn Đá Dịch Chuyển (7 Chương + Vô Tận)', 0, -targetH + 34);
     ctx.restore();
     return;
   }
@@ -517,9 +554,9 @@ function drawWaystone(ctx, x, y, time) {
   ctx.fill(); ctx.stroke();
 
   ctx.textAlign = 'center'; ctx.font = '800 13px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 4;
-  ctx.strokeText('🌀 Bàn Đá Dịch Chuyển (7 Vùng Đất)', 0, -64);
+  ctx.strokeText('🌀 Bàn Đá Dịch Chuyển (7 Chương + Vô Tận)', 0, -64);
   ctx.fillStyle = '#7dd3fc';
-  ctx.fillText('🌀 Bàn Đá Dịch Chuyển (7 Vùng Đất)', 0, -64);
+  ctx.fillText('🌀 Bàn Đá Dịch Chuyển (7 Chương + Vô Tận)', 0, -64);
   ctx.restore();
 }
 
@@ -842,7 +879,9 @@ function drawHeroVisual(ctx, heroId, opts) {
   const {
     x, y, time = 0, moving = false, facing = 1,
     swingProgress = 0, weaponType = null, weaponRarity = 0, weaponSprite = null,
-    scale = 1, iFrame = 0, hitFlash = 0, showWeapon = true, fever = false, mist = false
+    scale = 1, iFrame = 0, hitFlash = 0, showWeapon = true, fever = false, mist = false,
+    ragnarShield = false, bloodThirst = false, dragonSoul = false, necroEmpowered = false,
+    rooted = false, slowed = false
   } = opts;
   const hDef = getHeroDef(heroId);
   const customImg = SpriteMgr.sprites[heroId];
@@ -874,6 +913,30 @@ function drawHeroVisual(ctx, heroId, opts) {
     ctx.restore();
   }
 
+  // Hero Active Skill Buff Ground Auras (Morwen E, Vlad E, Ryujin E, Ragnar E Shield!)
+  if (necroEmpowered) {
+    ctx.save(); ctx.translate(0, 22); ctx.scale(1, 0.38); ctx.rotate(time * 2.4);
+    ctx.strokeStyle = '#bef264'; ctx.lineWidth = 3.2; ctx.setLineDash([9, 6]);
+    ctx.beginPath(); ctx.arc(0, 0, 34, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, 24, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+  if (bloodThirst) {
+    drawGlowSprite(ctx, 0, -4, 34, '#f43f5e', 0.38);
+    ctx.save(); ctx.translate(0, 20); ctx.scale(1, 0.4); ctx.rotate(-time * 3.2);
+    ctx.strokeStyle = '#fb7185'; ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
+    ctx.beginPath(); ctx.arc(0, 0, 33, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    ctx.restore();
+  }
+  if (dragonSoul) {
+    drawGlowSprite(ctx, 0, -10, 42, '#fb923c', 0.48);
+    ctx.save(); ctx.translate(0, 22); ctx.scale(1, 0.38); ctx.rotate(time * 3.6);
+    ctx.strokeStyle = '#f97316'; ctx.lineWidth = 3.5; ctx.setLineDash([12, 6]);
+    ctx.beginPath(); ctx.arc(0, 0, 36, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    ctx.restore();
+  }
+
   ctx.fillStyle = 'rgba(10, 7, 20, 0.42)';
   ctx.beginPath(); ctx.ellipse(0, 22, 20, 7, 0, 0, Math.PI * 2); ctx.fill();
 
@@ -887,6 +950,30 @@ function drawHeroVisual(ctx, heroId, opts) {
 
   const isDual = weaponType === 'Song Đao' || weaponType === 'Quyền Thủ' || weaponSprite === 'void_twin_daggers';
   const sw = swingProgress > 0 ? -1.45 + swingProgress * 2.9 : 0.42 + Math.sin(time * 4) * 0.08;
+
+  const drawHeroOverlays = () => {
+    if (ragnarShield) {
+      const sp = 1 + Math.sin(time * 9) * 0.04;
+      ctx.save();
+      ctx.fillStyle = 'rgba(249, 115, 22, 0.16)';
+      ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 3.2;
+      ctx.beginPath(); ctx.arc(0, -12, 34 * sp, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 1.8; ctx.setLineDash([8, 6]);
+      ctx.beginPath(); ctx.arc(0, -12, 38 * sp, time * 2, time * 2 + Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]); ctx.restore();
+    }
+    if (rooted) {
+      ctx.save(); ctx.strokeStyle = '#eab308'; ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.ellipse(0, 18, 22, 9, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(0, 12, 18, 7, 0.2, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    } else if (slowed) {
+      ctx.save(); ctx.strokeStyle = '#7dd3fc'; ctx.lineWidth = 2.5; ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.ellipse(0, 20, 24, 9, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]); ctx.restore();
+    }
+  };
 
   if (customImg && customImg.complete && customImg.naturalWidth > 0) {
     const targetH = 70;
@@ -916,6 +1003,7 @@ function drawHeroVisual(ctx, heroId, opts) {
       ctx.restore();
     }
     ctx.restore();
+    drawHeroOverlays();
     ctx.restore();
     return;
   }
@@ -931,6 +1019,7 @@ function drawHeroVisual(ctx, heroId, opts) {
     ctx.restore();
   }
   ctx.restore();
+  drawHeroOverlays();
   ctx.restore();
 }
 
@@ -989,6 +1078,7 @@ const BOSS_AURA_COLORS = {
   slime_king: '#facc15',
   treant: '#4ade80',
   bone_dragon: '#eab308',
+  vampire_lord: '#f43f5e',
   magma: '#fb923c',
   frost_dragon: '#38bdf8',
   void_lord: '#c084fc',
@@ -1103,8 +1193,307 @@ const MOB_SPRITE_HEIGHTS = {
   voidknight: 62
 };
 
+function drawVesperShadowClone(ctx, sm, time) {
+  ctx.save();
+  ctx.translate(sm.x, sm.y);
+  const bob = Math.abs(Math.sin(time * 12 + (sm.id || 0) * 8)) * 4.5;
+  const facing = sm.facing || (Math.cos(sm.aim || 0) >= 0 ? 1 : -1);
+
+  // Swirling shadow-cyan mist circle beneath clone feet
+  ctx.save();
+  ctx.translate(0, 20); ctx.scale(1, 0.38); ctx.rotate(time * 3.4);
+  ctx.strokeStyle = '#a855f7'; ctx.lineWidth = 3; ctx.setLineDash([10, 7]);
+  ctx.beginPath(); ctx.arc(0, 0, 26, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(0, 0, 18, 0, Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([]); ctx.restore();
+
+  const vImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.sprites) ? SpriteMgr.sprites.vesper : null;
+  if (vImg && vImg.complete && vImg.naturalWidth > 0) {
+    const fastV = getFastSprite(vImg);
+    const targetH = 68;
+    const targetW = targetH * (vImg.naturalWidth / vImg.naturalHeight);
+    const purpMask = SpriteTintCache.getMask('vesper_clone_p', fastV, '#7e22ce');
+    const cyanMask = SpriteTintCache.getMask('vesper_clone_c', fastV, '#22d3ee');
+    ctx.save();
+    ctx.translate(0, -bob);
+    ctx.scale(facing, 1);
+    ctx.globalAlpha = 0.72;
+    if (purpMask) ctx.drawImage(purpMask, -targetW / 2 - 2, -targetH + 22, targetW, targetH);
+    ctx.globalAlpha = 0.42;
+    ctx.drawImage(fastV, -targetW / 2, -targetH + 22, targetW, targetH);
+    if (cyanMask) {
+      ctx.globalAlpha = 0.42 + Math.sin(time * 10) * 0.1;
+      ctx.drawImage(cyanMask, -targetW / 2 + 1.5, -targetH + 22, targetW, targetH);
+    }
+    ctx.restore();
+  } else {
+    ctx.save(); ctx.translate(0, -bob); ctx.scale(facing, 1); ctx.globalAlpha = 0.78;
+    ctx.fillStyle = '#581c87'; ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.arc(0, -16, 13, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.roundRect(-10, -4, 20, 19, 6); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#22d3ee'; ctx.fillRect(2, -18, 5, 3);
+    ctx.restore();
+  }
+
+  // Remaining lifetime bar
+  const bw = 32;
+  ctx.fillStyle = INK; ctx.fillRect(-bw / 2 - 1, -48, bw + 2, 5);
+  ctx.fillStyle = '#22d3ee'; ctx.fillRect(-bw / 2, -47, bw * clamp((sm.life || 0) / (sm.maxLife || 8), 0, 1), 3);
+  ctx.restore();
+}
+
+function drawCelChibiMonster(ctx, e, time) {
+  const mType = e.mType;
+  const flash = e.hitFlash > 0;
+  const flipX = e.facing || 1;
+  ctx.scale(flipX, 1);
+
+  if (mType === 'vampire_lord') {
+    // CH.IV BOSS: Bá Tước Huyết Ảnh — Gothic Crimson Count with Bat Wings & Greatsword!
+    const wingFlap = Math.sin(time * 6) * 4;
+    ctx.save();
+    // Animated flapping bat wings behind cloak
+    ctx.fillStyle = flash ? '#fff' : '#3b0764'; ctx.strokeStyle = INK; ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-6, -12); ctx.quadraticCurveTo(-24, -28 + wingFlap, -34, -14 + wingFlap);
+    ctx.quadraticCurveTo(-24, -6 + wingFlap * 0.5, -18, 2); ctx.lineTo(-8, -2); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(6, -12); ctx.quadraticCurveTo(24, -28 + wingFlap, 34, -14 + wingFlap);
+    ctx.quadraticCurveTo(24, -6 + wingFlap * 0.5, 18, 2); ctx.lineTo(8, -2); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+
+    ArtCache.draw(ctx, flash ? 'mob_vamp_lord_f' : 'mob_vamp_lord', 88, 92, 44, 62, g => {
+      g.strokeStyle = INK; g.lineWidth = 2.4; g.lineJoin = 'round';
+      // Sweeping gothic black-crimson noble cloak
+      g.fillStyle = flash ? '#fff' : '#18181b';
+      g.beginPath(); g.moveTo(-16, -8); g.lineTo(-22, 16); g.lineTo(22, 16); g.lineTo(16, -8); g.closePath(); g.fill(); g.stroke();
+      // High jagged crimson collar
+      g.fillStyle = flash ? '#fff' : '#9f1239';
+      g.beginPath(); g.moveTo(-16, -8); g.lineTo(-22, -26); g.lineTo(-7, -16); g.lineTo(0, -12); g.lineTo(7, -16); g.lineTo(22, -26); g.lineTo(16, -8); g.closePath(); g.fill(); g.stroke();
+      // Armored chest & crimson ruby brooch
+      g.fillStyle = flash ? '#fff' : '#334155'; g.beginPath(); g.roundRect(-11, -8, 22, 22, 5); g.fill(); g.stroke();
+      g.fillStyle = '#f43f5e'; g.beginPath(); g.moveTo(0, -6); g.lineTo(5, 0); g.lineTo(0, 6); g.lineTo(-5, 0); g.closePath(); g.fill(); g.stroke();
+      // Aristocratic pale face + swept silver-black hair + red eyes + fangs
+      g.fillStyle = flash ? '#fff' : '#e2e8f0'; g.beginPath(); g.arc(0, -19, 12, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.fillStyle = flash ? '#fff' : '#0f172a';
+      g.beginPath(); g.arc(0, -23, 12.5, Math.PI, 0); g.lineTo(13, -15); g.lineTo(8, -21); g.lineTo(0, -17); g.lineTo(-8, -21); g.lineTo(-13, -15); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#ef4444'; g.beginPath(); g.arc(-4.5, -18, 2.4, 0, Math.PI * 2); g.arc(4.5, -18, 2.4, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#fff'; g.fillRect(-3.5, -12, 2, 3); g.fillRect(1.5, -12, 2, 3);
+      // Crimson Greatsword held on right
+      g.fillStyle = '#be123c';
+      g.beginPath(); g.moveTo(16, 4); g.lineTo(20, -34); g.lineTo(24, -40); g.lineTo(28, -32); g.lineTo(22, 4); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#fbbf24'; g.fillRect(14, 2, 12, 4); g.strokeRect(14, 2, 12, 4);
+    });
+    // Orbiting mini bats around Boss
+    for (let b = 0; b < 3; b++) {
+      const ba = time * 3.5 + b * 2.1;
+      const bx = Math.cos(ba) * 28, by = -18 + Math.sin(ba) * 10;
+      ctx.fillStyle = '#f43f5e';
+      ctx.beginPath(); ctx.moveTo(bx - 5, by - 2); ctx.lineTo(bx, by + 2); ctx.lineTo(bx + 5, by - 2); ctx.lineTo(bx, by - 1); ctx.closePath(); ctx.fill();
+    }
+    return;
+  }
+
+  const key = `chibi_${mType}_${flash ? 'f' : 'n'}${mType === 'swamp_crab' && e.shellTimer > 0 ? '_sh' : ''}`;
+  ArtCache.draw(ctx, key, 64, 64, 32, 42, g => {
+    g.strokeStyle = INK; g.lineWidth = 2.4; g.lineJoin = 'round'; g.lineCap = 'round';
+    const c = (hex) => flash ? '#ffffff' : hex;
+
+    if (mType === 'slime_grass') {
+      g.fillStyle = c('#22c55e');
+      g.beginPath(); g.moveTo(-15, 12); g.quadraticCurveTo(-17, -12, 0, -13); g.quadraticCurveTo(17, -12, 15, 12); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = c('#86efac'); g.beginPath(); g.ellipse(-5, -5, 5, 3, -0.4, 0, Math.PI * 2); g.fill();
+      // Cute double grass sprout on head
+      g.fillStyle = c('#15803d');
+      g.beginPath(); g.moveTo(0, -13); g.quadraticCurveTo(-10, -24, -12, -17); g.quadraticCurveTo(-5, -14, 0, -13); g.fill(); g.stroke();
+      g.beginPath(); g.moveTo(0, -13); g.quadraticCurveTo(10, -25, 12, -17); g.quadraticCurveTo(5, -14, 0, -13); g.fill(); g.stroke();
+      g.fillStyle = INK; g.beginPath(); g.arc(-5, 1, 2.4, 0, Math.PI * 2); g.arc(5, 1, 2.4, 0, Math.PI * 2); g.fill();
+    } else if (mType === 'goblin_club') {
+      g.fillStyle = c('#65a30d');
+      g.beginPath(); g.roundRect(-9, -2, 18, 14, 5); g.fill(); g.stroke();
+      g.fillStyle = c('#92400e'); g.fillRect(-9, 5, 18, 7); g.strokeRect(-9, 5, 18, 7);
+      // Pointed goblin ears + round chibi head
+      g.fillStyle = c('#84cc16');
+      g.beginPath(); g.moveTo(-10, -11); g.lineTo(-22, -16); g.lineTo(-9, -5); g.closePath(); g.fill(); g.stroke();
+      g.beginPath(); g.moveTo(10, -11); g.lineTo(22, -16); g.lineTo(9, -5); g.closePath(); g.fill(); g.stroke();
+      g.beginPath(); g.arc(0, -11, 11, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.fillStyle = '#fde047'; g.beginPath(); g.arc(-4, -11, 2.5, 0, Math.PI * 2); g.arc(4, -11, 2.5, 0, Math.PI * 2); g.fill();
+      // Spiked wooden club
+      g.fillStyle = c('#78350f');
+      g.beginPath(); g.moveTo(11, 4); g.lineTo(14, -22); g.lineTo(21, -20); g.lineTo(16, 4); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#cbd5e1'; g.beginPath(); g.arc(19, -17, 2.2, 0, Math.PI * 2); g.arc(14, -13, 2, 0, Math.PI * 2); g.fill();
+    } else if (mType === 'goblin_archer') {
+      // Quiver on back
+      g.fillStyle = c('#78350f'); g.fillRect(-15, -14, 6, 16); g.strokeRect(-15, -14, 6, 16);
+      g.fillStyle = c('#15803d'); g.beginPath(); g.roundRect(-9, -2, 18, 14, 5); g.fill(); g.stroke();
+      g.fillStyle = c('#84cc16');
+      g.beginPath(); g.moveTo(-10, -11); g.lineTo(-20, -14); g.lineTo(-9, -6); g.closePath(); g.fill(); g.stroke();
+      g.beginPath(); g.arc(0, -11, 10.5, 0, Math.PI * 2); g.fill(); g.stroke();
+      // Green ranger hood & feather
+      g.fillStyle = c('#166534'); g.beginPath(); g.arc(0, -14, 11.5, Math.PI * 0.95, Math.PI * 2.05); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#ef4444'; g.beginPath(); g.moveTo(-4, -24); g.lineTo(-10, -32); g.lineTo(0, -25); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#fde047'; g.beginPath(); g.arc(-3.5, -10, 2.2, 0, Math.PI * 2); g.arc(4, -10, 2.2, 0, Math.PI * 2); g.fill();
+      // Wooden bow & drawn arrow
+      g.strokeStyle = c('#b45309'); g.lineWidth = 3.2;
+      g.beginPath(); g.arc(11, -3, 12, -1.1, 1.1); g.stroke();
+      g.strokeStyle = '#e2e8f0'; g.lineWidth = 1.4;
+      g.beginPath(); g.moveTo(16, -13); g.lineTo(16, 7); g.stroke();
+      g.strokeStyle = '#fde047'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(9, -3); g.lineTo(25, -3); g.stroke();
+    } else if (mType === 'slime_toxic') {
+      g.fillStyle = c('#7e22ce');
+      g.beginPath(); g.moveTo(-15, 12); g.quadraticCurveTo(-17, -12, 0, -14); g.quadraticCurveTo(17, -12, 15, 12); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = c('#a3e635');
+      g.beginPath(); g.arc(-7, -12, 4.5, 0, Math.PI * 2); g.arc(8, -9, 3.8, 0, Math.PI * 2); g.arc(2, -17, 3, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.fillStyle = '#bef264'; g.beginPath(); g.arc(-5, 0, 2.6, 0, Math.PI * 2); g.arc(5, 0, 2.6, 0, Math.PI * 2); g.fill();
+    } else if (mType === 'swamp_crab') {
+      const curled = e.shellTimer > 0;
+      g.fillStyle = c(curled ? '#0f766e' : '#0d9488');
+      g.beginPath(); g.ellipse(0, curled ? 2 : -1, 17, curled ? 14 : 11, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+      // Spiky armor ridge on shell
+      g.fillStyle = c('#115e59');
+      g.beginPath(); g.moveTo(-11, -6); g.lineTo(-5, -16); g.lineTo(0, -11); g.lineTo(6, -16); g.lineTo(11, -6); g.closePath(); g.fill(); g.stroke();
+      if (!curled) {
+        // Giant red-orange pincers!
+        g.fillStyle = c('#ea580c');
+        g.beginPath(); g.arc(-18, -4, 7.5, 0.3, Math.PI * 1.85); g.lineTo(-18, -4); g.closePath(); g.fill(); g.stroke();
+        g.beginPath(); g.arc(18, -4, 7.5, -Math.PI * 0.85, Math.PI * 0.7); g.lineTo(18, -4); g.closePath(); g.fill(); g.stroke();
+        g.fillStyle = '#fde047'; g.beginPath(); g.arc(-5, -7, 2.5, 0, Math.PI * 2); g.arc(5, -7, 2.5, 0, Math.PI * 2); g.fill();
+      } else {
+        g.strokeStyle = '#99f6e4'; g.lineWidth = 2;
+        g.beginPath(); g.arc(0, 2, 13, Math.PI * 1.1, Math.PI * 1.9); g.stroke();
+      }
+    } else if (mType === 'lizardman') {
+      // Lizard tail + emerald body + bone spear
+      g.fillStyle = c('#15803d');
+      g.beginPath(); g.moveTo(-8, 6); g.quadraticCurveTo(-22, 10, -24, 0); g.quadraticCurveTo(-16, 2, -8, 1); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = c('#16a34a'); g.beginPath(); g.roundRect(-9, -3, 18, 15, 5); g.fill(); g.stroke();
+      g.fillStyle = c('#86efac'); g.fillRect(-5, 0, 10, 10);
+      // Reptilian snout head & crest
+      g.fillStyle = c('#22c55e'); g.beginPath(); g.ellipse(2, -12, 12, 9, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.fillStyle = c('#facc15'); g.beginPath(); g.moveTo(-6, -20); g.lineTo(-11, -26); g.lineTo(0, -21); g.lineTo(-3, -27); g.lineTo(5, -20); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#ef4444'; g.beginPath(); g.arc(5, -13, 2.3, 0, Math.PI * 2); g.fill();
+      // Bone spear
+      g.fillStyle = '#78350f'; g.fillRect(12, -20, 3.5, 32); g.strokeRect(12, -20, 3.5, 32);
+      g.fillStyle = '#f8fafc'; g.beginPath(); g.moveTo(13.8, -32); g.lineTo(18.5, -19); g.lineTo(9, -19); g.closePath(); g.fill(); g.stroke();
+    } else if (mType === 'scorpion') {
+      // Desert amber scorpion + curved neon-purple venom tail!
+      g.fillStyle = c('#d97706');
+      g.beginPath(); g.ellipse(-1, 2, 14, 10, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.fillStyle = c('#b45309');
+      g.beginPath(); g.arc(13, -1, 6, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.beginPath(); g.arc(13, 7, 6, 0, Math.PI * 2); g.fill(); g.stroke();
+      // Arched tail over back
+      g.strokeStyle = INK; g.lineWidth = 8; g.beginPath(); g.moveTo(-12, 0); g.bezierCurveTo(-24, -18, -8, -30, 5, -20); g.stroke();
+      g.strokeStyle = c('#f59e0b'); g.lineWidth = 4.5; g.beginPath(); g.moveTo(-12, 0); g.bezierCurveTo(-24, -18, -8, -30, 5, -20); g.stroke();
+      g.fillStyle = '#c084fc'; g.strokeStyle = INK; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(3, -22); g.lineTo(13, -18); g.lineTo(5, -14); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#ef4444'; g.beginPath(); g.arc(5, 0, 2.2, 0, Math.PI * 2); g.arc(5, 5, 2.2, 0, Math.PI * 2); g.fill();
+    } else if (mType === 'desert_assassin') {
+      // Hooded sand cloak + billowing red scarf + twin curved daggers
+      g.fillStyle = c('#92400e'); g.beginPath(); g.roundRect(-10, -3, 20, 16, 6); g.fill(); g.stroke();
+      g.fillStyle = c('#dc2626');
+      g.beginPath(); g.moveTo(-8, -6); g.quadraticCurveTo(-22, -4, -24, 4); g.lineTo(-14, 5); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = c('#b45309'); g.beginPath(); g.arc(0, -13, 11, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.fillStyle = '#14101f'; g.fillRect(-8, -15, 16, 6);
+      g.fillStyle = '#fde047'; g.fillRect(-5, -13, 3.5, 2.5); g.fillRect(2, -13, 3.5, 2.5);
+      // Twin curved blades
+      g.fillStyle = '#e2e8f0';
+      g.beginPath(); g.moveTo(10, 0); g.quadraticCurveTo(22, -6, 20, -16); g.quadraticCurveTo(15, -8, 10, -4); g.closePath(); g.fill(); g.stroke();
+      g.beginPath(); g.moveTo(-10, 4); g.quadraticCurveTo(-20, 12, -14, 18); g.quadraticCurveTo(-11, 10, -8, 6); g.closePath(); g.fill(); g.stroke();
+    } else if (mType === 'desert_mage') {
+      // Pharaoh mage robe + gold striped headdress + sand vortex staff
+      g.fillStyle = c('#1e3a8a'); g.beginPath(); g.moveTo(-12, 13); g.lineTo(-9, -4); g.lineTo(9, -4); g.lineTo(12, 13); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = c('#f59e0b'); g.fillRect(-3, -4, 6, 17);
+      g.fillStyle = c('#fbbf24'); g.beginPath(); g.moveTo(-15, -4); g.lineTo(-11, -24); g.lineTo(11, -24); g.lineTo(15, -4); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = c('#1e293b'); g.beginPath(); g.arc(0, -13, 9, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.fillStyle = '#38bdf8'; g.beginPath(); g.arc(-3.5, -13, 2.3, 0, Math.PI * 2); g.arc(3.5, -13, 2.3, 0, Math.PI * 2); g.fill();
+      // Sand staff
+      g.fillStyle = '#92400e'; g.fillRect(14, -22, 3.5, 34); g.strokeRect(14, -22, 3.5, 34);
+      g.fillStyle = '#fde047'; g.beginPath(); g.arc(15.8, -25, 6, 0, Math.PI * 2); g.fill(); g.stroke();
+    } else if (mType === 'scarab') {
+      // Metallic golden-obsidian armored horned beetle!
+      g.fillStyle = c('#1e1b4b'); g.beginPath(); g.ellipse(0, 1, 17, 13, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.fillStyle = c('#eab308'); g.beginPath(); g.ellipse(-2, -1, 13, 9.5, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.moveTo(-14, -1); g.lineTo(10, -1); g.stroke();
+      // Horned head
+      g.fillStyle = c('#0f172a'); g.beginPath(); g.arc(14, 0, 7, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.fillStyle = c('#facc15'); g.beginPath(); g.moveTo(19, -3); g.lineTo(27, -10); g.lineTo(22, 1); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#2dd4bf'; g.beginPath(); g.arc(15, -3, 2, 0, Math.PI * 2); g.arc(15, 3, 2, 0, Math.PI * 2); g.fill();
+    } else if (mType === 'fire_golem') {
+      // Massive volcanic basalt body with glowing molten magma cracks!
+      g.fillStyle = c('#292524'); g.beginPath(); g.roundRect(-18, -18, 36, 32, 8); g.fill(); g.stroke();
+      g.fillStyle = c('#44403c'); g.beginPath(); g.roundRect(-24, -12, 9, 20, 4); g.fill(); g.stroke();
+      g.beginPath(); g.roundRect(15, -12, 9, 20, 4); g.fill(); g.stroke();
+      // Molten veins & blazing eyes
+      g.strokeStyle = '#f97316'; g.lineWidth = 2.6;
+      g.beginPath(); g.moveTo(-10, -4); g.lineTo(-2, 4); g.lineTo(10, -2); g.moveTo(-2, 4); g.lineTo(2, 12); g.stroke();
+      g.fillStyle = '#fde047'; g.fillRect(-9, -13, 6, 4); g.fillRect(3, -13, 6, 4);
+    } else if (mType === 'fire_lizard') {
+      g.fillStyle = c('#dc2626');
+      g.beginPath(); g.moveTo(-8, 6); g.quadraticCurveTo(-22, 8, -24, -4); g.lineTo(-14, 1); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#facc15'; g.beginPath(); g.arc(-24, -5, 4.5, 0, Math.PI * 2); g.fill();
+      g.fillStyle = c('#ea580c'); g.beginPath(); g.roundRect(-10, -3, 20, 15, 6); g.fill(); g.stroke();
+      g.fillStyle = c('#f97316'); g.beginPath(); g.ellipse(3, -12, 12, 9, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+      // Flame crest spikes
+      g.fillStyle = '#fde047'; g.beginPath(); g.moveTo(-6, -19); g.lineTo(-10, -27); g.lineTo(-1, -20); g.lineTo(3, -27); g.lineTo(7, -19); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#fef08a'; g.beginPath(); g.arc(6, -13, 2.4, 0, Math.PI * 2); g.fill();
+    } else if (mType === 'slime_fire') {
+      g.fillStyle = c('#ea580c');
+      g.beginPath(); g.moveTo(-15, 12); g.quadraticCurveTo(-17, -12, 0, -13); g.quadraticCurveTo(17, -12, 15, 12); g.closePath(); g.fill(); g.stroke();
+      // Dancing yellow flame tuft
+      g.fillStyle = '#facc15';
+      g.beginPath(); g.moveTo(-8, -11); g.quadraticCurveTo(-4, -26, 0, -27); g.quadraticCurveTo(4, -26, 8, -11); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#fef08a'; g.beginPath(); g.arc(-5, 0, 2.5, 0, Math.PI * 2); g.arc(5, 0, 2.5, 0, Math.PI * 2); g.fill();
+    } else if (mType === 'slime_ice') {
+      // Faceted cyan frost crystal slime
+      g.fillStyle = c('#38bdf8');
+      g.beginPath(); g.moveTo(-15, 12); g.lineTo(-16, -2); g.lineTo(-8, -14); g.lineTo(8, -14); g.lineTo(16, -2); g.lineTo(15, 12); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#e0f2fe'; g.beginPath(); g.moveTo(-8, -13); g.lineTo(-2, -3); g.lineTo(-14, -2); g.closePath(); g.fill();
+      g.fillStyle = '#0c4a6e'; g.beginPath(); g.arc(-5, 1, 2.4, 0, Math.PI * 2); g.arc(5, 1, 2.4, 0, Math.PI * 2); g.fill();
+    } else if (mType === 'ice_mage') {
+      g.fillStyle = c('#1d4ed8'); g.beginPath(); g.moveTo(-12, 13); g.lineTo(-9, -4); g.lineTo(9, -4); g.lineTo(12, 13); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#e0f2fe'; g.fillRect(-10, -5, 20, 5); g.strokeRect(-10, -5, 20, 5);
+      g.fillStyle = c('#0284c7'); g.beginPath(); g.arc(0, -14, 11, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.fillStyle = '#bae6fd'; g.beginPath(); g.moveTo(-6, -23); g.lineTo(0, -32); g.lineTo(6, -23); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#e0f2fe'; g.beginPath(); g.arc(-3.5, -14, 2.4, 0, Math.PI * 2); g.arc(3.5, -14, 2.4, 0, Math.PI * 2); g.fill();
+      // Frost crystal staff
+      g.fillStyle = '#bae6fd'; g.fillRect(14, -22, 3.5, 34); g.strokeRect(14, -22, 3.5, 34);
+      g.fillStyle = '#38bdf8'; g.beginPath(); g.moveTo(15.8, -33); g.lineTo(22, -25); g.lineTo(15.8, -17); g.lineTo(9.5, -25); g.closePath(); g.fill(); g.stroke();
+    } else if (mType === 'ice_golem') {
+      // Faceted cyan glacial crystal colossus
+      g.fillStyle = c('#0284c7');
+      g.beginPath(); g.moveTo(-17, 13); g.lineTo(-21, -8); g.lineTo(-10, -21); g.lineTo(10, -21); g.lineTo(21, -8); g.lineTo(17, 13); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = c('#7dd3fc');
+      g.beginPath(); g.moveTo(-10, -20); g.lineTo(0, -28); g.lineTo(10, -20); g.lineTo(0, -8); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#e0f2fe'; g.fillRect(-9, -12, 6, 4); g.fillRect(3, -12, 6, 4);
+      g.fillStyle = '#38bdf8'; g.beginPath(); g.arc(0, 2, 5.5, 0, Math.PI * 2); g.fill(); g.stroke();
+    } else if (mType === 'ice_troll') {
+      // Shaggy white-blue horned troll + tusks + heavy ice club
+      g.fillStyle = c('#cbd5e1'); g.beginPath(); g.roundRect(-15, -10, 30, 24, 9); g.fill(); g.stroke();
+      g.fillStyle = c('#93c5fd'); g.beginPath(); g.arc(0, -14, 13, 0, Math.PI * 2); g.fill(); g.stroke();
+      // Horns & tusks
+      g.fillStyle = '#e2e8f0';
+      g.beginPath(); g.moveTo(-10, -21); g.lineTo(-18, -31); g.lineTo(-4, -24); g.closePath(); g.fill(); g.stroke();
+      g.beginPath(); g.moveTo(10, -21); g.lineTo(18, -31); g.lineTo(4, -24); g.closePath(); g.fill(); g.stroke();
+      g.fillRect(-6, -10, 3, 5); g.fillRect(3, -10, 3, 5);
+      g.fillStyle = '#ef4444'; g.beginPath(); g.arc(-4.5, -16, 2.5, 0, Math.PI * 2); g.arc(4.5, -16, 2.5, 0, Math.PI * 2); g.fill();
+      // Heavy spiked ice club
+      g.fillStyle = '#38bdf8';
+      g.beginPath(); g.moveTo(14, 6); g.lineTo(16, -24); g.lineTo(26, -21); g.lineTo(20, 6); g.closePath(); g.fill(); g.stroke();
+    } else {
+      // Generic fallback void monster
+      g.fillStyle = c('#312e81'); g.beginPath(); g.roundRect(-11, -6, 22, 20, 6); g.fill(); g.stroke();
+      g.beginPath(); g.arc(0, -14, 11, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.fillStyle = '#f43f5e'; g.fillRect(-6, -15, 4, 3); g.fillRect(2, -15, 4, 3);
+    }
+  });
+}
+
 function drawMonster(ctx, e, time) {
   if (e.isTurret) { drawTurret(ctx, e, time); return; }
+  if (e.isVesperClone) { drawVesperShadowClone(ctx, e, time); return; }
 
   ctx.save();
   ctx.translate(e.x, e.y);
@@ -1121,6 +1510,16 @@ function drawMonster(ctx, e, time) {
     ctx.fill();
     ctx.stroke();
     ctx.restore();
+  }
+
+  // Morwen Empowered / Necro-Aura Skeleton Ground Ring
+  if (e.isAlly && (e.empowered > 0 || e.hasNecroAura)) {
+    ctx.save(); ctx.translate(0, 14); ctx.scale(1, 0.38); ctx.rotate(time * 3);
+    ctx.strokeStyle = e.empowered > 0 ? '#fde047' : '#84cc16';
+    ctx.lineWidth = e.empowered > 0 ? 3.2 : 2.2;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath(); ctx.arc(0, 0, (e.r || 16) + 9, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]); ctx.restore();
   }
 
   // 1) Built-in Transparent Boss PNGs
@@ -1151,7 +1550,7 @@ function drawMonster(ctx, e, time) {
     return;
   }
 
-  // 2) Built-in Transparent Mob / Summon PNGs
+  // 2) Built-in Transparent Mob / Summon PNGs (automatically supports any PNG dropped in assets/mobs/<id>.png!)
   const mobKey = !e.isBoss
     ? (e.isCaravan ? 'goblin_caravan' : (e.isAlly && (e.mType === 'skeleton' || e.mType === 'skeleton_archer')) ? 'skeleton_ally' : e.mType)
     : null;
@@ -1161,21 +1560,20 @@ function drawMonster(ctx, e, time) {
     const targetH = (MOB_SPRITE_HEIGHTS[mobKey] || 54) * s;
     const targetW = targetH * (mSprite.naturalWidth / mSprite.naturalHeight);
     const isBat = mobKey === 'bat';
-    const isSlime = mobKey === 'slime';
+    const isSlime = mobKey === 'slime' || mobKey.startsWith('slime_');
     const hop = e.freeze > 0 ? 0 : isBat
       ? 6 + Math.sin(time * 9 + e.id * 10) * 5
       : Math.abs(Math.sin(time * 8 + e.id * 10)) * 4.5;
     const sqX = isSlime && e.freeze <= 0 ? 1 + Math.sin(time * 8 + e.id * 10) * 0.08 : 1;
     const tilt = (!isSlime && !isBat && e.freeze <= 0) ? Math.sin(time * 11 + e.id * 10) * 0.06 : 0;
-    // goblin_caravan art faces left natively; all other sprites face 3/4 front-right
     const nativeDir = mobKey === 'goblin_caravan' ? -1 : 1;
     const flipX = (e.facing || 1) * nativeDir;
 
     ctx.fillStyle = 'rgba(10, 7, 20, 0.40)';
     ctx.beginPath(); ctx.ellipse(0, 16 * s, 16 * s, 6 * s, 0, 0, Math.PI * 2); ctx.fill();
 
-    if (e.isElite || e.isCaravan || e.frenzy > 0) {
-      const auraCol = e.isCaravan ? '#facc15' : e.frenzy > 0 ? '#a3e635' : '#f59e0b';
+    if (e.isElite || e.isCaravan || e.frenzy > 0 || e.empowered > 0) {
+      const auraCol = e.isCaravan ? '#facc15' : e.empowered > 0 ? '#fde047' : e.frenzy > 0 ? '#a3e635' : '#f59e0b';
       ctx.save();
       ctx.translate(0, 16 * s);
       ctx.scale(1, 0.36);
@@ -1202,6 +1600,11 @@ function drawMonster(ctx, e, time) {
     ctx.scale(flipX * sqX, 1 / sqX);
     ctx.rotate(tilt);
     ctx.drawImage(fastM, -targetW / 2, -targetH + 19 * s, targetW, targetH);
+    if (e.empowered > 0 && e.isAlly) {
+      // Glowing golden-lime eyes on empowered Morwen Skeletons!
+      ctx.fillStyle = '#bef264';
+      ctx.beginPath(); ctx.arc(-4 * s, -targetH * 0.56 + 19 * s, 2.6 * s, 0, Math.PI * 2); ctx.arc(4 * s, -targetH * 0.56 + 19 * s, 2.6 * s, 0, Math.PI * 2); ctx.fill();
+    }
     if (e.hitFlash > 0 || e.freeze > 0) {
       const mMask = SpriteTintCache.getMask('mob_' + mobKey, fastM, e.hitFlash > 0 ? '#ffffff' : '#38bdf8');
       if (mMask) { ctx.globalAlpha = e.hitFlash > 0 ? 0.7 : 0.42; ctx.drawImage(mMask, -targetW / 2, -targetH + 19 * s, targetW, targetH); ctx.globalAlpha = 1; }
@@ -1220,18 +1623,40 @@ function drawMonster(ctx, e, time) {
     return;
   }
 
+  // 3) Offscreen-Cached 2x Cel-Shaded Chibi 2D Sprites (all 17 new Chapter Monsters + Vampire Lord Boss!)
   const s = e.isBoss ? 2.6 : e.isElite ? 1.38 : 1.0;
+  if (e.isBoss) drawBossPhaseAura(ctx, e, bKey || e.mType, time);
   ctx.scale(s, s);
   ctx.lineWidth = 2.4; ctx.strokeStyle = INK; ctx.lineJoin = 'round';
-  ctx.fillStyle = 'rgba(10, 7, 20, 0.36)'; ctx.beginPath(); ctx.ellipse(0, 15, 15, 5.5, 0, 0, Math.PI * 2); ctx.fill();
-  if (e.isBoss && e.phase >= 2) drawGlowSprite(ctx, 0, 0, 28, '#ef4444', 0.45, true);
+  if (!e.isBoss) {
+    ctx.fillStyle = 'rgba(10, 7, 20, 0.36)'; ctx.beginPath(); ctx.ellipse(0, 15, 15, 5.5, 0, 0, Math.PI * 2); ctx.fill();
+    if (e.isElite) {
+      ctx.save(); ctx.translate(0, 15); ctx.scale(1, 0.36); ctx.rotate(time * 2.6);
+      ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2.6; ctx.setLineDash([10, 7]);
+      ctx.beginPath(); ctx.arc(0, 0, 20, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.restore();
+    }
+  } else if (e.phase >= 2) {
+    drawGlowSprite(ctx, 0, -10, 32, e.phase >= 3 ? '#ef4444' : '#f43f5e', 0.45, true);
+  }
 
-  const hop = e.freeze > 0 ? 0 : Math.abs(Math.sin(time * 7 + e.id * 10)) * 4.5;
+  const hop = e.freeze > 0 ? 0 : Math.abs(Math.sin(time * 7 + (e.id || 0) * 10)) * 4.5;
   const flash = e.hitFlash > 0;
   ctx.translate(0, -hop);
 
-  if (e.mType === 'mimic') {
-    // Mimic King (Fanged Golden Chest Boss!)
+  const NEW_CEL_TYPES = {
+    vampire_lord: 1, slime_grass: 1, goblin_club: 1, goblin_archer: 1,
+    slime_toxic: 1, swamp_crab: 1, lizardman: 1,
+    scorpion: 1, desert_assassin: 1, desert_mage: 1, scarab: 1,
+    fire_golem: 1, fire_lizard: 1, slime_fire: 1,
+    slime_ice: 1, ice_mage: 1, ice_golem: 1, ice_troll: 1
+  };
+  if (NEW_CEL_TYPES[e.mType]) {
+    if (e.mType.startsWith('slime_') && e.freeze <= 0) {
+      const sq = 1 + Math.sin(time * 7 + (e.id || 0) * 10) * 0.09;
+      ctx.scale(sq, 1 / sq);
+    }
+    drawCelChibiMonster(ctx, e, time);
+  } else if (e.mType === 'mimic') {
     ctx.fillStyle = flash ? '#fff' : '#b45309';
     ctx.beginPath(); ctx.roundRect(-18, -14, 36, 26, 5); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#fbbf24'; ctx.fillRect(-18, -3, 36, 6); ctx.strokeRect(-18, -3, 36, 6);
@@ -1242,7 +1667,6 @@ function drawMonster(ctx, e, time) {
     }
     ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(-6, -11, 2.8, 0, Math.PI * 2); ctx.arc(6, -11, 2.8, 0, Math.PI * 2); ctx.fill();
   } else if (e.mType === 'bloodwolf') {
-    // Bloodwolf Overlord
     ctx.fillStyle = flash ? '#fff' : '#450a0a';
     ctx.beginPath(); ctx.roundRect(-16, -8, 32, 22, 8); ctx.fill(); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(-12, -8); ctx.lineTo(-16, -24); ctx.lineTo(-4, -14); ctx.fill(); ctx.stroke();
@@ -1250,7 +1674,6 @@ function drawMonster(ctx, e, time) {
     ctx.beginPath(); ctx.arc(0, -10, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#f43f5e'; ctx.beginPath(); ctx.arc(-4.5, -11, 2.8, 0, Math.PI * 2); ctx.arc(4.5, -11, 2.8, 0, Math.PI * 2); ctx.fill();
   } else if (e.mType === 'frostgolem') {
-    // Frost Dragon Emperor
     ctx.fillStyle = flash ? '#fff' : '#0284c7';
     ctx.beginPath(); ctx.roundRect(-16, -16, 32, 28, 8); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#bae6fd';
@@ -1276,16 +1699,15 @@ function drawMonster(ctx, e, time) {
     ctx.beginPath(); ctx.arc(0, -10, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.fillStyle = e.isCaravan ? INK : '#facc15'; ctx.beginPath(); ctx.arc(-4, -10, 2.5, 0, Math.PI * 2); ctx.arc(4, -10, 2.5, 0, Math.PI * 2); ctx.fill();
     if (e.isCaravan) {
-      // Gold sack on back!
       ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.arc(-11, 2, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     } else {
       ctx.fillStyle = '#78350f'; ctx.fillRect(10, -18, 6, 20); ctx.strokeRect(10, -18, 6, 20);
     }
-  } else if (e.mType === 'skeleton') {
+  } else if (e.mType === 'skeleton' || e.mType === 'skeleton_archer') {
     ctx.fillStyle = flash ? '#fff' : '#e2e8f0';
     ctx.beginPath(); ctx.roundRect(-8, -2, 16, 14, 4); ctx.fill(); ctx.stroke();
     ctx.beginPath(); ctx.arc(0, -12, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = e.isAlly ? (e.frenzy > 0 ? '#facc15' : '#4ade80') : '#ef4444';
+    ctx.fillStyle = e.isAlly ? (e.empowered > 0 ? '#fde047' : e.frenzy > 0 ? '#facc15' : '#4ade80') : '#ef4444';
     ctx.beginPath(); ctx.arc(-4, -12, 2.6, 0, Math.PI * 2); ctx.arc(4, -12, 2.6, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = e.isAlly ? '#84cc16' : '#94a3b8'; ctx.fillRect(10, -22, 4, 22); ctx.strokeRect(10, -22, 4, 22);
   } else if (e.mType === 'bat') {
@@ -1298,7 +1720,7 @@ function drawMonster(ctx, e, time) {
   } else if (e.mType === 'golem') {
     ctx.fillStyle = flash ? '#fff' : '#64748b';
     ctx.beginPath(); ctx.roundRect(-15, -16, 30, 28, 7); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#38bdf8';
+    ctx.fillStyle = '#c084fc';
     ctx.fillRect(-7, -10, 5, 4); ctx.fillRect(2, -10, 5, 4); ctx.fillRect(-3, -2, 6, 8);
   } else {
     ctx.fillStyle = flash ? '#fff' : '#312e81';
@@ -1322,6 +1744,35 @@ function drawMonster(ctx, e, time) {
 }
 
 function drawStatusOverlays(ctx, e, time, s) {
+  // Goblin Archer visible red aim sightline (0.4s warning before arrow fires!)
+  if (e.aimTimer > 0) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.72)'; ctx.lineWidth = 2.2; ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    ctx.moveTo(e.x, e.y - 6);
+    ctx.lineTo(e.x + Math.cos(e.aimAngle || 0) * 320, e.y - 6 + Math.sin(e.aimAngle || 0) * 320);
+    ctx.stroke(); ctx.setLineDash([]); ctx.restore();
+  }
+  // Sylvan E Root: curling vibrant green vines & blooming flowers wrapped around mob feet!
+  if (e.root > 0) {
+    ctx.save();
+    ctx.translate(e.x, e.y + 12 * s);
+    ctx.strokeStyle = '#15803d'; ctx.lineWidth = 4.5 * Math.min(1.5, s);
+    ctx.beginPath(); ctx.ellipse(0, 0, 19 * s, 7.5 * s, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 2.5 * Math.min(1.5, s);
+    ctx.beginPath(); ctx.ellipse(0, -5 * s, 16 * s, 6 * s, 0.18, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(0, -10 * s, 13 * s, 5 * s, -0.18, 0, Math.PI * 2); ctx.stroke();
+    // Little pink & gold blossom buds along the vines
+    const buds = [[-14, -4, '#f472b6'], [13, -7, '#fde047'], [0, 3, '#fb7185']];
+    for (const [bx, by, bc] of buds) {
+      ctx.fillStyle = bc; ctx.beginPath(); ctx.arc(bx * s, by * s, 3.2 * Math.min(1.4, s), 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  } else if (e.heavySlow > 0) {
+    ctx.save(); ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.5; ctx.setLineDash([5, 4]);
+    ctx.beginPath(); ctx.ellipse(e.x, e.y + 14 * s, 21 * s, 8 * s, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]); ctx.restore();
+  }
   if (e.freeze > 0) {
     ctx.save(); ctx.fillStyle = 'rgba(56, 189, 248, 0.36)'; ctx.strokeStyle = '#bae6fd'; ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.roundRect(e.x - 19 * s, e.y - 22 * s, 38 * s, 38 * s, 8); ctx.fill(); ctx.stroke(); ctx.restore();
@@ -1334,8 +1785,9 @@ function drawStatusOverlays(ctx, e, time, s) {
     }
     ctx.restore();
   }
-  if (e.burn > 0 || e.poison > 0 || e.bleed > 0 || e.armorBreak > 0) {
+  if (e.burn > 0 || e.poison > 0 || e.bleed > 0 || e.armorBreak > 0 || e.root > 0) {
     let tags = '';
+    if (e.root > 0) tags += '🌿';
     if (e.armorBreak > 0) tags += '🛡️💥';
     if (e.burn > 0) tags += '🔥';
     if (e.poison > 0) tags += '☠️';
@@ -1407,6 +1859,19 @@ function drawProp(ctx, pr, time) {
       g.fillStyle = '#4ade80'; g.beginPath(); g.roundRect(-5, -34, 5, 34, 3); g.fill();
       g.fillStyle = '#f43f5e'; g.beginPath(); g.arc(0, -39, 4, 0, Math.PI * 2); g.fill(); g.stroke();
     });
+  } else if (pr.type === 'sea_brazier') {
+    ArtCache.draw(ctx, 'prop_sea_brazier_base', 48, 56, 24, 44, g => {
+      g.strokeStyle = INK; g.lineWidth = 2.5; g.lineJoin = 'round';
+      g.fillStyle = '#1e293b'; g.beginPath(); g.roundRect(-12, -2, 24, 10, 3); g.fill(); g.stroke();
+      g.fillStyle = '#334155'; g.fillRect(-5, -24, 10, 22); g.strokeRect(-5, -24, 10, 22);
+      g.fillStyle = '#0f172a'; g.beginPath(); g.moveTo(-16, -24); g.lineTo(16, -24); g.lineTo(11, -14); g.lineTo(-11, -14); g.closePath(); g.fill(); g.stroke();
+    });
+    const fl = Math.sin(time * 13 + pr.x) * 3;
+    drawGlowSprite(ctx, 0, -32, 30, '#38bdf8', 0.42);
+    ctx.fillStyle = '#0ea5e9'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-10, -24); ctx.quadraticCurveTo(-6, -42, 0, -46 + fl); ctx.quadraticCurveTo(7, -40, 10, -24); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#e0f2fe';
+    ctx.beginPath(); ctx.moveTo(-5, -25); ctx.quadraticCurveTo(0, -39 + fl * 0.6, 5, -25); ctx.closePath(); ctx.fill();
   } else if (pr.type === 'crystal') {
     ArtCache.draw(ctx, 'prop_crystal_chibi', 44, 54, 22, 44, g => {
       g.strokeStyle = INK; g.lineWidth = 2.5; g.lineJoin = 'round';
@@ -1682,12 +2147,13 @@ function drawOffscreenDownedArrows(ctx, camX, camY, w, h, downedList, time) {
 
 /* ==================== 2.5D TOP-DOWN 3/4 PROCEDURAL DUNGEON MAZE & ARENA ==================== */
 const DUNGEON_BIOME_PALETTES = {
-  1: { top: '#273822', topBevel: '#3c5733', face: '#5b6659', brick: '#444e44', crack: '#bef264', trim: '#facc15', vine: '#22c55e', rune: '#fde047' },
-  2: { top: '#182420', topBevel: '#293e35', face: '#394148', brick: '#262b33', crack: '#86efac', trim: '#a855f7', glowA: '#84cc16', glowB: '#c084fc', rune: '#4ade80' },
-  3: { top: '#704218', topBevel: '#9e6228', face: '#c2833a', brick: '#965c1f', crack: '#fed7aa', trim: '#fbbf24', rune: '#f59e0b' },
-  4: { top: '#171112', topBevel: '#312022', face: '#2b2427', brick: '#1b1618', crack: '#f97316', magma: '#fb923c', lava: '#ef4444', rune: '#ef4444' },
-  5: { top: '#dbeafe', topBevel: '#ffffff', face: '#2d6a94', brick: '#1b496e', snow: '#f0f9ff', iceHi: '#bae6fd', crack: '#e0f2fe', rune: '#38bdf8' },
-  6: { top: '#140b24', topBevel: '#2a164a', face: '#22143d', brick: '#160b29', crack: '#e879f9', neon: '#c084fc', star: '#fef08a', rune: '#c084fc' }
+  1: { top: '#273822', topBevel: '#3c5733', face: '#5b6659', faceDark: '#3d473d', brick: '#444e44', crack: '#bef264', trim: '#facc15', vine: '#22c55e', rune: '#fde047' },
+  2: { top: '#182420', topBevel: '#293e35', face: '#394148', faceDark: '#232830', brick: '#262b33', crack: '#86efac', trim: '#a855f7', glowA: '#84cc16', glowB: '#c084fc', rune: '#4ade80' },
+  3: { top: '#704218', topBevel: '#9e6228', face: '#c2833a', faceDark: '#87511a', brick: '#965c1f', crack: '#fed7aa', trim: '#fbbf24', rune: '#f59e0b' },
+  4: { top: '#0b2545', topBevel: '#134074', face: '#243b55', faceDark: '#16263b', brick: '#1b2e44', crack: '#38bdf8', trim: '#64748b', sea: '#1d4ed8', foam: '#bae6fd', moss: '#0f766e', rune: '#38bdf8' },
+  5: { top: '#171112', topBevel: '#312022', face: '#2b2427', faceDark: '#1b1618', brick: '#1b1618', crack: '#f97316', magma: '#fb923c', lava: '#ef4444', rune: '#ef4444' },
+  6: { top: '#dbeafe', topBevel: '#ffffff', face: '#2d6a94', faceDark: '#1b496e', brick: '#1b496e', snow: '#f0f9ff', iceHi: '#bae6fd', crack: '#e0f2fe', rune: '#38bdf8' },
+  7: { top: '#140b24', topBevel: '#2a164a', face: '#22143d', faceDark: '#140a26', brick: '#160b29', crack: '#e879f9', neon: '#c084fc', star: '#fef08a', rune: '#c084fc' }
 };
 
 const _wallPatternCache = {};
@@ -1712,6 +2178,40 @@ function drawDungeonStaticChunkLayer(ctx, game, chunkRect) {
   const dg = game.dungeon;
   if (!dg) return;
 
+  // 0. Ch.IV Gothic Vampire Castle Boss Arena Floor (grey-blue gothic stone tiles + royal crimson carpet!)
+  if (dg.mapId === 4 && dg.bossRoom) {
+    const br = dg.bossRoom;
+    const overlap = !chunkRect || !(br.x + br.w < chunkRect.left || br.x > chunkRect.right || br.y + br.h < chunkRect.top || br.y > chunkRect.bottom);
+    if (overlap) {
+      ctx.save();
+      ctx.fillStyle = '#243042';
+      ctx.fillRect(br.x, br.y, br.w, br.h);
+      // Gothic grey-blue checkerboard flagstones
+      const ts = 64;
+      for (let ty = br.y; ty < br.y + br.h; ty += ts) {
+        for (let tx = br.x; tx < br.x + br.w; tx += ts) {
+          const even = (((tx - br.x) / ts) + ((ty - br.y) / ts)) % 2 === 0;
+          ctx.fillStyle = even ? '#2b3a4f' : '#1e293b';
+          ctx.fillRect(tx, ty, Math.min(ts, br.x + br.w - tx), Math.min(ts, br.y + br.h - ty));
+        }
+      }
+      ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 2;
+      ctx.strokeRect(br.x + 2, br.y + 2, br.w - 4, br.h - 4);
+      // Royal Crimson Gothic Carpet down center leading to Quan Tài Cổ
+      const cw = 136;
+      const cx0 = br.cx - cw / 2;
+      const cy0 = br.y + 42, ch = br.h - 84;
+      ctx.fillStyle = '#7f1d1d'; ctx.fillRect(cx0, cy0, cw, ch);
+      ctx.fillStyle = '#991b1b'; ctx.fillRect(cx0 + 12, cy0 + 8, cw - 24, ch - 16);
+      ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 3;
+      ctx.strokeRect(cx0 + 6, cy0 + 4, cw - 12, ch - 8);
+      ctx.strokeStyle = '#fde047'; ctx.lineWidth = 1.5; ctx.setLineDash([10, 8]);
+      ctx.strokeRect(cx0 + 14, cy0 + 12, cw - 28, ch - 24);
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+  }
+
   // 1. Soft 2.5D Wall Ground Drop Shadows on south & east floor contacts
   if (dg.wallRows) {
     ctx.save();
@@ -1730,11 +2230,11 @@ function drawDungeonStaticChunkLayer(ctx, game, chunkRect) {
     ctx.restore();
   }
 
-  // 2. Static Biome Hazards (bramble, mud, lava_pool + bridges, ice_patch, void_crack)
+  // 2. Static Biome Hazards (bramble, mud, sea_mist, lava_pool + bridges, ice_patch, void_crack)
   if (dg.hazards) {
     for (const hz of dg.hazards) {
       const hr = hz.r || Math.max(hz.w || 40, hz.h || 40);
-      const hx0 = hz.w ? (hz.kind === 'bramble' || hz.kind === 'ice_patch' && hz.w ? hz.x - (hz.kind === 'bramble' ? hz.w / 2 : 0) : hz.x) : hz.x - hr;
+      const hx0 = hz.w ? (hz.kind === 'bramble' ? hz.x - hz.w / 2 : hz.x) : hz.x - hr;
       const hy0 = hz.h ? (hz.kind === 'bramble' ? hz.y - hz.h / 2 : hz.y) : hz.y - hr;
       if (chunkRect && (hx0 + (hz.w || hr * 2) < chunkRect.left || hx0 > chunkRect.right || hy0 + (hz.h || hr * 2) < chunkRect.top || hy0 > chunkRect.bottom)) continue;
       if (hz.kind === 'bramble') {
@@ -1743,6 +2243,12 @@ function drawDungeonStaticChunkLayer(ctx, game, chunkRect) {
       } else if (hz.kind === 'mud') {
         ctx.save(); ctx.fillStyle = 'rgba(74, 4, 78, 0.42)'; ctx.strokeStyle = '#701a75'; ctx.lineWidth = 2.5;
         ctx.beginPath(); ctx.arc(hz.x, hz.y, hz.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
+      } else if (hz.kind === 'sea_mist') {
+        ctx.save(); ctx.fillStyle = 'rgba(14, 165, 233, 0.24)'; ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.arc(hz.x, hz.y, hz.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.45)'; ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.arc(hz.x, hz.y, hz.r * 0.62, 0.3, 2.5); ctx.stroke();
+        ctx.restore();
       } else if (hz.kind === 'lava_pool') {
         ctx.save();
         ctx.fillStyle = '#dc2626'; ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 4;
@@ -1777,11 +2283,11 @@ function drawDungeonFloorObjects(ctx, game, viewRect, time, skipStatic = false) 
     drawDungeonStaticChunkLayer(ctx, game, viewRect);
   }
 
-  // Dynamic Biome Hazards (animated spikes & pulsing spore bombs only when viewport-visible!)
+  // Dynamic Biome Hazards (animated spikes, spore bombs & Ch.IV pulsing blood_runes!)
   if (dg.hazards) {
     for (const hz of dg.hazards) {
-      if (hz.kind !== 'spikes' && hz.kind !== 'spore_bomb') continue;
-      if (viewRect && (hz.x + 60 < viewRect.left || hz.x - 60 > viewRect.right || hz.y + 60 < viewRect.top || hz.y - 60 > viewRect.bottom)) continue;
+      if (hz.kind !== 'spikes' && hz.kind !== 'spore_bomb' && hz.kind !== 'blood_rune') continue;
+      if (viewRect && (hz.x + 65 < viewRect.left || hz.x - 65 > viewRect.right || hz.y + 65 < viewRect.top || hz.y - 65 > viewRect.bottom)) continue;
       if (hz.kind === 'spikes') {
         ctx.save();
         ctx.fillStyle = hz.active ? 'rgba(239, 68, 68, 0.5)' : 'rgba(100, 116, 139, 0.35)';
@@ -1794,6 +2300,16 @@ function drawDungeonFloorObjects(ctx, game, viewRect, time, skipStatic = false) 
           }
         }
         ctx.restore();
+      } else if (hz.kind === 'blood_rune') {
+        ctx.save();
+        ctx.fillStyle = hz.active ? 'rgba(225, 29, 72, 0.52)' : 'rgba(136, 19, 55, 0.24)';
+        ctx.strokeStyle = hz.active ? '#fb7185' : '#be123c'; ctx.lineWidth = hz.active ? 3.2 : 2;
+        ctx.beginPath(); ctx.arc(hz.x, hz.y, hz.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.strokeStyle = hz.active ? '#ffe4e6' : '#f43f5e'; ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(hz.x, hz.y - hz.r * 0.65); ctx.lineTo(hz.x + hz.r * 0.55, hz.y + hz.r * 0.45);
+        ctx.lineTo(hz.x - hz.r * 0.55, hz.y + hz.r * 0.45); ctx.closePath(); ctx.stroke();
+        ctx.restore();
       } else {
         ctx.save(); ctx.fillStyle = hz.armed ? '#facc15' : '#84cc16'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
         ctx.beginPath(); ctx.arc(hz.x, hz.y, hz.armed ? 16 + Math.sin(time * 24) * 3 : 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
@@ -1805,10 +2321,10 @@ function drawDungeonFloorObjects(ctx, game, viewRect, time, skipStatic = false) 
   if (dg.bossPos && ds.bossRitualState === 'idle') {
     const bp = dg.bossPos, rm = dg.bossRoom;
     ctx.save();
-    ctx.strokeStyle = 'rgba(244, 63, 94, 0.5)'; ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
+    ctx.strokeStyle = dg.mapId === 4 ? 'rgba(56, 189, 248, 0.55)' : 'rgba(244, 63, 94, 0.5)'; ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
     ctx.beginPath(); ctx.arc(bp.x, bp.y, 72, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
     if (rm) {
-      ctx.strokeStyle = 'rgba(239, 68, 68, 0.22)'; ctx.lineWidth = 2;
+      ctx.strokeStyle = dg.mapId === 4 ? 'rgba(244, 63, 94, 0.28)' : 'rgba(239, 68, 68, 0.22)'; ctx.lineWidth = 2;
       ctx.strokeRect(rm.x + 12, rm.y + 12, rm.w - 24, rm.h - 24);
     }
     ctx.restore();
@@ -1817,10 +2333,20 @@ function drawDungeonFloorObjects(ctx, game, viewRect, time, skipStatic = false) 
     const prog = clamp(game.bossCutscene.t / game.bossCutscene.dur, 0, 1);
     const bp = dg.bossPos;
     ctx.save(); ctx.translate(bp.x, bp.y);
-    ctx.strokeStyle = pal.rune; ctx.lineWidth = 5;
+    ctx.strokeStyle = dg.mapId === 4 ? '#f43f5e' : pal.rune; ctx.lineWidth = 5;
     ctx.beginPath(); ctx.arc(0, 0, 30 + prog * 185, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = pal.rune + '44';
+    ctx.fillStyle = (dg.mapId === 4 ? '#be123c' : pal.rune) + '44';
     ctx.beginPath(); ctx.arc(0, 0, 26 + Math.sin(prog * 18) * 10, 0, Math.PI * 2); ctx.fill();
+    // Ch.IV Quan Tài Cổ bursting open into swirling crimson bats!
+    if (dg.mapId === 4) {
+      for (let b = 0; b < 12; b++) {
+        const ba = prog * 5.2 + (Math.PI * 2 / 12) * b;
+        const br2 = 16 + prog * 170;
+        const bx = Math.cos(ba) * br2, by = Math.sin(ba) * br2 - prog * 45;
+        ctx.fillStyle = b % 2 === 0 ? '#f43f5e' : '#18181b';
+        ctx.beginPath(); ctx.moveTo(bx - 9, by - 4); ctx.lineTo(bx, by + 3); ctx.lineTo(bx + 9, by - 4); ctx.lineTo(bx, by - 1); ctx.closePath(); ctx.fill();
+      }
+    }
     ctx.restore();
   }
 }
@@ -1851,20 +2377,33 @@ function drawDungeonWallRow25D(ctx, row, mapId, time, wallTex) {
       ctx.fillRect(tr.x, topY, tr.w, capH);
       ctx.restore();
     } else {
-      // Crisp top stone/terrain grain per 40px tile
+      // Crisp top stone/terrain/ocean grain per 40px tile
       ctx.fillStyle = pal.topBevel;
       for (let gx = tr.gx; gx < tr.gx + tr.cells; gx++) {
         const tx = gx * CELL_W;
-        if ((gx + row.gy) % 3 === 0) ctx.fillRect(tx + 4, topY + 6, 18, 6);
-        if (mapId === 5) {
-          // Thick snow blanket patches on top cap
-          ctx.fillStyle = pal.snow;
-          ctx.fillRect(tx + 1, topY + 1, CELL_W - 2, 12);
+        if (mapId === 4) {
+          // Ch.IV Deep Night Ocean Water exterior with pale white-blue wave crests!
+          if ((gx + row.gy) % 2 === 0) {
+            ctx.fillStyle = '#134074';
+            ctx.fillRect(tx, topY + 2, CELL_W, 18);
+          }
+          if ((gx * 5 + row.gy * 11) % 3 === 0) {
+            ctx.strokeStyle = 'rgba(186, 230, 253, 0.42)'; ctx.lineWidth = 1.8;
+            ctx.beginPath(); ctx.moveTo(tx + 5, topY + 18); ctx.quadraticCurveTo(tx + 20, topY + 12, tx + 35, topY + 18); ctx.stroke();
+          }
           ctx.fillStyle = pal.topBevel;
-        } else if (mapId === 6 && (gx * 7 + row.gy * 13) % 5 === 0) {
-          ctx.fillStyle = pal.star;
-          ctx.fillRect(tx + 14, topY + 14, 3, 3);
-          ctx.fillStyle = pal.topBevel;
+        } else {
+          if ((gx + row.gy) % 3 === 0) ctx.fillRect(tx + 4, topY + 6, 18, 6);
+          if (mapId === 6) {
+            // Thick snow blanket patches on top cap (Ch.VI Frost Peak)
+            ctx.fillStyle = pal.snow;
+            ctx.fillRect(tx + 1, topY + 1, CELL_W - 2, 12);
+            ctx.fillStyle = pal.topBevel;
+          } else if (mapId === 7 && (gx * 7 + row.gy * 13) % 5 === 0) {
+            ctx.fillStyle = pal.star;
+            ctx.fillRect(tx + 14, topY + 14, 3, 3);
+            ctx.fillStyle = pal.topBevel;
+          }
         }
       }
     }
@@ -1945,7 +2484,16 @@ function drawDungeonWallRow25D(ctx, row, mapId, time, wallTex) {
           ctx.beginPath(); ctx.arc(tx + 20, fy + 18, 5, 0, Math.PI * 2); ctx.stroke();
         }
       } else if (mapId === 4) {
-        // Ch.4: Glowing fiery orange-red magma cracks in black basalt
+        // Ch.IV Vampire Island: Gothic mossy sea-cliff walls with pointed arch reliefs & foam lip
+        ctx.fillStyle = '#0f766e';
+        if (hash % 2 === 0) {
+          ctx.beginPath(); ctx.arc(tx + 10, fy + 6, 5, 0, Math.PI * 2); ctx.arc(tx + 18, fy + 8, 4.5, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.strokeStyle = '#38bdf8'; ctx.globalAlpha = 0.35; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(tx + 11, row.baseY - 4); ctx.lineTo(tx + 11, fy + 16); ctx.quadraticCurveTo(tx + 20, fy + 7, tx + 29, fy + 16); ctx.lineTo(tx + 29, row.baseY - 4); ctx.stroke();
+        ctx.globalAlpha = 1;
+      } else if (mapId === 5) {
+        // Ch.V Volcano: Glowing fiery orange-red magma cracks in black basalt
         const pulse = 0.65 + Math.sin(time * 4 + gx) * 0.3;
         ctx.strokeStyle = pal.magma; ctx.globalAlpha = pulse; ctx.lineWidth = 2.2;
         ctx.beginPath();
@@ -1953,8 +2501,8 @@ function drawDungeonWallRow25D(ctx, row, mapId, time, wallTex) {
         if (hash % 2 === 0) { ctx.moveTo(tx + 18, fy + 15); ctx.lineTo(tx + 32, fy + 22); }
         ctx.stroke();
         ctx.globalAlpha = 1;
-      } else if (mapId === 5) {
-        // Ch.5: Faceted icy blue crystal slabs + white snow lip + hanging icicles
+      } else if (mapId === 6) {
+        // Ch.VI Frost Peak: Faceted icy blue crystal slabs + white snow lip + hanging icicles
         ctx.fillStyle = pal.iceHi;
         ctx.beginPath();
         ctx.moveTo(tx + 4, fy + 2); ctx.lineTo(tx + 14, fy + 2); ctx.lineTo(tx + 9, fy + 14); ctx.closePath();
@@ -1962,8 +2510,8 @@ function drawDungeonWallRow25D(ctx, row, mapId, time, wallTex) {
         ctx.fill();
         ctx.fillStyle = pal.snow;
         ctx.fillRect(tx, fy - 4, CELL_W, 7);
-      } else if (mapId === 6) {
-        // Ch.6: Fractured void stone + pulsing neon violet arcane runes
+      } else if (mapId === 7) {
+        // Ch.VII Void Abyss: Fractured void stone + pulsing neon violet arcane runes
         const glow = 0.6 + Math.sin(time * 3.5 + gx * 0.9) * 0.35;
         ctx.strokeStyle = pal.neon; ctx.globalAlpha = glow; ctx.lineWidth = 2;
         ctx.beginPath();
@@ -2322,30 +2870,44 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
             g.fillStyle = '#fde047'; g.fillRect(-10, -24, 20, 5); g.fillRect(-10, -12, 20, 5);
             g.fillStyle = '#2dd4bf'; g.beginPath(); g.arc(0, -32, 5, 0, Math.PI * 2); g.fill(); g.stroke();
           } else if (dg.mapId === 4) {
-            // Ch.4 Hellfire Obsidian Sword in Lava Basin
+            // Ch.IV Vampire Island: Ancient Gothic Vampire Coffin (Quan Tài Cổ!)
+            g.fillStyle = '#450a0a';
+            g.beginPath(); g.moveTo(-14, 12); g.lineTo(-20, -18); g.lineTo(-10, -40); g.lineTo(10, -40); g.lineTo(20, -18); g.lineTo(14, 12); g.closePath(); g.fill(); g.stroke();
+            g.fillStyle = '#7f1d1d';
+            g.beginPath(); g.moveTo(-10, 8); g.lineTo(-15, -18); g.lineTo(-7, -34); g.lineTo(7, -34); g.lineTo(15, -18); g.lineTo(10, 8); g.closePath(); g.fill();
+            g.strokeStyle = '#cbd5e1'; g.lineWidth = 2.4;
+            g.beginPath(); g.moveTo(0, -28); g.lineTo(0, 2); g.moveTo(-8, -18); g.lineTo(8, -18); g.stroke();
+            g.fillStyle = '#f43f5e'; g.beginPath(); g.arc(0, -18, 4.2, 0, Math.PI * 2); g.fill();
+          } else if (dg.mapId === 5) {
+            // Ch.V Hellfire Obsidian Sword in Lava Basin
             g.fillStyle = '#ea580c'; g.beginPath(); g.ellipse(0, -2, 22, 8, 0, 0, Math.PI * 2); g.fill();
             g.fillStyle = '#1c1917'; g.beginPath(); g.moveTo(-6, 0); g.lineTo(-5, -36); g.lineTo(0, -48); g.lineTo(5, -36); g.lineTo(6, 0); g.closePath(); g.fill(); g.stroke();
             g.fillStyle = '#f97316'; g.fillRect(-1.5, -40, 3, 36);
             g.fillStyle = '#9a3412'; g.fillRect(-14, -26, 28, 6); g.strokeRect(-14, -26, 28, 6);
-          } else if (dg.mapId === 5) {
-            // Ch.5 Ancient Frozen Dragon Crystal
+          } else if (dg.mapId === 6) {
+            // Ch.VI Ancient Frozen Dragon Crystal
             g.fillStyle = '#38bdf8';
             g.beginPath(); g.moveTo(0, -50); g.lineTo(18, -16); g.lineTo(12, 6); g.lineTo(-12, 6); g.lineTo(-18, -16); g.closePath(); g.fill(); g.stroke();
             g.fillStyle = '#e0f2fe';
             g.beginPath(); g.moveTo(0, -50); g.lineTo(-5, -12); g.lineTo(-12, 4); g.lineTo(-17, -16); g.closePath(); g.fill();
           } else {
-            // Ch.6 Void Rift Obsidian Monolith
+            // Ch.VII Void Rift Obsidian Monolith
             g.fillStyle = '#1e1b4b';
             g.beginPath(); g.moveTo(0, -46); g.lineTo(16, -14); g.lineTo(0, 4); g.lineTo(-16, -14); g.closePath(); g.fill(); g.stroke();
             g.fillStyle = '#e879f9'; g.beginPath(); g.arc(0, -20, 7, 0, Math.PI * 2); g.fill();
           }
         });
         ctx.save(); ctx.translate(0, -22 + bob);
-        ctx.strokeStyle = pal.rune; ctx.lineWidth = 2.4; ctx.globalAlpha = 0.72;
+        ctx.strokeStyle = dg.mapId === 4 ? '#f43f5e' : pal.rune; ctx.lineWidth = 2.4; ctx.globalAlpha = 0.72;
         ctx.beginPath(); ctx.arc(0, 0, 26 + Math.sin(time * 4) * 3, 0, Math.PI * 2); ctx.stroke();
         ctx.restore();
         ctx.textAlign = 'center'; ctx.font = '900 13px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 4;
-        const ritualLabel = dg.mapId === 1 ? '👑 Vương Miện Vua Slime [F]' : dg.mapId === 2 ? '🌳 Gốc Cây Cổ Kiếm [F]' : dg.mapId === 3 ? '🏺 Bàn Thờ Pharaoh [F]' : dg.mapId === 4 ? '🔥 Đỉnh Kiếm Dung Nham [F]' : dg.mapId === 5 ? '❄️ Khối Băng Cổ [F]' : '🕳️ Vết Rách Hư Không [F]';
+        const ritualLabel = dg.mapId === 1 ? '👑 Vương Miện Vua Slime [F]'
+          : dg.mapId === 2 ? '🌳 Gốc Cây Cổ Kiếm [F]'
+          : dg.mapId === 3 ? '🏺 Bàn Thờ Pharaoh [F]'
+          : dg.mapId === 4 ? '⚰️ Quan Tài Cổ [F]'
+          : dg.mapId === 5 ? '🔥 Đỉnh Kiếm Dung Nham [F]'
+          : dg.mapId === 6 ? '❄️ Khối Băng Cổ [F]' : '🕳️ Vết Rách Hư Không [F]';
         ctx.strokeText(ritualLabel, 0, 44); ctx.fillStyle = '#fecaca'; ctx.fillText(ritualLabel, 0, 44);
         ctx.restore();
       }
@@ -2390,6 +2952,17 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
               }
             }
           });
+          if (intact && dg.mapId === 4) {
+            // Gothic Blue-Flame Torch crowning each of the 4 Vampire Castle Pillars!
+            const fl = Math.sin(time * 14 + i * 2.1) * 3;
+            drawGlowSprite(ctx, 0, -44, 34, '#38bdf8', 0.45);
+            ctx.fillStyle = '#0ea5e9'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(-11, -32); ctx.quadraticCurveTo(-8, -50, 0, -56 + fl);
+            ctx.quadraticCurveTo(9, -49, 11, -32); ctx.closePath(); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = '#e0f2fe';
+            ctx.beginPath(); ctx.moveTo(-5, -33); ctx.quadraticCurveTo(0, -48 + fl * 0.6, 5, -33); ctx.closePath(); ctx.fill();
+          }
           if (cracked) {
             for (let sm = 0; sm < 2; sm++) {
               const p = (time * 1.1 + sm * 0.5 + i * 0.25) % 1;
@@ -2558,26 +3131,250 @@ function drawZoneVfx(ctx, z, time) {
   ctx.save();
   ctx.translate(z.x, z.y);
 
-  // Ground field base
+  // Angled directional zones (Nova Mega Laser, Ryujin Flame Cone, Ryujin Smolder Dragon Lane) draw custom geometry without circular base!
+  if (z.type === 'mega_laser') {
+    const ch = z.chargeDur || 0.35;
+    const len = z.len || 780;
+    const bw = z.w || 36;
+    ctx.rotate(z.angle || 0);
+    if ((z.t || 0) < ch) {
+      const p = clamp((z.t || 0) / ch, 0, 1);
+      // Charging cyan energy orb + dashed laser lock line
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)'; ctx.lineWidth = 3; ctx.setLineDash([12, 8]);
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(len, 0); ctx.stroke(); ctx.setLineDash([]);
+      drawGlowSprite(ctx, 0, 0, 26 + p * 22, '#22d3ee', 0.55);
+      ctx.fillStyle = '#22d3ee'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(0, 0, 8 + p * 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else {
+      const pulse = 1 + Math.sin(time * 36) * 0.12;
+      const hw = bw * 0.5 * pulse;
+      // Outer cyan-blue mega plasma sheath
+      ctx.fillStyle = 'rgba(6, 182, 212, 0.34)';
+      ctx.beginPath(); ctx.roundRect(-8, -hw * 1.45, len + 16, hw * 2.9, hw); ctx.fill();
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.72)';
+      ctx.beginPath(); ctx.roundRect(-4, -hw * 0.9, len + 8, hw * 1.8, hw * 0.6); ctx.fill();
+      // Blinding white-cyan laser core
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.roundRect(0, -hw * 0.4, len, hw * 0.8, hw * 0.3); ctx.fill();
+      // Crackling energy rings pulsing down the barrel
+      ctx.strokeStyle = '#e0f2fe'; ctx.lineWidth = 2.5;
+      for (let k = 0; k < 5; k++) {
+        const bx = ((time * 680 + k * (len / 5)) % len);
+        ctx.beginPath(); ctx.ellipse(bx, 0, 8, hw * 1.15, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+      drawGlowSprite(ctx, 0, 0, hw * 1.8, '#22d3ee', 0.65);
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (z.type === 'dragon_breath') {
+    const ha = z.halfAngle || 0.57;
+    const isBlue = col === '#38bdf8';
+    ctx.rotate(z.angle || 0);
+    // Outer wide roaring fire cone
+    ctx.fillStyle = isBlue ? 'rgba(56, 189, 248, 0.34)' : 'rgba(234, 88, 12, 0.38)';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r, -ha, ha); ctx.closePath(); ctx.fill();
+    // Middle flame cone
+    ctx.fillStyle = isBlue ? 'rgba(186, 230, 253, 0.45)' : 'rgba(251, 146, 60, 0.52)';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r * 0.78, -ha * 0.82, ha * 0.82); ctx.closePath(); ctx.fill();
+    // Inner hot yellow-white flame tongues
+    ctx.fillStyle = isBlue ? '#e0f2fe' : '#fde047';
+    for (let f = 0; f < 5; f++) {
+      const fa = lerp(-ha * 0.75, ha * 0.75, f / 4) + Math.sin(time * 24 + f * 2) * 0.06;
+      const flen = r * (0.52 + ((Math.sin(time * 28 + f * 3.1) + 1) * 0.22));
+      ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(Math.cos(fa) * flen, Math.sin(fa) * flen); ctx.lineTo(Math.cos(fa + 0.14) * flen * 0.55, Math.sin(fa + 0.14) * flen * 0.55); ctx.closePath(); ctx.fill();
+    }
+    ctx.strokeStyle = isBlue ? '#7dd3fc' : '#f97316'; ctx.lineWidth = 2.6;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r, -ha, ha); ctx.closePath(); ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (z.type === 'dragon_mother_lane') {
+    const ch = z.chargeDur || 0.45;
+    const tot = z.totalDur || 1.10;
+    const len = z.len || 900;
+    const w = z.w || 220;
+    const hw = w * 0.5;
+    const coreW = w * 0.24;
+    ctx.rotate(z.angle || 0);
+
+    // 1. Lane Telegraph Runway + Sweetspot Center Corridor
+    ctx.fillStyle = 'rgba(234, 88, 12, 0.18)';
+    ctx.fillRect(0, -hw, len, w);
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.20)';
+    ctx.fillRect(0, -coreW, len, coreW * 2);
+    ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 3.5;
+    ctx.strokeRect(0, -hw, len, w);
+    ctx.strokeStyle = '#fef08a'; ctx.lineWidth = 2.4; ctx.setLineDash([16, 10]);
+    ctx.strokeRect(0, -coreW, len, coreW * 2);
+    ctx.setLineDash([]);
+
+    if ((z.t || 0) < ch) {
+      // Directional warning chevrons pulsing along runway during 0.45s telegraph
+      const p = clamp((z.t || 0) / ch, 0, 1);
+      ctx.strokeStyle = '#fde047'; ctx.lineWidth = 4; ctx.globalAlpha = 0.55 + p * 0.4;
+      for (let c = 0; c < 5; c++) {
+        const cx = ((time * 420 + c * 180) % (len - 60)) + 30;
+        ctx.beginPath(); ctx.moveTo(cx - 24, -44); ctx.lineTo(cx + 16, 0); ctx.lineTo(cx - 24, 44); ctx.stroke();
+      }
+    } else {
+      // 2. Giant Fire Dragon Mother Sweeping + Raging Sea of Fire!
+      const prog = clamp(((z.t || 0) - ch) / Math.max(0.1, tot - ch), 0, 1);
+      const headX = prog * len;
+      // Blazing fire sea behind dragon
+      const grad = ctx.createLinearGradient(Math.max(0, headX - 380), 0, headX, 0);
+      grad.addColorStop(0, 'rgba(234, 88, 12, 0.05)');
+      grad.addColorStop(0.55, 'rgba(249, 115, 22, 0.56)');
+      grad.addColorStop(1, 'rgba(254, 240, 138, 0.88)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, -hw * 0.94, headX, w * 0.94);
+      // Scorching golden sweetspot core stripe
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
+      ctx.fillRect(Math.max(0, headX - 240), -coreW * 0.72, Math.min(headX, 240), coreW * 1.44);
+
+      // Colossal Shadowed Fire Dragon Silhouette soaring at headX!
+      ctx.save(); ctx.translate(headX, 0);
+      const wing = Math.sin(time * 18) * 14;
+      drawGlowSprite(ctx, 0, 0, hw * 1.15, '#fb923c', 0.65);
+      // Giant dragon wings + body silhouette
+      ctx.fillStyle = '#7c2d12'; ctx.strokeStyle = '#fde047'; ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(64, 0); // Snout tip
+      ctx.lineTo(28, -22); ctx.lineTo(8, -26);
+      ctx.lineTo(-22, -hw * 0.92 + wing); ctx.lineTo(-76, -hw * 0.62 + wing * 0.6); ctx.lineTo(-36, -18);
+      ctx.lineTo(-115, -14); ctx.lineTo(-148, 0); ctx.lineTo(-115, 14);
+      ctx.lineTo(-36, 18); ctx.lineTo(-76, hw * 0.62 - wing * 0.6); ctx.lineTo(-22, hw * 0.92 - wing);
+      ctx.lineTo(8, 26); ctx.lineTo(28, 22); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      // Glowing dragon spine & blazing eyes
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath(); ctx.moveTo(54, 0); ctx.lineTo(-95, -6); ctx.lineTo(-125, 0); ctx.lineTo(-95, 6); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(38, -8, 4.5, 0, Math.PI * 2); ctx.arc(38, 8, 4.5, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (z.type === 'quake_wave') {
+    const p = clamp((z.t || 0) / Math.max(0.1, (z.delay || 0) + 0.35), 0, 1);
+    const curR = z.detonated ? r : r * (0.28 + p * 0.72);
+    ctx.strokeStyle = '#ea580c'; ctx.lineWidth = z.detonated ? 7 : 3;
+    ctx.globalAlpha = z.detonated ? clamp((z.life || 0.2) * 2.4, 0.2, 0.95) : 0.45;
+    ctx.beginPath(); ctx.arc(0, 0, curR, 0, Math.PI * 2); ctx.stroke();
+    // Radiating dark ground fissure cracks
+    ctx.strokeStyle = '#78350f'; ctx.lineWidth = 3.2;
+    for (let c = 0; c < 8; c++) {
+      const ca = (Math.PI * 2 / 8) * c + (z.waveIdx || 0) * 0.35;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ca) * curR * 0.35, Math.sin(ca) * curR * 0.35);
+      ctx.lineTo(Math.cos(ca + 0.08) * curR * 0.68, Math.sin(ca + 0.08) * curR * 0.68);
+      ctx.lineTo(Math.cos(ca - 0.04) * curR * 0.96, Math.sin(ca - 0.04) * curR * 0.96);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  // Ground field base for circular zones
   ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.fillStyle = col + '26'; ctx.fill();
   ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.stroke();
 
-  if (z.type === 'meteor') {
+  if (z.type === 'flower_bind') {
+    // Sylvan E: Blooming Meadow of Vibrant Flowers, Floating Petals & Twisting Green Vines!
+    ctx.fillStyle = 'rgba(34, 197, 94, 0.22)';
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.94, 0, Math.PI * 2); ctx.fill();
+    ctx.save(); ctx.rotate(time * 0.55);
+    ctx.strokeStyle = '#15803d'; ctx.lineWidth = 3.5; ctx.setLineDash([14, 8]);
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.82, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+    // 7 colorful blooming chibi flowers around the meadow
+    const flowerCols = ['#f472b6', '#fde047', '#fb7185', '#c084fc', '#f472b6', '#fef08a', '#38bdf8'];
+    for (let f = 0; f < 7; f++) {
+      const fa = (Math.PI * 2 / 7) * f;
+      const fr = f === 0 ? 0 : r * (f % 2 === 0 ? 0.66 : 0.42);
+      const fx = Math.cos(fa) * fr, fy = Math.sin(fa) * fr;
+      ctx.fillStyle = flowerCols[f];
+      for (let pt = 0; pt < 5; pt++) {
+        const pa = (Math.PI * 2 / 5) * pt + time * 0.8;
+        ctx.beginPath(); ctx.arc(fx + Math.cos(pa) * 7, fy + Math.sin(pa) * 7, 5, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = '#fde047'; ctx.strokeStyle = INK; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(fx, fy, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+    ctx.restore();
+    // Drifting floating flower petals
+    for (let p2 = 0; p2 < 8; p2++) {
+      const a = time * 1.4 + p2 * 0.8;
+      const pr2 = r * (0.25 + ((p2 * 37) % 65) / 100);
+      const px = Math.cos(a) * pr2, py = Math.sin(a) * pr2 - Math.abs(Math.sin(time * 3 + p2)) * 18;
+      ctx.fillStyle = p2 % 2 === 0 ? '#fbcfe8' : '#fef08a';
+      ctx.beginPath(); ctx.ellipse(px, py, 4.5, 2.5, a, 0, Math.PI * 2); ctx.fill();
+    }
+  } else if (z.type === 'blood_bats_domain') {
+    // Vlad R: Deep Crimson Magic Circle + 10 Animated Swooping Crimson Bats!
+    ctx.fillStyle = 'rgba(136, 19, 55, 0.28)';
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+    ctx.save(); ctx.rotate(-time * 1.2);
+    ctx.strokeStyle = '#f43f5e'; ctx.lineWidth = 2.6; ctx.setLineDash([12, 8]);
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+    // Crimson 5-point gothic star sigil
+    ctx.strokeStyle = 'rgba(251, 113, 133, 0.55)'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let s = 0; s <= 5; s++) {
+      const sa = (Math.PI * 4 / 5) * s;
+      const sx = Math.cos(sa) * r * 0.72, sy = Math.sin(sa) * r * 0.72;
+      if (s === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+    }
+    ctx.stroke();
+    ctx.restore();
+    // 10 swooping crimson bats orbiting and diving inside circle!
+    for (let b = 0; b < 10; b++) {
+      const ba = time * (2.6 + (b % 3) * 0.45) + b * 0.63;
+      const br2 = r * (0.28 + (b % 4) * 0.19);
+      const bx = Math.cos(ba) * br2, by = Math.sin(ba) * br2;
+      const flap = Math.sin(time * 22 + b * 1.7) * 5;
+      ctx.save(); ctx.translate(bx, by); ctx.rotate(ba + Math.PI * 0.5);
+      ctx.fillStyle = b % 2 === 0 ? '#f43f5e' : '#881337'; ctx.strokeStyle = INK; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(6, 0); ctx.quadraticCurveTo(-2, -11 - flap, -9, -4); ctx.lineTo(-3, 0); ctx.lineTo(-9, 4); ctx.quadraticCurveTo(-2, 11 + flap, 6, 0); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
+  } else if (z.type === 'toxic_puddle') {
+    ctx.fillStyle = 'rgba(132, 204, 22, 0.34)';
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.85, 0, Math.PI * 2); ctx.fill();
+    for (let b = 0; b < 4; b++) {
+      const phase = (time * 2.4 + b * 0.25) % 1;
+      const bx = Math.cos(b * 1.9) * r * 0.45, by = Math.sin(b * 2.1) * r * 0.45;
+      ctx.strokeStyle = '#bef264'; ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.arc(bx, by, 3 + phase * 9, 0, Math.PI * 2); ctx.stroke();
+    }
+  } else if (z.type === 'frost_field') {
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.26)';
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#e0f2fe'; ctx.lineWidth = 2;
+    for (let k = 0; k < 6; k++) {
+      const ka = (Math.PI / 3) * k + time * 0.5;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(ka) * r * 0.78, Math.sin(ka) * r * 0.78); ctx.stroke();
+    }
+  } else if (z.type === 'meteor') {
     const prog = clamp((z.t || 0) / (z.delay || 1), 0, 1);
     ctx.beginPath(); ctx.arc(0, 0, r * prog, 0, Math.PI * 2);
     ctx.fillStyle = col + '44'; ctx.fill();
     const fallY = -280 * (1 - prog);
     const fallX = (1 - prog) * 45;
     if (z.isHolySword || z.color === '#fde047') {
-      // Kael Giant Golden Sky Sword
       ctx.save(); ctx.translate(0, fallY);
       ctx.fillStyle = '#fef08a'; ctx.strokeStyle = INK; ctx.lineWidth = 2.6;
       ctx.beginPath(); ctx.moveTo(-11, -78); ctx.lineTo(11, -78); ctx.lineTo(9, 10); ctx.lineTo(0, 32); ctx.lineTo(-9, 10); ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#f59e0b'; ctx.fillRect(-24, -84, 48, 8); ctx.strokeRect(-24, -84, 48, 8);
       ctx.restore();
     } else {
-      // Lyra / Ragnar / Vlad Falling Meteor/Bomb
       ctx.strokeStyle = col; ctx.lineWidth = 6; ctx.globalAlpha = 0.45;
       ctx.beginPath(); ctx.moveTo(fallX + 26, fallY - 56); ctx.lineTo(fallX, fallY); ctx.stroke();
       ctx.globalAlpha = 1;
@@ -2586,7 +3383,6 @@ function drawZoneVfx(ctx, z, time) {
       ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(fallX - 3, fallY - 3, Math.max(5, r * 0.08), 0, Math.PI * 2); ctx.fill();
     }
   } else if (z.type === 'orbital') {
-    // Nova Tactical Laser Reticle + Sky Pillar
     ctx.save(); ctx.rotate(time * 2.4);
     ctx.strokeStyle = col; ctx.lineWidth = 2.4; ctx.setLineDash([12, 8]);
     ctx.beginPath(); ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2); ctx.stroke();
@@ -2598,7 +3394,6 @@ function drawZoneVfx(ctx, z, time) {
     ctx.fillStyle = 'rgba(255,255,255,0.78)';
     ctx.fillRect(-bw * 0.35, -720, bw * 0.7, 720);
   } else if (z.type === 'blackhole') {
-    // Nyx Cosmic Accretion Disk & Black Hole Core
     ctx.save(); ctx.rotate(time * 3.8);
     for (let arm = 0; arm < 3; arm++) {
       ctx.rotate((Math.PI * 2) / 3);
@@ -2613,7 +3408,6 @@ function drawZoneVfx(ctx, z, time) {
     ctx.fillStyle = '#090514'; ctx.strokeStyle = '#e879f9'; ctx.lineWidth = 3.5;
     ctx.beginPath(); ctx.arc(0, 0, coreR, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   } else if (z.type === 'blizzard') {
-    // Freya Rotating 6-Petal Snowflake Mandala
     ctx.save(); ctx.rotate(time * 1.4);
     ctx.strokeStyle = '#bae6fd'; ctx.lineWidth = 2.4;
     for (let i = 0; i < 6; i++) {
@@ -2622,7 +3416,6 @@ function drawZoneVfx(ctx, z, time) {
     }
     ctx.restore();
   } else if (z.type === 'deathfield' || z.type === 'holy_sanctuary' || z.type === 'holy_smite') {
-    // Rotating Rune Circle with 4 Soul/Holy Sigils
     ctx.save(); ctx.rotate(time * 1.8);
     ctx.strokeStyle = col; ctx.lineWidth = 2.2; ctx.setLineDash([10, 8]);
     ctx.beginPath(); ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2); ctx.stroke();
@@ -2642,7 +3435,6 @@ function drawZoneVfx(ctx, z, time) {
     }
     ctx.restore();
   } else if (z.type === 'rain') {
-    // Sylvan Rain of Arrows & Thorns
     ctx.save();
     for (let i = 0; i < 5; i++) {
       const seed = (time * 4.5 + i * 0.37) % 1;
@@ -2659,17 +3451,28 @@ function drawZoneVfx(ctx, z, time) {
 
 function drawTelegraphVfx(ctx, tg, time) {
   const prog = clamp((tg.t || 0) / (tg.dur || 1), 0, 1);
-  const edgeCol = tg.friendlyFire ? '#e879f9' : '#ef4444';
+  const edgeCol = tg.rootSand ? '#eab308' : tg.iceRing ? '#38bdf8' : tg.friendlyFire ? '#e879f9' : '#ef4444';
+  const fillBg = tg.rootSand ? 'rgba(234,179,8,0.22)' : tg.iceRing ? 'rgba(56,189,248,0.22)' : tg.friendlyFire ? 'rgba(232,121,249,0.2)' : 'rgba(239,68,68,0.16)';
+  const fillProg = tg.rootSand ? 'rgba(250,204,21,0.45)' : tg.iceRing ? 'rgba(125,211,252,0.42)' : tg.friendlyFire ? 'rgba(239,68,68,0.44)' : 'rgba(239,68,68,0.38)';
   ctx.save(); ctx.translate(tg.x, tg.y);
-  ctx.fillStyle = tg.friendlyFire ? 'rgba(232,121,249,0.2)' : 'rgba(239,68,68,0.16)';
+  ctx.fillStyle = fillBg;
   ctx.beginPath(); ctx.arc(0, 0, tg.r, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = edgeCol; ctx.lineWidth = 2.6; ctx.stroke();
-  ctx.save(); ctx.rotate(time * 2.6);
-  ctx.strokeStyle = '#fecaca'; ctx.lineWidth = 1.8; ctx.setLineDash([8, 8]);
+  ctx.save(); ctx.rotate(time * (tg.rootSand ? 4.8 : 2.6));
+  ctx.strokeStyle = tg.rootSand ? '#fef08a' : tg.iceRing ? '#e0f2fe' : '#fecaca';
+  ctx.lineWidth = 1.8; ctx.setLineDash([8, 8]);
   ctx.beginPath(); ctx.arc(0, 0, Math.max(8, tg.r - 6), 0, Math.PI * 2); ctx.stroke();
   ctx.setLineDash([]);
+  if (tg.rootSand) {
+    // Desert Mage swirling sand vortex arms
+    ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2.4;
+    for (let s = 0; s < 3; s++) {
+      ctx.rotate((Math.PI * 2) / 3);
+      ctx.beginPath(); ctx.arc(tg.r * 0.2, 0, tg.r * 0.45, 0, Math.PI * 1.1); ctx.stroke();
+    }
+  }
   ctx.restore();
-  ctx.fillStyle = tg.friendlyFire ? 'rgba(239,68,68,0.44)' : 'rgba(239,68,68,0.38)';
+  ctx.fillStyle = fillProg;
   ctx.beginPath(); ctx.arc(0, 0, tg.r * prog, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 }

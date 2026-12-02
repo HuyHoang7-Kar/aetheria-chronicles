@@ -454,8 +454,9 @@ const Game = {
           const type = m.id === 1 ? (k % 2 === 0 ? 'tree' : 'rock')
             : m.id === 2 ? (k % 2 === 0 ? 'mushroom' : 'tree')
             : m.id === 3 ? (k % 2 === 0 ? 'cactus' : 'rock')
-            : m.id === 5 ? (k % 2 === 0 ? 'pinetree' : 'rock')
-            : m.id === 6 ? 'crystal' : 'rock';
+            : m.id === 4 ? (k % 2 === 0 ? 'sea_brazier' : 'rock')
+            : m.id === 6 ? (k % 2 === 0 ? 'pinetree' : 'rock')
+            : m.id === 7 ? 'crystal' : 'rock';
           this.props.push({ x: sp.x, y: sp.y, type });
         }
       }
@@ -470,20 +471,13 @@ const Game = {
       this.rescueState = { x: kx, y: ky, rescued: false, talked: false, ambushIds: [] };
       this.mapNpcs.push({ ...NPCS.knight, x: kx, y: ky, isRescue: true });
       if (!NetMgr.isClient()) {
-        const wtM = Math.pow(1.42, Account.worldTier - 1);
         for (let i = 0; i < 4; i++) {
           const a = (Math.PI * 2 / 4) * i;
           const lv = m.lvMin + (Account.worldTier - 1) * 14;
-          const hp = Math.round((50 + lv * 18) * wtM);
-          const netId = this.allocNetId();
           const mp = DungeonGen.findSafeSpawnPoint(dg, this.dungeonState, kx + Math.cos(a) * 84, ky + Math.sin(a) * 84, 16, kRm);
-          this.rescueState.ambushIds.push(netId);
-          this.enemies.push({
-            id: netId, netId, mType: m.mobTypes[i % m.mobTypes.length], mapId: m.id,
-            x: mp.x, y: mp.y, lastSafeX: mp.x, lastSafeY: mp.y, vx: 0, vy: 0, r: 16, level: lv,
-            hp, maxHp: hp, atk: Math.round((8 + lv * 2.1) * wtM), def: Math.round(lv * 1.1),
-            spd: 92, isElite: false, isBoss: false, atkCd: 1.8, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
-          });
+          const ambMob = this.createMonster(m.mobTypes[i % m.mobTypes.length], lv, mp.x, mp.y, { mapId: m.id });
+          this.rescueState.ambushIds.push(ambMob.id);
+          this.enemies.push(ambMob);
         }
       }
       if (NetMgr.isHost() && NetMgr.emitDungeonState) {
@@ -518,15 +512,15 @@ const Game = {
     const count = Math.round(baseCount * caps.weatherScale);
     const cols = {
       goldmotes: '#fde047', leaves: '#86efac', spores: '#a3e635',
-      sand: '#fcd34d', embers: '#fb923c', snow: '#e0f2fe', void: '#c084fc'
+      sand: '#fcd34d', seamist: '#7dd3fc', embers: '#fb923c', snow: '#e0f2fe', void: '#c084fc'
     };
     const col = cols[m.weather] || '#fff';
     for (let i = 0; i < count; i++) {
       this.weatherPts.push({
         x: rand(0, w), y: rand(0, h),
-        vx: m.weather === 'sand' ? -240 : m.weather === 'snow' ? -35 : m.weather === 'leaves' ? 35 : rand(-14, 14),
+        vx: m.weather === 'sand' ? -240 : m.weather === 'seamist' ? 42 : m.weather === 'snow' ? -35 : m.weather === 'leaves' ? 35 : rand(-14, 14),
         vy: m.weather === 'embers' || m.weather === 'void' || m.weather === 'goldmotes' ? -rand(22, 55)
-          : m.weather === 'spores' ? rand(-16, 16)
+          : m.weather === 'spores' || m.weather === 'seamist' ? rand(-14, 14)
           : m.weather === 'snow' ? rand(55, 110) : rand(24, 52),
         size: rand(2.2, 5), alpha: rand(0.25, 0.72), rot: rand(0, 6.28), color: col
       });
@@ -605,8 +599,14 @@ const Game = {
       buffs: {
         atk: 0, crit: 0, ls: 0, spd: 0, whirl: 0, mist: 0, bulletTime: 0, bulletTick: 0,
         skelFrenzy: 0, bloodRush: 0, stealthCrit: 0, undying: 0, crystalArmor: 0, dragonForm: 0,
-        sylvanSwift: 0, resonance: 0
+        sylvanSwift: 0, resonance: 0,
+        necroEmpowered: 0, necroDR: 0, necroPulseTick: 0, necroDmgBonus: 0.35, necroSpdBonus: 0.25, necroSplash: false, necroAwakened: false,
+        ragnarShield: 0, ragnarReflect: false, ragnarAwakened: false,
+        bloodThirst: 0, bloodThirstLs: 0, bloodThirstSpdBonus: 0.20, bloodThirstHaste: 0, bloodThirstAwakened: false,
+        dragonSoul: 0, dragonSoulMult: 1.35, dragonSoulHaste: 0, dragonSoulAwakened: false,
+        sylvanFieldSpd: 0
       },
+      rooted: 0, slowed: 0, stunned: 0, poisoned: 0,
       ghosts: [],
       stats: hd.stats,
       weapon: hd.equip.weapon,
@@ -905,16 +905,11 @@ const Game = {
   healActor(actor, amt) {
     if (!actor || amt <= 0) return;
     const st = this.getActorStats(actor);
-    const heroId = actor.heroId || actor.id;
     const maxHp = st.maxHp || actor.maxHp || 200;
     const missing = Math.max(0, maxHp - actor.hp);
     const actualHeal = Math.min(missing, amt);
     actor.hp += actualHeal;
-    if (heroId === 'vlad' && amt > missing) {
-      const vladMod = this.getActorSkillMods(actor, 'BASIC');
-      const capMult = vladMod.branch === 'A' ? 0.9 * vladMod.branchPower : 0.6;
-      actor.shield = Math.min(maxHp * capMult, (actor.shield || 0) + (amt - missing) * 0.85);
-    }
+    // Note: Vlad overheal-to-Blood-Shield has been completely removed per design! Healing caps strictly at maxHp.
     if (actualHeal >= 4 && (actor === this.p || !NetMgr.isClient())) {
       Pools.spawnFloat(actor.x, actor.y - 36, `+${fmt(actualHeal)} HP`, '#4ade80', 15, 0.78, false);
     }
@@ -939,7 +934,7 @@ const Game = {
 
     // 2. Hub Waystone
     if (m.isHub && m.waystone && dist(p.x, p.y, m.waystone.x, m.waystone.y) <= 95) {
-      this.nearbyInteract = { kind: 'waystone', label: 'Mở Bàn Đá Dịch Chuyển (7 Vùng Đất)' };
+      this.nearbyInteract = { kind: 'waystone', label: 'Mở Bàn Đá Dịch Chuyển (7 Chương + Vô Tận)' };
       return;
     }
 
@@ -984,7 +979,7 @@ const Game = {
         }
       }
       if (ds.bossRitualState === 'idle' && dg.bossPos && dist(p.x, p.y, dg.bossPos.x, dg.bossPos.y) <= 115) {
-        if (m.id === 5 && ds.iceCrystalsHp.some(hp => hp > 0)) {
+        if (m.id === 6 && ds.iceCrystalsHp.some(hp => hp > 0)) {
           this.nearbyInteract = { kind: 'info', label: `❄️ Hãy đánh vỡ 3 Trụ Băng quanh phòng trước (${ds.iceCrystalsHp.filter(h => h <= 0).length}/3)!` };
         } else {
           this.nearbyInteract = { kind: 'boss_ritual', label: `☠️ Kích Hoạt Nghi Thức Triệu Hồi: ${m.bossName}!` };
@@ -1048,7 +1043,7 @@ const Game = {
       this.openCaravanChest();
     } else if (it.kind === 'rift_next') {
       this.riftState.advanceTo = this.riftState.floor + 1;
-      this.teleportToMap(7);
+      this.teleportToMap(RIFT_MAP_ID);
     } else if (it.kind === 'info') {
       UI.toast(it.label, 'text-amber-300');
     }
@@ -1126,14 +1121,17 @@ const Game = {
 
     const qiSpd = heroId === 'ryujin' ? (1 + (actor.qiStacks || 0) * 0.05) : 1;
     const bloodSpd = buffs.bloodRush > 0 ? 1.25 : 1;
-    const dragonSpd = buffs.dragonForm > 0 ? 1.40 : 1;
+    const dragonSpd = (buffs.dragonForm > 0 ? 1.40 : 1) * (buffs.dragonSoulHaste > 0 ? 1.25 : 1);
     const sylvanSpd = buffs.sylvanSwift > 0 ? 1.50 : 1;
+    const necroSpd = buffs.necroEmpowered > 0 ? (1 + (buffs.necroSpdBonus || 0.25)) : 1;
+    const vladSpd = buffs.bloodThirstHaste > 0 ? 1.25 : 1;
     const auraSpd = buffs.resonance > 0 ? 1.35 : 1;
     let basicSpd = 1.0;
     if (basicMod.branch === 'A' && (heroId === 'kael' || heroId === 'sylvan' || heroId === 'vance')) basicSpd += 0.18 * basicMod.branchPower;
+    if (basicMod.branch === 'A' && heroId === 'vlad') basicSpd += 0.12 * basicMod.branchPower;
     if (basicMod.branch === 'A' && heroId === 'ragnar' && actor.hp < (st.maxHp || actor.maxHp) * 0.6) basicSpd += 0.25 * basicMod.branchPower;
 
-    const cdSec = 1 / Math.max(0.45, st.atkSpd * qiSpd * bloodSpd * dragonSpd * sylvanSpd * auraSpd * basicSpd);
+    const cdSec = 1 / Math.max(0.45, st.atkSpd * qiSpd * bloodSpd * dragonSpd * sylvanSpd * necroSpd * vladSpd * auraSpd * basicSpd);
     actor.atkCd = cdSec;
     actor.attackCd = cdSec;
     actor.swing = 1.0;
@@ -1221,10 +1219,55 @@ const Game = {
       if (isSig && actor.atkCount % 3 === 0 && !visualOnly) {
         this.aoe(actor.x, actor.y, 130, 1.35 * dmgScale, '#fb923c', 'burn', 0, false, st.atk, actor);
       }
+      // Ryujin E (Long Hồn Bộc Phát): every basic attack adds crackling flame sparks!
+      if (buffs.dragonSoul > 0 && !visualOnly) {
+        const sparkX = actor.x + Math.cos(aim) * 62, sparkY = actor.y + Math.sin(aim) * 62;
+        for (let k = 0; k < 5; k++) {
+          const sa = aim + rand(-0.65, 0.65), ss = rand(90, 210);
+          Pools.spawnParticle(sparkX, sparkY, Math.cos(sa) * ss, Math.sin(sa) * ss, 0.28, k % 2 === 0 ? '#fb923c' : '#fde047', rand(3.5, 5.5));
+        }
+        pushProj({ x: actor.x + Math.cos(aim) * 18, y: actor.y + Math.sin(aim) * 18, vx: Math.cos(aim) * 680, vy: Math.sin(aim) * 680, r: 11, life: 0.32, mult: 0.38 * dmgScale, pierce: 3, color: '#fb923c', status: 'burn', vfx: 'dragon_wave' });
+        if (buffs.dragonSoulHaste > 0 && actor.atkCount % 2 === 0) {
+          pushProj({ x: actor.x + Math.cos(aim) * 20, y: actor.y + Math.sin(aim) * 20, vx: Math.cos(aim) * 720, vy: Math.sin(aim) * 720, r: 22, life: 0.48, mult: 1.15 * dmgScale, pierce: 99, color: '#f97316', status: 'burn', vfx: 'dragon_wave' });
+        }
+      }
       if (buffs.dragonForm > 0 || (basicMod.awakened && (actor.qiStacks || 0) >= 5)) {
         const waveMult = (buffs.dragonForm > 0 ? 1.35 : 0.75) * dmgScale;
         const critF = buffs.dragonForm > 0 && basicMod.awakened;
         pushProj({ x: actor.x + Math.cos(aim) * 20, y: actor.y + Math.sin(aim) * 20, vx: Math.cos(aim) * 680, vy: Math.sin(aim) * 680, r: buffs.dragonForm > 0 ? 22 : 13, life: 0.48, mult: waveMult, pierce: 99, forceCrit: critF, color: '#fb923c', status: 'burn', vfx: 'dragon_wave' });
+      }
+    }
+    if (heroId === 'vesper' && !visualOnly) {
+      // Vesper R (Phân Thân Bóng Đêm): every active shadow clone mirrors Vesper's attack/shuriken for 45% DMG (can Crit)!
+      for (const sm of this.summons) {
+        if (!sm.isVesperClone || sm.hp <= 0 || sm.ownerId !== actorId) continue;
+        sm.mirrorCount = (sm.mirrorCount || 0) + 1;
+        let cAim = aim;
+        let nearE = null, nearD = 260;
+        const cands = (typeof SpatialGrid !== 'undefined' && SpatialGrid._used.length > 0) ? SpatialGrid.query(sm.x, sm.y, 260, _gridBufHom) : this.enemies;
+        for (let ei = 0; ei < cands.length; ei++) {
+          const ce = cands[ei];
+          if (!ce || ce.hp <= 0) continue;
+          const cd = dist(sm.x, sm.y, ce.x, ce.y);
+          if (cd < nearD) { nearD = cd; nearE = ce; }
+        }
+        if (nearE) cAim = Math.atan2(nearE.y - sm.y, nearE.x - sm.x);
+        sm.aim = cAim;
+        const cloneMult = 0.45 * (sm.dmgScale || 1.0);
+        if (st.ranged) {
+          pushProj({ x: sm.x, y: sm.y, vx: Math.cos(cAim) * 840, vy: Math.sin(cAim) * 840, r: 8, life: 0.55, mult: cloneMult, pierce: 2, color: '#22d3ee', status: basicMod.branch === 'B' ? 'bleed' : null, vfx: 'shuriken' });
+        } else {
+          this.slashArcs.push({ x: sm.x, y: sm.y, angle: cAim, r: 96, span: 1.25, life: 0.16, maxLife: 0.16, color: '#a855f7', xSlash: true });
+          for (let ei = 0; ei < cands.length; ei++) {
+            const ce = cands[ei];
+            if (ce && ce.hp > 0 && dist(sm.x, sm.y, ce.x, ce.y) <= 102 + ce.r) {
+              this.hitEnemy(ce, cloneMult, basicMod.branch === 'B' ? 'bleed' : null, st.atk, false, 1.0, actor);
+            }
+          }
+        }
+        if (sm.awakened && sm.mirrorCount % 3 === 0) {
+          this.aoe(sm.x, sm.y, 98, 0.75 * (sm.dmgScale || 1), '#22d3ee', 'bleed', 0, true, st.atk, actor);
+        }
       }
     }
     if (heroId === 'nova' && isSig && actor.atkCount % 3 === 0 && !visualOnly) {
@@ -1238,7 +1281,7 @@ const Game = {
       }
     }
     if (heroId === 'vlad' && basicMod.awakened && actor.atkCount % 3 === 0) {
-      pushProj({ x: actor.x + Math.cos(aim) * 20, y: actor.y + Math.sin(aim) * 20, vx: Math.cos(aim) * 650, vy: Math.sin(aim) * 650, r: 22, life: 0.55, mult: 1.45 * dmgScale, pierce: 99, color: '#f43f5e', status: 'bleed', drainHeal: true, vfx: 'wave' });
+      pushProj({ x: actor.x + Math.cos(aim) * 20, y: actor.y + Math.sin(aim) * 20, vx: Math.cos(aim) * 650, vy: Math.sin(aim) * 650, r: 22, life: 0.55, mult: 1.45 * dmgScale, pierce: 99, color: '#f43f5e', status: 'bleed', vfx: 'wave' });
     }
 
     const baseStatus = hasInferno ? 'burn' : heroId === 'freya' ? 'slow' : heroId === 'morwen' ? 'poison'
@@ -1404,8 +1447,9 @@ const Game = {
   onMeleeHitPassives(actor, st, isSig, basicMod = null) {
     const heroId = this.getActorHeroId(actor);
     if (heroId === 'kael') this.healActor(actor, st.maxHp * 0.014);
-    if (heroId === 'vlad' && (isSig || (basicMod && basicMod.branch === 'A'))) {
-      this.healActor(actor, st.maxHp * (basicMod && basicMod.branch === 'A' ? 0.032 : 0.025));
+    if (heroId === 'vlad' && actor.buffs && actor.buffs.bloodThirst > 0 && actor.buffs.bloodThirstAwakened) {
+      actor.cd.Q = Math.max(0, (actor.cd.Q || 0) - 0.4);
+      if (actor.skillCds) actor.skillCds[0] = actor.cd.Q;
     }
     if (heroId === 'ryujin') {
       const add = (basicMod && basicMod.branch === 'A') ? 2 : 1;
@@ -1415,9 +1459,9 @@ const Game = {
     if (heroId === 'morwen' && (isSig || (basicMod && basicMod.branch === 'B'))) {
       actor.buffs = actor.buffs || {};
       actor.buffs.skelFrenzy = 3.5;
-      for (const sm of this.summons) if (!sm.isTurret) sm.frenzy = 3.5;
+      for (const sm of this.summons) if (!sm.isTurret && !sm.isVesperClone) sm.frenzy = 3.5;
       if (basicMod && basicMod.awakened && Math.random() < 0.35) {
-        for (const sm of this.summons) if (sm.isAlly && !sm.isTurret) sm.hp = Math.min(sm.maxHp, sm.hp + sm.maxHp * 0.08);
+        for (const sm of this.summons) if (sm.isAlly && !sm.isTurret && !sm.isVesperClone) sm.hp = Math.min(sm.maxHp, sm.hp + sm.maxHp * 0.08);
       }
     }
   },
@@ -1529,10 +1573,31 @@ const Game = {
     actor.cd = actor.cd || { Q: 0, E: 0, R: 0 };
     actor.skillCds = actor.skillCds || [actor.cd.Q || 0, actor.cd.E || 0, actor.cd.R || 0];
 
-    const freeRyujinE = heroId === 'ryujin' && k === 'E' && (actor.eReactivateTimer || 0) > 0;
-    if (!freeRyujinE && actor.cd[k] > 0) return false;
+    if (actor.cd[k] > 0) return false;
 
-    const mpCost = freeRyujinE ? 0 : ((def.skills[k] && def.skills[k].mp) ? def.skills[k].mp : 20);
+    // Nova R (Cộng Hưởng Pháo Laser): MUST check for >= 1 active Turret/Drone BEFORE consuming CD or Mana!
+    if (heroId === 'nova' && k === 'R') {
+      let myTurrets = [];
+      if (isLocal && NetMgr.isClient()) {
+        const rs = (typeof NetInterpolator !== 'undefined' && NetInterpolator.getRemoteSummons)
+          ? [...NetInterpolator.getRemoteSummons().values()]
+          : [];
+        myTurrets = rs.filter(s => s.isTurret && !s.isVesperClone && s.hp > 0);
+      } else {
+        myTurrets = this.summons.filter(s => s.isAlly && s.isTurret && !s.isShadowClone && !s.isVesperClone && s.ownerId === actorId && s.hp > 0);
+      }
+      if (myTurrets.length === 0 && !mod.awakened) {
+        if (isLocal && (actor.noMpCd || 0) <= 0) {
+          actor.noMpCd = 0.7;
+          SFX.play('blip');
+          Pools.spawnFloat(actor.x, actor.y - 42, '⚠️ Cần đặt Tháp Pháo [E]!', '#fbbf24', 14, 0.95, false);
+          UI.toast('⚠️ Cần đặt ít nhất 1 Tháp Pháo [E] trước!', 'text-amber-300');
+        }
+        return false;
+      }
+    }
+
+    const mpCost = (def.skills[k] && def.skills[k].mp) ? def.skills[k].mp : 20;
     if (isLocal && (actor.mp || 0) < mpCost) {
       if ((actor.noMpCd || 0) <= 0) {
         actor.noMpCd = 0.7;
@@ -1544,14 +1609,9 @@ const Game = {
     }
 
     actor.mp = Math.max(0, (actor.mp || st.maxMp || 120) - mpCost);
-    let baseCd = def.skills[k].cd * (1 - (st.cdr || 0) / 100) * (mod.cdMult || 1.0);
-    if (heroId === 'vlad' && k === 'E' && mod.branch === 'B') baseCd *= 0.65;
-    if (freeRyujinE) {
-      actor.eReactivateTimer = 0;
-    } else {
-      actor.cd[k] = baseCd;
-      actor.skillCds[slotIdx] = baseCd;
-    }
+    const baseCd = def.skills[k].cd * (1 - (st.cdr || 0) / 100) * (mod.cdMult || 1.0);
+    actor.cd[k] = baseCd;
+    actor.skillCds[slotIdx] = baseCd;
 
     const aim = forcedAim !== null ? forcedAim : (isLocal ? this.getAim() : (actor.aimAngle || 0));
     actor.aimAngle = aim;
@@ -1569,19 +1629,25 @@ const Game = {
       NetMgr.sendClientAction({ type: 'SKILL', slot: slotIdx, key: k, aim, targetX: Math.round(tx), targetY: Math.round(ty) });
       this.playSkillVisual(actor, k, aim, tx, ty, mod);
       if (k === 'E') {
-        if (heroId === 'vesper' || heroId === 'ryujin' || heroId === 'nyx') {
+        if (heroId === 'vesper' || heroId === 'nyx') {
           if (Account.getQualityCaps().ghosts) Pools.spawnGhost(actor.ghosts, actor.x, actor.y, actor.facing, 0.25);
           this.moveActorClamped(actor, actor.x + Math.cos(aim) * (heroId === 'nyx' ? 240 : 205), actor.y + Math.sin(aim) * (heroId === 'nyx' ? 240 : 205));
           actor.iFrame = 0.6;
-        } else if (heroId === 'sylvan' || heroId === 'vance') {
-          const backDist = (heroId === 'sylvan' && mod.branch === 'B') ? 240 : 175;
-          this.moveActorClamped(actor, actor.x - Math.cos(aim) * backDist, actor.y - Math.sin(aim) * backDist);
+        } else if (heroId === 'vance') {
+          this.moveActorClamped(actor, actor.x - Math.cos(aim) * 175, actor.y - Math.sin(aim) * 175);
           actor.iFrame = 0.45;
+        } else if (heroId === 'morwen') {
+          buffs.necroEmpowered = 7.0;
+        } else if (heroId === 'ragnar') {
+          buffs.ragnarShield = 6.0;
         } else if (heroId === 'vlad') {
-          buffs.mist = 1.4; actor.iFrame = 1.4; buffs.spd = 1.6;
+          buffs.bloodThirst = mod.branch === 'B' ? 8.0 : 6.0;
+          buffs.bloodThirstSpdBonus = mod.branch === 'A' ? 0.35 : 0.20;
+          buffs.bloodThirstHaste = mod.branch === 'A' ? 6.0 : 0;
+        } else if (heroId === 'ryujin') {
+          buffs.dragonSoul = 7.0;
+          buffs.dragonSoulHaste = mod.branch === 'B' ? 7.0 : 0;
         }
-      } else if (k === 'R' && heroId === 'ragnar') {
-        buffs.whirl = 2.4;
       }
       return true;
     }
@@ -1626,11 +1692,11 @@ const Game = {
         if (mod.branch === 'A') {
           addZone({ type: 'meteor', isHolySword: true, x: tx, y: ty, r: 155 * rngScale, t: 0, delay: 0.32, mult: 2.8 * dmgScale * bp, color: '#fde047', status: 'stun', leaveBurn: true });
         } else if (mod.branch === 'B') {
-          addZone({ type: 'holy_sanctuary', x: tx, y: ty, r: 190 * rngScale, life: 5.5, tick: 0, mult: 1.15 * dmgScale, color: '#60a5fa', healTeam: true });
+          addZone({ type: 'holy_sanctuary', x: tx, y: ty, r: 190 * rngScale, life: 5.5, maxLife: 5.5, tick: 0, mult: 1.15 * dmgScale, color: '#60a5fa', healTeam: true });
         } else {
           for (let i = 0; i < 5; i++) addZone({ type: 'meteor', isHolySword: true, x: tx + rand(-115, 115), y: ty + rand(-115, 115), r: 88 * rngScale, t: 0, delay: 0.2 + i * 0.14, mult: 1.55 * dmgScale, color: '#fde047', status: 'stun' });
         }
-        if (mod.awakened) addZone({ type: 'holy_smite', x: tx, y: ty, r: 210, life: 3.0, tick: 0, mult: 0.9 * dmgScale, color: '#fde047' });
+        if (mod.awakened) addZone({ type: 'holy_smite', x: tx, y: ty, r: 210, life: 3.0, maxLife: 3.0, tick: 0, mult: 0.9 * dmgScale, color: '#fde047' });
       }
     } else if (heroId === 'vesper') {
       if (k === 'Q') {
@@ -1652,10 +1718,42 @@ const Game = {
           }
         }
       } else {
-        this.aoe(actor.x, actor.y, 235 * rngScale, 5.5 * dmgScale, '#06b6d4', mod.branch === 'A' ? 'bleed' : null, 0, true, st.atk, actor);
-        if (mod.branch === 'B') actor.iFrame = 1.6;
-        if (mod.awakened) addZone({ type: 'meteor', x: actor.x, y: actor.y, r: 225, t: 0, delay: 0.55, mult: 3.1 * dmgScale, color: '#22d3ee', status: 'bleed' });
-        for (let i = 0; i < 6; i++) this.slashArcs.push({ x: actor.x + rand(-40, 40), y: actor.y + rand(-40, 40), angle: rand(0, 6.28), r: 175 * rngScale, span: 1.2, life: 0.26, maxLife: 0.26, color: '#22d3ee', xSlash: true });
+        // VESPER R REDESIGN: Phân Thân Bóng Đêm (2 shadow clones, 8s; Branch A: 3 clones +3s; Branch B: Bleed shadow explosion on expiry/death!)
+        const cloneCount = mod.branch === 'A' ? 3 : 2;
+        const cloneDur = mod.branch === 'A' ? 11.0 : 8.0;
+        // Replace previous R shadow clones of this actor cleanly
+        for (let si = this.summons.length - 1; si >= 0; si--) {
+          if (this.summons[si].isVesperClone && this.summons[si].ownerId === actorId) {
+            Pools.swapPop(this.summons, si);
+          }
+        }
+        const cloneScale = dmgScale * (mod.awakened ? 1.2 : 1.0);
+        for (let i = 0; i < cloneCount; i++) {
+          const ca = aim + ((i - (cloneCount - 1) / 2) * 1.15) + 0.35;
+          const rawX = actor.x + Math.cos(ca) * 58, rawY = actor.y + Math.sin(ca) * 58;
+          const cPos = (this.dungeon && typeof DungeonGen !== 'undefined')
+            ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, rawX, rawY, 16, null, { clearance: 16, skipObjects: true })
+            : { x: rawX, y: rawY };
+          this.summons.push({
+            id: Math.random(), ownerId: actorId, ownerActor: actor,
+            isAlly: true, isVesperClone: true, mType: 'vesper_clone',
+            x: cPos.x, y: cPos.y, r: 16,
+            hp: Math.round(st.maxHp * 0.62 * bp), maxHp: Math.round(st.maxHp * 0.62 * bp),
+            atk: Math.round(st.atk * 0.45 * cloneScale),
+            dmgScale: cloneScale,
+            spd: 278, atkCd: 0.2, life: cloneDur, maxLife: cloneDur,
+            aim, facing: actor.facing,
+            explodeBleed: mod.branch === 'B',
+            awakened: mod.awakened,
+            mirrorCount: 0, hitFlash: 0
+          });
+          for (let k2 = 0; k2 < 8; k2++) {
+            const pa = (Math.PI * 2 / 8) * k2;
+            Pools.spawnParticle(cPos.x, cPos.y, Math.cos(pa) * rand(60, 140), Math.sin(pa) * rand(60, 140), 0.35, k2 % 2 === 0 ? '#a855f7' : '#22d3ee', rand(3.5, 6));
+          }
+        }
+        this.slashArcs.push({ x: actor.x, y: actor.y, angle: 0, r: 110, life: 0.26, maxLife: 0.26, color: '#a855f7', full: true });
+        if (isLocal) UI.toast(`👥 Triệu hồi ${cloneCount} Phân Thân Bóng Đêm (${cloneDur}s)!`, 'text-cyan-300');
       }
     } else if (heroId === 'lyra') {
       const rs = 1.15 * rngScale;
@@ -1667,7 +1765,8 @@ const Game = {
           splitOnHit: mod.branch === 'A' ? 3 : 0, leaveBurn: mod.awakened, vfx: 'star_orb'
         });
       } else if (k === 'E') {
-        addZone({ type: 'vortex', x: tx, y: ty, r: 175 * rs, life: 3.5 + (mod.branch === 'A' ? 1.5 : 0), tick: 0, mult: 0.68 * dmgScale, pullPower: mod.branch === 'A' ? 2.1 : 1.0, resonance: mod.branch === 'B', explodeOnEnd: mod.awakened, color: '#a855f7' });
+        const dur = 3.5 + (mod.branch === 'A' ? 1.5 : 0);
+        addZone({ type: 'vortex', x: tx, y: ty, r: 175 * rs, life: dur, maxLife: dur, tick: 0, mult: 0.68 * dmgScale, pullPower: mod.branch === 'A' ? 2.1 : 1.0, resonance: mod.branch === 'B', explodeOnEnd: mod.awakened, color: '#a855f7' });
       } else {
         if (mod.branch === 'A') {
           addZone({ type: 'meteor', x: tx, y: ty, r: 195 * rs, t: 0, delay: 0.35, mult: 4.5 * dmgScale * bp, color: '#f97316', status: 'stun', leaveBurn: mod.awakened });
@@ -1686,14 +1785,47 @@ const Game = {
           status: mod.awakened ? 'stun' : null, vfx: 'arrow'
         });
       } else if (k === 'E') {
-        this.aoe(actor.x, actor.y, 165 * rngScale, 2.25 * dmgScale, '#22c55e', 'stun', 0, true, st.atk, actor);
-        if (mod.branch === 'A' || mod.awakened) addZone({ type: 'vortex', x: actor.x, y: actor.y, r: 145 * rngScale, life: 3.5, tick: 0, mult: 0.72 * dmgScale * bp, color: '#22c55e', status: 'poison' });
-        if (mod.branch === 'B') buffs.sylvanSwift = 4.0;
-        const backDist = mod.branch === 'B' ? 240 : 180;
-        this.moveActorClamped(actor, actor.x - Math.cos(aim) * backDist, actor.y - Math.sin(aim) * backDist);
-        actor.iFrame = 0.48;
+        // SYLVAN E REDESIGN: Hoa Cỏ Trói Buộc — Blooming flowers & vines, r=150px (3s), Roots 2.2s (Boss 55% slow)!
+        const castDist = Math.min(420, dist(actor.x, actor.y, tx, ty));
+        const fx = actor.x + Math.cos(aim) * Math.max(85, castDist);
+        const fy = actor.y + Math.sin(aim) * Math.max(85, castDist);
+        const fRad = Math.round(150 * rngScale * (mod.branch === 'B' ? 1.4 : 1.0));
+        const fZone = {
+          type: 'flower_bind', x: fx, y: fy, r: fRad,
+          life: 3.0, maxLife: 3.0, tick: 0.45,
+          mult: (mod.branch === 'A' ? 0.62 : 0.28) * dmgScale * bp,
+          rootDur: 2.2,
+          poisonDot: mod.branch === 'A',
+          speedAura: mod.branch === 'B',
+          awakened: mod.awakened,
+          rootedIds: new Set(),
+          color: '#4ade80'
+        };
+        addZone(fZone);
+        // Immediate bloom impact + Root all mobs inside!
+        const cands = (typeof SpatialGrid !== 'undefined' && SpatialGrid._used.length > 0) ? SpatialGrid.query(fx, fy, fRad, _gridBufAoe) : this.enemies;
+        for (let ei = 0; ei < cands.length; ei++) {
+          const e = cands[ei];
+          if (!e || e.hp <= 0) continue;
+          if (dist(fx, fy, e.x, e.y) <= fRad + e.r) {
+            fZone.rootedIds.add(e.id);
+            if (e.isBoss) {
+              e.heavySlow = Math.max(e.heavySlow || 0, 2.2);
+              e.slow = Math.max(e.slow || 0, 2.2);
+            } else {
+              e.root = Math.max(e.root || 0, 2.2);
+            }
+            this.hitEnemy(e, 0.95 * dmgScale, mod.branch === 'A' ? 'poison' : null, st.atk, false, 1.0, actor);
+          }
+        }
+        this.slashArcs.push({ x: fx, y: fy, angle: 0, r: fRad, life: 0.32, maxLife: 0.32, color: '#4ade80', full: true });
+        for (let p2 = 0; p2 < 18; p2++) {
+          const pa = rand(0, Math.PI * 2), pr2 = rand(12, fRad * 0.9);
+          const petalCols = ['#f472b6', '#fde047', '#4ade80', '#fb7185', '#c084fc'];
+          Pools.spawnParticle(fx + Math.cos(pa) * pr2, fy + Math.sin(pa) * pr2, rand(-35, 35), rand(-55, -15), 0.7, petalCols[p2 % petalCols.length], rand(3.5, 6));
+        }
       } else {
-        addZone({ type: 'rain', x: tx, y: ty, r: 190 * rngScale, life: 3.2, tick: 0, mult: 0.75 * dmgScale, chase: mod.branch === 'A', fragile: mod.branch === 'B', awakened: mod.awakened, color: '#4ade80' });
+        addZone({ type: 'rain', x: tx, y: ty, r: 190 * rngScale, life: 3.2, maxLife: 3.2, tick: 0, mult: 0.75 * dmgScale, chase: mod.branch === 'A', fragile: mod.branch === 'B', awakened: mod.awakened, color: '#4ade80' });
       }
     } else if (heroId === 'morwen') {
       if (k === 'Q') {
@@ -1703,29 +1835,81 @@ const Game = {
           addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 480, vy: Math.sin(a) * 480, r: 11, life: 1.5, mult: 1.55 * dmgScale, homing: true, color: '#84cc16', status: 'poison', healOwnerAndSummons: mod.branch === 'B', poisonCloud: mod.awakened, vfx: 'skull' });
         }
       } else if (k === 'E') {
-        const isGolem = mod.branch === 'B';
-        const cap = mod.branch === 'A' ? 6 : 4;
-        const cnt = isGolem ? 2 : (this.summons.filter(s => !s.isTurret).length < 3 ? 3 : 2);
-        for (let i = 0; i < cnt; i++) {
-          if (this.summons.length >= cap + 2) this.summons.shift();
-          const a = (Math.PI * 2 / cnt) * i;
-          this.summons.push({
-            id: Math.random(), ownerId: actorId, ownerActor: actor,
-            mType: isGolem ? 'golem' : (mod.branch === 'A' && i === 0 ? 'skeleton_archer' : 'skeleton'),
-            isAlly: true, isBoneGolem: isGolem, isArcher: mod.branch === 'A' && i === 0,
-            x: actor.x + Math.cos(a) * 58, y: actor.y + Math.sin(a) * 58,
-            r: isGolem ? 24 : 15,
-            hp: Math.round(st.maxHp * (isGolem ? 1.15 : 0.52) * bp), maxHp: Math.round(st.maxHp * (isGolem ? 1.15 : 0.52) * bp),
-            atk: Math.round(st.atk * (isGolem ? 1.05 : 0.78) * dmgScale),
-            spd: isGolem ? 185 : 235, atkCd: 0, life: 22, frenzy: mod.awakened ? 5.0 : 0, hitFlash: 0
-          });
+        // MORWEN E REDESIGN: Huyết Ấn Tử Linh — Heal 18% (26% Br.A) Max HP + +35% DMG & +25% ASPD (7s) for Morwen & ALL Skeletons!
+        const healPct = (mod.branch === 'A' ? 0.26 : 0.18) * bp;
+        const dmgBonus = (mod.branch === 'B' ? 0.55 : 0.35) * bp;
+        const spdBonus = (mod.branch === 'B' ? 0.40 : 0.25) * bp;
+        this.healActor(actor, st.maxHp * healPct);
+        buffs.necroEmpowered = 7.0;
+        buffs.necroDmgBonus = dmgBonus;
+        buffs.necroSpdBonus = spdBonus;
+        buffs.necroDR = mod.branch === 'A' ? 7.0 : 0;
+        buffs.necroSplash = mod.branch === 'B';
+        buffs.necroAwakened = mod.awakened;
+        buffs.necroPulseTick = 1.5;
+
+        let empCount = 0;
+        for (const sm of this.summons) {
+          if (sm.isAlly && !sm.isTurret && !sm.isVesperClone && sm.ownerId === actorId && sm.hp > 0) {
+            sm.hp = Math.min(sm.maxHp, sm.hp + Math.round(sm.maxHp * healPct));
+            sm.empowered = 7.0;
+            sm.empDmg = 1 + dmgBonus;
+            sm.empSpd = 1 + spdBonus;
+            sm.necroDR = mod.branch === 'A' ? 7.0 : 0;
+            sm.splashPoison = mod.branch === 'B';
+            sm.necroAwakened = mod.awakened;
+            empCount++;
+            Pools.spawnFloat(sm.x, sm.y - 26, `+${Math.round(sm.maxHp * healPct)}💚`, '#86efac', 13, 0.7, false);
+          }
         }
-        if (isLocal) UI.toast(isGolem ? '🦴 Đã triệu hồi 2 Golem Xương Cảm Tử!' : '🦴 Đã triệu hồi Đội Quân Xương đồng minh!', 'text-lime-300');
+        this.slashArcs.push({ x: actor.x, y: actor.y, angle: 0, r: 220, life: 0.32, maxLife: 0.32, color: '#bef264', full: true });
+        for (let k2 = 0; k2 < 16; k2++) {
+          const pa = (Math.PI * 2 / 16) * k2;
+          Pools.spawnParticle(actor.x, actor.y, Math.cos(pa) * rand(80, 210), Math.sin(pa) * rand(80, 210), 0.45, k2 % 2 === 0 ? '#84cc16' : '#fde047', rand(4, 6.5));
+        }
+        if (isLocal) UI.toast(`💚 Huyết Ấn Tử Linh! Hồi ${Math.round(healPct * 100)}% HP & cường hóa${empCount > 0 ? ` ${empCount} Đệ Xương` : ''} (+${Math.round(dmgBonus * 100)}% ST, 7s)!`, 'text-lime-300');
       } else {
-        addZone({ type: 'deathfield', x: actor.x, y: actor.y, r: (mod.branch === 'A' ? 295 : 235) * rngScale, life: mod.branch === 'A' ? 7.0 : 4.5, tick: 0, mult: 0.78 * dmgScale, summonOnKill: mod.awakened, color: '#84cc16' });
-        if (mod.branch === 'B') {
-          for (const sm of this.summons) if (sm.isAlly && !sm.isTurret) { sm.giant = 6.0; sm.frenzy = 6.0; sm.atk = Math.round(sm.atk * 1.9); }
+        // MORWEN R REDESIGN (swapped from E & upgraded to Ultimate!): Triệu Hồi Đội Quân Xương (4 strong Skeleton Warriors w/ Necro Aura!)
+        const isGolem = mod.branch === 'B';
+        const cap = mod.branch === 'A' ? 6 : (isGolem ? 2 : 4);
+        const cnt = isGolem ? 2 : (mod.branch === 'A' ? 6 : 4);
+        const awakenBoost = mod.awakened ? 1.25 : 1.0;
+        // Trim excess skeletons belonging to this actor
+        const mySkels = this.summons.filter(s => s.isAlly && !s.isTurret && !s.isVesperClone && s.ownerId === actorId);
+        while (mySkels.length + cnt > cap && mySkels.length > 0) {
+          const old = mySkels.shift();
+          const oi = this.summons.indexOf(old);
+          if (oi >= 0) Pools.swapPop(this.summons, oi);
         }
+        for (let i = 0; i < cnt; i++) {
+          const a = (Math.PI * 2 / cnt) * i;
+          const rawX = actor.x + Math.cos(a) * 66, rawY = actor.y + Math.sin(a) * 66;
+          const sPos = (this.dungeon && typeof DungeonGen !== 'undefined')
+            ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, rawX, rawY, isGolem ? 24 : 16, null, { clearance: 18, skipObjects: true })
+            : { x: rawX, y: rawY };
+          const isArcher = mod.branch === 'A' && i >= cnt - 2;
+          const smHp = Math.round(st.maxHp * (isGolem ? 1.45 : 0.72) * bp * awakenBoost);
+          const smObj = {
+            id: Math.random(), ownerId: actorId, ownerActor: actor,
+            mType: isGolem ? 'golem' : (isArcher ? 'skeleton_archer' : 'skeleton'),
+            isAlly: true, isBoneGolem: isGolem, isArcher, hasNecroAura: true,
+            x: sPos.x, y: sPos.y, r: isGolem ? 24 : 16,
+            hp: smHp, maxHp: smHp,
+            atk: Math.round(st.atk * (isGolem ? 1.25 : 0.92) * dmgScale * awakenBoost),
+            spd: isGolem ? 192 : 248, atkCd: 0, life: 28, maxLife: 28,
+            frenzy: mod.awakened ? 6.0 : 0,
+            empowered: buffs.necroEmpowered > 0 ? buffs.necroEmpowered : 0,
+            empDmg: buffs.necroEmpowered > 0 ? (1 + (buffs.necroDmgBonus || 0.35)) : 1,
+            empSpd: buffs.necroEmpowered > 0 ? (1 + (buffs.necroSpdBonus || 0.25)) : 1,
+            necroDR: buffs.necroDR || 0,
+            splashPoison: !!(buffs.necroEmpowered > 0 && buffs.necroSplash),
+            necroAwakened: !!(buffs.necroEmpowered > 0 && buffs.necroAwakened),
+            hitFlash: 0
+          };
+          this.summons.push(smObj);
+        }
+        this.slashArcs.push({ x: actor.x, y: actor.y, angle: 0, r: 165, life: 0.32, maxLife: 0.32, color: '#84cc16', full: true });
+        if (isLocal) UI.toast(isGolem ? '🦴 TỐI THƯỢNG: Triệu hồi 2 Cự Nhân Xương Cảm Tử!' : `💀 TỐI THƯỢNG: Triệu hồi ${cnt} Chiến Binh Xương Tử Linh!`, 'text-lime-300');
       }
     } else if (heroId === 'ragnar') {
       if (k === 'Q') {
@@ -1743,16 +1927,46 @@ const Game = {
           addZone({ type: 'meteor', x: actor.x + Math.cos(aim) * 140, y: actor.y + Math.sin(aim) * 140, r: 135, t: 0, delay: 0.16, mult: 2.1 * dmgScale, color: '#ea580c', status: 'stun' });
         }
       } else if (k === 'E') {
-        buffs.atk = 5.0; buffs.ls = 5.0;
-        if (mod.branch === 'A') buffs.undying = 3.5;
-        if (mod.branch === 'B') { buffs.tauntAura = 4.5; }
-        this.aoe(actor.x, actor.y, 180 * rngScale, 1.85 * dmgScale, '#f97316', 'stun', 0, true, st.atk, actor);
-        if (mod.awakened) for (const e of this.enemies) if (dist(actor.x, actor.y, e.x, e.y) <= 220) e.armorBreak = 5.0;
+        // RAGNAR E REDESIGN: Chiến Hống Tạo Giáp — 35% Max HP Shield (50% Br.A) for 6s + Reflect (Br.B) + Shield-break Stun (Lv.5)!
+        const shieldPct = (mod.branch === 'A' ? 0.50 : 0.35) * bp;
+        const shAmt = Math.round(st.maxHp * shieldPct);
+        actor.shield = Math.min(st.maxHp, (actor.shield || 0) + shAmt);
+        buffs.ragnarShield = 6.0;
+        buffs.ragnarReflect = mod.branch === 'B';
+        buffs.ragnarAwakened = mod.awakened;
+        if (mod.branch === 'B') buffs.tauntAura = 6.0;
+        if (mod.branch === 'A') { actor.rooted = 0; actor.slowed = 0; actor.hazardSlow = false; }
+        this.slashArcs.push({ x: actor.x, y: actor.y, angle: 0, r: 165 * rngScale, life: 0.3, maxLife: 0.3, color: '#f97316', full: true });
+        for (let k2 = 0; k2 < 16; k2++) {
+          const pa = (Math.PI * 2 / 16) * k2;
+          Pools.spawnParticle(actor.x, actor.y, Math.cos(pa) * rand(80, 190), Math.sin(pa) * rand(80, 190), 0.38, k2 % 2 === 0 ? '#f97316' : '#ef4444', rand(4, 6.5));
+        }
+        if (isLocal) {
+          Pools.spawnFloat(actor.x, actor.y - 42, `🛡️ +${fmt(shAmt)} GIÁP!`, '#fb923c', 17, 0.9, true);
+          UI.toast(`🛡️ Chiến Hống Tạo Giáp! Nhận ${fmt(shAmt)} Giáp Ảo (${Math.round(shieldPct * 100)}% HP, 6s)!`, 'text-orange-300');
+        }
       } else {
-        buffs.whirl = 2.6;
-        actor.whirlBranch = mod.branch;
-        actor.whirlAwakened = mod.awakened;
-        actor.whirlOwner = actor;
+        // RAGNAR R REDESIGN: Rung Chấn Địa Ngục — 3 expanding quake waves (4 w/ Br.A), low DMG (~0.55x ATK) traded for massive Knockback + 1.2s Stun + 50% Slow!
+        const radMult = (mod.branch === 'A' ? 1.28 : 1.0) * rngScale;
+        const waves = mod.branch === 'A' ? [260, 300, 340, 380] : [260, 300, 340];
+        for (let wi = 0; wi < waves.length; wi++) {
+          addZone({
+            type: 'quake_wave',
+            x: actor.x, y: actor.y,
+            r: Math.round(waves[wi] * radMult),
+            t: 0, delay: wi * 0.32,
+            life: wi * 0.32 + 0.38, maxLife: wi * 0.32 + 0.38,
+            detonated: false,
+            waveIdx: wi,
+            mult: 0.55 * dmgScale,
+            knockback: 115,
+            armorBreakWave: mod.branch === 'B',
+            fragileWave: mod.branch === 'B',
+            leaveLavaCracks: mod.awakened,
+            color: '#ea580c'
+          });
+        }
+        if (isLocal) { this.shake = Math.max(this.shake, 11); }
       }
     } else if (heroId === 'freya') {
       if (k === 'Q') {
@@ -1769,7 +1983,7 @@ const Game = {
         if (mod.awakened) addZone({ type: 'meteor', x: actor.x, y: actor.y, r: 195, t: 0, delay: 1.1, mult: 2.0 * dmgScale, color: '#bae6fd', status: 'freeze' });
       } else {
         const rr = (mod.branch === 'B' ? 310 : 215) * rngScale;
-        addZone({ type: 'blizzard', x: tx, y: ty, r: rr, life: 4.2, tick: 0, mult: (mod.branch === 'A' ? 1.05 : 0.72) * dmgScale, slowProjs: mod.branch === 'B', explodeOnEnd: mod.awakened, color: '#38bdf8' });
+        addZone({ type: 'blizzard', x: tx, y: ty, r: rr, life: 4.2, maxLife: 4.2, tick: 0, mult: (mod.branch === 'A' ? 1.05 : 0.72) * dmgScale, slowProjs: mod.branch === 'B', explodeOnEnd: mod.awakened, color: '#38bdf8' });
       }
     } else if (heroId === 'nova') {
       if (k === 'Q') {
@@ -1786,60 +2000,172 @@ const Game = {
           if (isLocal) UI.toast('🤖 Triển khai 2 Drone Hộ Vệ!', 'text-amber-300');
         } else {
           const cap = mod.branch === 'A' ? 4 : 3;
-          const turrets = this.summons.filter(s => s.isTurret && !s.isDrone);
+          const turrets = this.summons.filter(s => s.isTurret && !s.isDrone && !s.isShadowClone && s.ownerId === actorId);
           if (turrets.length >= cap) { const oi = this.summons.indexOf(turrets[0]); if (oi >= 0) this.summons.splice(oi, 1); }
-          this.summons.push({ id: Math.random(), ownerId: actorId, ownerActor: actor, isAlly: true, isTurret: true, x: actor.x + Math.cos(aim) * 58, y: actor.y + Math.sin(aim) * 58, r: 16, hp: Math.round(st.maxHp * 0.6), maxHp: Math.round(st.maxHp * 0.6), atk: Math.round(st.atk * 0.85 * dmgScale), atkCd: 0.1, life: 20, aim, electricLink: mod.branch === 'A', overdrive: mod.awakened });
+          const rawX = actor.x + Math.cos(aim) * 58, rawY = actor.y + Math.sin(aim) * 58;
+          const tPos = (this.dungeon && typeof DungeonGen !== 'undefined')
+            ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, rawX, rawY, 16, null, { clearance: 16, skipObjects: true })
+            : { x: rawX, y: rawY };
+          this.summons.push({ id: Math.random(), ownerId: actorId, ownerActor: actor, isAlly: true, isTurret: true, x: tPos.x, y: tPos.y, r: 16, hp: Math.round(st.maxHp * 0.6), maxHp: Math.round(st.maxHp * 0.6), atk: Math.round(st.atk * 0.85 * dmgScale), atkCd: 0.1, life: 20, aim, electricLink: mod.branch === 'A', overdrive: mod.awakened });
           if (isLocal) UI.toast('🤖 Đã triển khai Tháp Pháo Laser tự động!', 'text-amber-300');
         }
       } else {
-        addZone({ type: 'orbital', x: tx, y: ty, r: (mod.branch === 'B' ? 245 : 185) * rngScale, life: mod.branch === 'A' ? 3.2 : 2.6, tick: 0, mult: (mod.branch === 'B' ? 1.55 : 1.05) * dmgScale, chase: mod.branch === 'A', armorBreakZone: mod.branch === 'B', color: '#22d3ee' });
-        if (mod.awakened) {
-          addZone({ type: 'orbital', x: tx + 115, y: ty - 65, r: 120, life: 2.2, tick: 0, mult: 0.85 * dmgScale, color: '#facc15' });
-          addZone({ type: 'orbital', x: tx - 115, y: ty + 65, r: 120, life: 2.2, tick: 0, mult: 0.85 * dmgScale, color: '#facc15' });
+        // NOVA R REDESIGN: Cộng Hưởng Pháo Laser — Turret Synergy Mega Laser!
+        let myTurrets = this.summons.filter(s => s.isAlly && s.isTurret && !s.isShadowClone && !s.isVesperClone && s.ownerId === actorId && s.hp > 0);
+        if (myTurrets.length === 0 && mod.awakened) {
+          const rawX = actor.x + Math.cos(aim) * 62, rawY = actor.y + Math.sin(aim) * 62;
+          const hPos = (this.dungeon && typeof DungeonGen !== 'undefined')
+            ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, rawX, rawY, 16, null, { clearance: 16, skipObjects: true })
+            : { x: rawX, y: rawY };
+          const holo = {
+            id: Math.random(), ownerId: actorId, ownerActor: actor,
+            isAlly: true, isTurret: true, isHolo: true,
+            x: hPos.x, y: hPos.y, r: 16,
+            hp: Math.round(st.maxHp * 0.6), maxHp: Math.round(st.maxHp * 0.6),
+            atk: Math.round(st.atk * 0.85 * dmgScale), atkCd: 0.2, life: 6.5, aim, overdrive: true
+          };
+          this.summons.push(holo);
+          myTurrets = [holo];
         }
+        const convX = actor.x + Math.cos(aim) * 520, convY = actor.y + Math.sin(aim) * 520;
+        const beamW = mod.branch === 'A' ? 54 : 36;
+        const beamMult = (mod.awakened ? 1.05 : 0.84) * dmgScale * bp;
+        for (const sm of myTurrets) {
+          if (mod.branch === 'B') sm.life = sm.isDrone ? 22 : 20;
+          const tAim = Math.atan2(convY - sm.y, convX - sm.x);
+          sm.aim = tAim;
+          addZone({
+            type: 'mega_laser',
+            x: sm.x, y: sm.y, r: 780,
+            turretRef: sm,
+            angle: tAim,
+            len: Math.round(780 * rngScale),
+            w: beamW,
+            t: 0, chargeDur: 0.35, totalDur: 1.75, life: 1.75, maxLife: 1.75,
+            tick: 0,
+            mult: beamMult,
+            leaveElectricBurn: mod.branch === 'A',
+            autoTrack: mod.branch === 'B',
+            color: '#22d3ee'
+          });
+        }
+        if (isLocal) UI.toast(`⚡ CỘNG HƯỞNG ${myTurrets.length} THÁP PHÁO — MEGA LASER KHAI HỎA!`, 'text-cyan-300');
       }
     } else if (heroId === 'vlad') {
       if (k === 'Q') {
         const cnt = mod.branch === 'A' ? 7 : 4;
         for (let i = 0; i < cnt; i++) {
           const a = aim + (i - (cnt - 1) / 2) * 0.2;
-          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 570, vy: Math.sin(a) * 570, r: 11, life: 1.25, mult: 1.65 * dmgScale, pierce: mod.awakened ? 4 : 2, color: '#f43f5e', homing: true, status: 'bleed', drainHeal: true, explodeR: mod.branch === 'B' ? 88 : 0, vfx: 'bat' });
+          addProj({
+            x: actor.x, y: actor.y, vx: Math.cos(a) * 570, vy: Math.sin(a) * 570, r: 11, life: 1.25,
+            mult: 1.65 * dmgScale, pierce: mod.awakened ? 4 : 2, color: '#f43f5e', homing: true,
+            status: 'bleed', drainHealPct: 0.018, explodeR: mod.branch === 'B' ? 88 : 0,
+            markFragile: mod.branch === 'B', vfx: 'bat'
+          });
         }
       } else if (k === 'E') {
-        buffs.mist = 1.45; actor.iFrame = 1.5; buffs.spd = mod.branch === 'B' ? 2.6 : 1.6;
-        if (mod.branch === 'A') actor.mistDamage = true;
-        if (mod.awakened) addZone({ type: 'meteor', x: actor.x, y: actor.y, r: 155, t: 0, delay: 1.35, mult: 2.0 * dmgScale, color: '#f43f5e', status: 'bleed' });
-      } else {
-        this.aoe(actor.x, actor.y, 260 * rngScale, 5.6 * dmgScale, '#be123c', 'bleed', 0, true, st.atk, actor);
-        this.healActor(actor, st.maxHp * 0.38 * (mod.branch === 'B' ? 1.5 : 1));
-        if (mod.branch === 'A') addZone({ type: 'deathfield', x: actor.x, y: actor.y, r: 215, life: 4.0, tick: 0, mult: 0.85 * dmgScale, drainHeal: true, color: '#be123c' });
-        if (mod.awakened) for (let i = 0; i < 6; i++) {
-          const a = (Math.PI * 2 / 6) * i;
-          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 540, vy: Math.sin(a) * 540, r: 10, life: 1.3, mult: 1.25 * dmgScale, homing: true, color: '#fb7185', drainHeal: true, vfx: 'bat' });
+        // VLAD E REDESIGN: Khát Máu Quý Tộc — ZERO DAMAGE, ZERO SHIELD! Buffs +6%->10% Lifesteal (14% Br.B) & +20% Move Speed (6s/8s)!
+        const lsBonus = (6 + Math.min(5, mod.lv || 0) * 0.8) + (mod.branch === 'B' ? 4 : 0);
+        const dur = mod.branch === 'B' ? 8.0 : 6.0;
+        buffs.bloodThirst = dur;
+        buffs.bloodThirstLs = lsBonus;
+        buffs.bloodThirstSpdBonus = mod.branch === 'A' ? 0.35 : 0.20;
+        buffs.bloodThirstHaste = mod.branch === 'A' ? dur : 0;
+        buffs.bloodThirstAwakened = mod.awakened;
+        this.slashArcs.push({ x: actor.x, y: actor.y, angle: 0, r: 96, life: 0.28, maxLife: 0.28, color: '#f43f5e', full: true });
+        for (let k2 = 0; k2 < 16; k2++) {
+          const pa = rand(0, Math.PI * 2);
+          Pools.spawnParticle(actor.x + Math.cos(pa) * 26, actor.y + Math.sin(pa) * 26, Math.cos(pa) * 65, rand(-70, -20), 0.55, k2 % 2 === 0 ? '#be123c' : '#fb7185', rand(3.5, 6));
         }
+        if (isLocal) {
+          Pools.spawnFloat(actor.x, actor.y - 42, `🩸 +${lsBonus.toFixed(1)}% HÚT MÁU!`, '#fb7185', 16, 0.9, true);
+          UI.toast(`🩸 Khát Máu Quý Tộc! +${lsBonus.toFixed(1)}% Hút Máu & +${Math.round(buffs.bloodThirstSpdBonus * 100)}% Tốc Chạy (${dur}s)!`, 'text-rose-300');
+        }
+      } else {
+        // VLAD R REDESIGN: Huyết Vực Triệu Dơi — r=240px crimson magic circle (4.5s) swarming bats healing 1.8% of total damage dealt (NO SHIELD!)
+        const castDist = Math.min(180, dist(actor.x, actor.y, tx, ty));
+        const bx = castDist > 35 ? (actor.x + Math.cos(aim) * castDist) : actor.x;
+        const by = castDist > 35 ? (actor.y + Math.sin(aim) * castDist) : actor.y;
+        const bRad = Math.round(240 * rngScale * (mod.branch === 'B' ? 1.25 : 1.0));
+        const bDur = mod.branch === 'B' ? 6.0 : 4.5;
+        addZone({
+          type: 'blood_bats_domain',
+          x: bx, y: by, r: bRad,
+          life: bDur, maxLife: bDur,
+          tick: 0,
+          tickInterval: mod.branch === 'A' ? 0.28 : 0.38,
+          mult: 0.85 * dmgScale * bp,
+          healDmgPct: 0.018, // 1.8% of actual damage dealt (strictly within 1.5%-2%, zero overheal shield!)
+          armorBreakDomain: mod.branch === 'A',
+          slowDomain: mod.branch === 'B',
+          awakened: mod.awakened,
+          color: '#be123c'
+        });
+        this.slashArcs.push({ x: bx, y: by, angle: 0, r: bRad, life: 0.34, maxLife: 0.34, color: '#f43f5e', full: true });
       }
     } else if (heroId === 'ryujin') {
       if (k === 'Q') {
-        actor.qiStacks = Math.min(5, (actor.qiStacks || 0) + 1); actor.qiTimer = 6;
-        const cnt = mod.branch === 'A' ? 2 : 1;
-        for (let i = 0; i < cnt; i++) {
-          const a = aim + (cnt === 2 ? (i === 0 ? -0.14 : 0.14) : 0);
-          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 720, vy: Math.sin(a) * 720, r: mod.branch === 'B' ? 42 : 30 * rngScale, life: 0.58, mult: 2.7 * dmgScale, pierce: 99, color: '#fb923c', status: 'burn', knockback: mod.branch === 'B' ? 85 : 0, explodeR: mod.awakened ? 110 : 0, vfx: 'dragon_wave' });
-        }
+        // RYUJIN Q REDESIGN: Hỏa Long Tức — Wide flame breath cone (~65°/95°, 230px/300px, 0.8s) continuous DMG + Burn!
+        actor.qiStacks = Math.min(5, (actor.qiStacks || 0) + 1);
+        actor.qiTimer = 6;
+        addZone({
+          type: 'dragon_breath',
+          x: actor.x, y: actor.y,
+          r: Math.round((mod.branch === 'A' ? 300 : 230) * rngScale),
+          angle: aim,
+          halfAngle: mod.branch === 'A' ? 0.83 : 0.57,
+          life: 0.80, maxLife: 0.80,
+          tick: 0,
+          mult: (mod.branch === 'B' ? 0.92 : 0.72) * dmgScale * bp,
+          armorBreakCone: mod.branch === 'B',
+          tipExplode: mod.awakened,
+          color: mod.branch === 'B' ? '#38bdf8' : '#fb923c'
+        });
       } else if (k === 'E') {
-        actor.iFrame = 0.55;
-        if (Account.getQualityCaps().ghosts) Pools.spawnGhost(actor.ghosts, actor.x, actor.y, actor.facing, 0.28);
-        const sx = actor.x, sy = actor.y;
-        this.moveActorClamped(actor, actor.x + Math.cos(aim) * 210, actor.y + Math.sin(aim) * 210);
-        if (mod.awakened) addZone({ type: 'dash_trail', x: (sx + actor.x) / 2, y: (sy + actor.y) / 2, r: 85, life: 3.0, tick: 0, mult: 0.85 * dmgScale, color: '#fb923c', status: 'burn' });
-        const hitBefore = this.enemies.some(e => dist(actor.x, actor.y, e.x, e.y) <= 175 + e.r);
-        this.aoe(actor.x, actor.y, (mod.branch === 'B' ? 215 : 165) * rngScale, 2.5 * dmgScale, '#f97316', 'stun', 0, true, st.atk, actor);
-        if (mod.branch === 'A' && hitBefore && !freeRyujinE) actor.eReactivateTimer = 2.0;
+        // RYUJIN E REDESIGN: Long Hồn Bộc Phát — Blazing dragon aura (7s) granting +35% ATK (+50% Br.A) + fiery basic sparks!
+        buffs.dragonSoul = 7.0;
+        buffs.dragonSoulMult = mod.branch === 'A' ? 1.50 : 1.35;
+        buffs.dragonSoulHaste = mod.branch === 'B' ? 7.0 : 0;
+        buffs.dragonSoulAwakened = mod.awakened;
+        if (mod.branch === 'A') {
+          actor.qiStacks = Math.min(5, (actor.qiStacks || 0) + 2);
+          actor.qiTimer = 7.5;
+        }
+        this.slashArcs.push({ x: actor.x, y: actor.y, angle: 0, r: 120, life: 0.28, maxLife: 0.28, color: '#fb923c', full: true });
+        for (let k2 = 0; k2 < 18; k2++) {
+          const pa = (Math.PI * 2 / 18) * k2;
+          Pools.spawnParticle(actor.x, actor.y, Math.cos(pa) * rand(80, 195), Math.sin(pa) * rand(80, 195), 0.42, k2 % 2 === 0 ? '#fb923c' : '#fde047', rand(4, 6.5));
+        }
+        if (isLocal) {
+          Pools.spawnFloat(actor.x, actor.y - 42, `🐉 +${Math.round((buffs.dragonSoulMult - 1) * 100)}% SÁT THƯƠNG!`, '#fb923c', 17, 0.9, true);
+          UI.toast(`🐉 Long Hồn Bộc Phát! +${Math.round((buffs.dragonSoulMult - 1) * 100)}% Sát Thương trực tiếp & tia lửa đòn đánh (7s)!`, 'text-orange-300');
+        }
       } else {
-        actor.qiStacks = 5; actor.qiTimer = 8;
-        if (mod.branch === 'B') buffs.dragonForm = 8.0;
-        const rings = mod.branch === 'A' ? 5 : 3;
-        for (let i = 0; i < rings; i++) addZone({ type: 'meteor', x: actor.x, y: actor.y, r: (145 + i * 50) * rngScale, t: 0, delay: 0.08 + i * 0.2, mult: 2.05 * dmgScale, color: '#fb923c', status: 'burn' });
+        // RYUJIN R REDESIGN (Smolder R!): Long Mẫu Giáng Thế — 220x900px lane passing through Ryujin, 0.45s telegraph -> Dragon sweep, center core +40% DMG & 45% slow, heals Ryujin 25% Max HP!
+        if (mod.awakened) { actor.qiStacks = 5; actor.qiTimer = 8; }
+        const laneW = mod.branch === 'A' ? 300 : 220;
+        const laneLen = 900;
+        const sx = actor.x - Math.cos(aim) * 220;
+        const sy = actor.y - Math.sin(aim) * 220;
+        addZone({
+          type: 'dragon_mother_lane',
+          x: sx, y: sy, r: 460,
+          angle: aim, len: laneLen, w: laneW,
+          t: 0, chargeDur: 0.45, totalDur: 1.10, life: 1.10, maxLife: 1.10,
+          mult: 3.8 * dmgScale,
+          sweetBonus: mod.branch === 'B' ? 1.65 : 1.40,
+          healPct: mod.branch === 'B' ? 0.38 : 0.25,
+          healAllies: mod.branch === 'B',
+          leaveFireSea: mod.branch === 'A',
+          awakened: mod.awakened,
+          hitIds: new Set(),
+          healedActorIds: new Set(),
+          color: '#f97316'
+        });
+        if (isLocal) {
+          SFX.play('boss');
+          UI.toast('🔥 LONG MẪU GIÁNG THẾ! Đại Hỏa Long quét ngang chiến trường!', 'text-amber-300');
+        }
       }
     } else if (heroId === 'vance') {
       if (k === 'Q') {
@@ -1882,15 +2208,15 @@ const Game = {
           this.beams.push({ x1: ox, y1: oy - 6, x2: actor.x, y2: actor.y - 6, life: 0.25, maxLife: 0.25, color: '#e879f9', jagged: true });
           this.hitLine(ox, oy, actor.x, actor.y, 38, 2.4 * dmgScale, 'stun', actor);
         }
-        if (mod.branch === 'B') addZone({ type: 'void_slow', x: actor.x, y: actor.y, r: 175 * rngScale, life: 4.0, tick: 0, mult: 0.45 * dmgScale, color: '#9333ea', status: 'slow' });
+        if (mod.branch === 'B') addZone({ type: 'void_slow', x: actor.x, y: actor.y, r: 175 * rngScale, life: 4.0, maxLife: 4.0, tick: 0, mult: 0.45 * dmgScale, color: '#9333ea', status: 'slow' });
         if (mod.awakened) { actor.cd.Q *= 0.5; actor.skillCds[0] = actor.cd.Q; }
       } else {
         if (mod.branch === 'A') {
           const px = -Math.sin(aim) * 110, py = Math.cos(aim) * 110;
-          addZone({ type: 'blackhole', x: tx + px, y: ty + py, r: 185 * rngScale, life: 3.2, tick: 0, mult: 0.48 * dmgScale, novaEnd: mod.branch === 'B', smite: mod.awakened, color: '#9333ea' });
-          addZone({ type: 'blackhole', x: tx - px, y: ty - py, r: 185 * rngScale, life: 3.2, tick: 0, mult: 0.48 * dmgScale, novaEnd: mod.branch === 'B', smite: mod.awakened, color: '#c084fc' });
+          addZone({ type: 'blackhole', x: tx + px, y: ty + py, r: 185 * rngScale, life: 3.2, maxLife: 3.2, tick: 0, mult: 0.48 * dmgScale, novaEnd: mod.branch === 'B', smite: mod.awakened, color: '#9333ea' });
+          addZone({ type: 'blackhole', x: tx - px, y: ty - py, r: 185 * rngScale, life: 3.2, maxLife: 3.2, tick: 0, mult: 0.48 * dmgScale, novaEnd: mod.branch === 'B', smite: mod.awakened, color: '#c084fc' });
         } else {
-          addZone({ type: 'blackhole', x: tx, y: ty, r: 220 * rngScale, life: 3.2, tick: 0, mult: 0.55 * dmgScale, novaEnd: mod.branch === 'B', smite: mod.awakened, color: '#9333ea' });
+          addZone({ type: 'blackhole', x: tx, y: ty, r: 220 * rngScale, life: 3.2, maxLife: 3.2, tick: 0, mult: 0.55 * dmgScale, novaEnd: mod.branch === 'B', smite: mod.awakened, color: '#9333ea' });
         }
       }
     }
@@ -1914,8 +2240,8 @@ const Game = {
       : heroId === 'freya' ? '#e0f2fe' : heroId === 'nova' ? '#22d3ee' : heroId === 'vlad' ? '#fb7185'
       : heroId === 'ryujin' ? '#fde047' : heroId === 'vance' ? '#fef08a' : '#e879f9';
 
-    if (k === 'R' && (heroId === 'kael' || heroId === 'nova')) {
-      this.beams.push({ x1: fxX, y1: fxY - 380, x2: fxX, y2: fxY, life: 0.3, maxLife: 0.3, color: skCol, jagged: heroId === 'nova' });
+    if (k === 'R' && heroId === 'kael') {
+      this.beams.push({ x1: fxX, y1: fxY - 380, x2: fxX, y2: fxY, life: 0.3, maxLife: 0.3, color: skCol, jagged: false });
     }
     if (heroId === 'ragnar' || heroId === 'vlad' || heroId === 'ryujin') {
       this.slashArcs.push({ x: fxX, y: fxY, angle: aim, r: castR * 0.65, life: 0.24, maxLife: 0.24, color: altCol, full: true });
@@ -2037,10 +2363,10 @@ const Game = {
   },
 
   hitEnemy(e, mult, status = null, flatAtk = null, forceCrit = false, extraMult = 1.0, actor = this.p, extraPen = 0) {
-    if (!e || e.hp <= 0) return false;
+    if (!e || e.hp <= 0) return 0;
     if (e.frostShield) {
       Pools.spawnFloat(e.x, e.y - 36, '❄️ Bất Tử (Phá Pha Lê!)', '#7dd3fc', 13, 0.65, false);
-      return false;
+      return 0;
     }
     const a = actor || this.p;
     const heroId = this.getActorHeroId(a);
@@ -2053,8 +2379,10 @@ const Game = {
     const feverBoost = (a.combo || 0) >= 25 ? 0.15 : 0;
     const freyaFrozenBonus = (heroId === 'freya' && e.freeze > 0) ? 1.35 : 1.0;
     const kaelAwakenedAtk = (heroId === 'kael' && (a.shield || 0) > 0 && this.getActorSkillMods(a, 'E').awakened) ? 1.25 : 1.0;
+    const necroBoost = buffs.necroEmpowered > 0 ? (1 + (buffs.necroDmgBonus || 0.35)) : 1.0;
+    const dragonSoulBoost = buffs.dragonSoul > 0 ? (buffs.dragonSoulMult || 1.35) : 1.0;
 
-    let atk = (flatAtk ?? st.atk) * (1 + ragnarMissing * 0.6 + ryujinBoost + feverBoost) * (buffs.atk > 0 ? 1.35 : 1) * kaelAwakenedAtk;
+    let atk = (flatAtk ?? st.atk) * (1 + ragnarMissing * 0.6 + ryujinBoost + feverBoost) * (buffs.atk > 0 ? 1.35 : 1) * kaelAwakenedAtk * necroBoost * dragonSoulBoost;
     const critChance = (st.crit ?? st.critRate ?? 14) + (buffs.crit > 0 ? 45 : 0) + (heroId === 'vesper' && this.getActorSkillMods(a, 'BASIC').branch === 'A' ? 15 : 0);
     const isCrit = forceCrit || (Math.random() * 100 < critChance);
     let critMult = (st.critDmg || 170) / 100;
@@ -2070,11 +2398,13 @@ const Game = {
     if (st.sets && st.sets.void4) defMult -= 0.20;
     if (e.armorBreak > 0) defMult -= 0.35;
     const effDef = Math.max(0, (e.def || 0) * Math.max(0.1, defMult));
-    dmg = Math.max(1, Math.round(dmg * (100 / (100 + effDef))));
+    const shellScale = (e.shellTimer || 0) > 0 ? 0.35 : 1.0; // Swamp Crab shell guard (-65% DMG)
+    dmg = Math.max(1, Math.round(dmg * (100 / (100 + effDef)) * shellScale));
 
-    e.hp -= dmg; e.hitFlash = 0.1;
+    e.hp -= dmg; e.hitFlash = 0.1; e.noHitTimer = 0;
 
     if (isCrit && heroId === 'vesper' && st.hasSignature) status = 'bleed';
+    if (!status && heroId === 'vlad' && buffs.bloodThirst > 0 && buffs.bloodThirstAwakened) status = 'bleed';
 
     if (status === 'poison') { e.poison = 4.0; e.poisonDmg = Math.max(4, Math.round((flatAtk ?? st.atk) * 0.35)); }
     else if (status === 'bleed') { e.bleed = 4.0; e.bleedDmg = Math.max(5, Math.round((flatAtk ?? st.atk) * 0.42)); }
@@ -2082,13 +2412,24 @@ const Game = {
     else if (status === 'stun') { e.stun = Math.max(e.stun || 0, e.isBoss ? 0.7 : 1.8); }
     else if (status === 'freeze') { e.freeze = Math.max(e.freeze || 0, e.isBoss ? 1.1 : 2.4); }
     else if (status === 'slow') { e.slow = Math.max(e.slow || 0, 2.5); }
+    else if (status === 'root') {
+      if (e.isBoss) { e.heavySlow = Math.max(e.heavySlow || 0, 2.2); e.slow = Math.max(e.slow || 0, 2.2); }
+      else e.root = Math.max(e.root || 0, 2.2);
+    }
+
+    // Ryujin E Lv.5 Awakening: hitting burning enemy while Dragon Soul active heals 2% HP & reduces Q CD by 0.3s
+    if (heroId === 'ryujin' && buffs.dragonSoul > 0 && buffs.dragonSoulAwakened && e.burn > 0 && (a.ryujinEAwakeCd || 0) <= 0) {
+      a.ryujinEAwakeCd = 0.35;
+      this.healActor(a, maxHp * 0.02);
+      if (a.cd) { a.cd.Q = Math.max(0, (a.cd.Q || 0) - 0.3); if (a.skillCds) a.skillCds[0] = a.cd.Q; }
+    }
 
     a.combo = (a.combo || 0) + 1; a.comboTimer = 3.2;
     if (a === this.p && a.combo > Account.progress.maxCombo) { Account.progress.maxCombo = a.combo; Account.checkAchievements(); }
 
     if (a === this.p) SFX.play(isCrit ? 'crit' : 'hit');
-    const floatCol = isCrit ? '#fde047' : (status === 'burn' ? '#fb923c' : status === 'freeze' ? '#7dd3fc' : '#ffffff');
-    Pools.spawnFloat(e.x + rand(-12, 12), e.y - 26, fmt(dmg) + (isCrit ? '!' : ''), floatCol, isCrit ? 20 : 14, 0.76, isCrit);
+    const floatCol = shellScale < 1 ? '#94a3b8' : isCrit ? '#fde047' : (status === 'burn' ? '#fb923c' : status === 'freeze' ? '#7dd3fc' : '#ffffff');
+    Pools.spawnFloat(e.x + rand(-12, 12), e.y - 26, (shellScale < 1 ? '🛡️' : '') + fmt(dmg) + (isCrit ? '!' : ''), floatCol, isCrit ? 20 : 14, 0.76, isCrit);
     const ownerId = this.getActorId(a);
     if (NetMgr.isHost()) NetMgr.emitDmgPopup(e.x, e.y, dmg, isCrit, floatCol, ownerId);
 
@@ -2099,7 +2440,8 @@ const Game = {
     }
 
     const ragnarSigLs = (heroId === 'ragnar' && st.hasSignature) ? ragnarMissing * 15 : 0;
-    const totalLs = (st.lifesteal || 0) + (buffs.ls > 0 ? 18 : 0) + ragnarMissing * 22 + ragnarSigLs;
+    const vladEBoostLs = (buffs.bloodThirst > 0) ? (buffs.bloodThirstLs || 6) : 0;
+    const totalLs = (st.lifesteal || 0) + (buffs.ls > 0 ? 18 : 0) + vladEBoostLs + ragnarMissing * 22 + ragnarSigLs;
     if (totalLs > 0) this.healActor(a, dmg * (totalLs / 100));
 
     if (e.hp <= 0) {
@@ -2108,7 +2450,7 @@ const Game = {
       }
       this.killEnemy(e, a);
     }
-    return true;
+    return dmg;
   },
 
   triggerRiftSurpriseEvent() {
@@ -2129,10 +2471,10 @@ const Game = {
         const a = (Math.PI / 2) * i + 0.4;
         const hp = Math.round((80 + lv * 24) * wtM * coopScale.hpMult);
         this.enemies.push({
-          id: Math.random(), mType: 'voidknight', mapId: 7, isRiftSurpriseMob: true,
+          id: Math.random(), mType: 'voidknight', mapId: RIFT_MAP_ID, isRiftSurpriseMob: true,
           x: 1200 + Math.cos(a) * 280, y: 1200 + Math.sin(a) * 280, r: 21, level: lv,
           hp, maxHp: hp, atk: Math.round((12 + lv * 2.6) * wtM * coopScale.atkMult), def: Math.round(lv * 1.3),
-          spd: 112, isElite: true, isBoss: false, atkCd: 1.8, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
+          spd: 112, isElite: true, isBoss: false, atkCd: 1.8, hitFlash: 0, stun: 0, freeze: 0, slow: 0, root: 0, heavySlow: 0, armorBreak: 0
         });
         rs.totalMobs++; rs.spawnedMobs++;
       }
@@ -2159,23 +2501,23 @@ const Game = {
       const mHp = Math.round((650 + lv * 85) * wtM * coopScale.hpMult);
       this.enemies.push({
         id: Math.random(), name: 'Rương Ác Ma Hư Không', mType: 'mimic', bossSprite: 'mimic_king',
-        mapId: 7, isRiftSurpriseMob: true,
+        mapId: RIFT_MAP_ID, isRiftSurpriseMob: true,
         x: clamp(p.x + 220, m.border + 90, m.w - m.border - 90),
         y: clamp(p.y - 120, m.border + 90, m.h - m.border - 90),
         r: 30, level: lv + 2, hp: mHp, maxHp: mHp,
         atk: Math.round((15 + lv * 2.8) * wtM * coopScale.atkMult), def: Math.round(lv * 1.5),
-        spd: 118, isElite: true, isBoss: false, atkCd: 1.6, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
+        spd: 118, isElite: true, isBoss: false, atkCd: 1.6, hitFlash: 0, stun: 0, freeze: 0, slow: 0, root: 0, heavySlow: 0, armorBreak: 0
       });
       rs.totalMobs++; rs.spawnedMobs++;
       for (let i = 0; i < 3; i++) {
         const gHp = Math.round((110 + lv * 26) * wtM * coopScale.hpMult);
         this.enemies.push({
-          id: Math.random(), mType: 'goblin', isRiftSurpriseMob: true, mapId: 7,
+          id: Math.random(), mType: 'goblin_club', isRiftSurpriseMob: true, mapId: RIFT_MAP_ID,
           x: clamp(p.x + rand(-240, 240), m.border + 80, m.w - m.border - 80),
           y: clamp(p.y + rand(-240, 240), m.border + 80, m.h - m.border - 80),
           r: 19, level: lv, hp: gHp, maxHp: gHp,
           atk: Math.round((10 + lv * 2.1) * wtM), def: Math.round(lv * 1.1),
-          spd: 132, isElite: true, isBoss: false, atkCd: 1.8, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
+          spd: 132, isElite: true, isBoss: false, atkCd: 1.8, hitFlash: 0, stun: 0, freeze: 0, slow: 0, root: 0, heavySlow: 0, armorBreak: 0
         });
         rs.totalMobs++; rs.spawnedMobs++;
       }
@@ -2193,12 +2535,12 @@ const Game = {
         const wHp = Math.round((480 + lv * 65) * wtM * coopScale.hpMult);
         const side = i === 0 ? -240 : 240;
         this.enemies.push({
-          id: Math.random(), name: 'Huyết Lang Hộ Pháp', mType: 'bloodwolf', mapId: 7, isRiftSurpriseMob: true,
+          id: Math.random(), name: 'Huyết Lang Hộ Pháp', mType: 'bloodwolf', mapId: RIFT_MAP_ID, isRiftSurpriseMob: true,
           x: clamp(p.x + side, m.border + 90, m.w - m.border - 90),
           y: clamp(p.y + rand(-140, 140), m.border + 90, m.h - m.border - 90),
           r: 28, level: lv + 2, hp: wHp, maxHp: wHp,
           atk: Math.round((16 + lv * 2.9) * wtM * coopScale.atkMult), def: Math.round(lv * 1.4),
-          spd: 134, isElite: true, isBoss: false, atkCd: 1.5, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
+          spd: 134, isElite: true, isBoss: false, atkCd: 1.5, hitFlash: 0, stun: 0, freeze: 0, slow: 0, root: 0, heavySlow: 0, armorBreak: 0
         });
         rs.totalMobs++; rs.spawnedMobs++;
       }
@@ -2220,6 +2562,7 @@ const Game = {
       { mType: 'slime', bossSprite: 'slime_king' },
       { mType: 'treant', bossSprite: 'treant' },
       { mType: 'skeleton', bossSprite: 'bone_dragon' },
+      { mType: 'vampire_lord', bossSprite: 'vampire_lord' },
       { mType: 'magma', bossSprite: 'magma' },
       { mType: 'frostgolem', bossSprite: 'frost_dragon' },
       { mType: 'voidknight', bossSprite: 'void_lord' }
@@ -2227,10 +2570,10 @@ const Game = {
     const rf = riftPool[(fl - 1) % riftPool.length];
     const guard = {
       id: Math.random(), name: `Hộ Vệ Vết Nứt [Tầng ${fl}]`, mType: rf.mType,
-      bossSprite: rf.bossSprite, mapId: 7, isRiftGuardian: true,
+      bossSprite: rf.bossSprite, mapId: RIFT_MAP_ID, isRiftGuardian: true,
       x: 1200, y: 780, r: 52, level: lv, hp: gHp, maxHp: gHp,
       atk: Math.round((20 + lv * 3.2) * wtM * coopScale.atkMult), def: Math.round(lv * 1.9),
-      spd: 102, isBoss: true, phase: 1, atkCd: 1.5, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
+      spd: 102, isBoss: true, phase: 1, atkCd: 1.5, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0, root: 0, heavySlow: 0, armorBreak: 0
     };
     this.enemies.push(guard); this.activeBoss = guard;
     SFX.play('boss');
@@ -2398,8 +2741,33 @@ const Game = {
       Pools.spawnFloat(e.x, e.y - 44, `+${gt.icon} ${gt.name} Lv.${tier}`, '#38bdf8', 14, 1.0, false);
     }
 
-    // Bestiary Kill Tracking
-    const bKey = e.mType === 'treant' || e.mType === 'magma' || e.mType === 'frostgolem' ? 'golem' : e.mType;
+    // Special monster on-death effects: Slime Độc (toxic puddle 2.5s) & Slime Hỏa (fire spark burst!)
+    if (e.mType === 'slime_toxic') {
+      this.zones.push({
+        type: 'toxic_puddle', isHazard: true, x: e.x, y: e.y, r: 72,
+        life: 2.5, maxLife: 2.5, tick: 0.25, dmg: Math.max(8, Math.round((e.atk || 14) * 0.55)), color: '#84cc16'
+      });
+    } else if (e.mType === 'slime_fire') {
+      this.slashArcs.push({ x: e.x, y: e.y, angle: 0, r: 84, life: 0.26, maxLife: 0.26, color: '#f97316', full: true });
+      for (let k2 = 0; k2 < 10; k2++) {
+        const pa = (Math.PI * 2 / 10) * k2;
+        Pools.spawnParticle(e.x, e.y, Math.cos(pa) * rand(90, 180), Math.sin(pa) * rand(90, 180), 0.36, k2 % 2 === 0 ? '#f97316' : '#fde047', rand(3.5, 6));
+      }
+      const victims = [this.p, ...(NetMgr.isHost() ? [...this.coopPlayers.values()] : [])];
+      for (const v of victims) {
+        if (v && !v.downed && dist(e.x, e.y, v.x, v.y) <= 84 + (v.r || 18)) {
+          this.damageActor(v, Math.max(10, Math.round((e.atk || 18) * 1.05)));
+        }
+      }
+    }
+
+    // Bestiary Kill Tracking (all 24 entries including 17 new chapter monsters & Vampire Lord!)
+    let bKey = e.mType;
+    if (!(bKey in Account.bestiary)) {
+      if (bKey === 'slime') bKey = 'slime_grass';
+      else if (bKey === 'goblin') bKey = 'goblin_club';
+      else if (bKey === 'treant' || bKey === 'magma' || bKey === 'frostgolem') bKey = 'golem';
+    }
     if (bKey in Account.bestiary) {
       const prev = Account.bestiary[bKey] || 0;
       Account.bestiary[bKey] = prev + 1;
@@ -2504,7 +2872,7 @@ const Game = {
         Account.bossMats[m.bossMat.id] = (Account.bossMats[m.bossMat.id] || 0) + 1;
         UI.toast(`🏆 Hạ ${e.name}! Nhận ${m.bossMat.icon} ${m.bossMat.name} • Cổng Chương tiếp theo đã mở!`, 'text-amber-300');
       }
-      if (m.id === 4 && Math.random() < 0.65) {
+      if (m.id === 5 && Math.random() < 0.65) {
         this.safeLootDrop(e.x, e.y, LootSys.createUnique('inferno_blade', e.level), 120);
         UI.toast('🔥 Ma Vương Dung Nham đánh rơi HỎA NGỤC ĐẠI KIẾM!', 'text-orange-400');
       }
@@ -2518,7 +2886,7 @@ const Game = {
           }
           this.slashArcs.push({ x: np.x, y: np.y, angle: 0, r: 140, life: 0.45, maxLife: 0.45, color: '#34d399', full: true });
         }
-      } else if (m.id === 6 && Account.worldTier === Account.maxWorldTier && Account.maxWorldTier < 10) {
+      } else if (m.id === MAX_CHAPTER_ID && Account.worldTier === Account.maxWorldTier && Account.maxWorldTier < 10) {
         Account.maxWorldTier++;
         UI.toast(`🌌 ĐÃ CHINH PHỤC VỰC HƯ KHÔNG! MỞ KHÓA WORLD TIER ${Account.maxWorldTier}!`, 'text-fuchsia-300');
       }
@@ -2570,24 +2938,34 @@ const Game = {
     const st = this.getActorStats(actor);
     const pactVuln = (isLocal && Account.devilPact && Account.devilPact.id === 'berserk_pact' && Account.devilPact.rem > 0) ? 1.4 : 1.0;
 
-    // Ragnar E Branch B Taunt Aura reduces damage taken by nearby Co-op allies by 30%
+    // Ragnar E Branch B Taunt Aura reduces damage taken by nearby Co-op allies by 20%
     let tauntScale = 1.0;
     const checkRagnars = [this.p, ...this.coopPlayers.values()];
     for (const r of checkRagnars) {
       if (r && r !== actor && !r.downed && r.buffs && r.buffs.tauntAura > 0 && dist(r.x, r.y, actor.x, actor.y) < 340) {
-        tauntScale = 0.7; break;
+        tauntScale = 0.80; break;
       }
     }
+    const necroDrScale = (actor.buffs && actor.buffs.necroDR > 0) ? 0.75 : 1.0;
 
-    let dmg = Math.max(1, Math.round(rawDmg * pactVuln * tauntScale * (100 / (100 + (st.def || 10) * 1.45)) * (heroId === 'kael' ? 0.88 : 1)));
+    let dmg = Math.max(1, Math.round(rawDmg * pactVuln * tauntScale * necroDrScale * (100 / (100 + (st.def || 10) * 1.45)) * (heroId === 'kael' ? 0.88 : 1)));
     const prevShield = actor.shield || 0;
     if (actor.shield > 0) {
       const ab = Math.min(actor.shield, dmg);
       actor.shield -= ab;
       dmg -= ab;
+      // Ragnar E Branch B Shield Reflect (115% ATK fire-blood shockwave + Bleed)
+      if (actor.buffs && actor.buffs.ragnarShield > 0 && actor.buffs.ragnarReflect && (actor.reflectCd || 0) <= 0) {
+        actor.reflectCd = 0.65;
+        this.aoe(actor.x, actor.y, 165, 1.15, '#f97316', 'bleed', 45, true, st.atk, actor);
+      }
       if (prevShield > 0 && actor.shield <= 0 && actor.holyShieldExplode) {
         actor.holyShieldExplode = false;
         this.aoe(actor.x, actor.y, 175, 2.2, '#60a5fa', 'stun', 80, true, st.atk, actor);
+      }
+      if (prevShield > 0 && actor.shield <= 0 && actor.buffs && actor.buffs.ragnarAwakened) {
+        actor.buffs.ragnarAwakened = false;
+        this.aoe(actor.x, actor.y, 190, 1.2, '#fb923c', 'stun', 85, true, st.atk, actor);
       }
     }
     if (actor.buffs && actor.buffs.crystalArmor > 0 && dmg > 0) {
@@ -2686,7 +3064,17 @@ const Game = {
       downed: false, downedTimer: 0, reviveProg: 0,
       weaponType: st.weaponType, weaponRarity: peerObj.weaponRarity || 1, weaponSprite: peerObj.weaponSprite || '',
       skillLevels, skillBranches,
-      buffs: { atk: 0, crit: 0, ls: 0, spd: 0, whirl: 0, mist: 0, bulletTime: 0, bulletTick: 0, skelFrenzy: 0, bloodRush: 0, stealthCrit: 0, undying: 0, crystalArmor: 0, dragonForm: 0, sylvanSwift: 0, tauntAura: 0, holyShield: 0, resonance: 0 },
+      buffs: {
+        atk: 0, crit: 0, ls: 0, spd: 0, whirl: 0, mist: 0, bulletTime: 0, bulletTick: 0,
+        skelFrenzy: 0, bloodRush: 0, stealthCrit: 0, undying: 0, crystalArmor: 0, dragonForm: 0,
+        sylvanSwift: 0, tauntAura: 0, holyShield: 0, resonance: 0,
+        necroEmpowered: 0, necroDR: 0, necroPulseTick: 0, necroDmgBonus: 0.35, necroSpdBonus: 0.25, necroSplash: false, necroAwakened: false,
+        ragnarShield: 0, ragnarReflect: false, ragnarAwakened: false,
+        bloodThirst: 0, bloodThirstLs: 0, bloodThirstSpdBonus: 0.20, bloodThirstHaste: 0, bloodThirstAwakened: false,
+        dragonSoul: 0, dragonSoulMult: 1.35, dragonSoulHaste: 0, dragonSoulAwakened: false,
+        sylvanFieldSpd: 0
+      },
+      rooted: 0, slowed: 0, stunned: 0, poisoned: 0,
       ghosts: []
     });
   },
@@ -2749,6 +3137,20 @@ const Game = {
     actor.hitFlash = Math.max(0, (actor.hitFlash || 0) - dt);
     actor.noMpCd = Math.max(0, (actor.noMpCd || 0) - dt);
     actor.eReactivateTimer = Math.max(0, (actor.eReactivateTimer || 0) - dt);
+    actor.reflectCd = Math.max(0, (actor.reflectCd || 0) - dt);
+    actor.ryujinEAwakeCd = Math.max(0, (actor.ryujinEAwakeCd || 0) - dt);
+    actor.rooted = Math.max(0, (actor.rooted || 0) - dt);
+    actor.slowed = Math.max(0, (actor.slowed || 0) - dt);
+    actor.stunned = Math.max(0, (actor.stunned || 0) - dt);
+    if ((actor.poisoned || 0) > 0) {
+      actor.poisoned = Math.max(0, actor.poisoned - dt);
+      actor._poisonTick = (actor._poisonTick || 0) - dt;
+      if (actor._poisonTick <= 0 && !NetMgr.isClient()) {
+        actor._poisonTick = 0.7;
+        const stP = this.getActorStats(actor);
+        this.damageActor(actor, Math.max(3, Math.round((stP.maxHp || actor.maxHp || 200) * 0.025)), true);
+      }
+    }
 
     const maxCharges = actor.dashMaxCharges || 1;
     if ((actor.dashCharges ?? 1) < maxCharges) {
@@ -2780,14 +3182,48 @@ const Game = {
 
     if (actor.buffs) {
       const wasHoly = (actor.buffs.holyShield || 0) > 0;
+      const wasRagnarSh = (actor.buffs.ragnarShield || 0) > 0;
+      const skipKeys = {
+        bulletTick: 1, necroPulseTick: 1, necroDmgBonus: 1, necroSpdBonus: 1,
+        necroSplash: 1, necroAwakened: 1, ragnarReflect: 1, ragnarAwakened: 1,
+        bloodThirstLs: 1, bloodThirstSpdBonus: 1, bloodThirstAwakened: 1,
+        dragonSoulMult: 1, dragonSoulAwakened: 1
+      };
       for (const bk of Object.keys(actor.buffs)) {
-        if (bk === 'bulletTick') continue;
-        if (actor.buffs[bk] > 0) actor.buffs[bk] = Math.max(0, actor.buffs[bk] - dt);
+        if (skipKeys[bk]) continue;
+        if (typeof actor.buffs[bk] === 'number' && actor.buffs[bk] > 0) {
+          actor.buffs[bk] = Math.max(0, actor.buffs[bk] - dt);
+        }
       }
       if (wasHoly && actor.buffs.holyShield <= 0 && actor.holyShieldExplode && (actor.shield || 0) > 0) {
         actor.holyShieldExplode = false;
         const st = this.getActorStats(actor);
         this.aoe(actor.x, actor.y, 175, 2.0, '#60a5fa', 'stun', 80, true, st.atk, actor);
+      }
+      if (wasRagnarSh && actor.buffs.ragnarShield <= 0) {
+        const hadShield = (actor.shield || 0) > 0;
+        if (hadShield && actor.buffs.ragnarAwakened && !NetMgr.isClient()) {
+          const st = this.getActorStats(actor);
+          this.aoe(actor.x, actor.y, 190, 1.2, '#fb923c', 'stun', 85, true, st.atk, actor);
+        }
+        actor.buffs.ragnarReflect = false;
+        actor.buffs.ragnarAwakened = false;
+        if (this.getActorHeroId(actor) === 'ragnar') actor.shield = 0;
+      }
+      // Morwen E Lv.5 Awakening: emit toxic necro pulse every 1.5s around Morwen & each active Skeleton
+      if (actor.buffs.necroEmpowered > 0 && actor.buffs.necroAwakened && !NetMgr.isClient()) {
+        actor.buffs.necroPulseTick = (actor.buffs.necroPulseTick || 1.5) - dt;
+        if (actor.buffs.necroPulseTick <= 0) {
+          actor.buffs.necroPulseTick = 1.5;
+          const st = this.getActorStats(actor);
+          const aid = this.getActorId(actor);
+          this.aoe(actor.x, actor.y, 115, 0.72, '#84cc16', 'poison', 0, true, st.atk, actor);
+          for (const sm of this.summons) {
+            if (sm.isAlly && !sm.isTurret && !sm.isVesperClone && sm.ownerId === aid && sm.hp > 0) {
+              this.aoe(sm.x, sm.y, 92, 0.62, '#bef264', 'poison', 0, true, sm.atk || st.atk, actor);
+            }
+          }
+        }
       }
     }
     if (actor.ghosts) Pools.updateGhosts(actor.ghosts, dt);
@@ -2891,15 +3327,21 @@ const Game = {
 
       if (m.isHub && cp.hp < cp.maxHp) cp.hp = Math.min(cp.maxHp, cp.hp + cp.maxHp * 0.35 * dt);
 
-      const mvSpd = cp.downed ? 75 : cp.spd * (cp.dashT > 0 ? 2.6 : 1) * (cp.buffs && cp.buffs.spd > 0 ? 1.4 : 1);
+      const cpCanMove = !((cp.rooted || 0) > 0 || (cp.stunned || 0) > 0);
+      const cpSpdBuff = (cp.buffs && cp.buffs.spd > 0 ? 1.4 : 1)
+        * (cp.buffs && cp.buffs.bloodThirst > 0 ? (1 + (cp.buffs.bloodThirstSpdBonus || 0.2)) : 1)
+        * (cp.buffs && cp.buffs.dragonSoulHaste > 0 ? 1.2 : 1)
+        * (cp.buffs && cp.buffs.sylvanFieldSpd > 0 ? 1.35 : 1)
+        * ((cp.slowed || 0) > 0 ? 0.58 : 1);
+      const mvSpd = !cpCanMove ? 0 : (cp.downed ? 75 : cp.spd * (cp.dashT > 0 ? 2.6 : 1) * cpSpdBuff);
       if (inp.d) {
-        if (!cp.downed) this.performDash(cp, inp.mx, inp.my, inp.a);
+        if (!cp.downed && cpCanMove) this.performDash(cp, inp.mx, inp.my, inp.a);
         inp.d = false;
       }
-      cp.moving = (Math.abs(inp.mx || 0) > 0.05 || Math.abs(inp.my || 0) > 0.05);
+      cp.moving = cpCanMove && (Math.abs(inp.mx || 0) > 0.05 || Math.abs(inp.my || 0) > 0.05);
       const prevCpX = cp.x, prevCpY = cp.y;
 
-      if (inp.hasPos && inp.cx >= m.border && inp.cx <= m.w - m.border && inp.cy >= m.border && inp.cy <= m.h - m.border) {
+      if (cpCanMove && inp.hasPos && inp.cx >= m.border && inp.cx <= m.w - m.border && inp.cy >= m.border && inp.cy <= m.h - m.border) {
         const dx = inp.cx - cp.x, dy = inp.cy - cp.y;
         const d = Math.hypot(dx, dy);
         const maxStep = Math.max(mvSpd * 3.8 * dt + 48, 160);
@@ -3035,6 +3477,42 @@ const Game = {
     this.spawnMonolithWave();
   },
 
+  createMonster(mType, lv, x, y, opts = {}) {
+    const prof = (typeof MOB_PROFILES !== 'undefined' && MOB_PROFILES[mType]) ? MOB_PROFILES[mType] : { hpMult: 1, atkMult: 1, defMult: 1, spd: 105, r: 16, ai: 'melee_rush' };
+    const isElite = !!opts.isElite;
+    const wtM = opts.wtM || Math.pow(1.42, Account.worldTier - 1);
+    const coopScale = opts.coopScale || this.getCoopScaling();
+    const hpBoost = opts.hpBoost || 1.0;
+    const atkBoost = opts.atkBoost || 1.0;
+    const spdBoost = opts.spdBoost || 1.0;
+    const baseHp = (50 + lv * 18.2) * (prof.hpMult || 1) * (isElite ? 3.2 : 1) * hpBoost * wtM * coopScale.hpMult;
+    const hp = Math.max(20, Math.round(baseHp));
+    const baseAtk = (8.4 + lv * 2.1) * (prof.atkMult || 1) * (isElite ? 1.48 : 1) * atkBoost * wtM * coopScale.atkMult;
+    const baseDef = Math.round(lv * 1.15 * (prof.defMult || 1) * (isElite ? 1.25 : 1));
+    const r = opts.r || Math.round((prof.r || 16) * (isElite ? 1.28 : 1.0));
+    const spd = Math.round((prof.spd || 105) * rand(0.94, 1.06) * spdBoost);
+    return {
+      id: Math.random(),
+      mType,
+      ai: prof.ai || 'melee_rush',
+      mapId: opts.mapId ?? (this.currentMap ? this.currentMap.id : 1),
+      x, y, lastSafeX: x, lastSafeY: y, oobTime: 0,
+      r, level: lv, hp, maxHp: hp,
+      atk: Math.max(4, Math.round(baseAtk)),
+      def: baseDef, spd,
+      isElite, isBoss: false,
+      roomGuard: !!opts.roomGuard,
+      ownerRoomId: opts.ownerRoomId,
+      atkCd: rand(1.1, 2.2),
+      specCd: rand(2.2, 4.2),
+      aimTimer: 0, aimAngle: 0,
+      shellTimer: 0,
+      chargeTimer: 0, chargeVx: 0, chargeVy: 0,
+      noHitTimer: 0,
+      hitFlash: 0, stun: 0, freeze: 0, slow: 0, heavySlow: 0, root: 0, armorBreak: 0
+    };
+  },
+
   spawnMonolithWave() {
     const ml = this.monolith, m = this.currentMap;
     ml.wave++;
@@ -3047,13 +3525,8 @@ const Game = {
         ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, rawX, rawY, 17, null, { clearance: 22 })
         : { x: rawX, y: rawY };
       const lv = randInt(m.lvMin, m.lvMax) + (Account.worldTier - 1) * 14;
-      const hp = Math.round((46 + lv * 17) * wtM);
-      this.enemies.push({
-        id: Math.random(), mType: m.mobTypes[i % m.mobTypes.length], mapId: m.id,
-        x: mPos.x, y: mPos.y, lastSafeX: mPos.x, lastSafeY: mPos.y, r: 17, level: lv,
-        hp, maxHp: hp, atk: Math.round((9 + lv * 2.1) * wtM), def: Math.round(lv * 1.1),
-        spd: 105, isElite: i === 0, isBoss: false, atkCd: 2.0, hitFlash: 0, stun: 0, freeze: 0, slow: 0
-      });
+      const mType = m.mobTypes[i % m.mobTypes.length];
+      this.enemies.push(this.createMonster(mType, lv, mPos.x, mPos.y, { mapId: m.id, isElite: i === 0, wtM }));
     }
     UI.toast(`⛓️ Đấu Trường Phong Ấn — Đợt quái ${ml.wave}/3!`, 'text-fuchsia-300');
   },
@@ -3204,22 +3677,18 @@ const Game = {
       const maxRad = Math.max(40, Math.min(rm.w, rm.h) * 0.34);
       const rad = rand(Math.min(55, maxRad * 0.6), maxRad);
       const isElite = (i === 0 && (sealPillar || waveNum === 2));
-      const rMob = isElite ? 22 : 16;
+      const mType = m.mobTypes[randInt(0, m.mobTypes.length - 1)];
+      const profR = (typeof MOB_PROFILES !== 'undefined' && MOB_PROFILES[mType]) ? MOB_PROFILES[mType].r : 16;
+      const rMob = Math.round(profR * (isElite ? 1.28 : 1.0));
       const tx = rm.cx + Math.cos(a) * rad, ty = rm.cy + Math.sin(a) * rad;
       const pos = (this.dungeon && typeof DungeonGen !== 'undefined')
         ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, tx, ty, rMob, rm, { clearance: 26 })
         : this.moveEntityInWorld(rm.cx, rm.cy, tx, ty, rMob);
       const lv = randInt(m.lvMin, m.lvMax) + (Account.worldTier - 1) * 15 + (waveNum === 2 ? 2 : 0);
-      const hp = Math.round((52 + lv * 18.5) * (isElite ? 3.2 : 1) * wtM * coopScale.hpMult);
-      const mob = {
-        id: Math.random(), mType: m.mobTypes[randInt(0, m.mobTypes.length - 1)], mapId: m.id,
-        x: pos.x, y: pos.y, lastSafeX: pos.x, lastSafeY: pos.y, oobTime: 0,
-        r: rMob, level: lv, hp, maxHp: hp,
-        atk: Math.round((8.5 + lv * 2.1) * (isElite ? 1.5 : 1) * wtM * coopScale.atkMult),
-        def: Math.round(lv * 1.15), spd: rand(88, 126), isElite, isBoss: false,
-        roomGuard: true, ownerRoomId: isLockdown ? rm.id : undefined,
-        atkCd: rand(1.1, 2.2), hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
-      };
+      const mob = this.createMonster(mType, lv, pos.x, pos.y, {
+        mapId: m.id, isElite, wtM, coopScale, r: rMob,
+        roomGuard: true, ownerRoomId: isLockdown ? rm.id : undefined
+      });
       this.enemies.push(mob);
       ids.push(mob.id);
     }
@@ -3293,7 +3762,7 @@ const Game = {
         UI.toast(`🔒 Còn ${3 - broken} Trụ Phong Ấn chưa phá!`, 'text-amber-300');
         return false;
       }
-      if (m.id === 5 && ds.iceCrystalsHp && ds.iceCrystalsHp.some(hp => hp > 0)) {
+      if (m.id === 6 && ds.iceCrystalsHp && ds.iceCrystalsHp.some(hp => hp > 0)) {
         UI.toast('❄️ Hãy đánh vỡ 3 Pha Lê Băng quanh phòng trước!', 'text-cyan-300');
         return false;
       }
@@ -3311,12 +3780,13 @@ const Game = {
 
   triggerBossForeshadow(mapId, sealCount) {
     const QUOTES = {
-      1: ['Kẻ nào dám chạm vào xiềng xích của ta...', 'Mặt đất đang rung chuyển dưới gót sắt!', 'Chuẩn bị đón cơn thịnh nộ của Bạo Chúa Đất Đá!'],
-      2: ['Những sợi bào tử đã đánh thức ta...', 'Đầm lầy sẽ nhấn chìm kẻ xâm phạm!', 'Lĩnh Chúa Nấm đang bò lên từ lòng đất!'],
-      3: ['Cơn bão cát đang réo gọi tên ngươi...', 'Xương cốt của ngươi sẽ phơi dưới mặt trời!', 'Hoàng Đế Bọ Cạp đã mở mắt!'],
-      4: ['Ngọn lửa ngục tù đang sôi sục...', 'Dung nham sẽ nuốt chửng cả linh hồn ngươi!', 'Ma Vương Dung Nham thức tỉnh!'],
-      5: ['Hơi thở băng giá đang đóng băng thời gian...', 'Đỉnh tuyết không dung tha kẻ phàm trần!', 'Băng Vương Vĩnh Cửu đã nghe thấy bước chân ngươi!'],
-      6: ['Thực tại đang rạn nứt từng mảnh...', 'Hư không nuốt chửng mọi ánh sáng!', 'Vua Hư Không đang bước qua cánh cổng cuối!']
+      1: ['Kẻ nào dám chạm vào xiềng xích của ta...', 'Mặt đất đang rung chuyển dưới gót sắt!', 'Vua Slime Hoàng Kim đang hợp nhất toàn bộ thảo nguyên!'],
+      2: ['Những sợi bào tử đã đánh thức ta...', 'Đầm lầy độc sẽ nhấn chìm kẻ xâm phạm!', 'Cổ Thụ Ma Thần đang vươn rễ từ lòng đất!'],
+      3: ['Cơn bão cát đang réo gọi tên ngươi...', 'Xương cốt của ngươi sẽ phơi dưới mặt trời!', 'Rồng Xương Sa Mạc đã mở mắt!'],
+      4: ['Tiếng sóng đêm báo hiệu khách không mời...', 'Đàn dơi huyết tộc đang vây kín tòa lâu đài!', 'Quan Tài Cổ đang bật nắp — Bá Tước Huyết Ảnh thức tỉnh!'],
+      5: ['Ngọn lửa ngục tù đang sôi sục...', 'Dung nham sẽ nuốt chửng cả linh hồn ngươi!', 'Ma Vương Dung Nham thức tỉnh từ Lò Rèn Cổ!'],
+      6: ['Hơi thở băng giá đang đóng băng thời gian...', 'Đỉnh tuyết không dung tha kẻ phàm trần!', 'Băng Long Hoàng Đế đã nghe thấy bước chân ngươi!'],
+      7: ['Thực tại đang rạn nứt từng mảnh...', 'Hư không nuốt chửng mọi ánh sáng!', 'Chúa Tể Hư Không đang bước qua cánh cổng cuối!']
     };
     const arr = QUOTES[mapId] || QUOTES[1];
     const quote = arr[Math.min(2, Math.max(0, sealCount - 1))];
@@ -3685,18 +4155,27 @@ const Game = {
           } else if (hz.kind === 'spore_bomb' && hz.cd > 0) {
             hz.cd -= dt;
           } else if (hz.kind === 'sandwind') {
-            hz.timer = (hz.timer + dt) % 4.5;
+            hz.timer = (hz.timer + dt) % (hz.period || 4.5);
             if (hz.timer < 1.8 && DungeonGen.isPointInsideRect(p.x, p.y, hz)) {
-              this.moveActorClamped(p, p.x + hz.dir * 88 * dt, p.y);
+              this.moveActorClamped(p, p.x + (hz.dir || hz.dx || 1) * 88 * dt, p.y);
             }
+          } else if (hz.kind === 'sea_mist') {
+            if (dist(p.x, p.y, hz.x, hz.y) < hz.r) p.hazardSlow = true;
+          } else if (hz.kind === 'blood_rune') {
+            hz.timer = (hz.timer + dt) % (hz.period || 3.3);
+            hz.active = hz.timer < 0.72;
+            if (hz.active && dist(p.x, p.y, hz.x, hz.y) < hz.r + p.r) this.hitPlayer(p.maxHp * 0.16 * dt * 2.4);
           } else if (hz.kind === 'lava_pool') {
-            const inPool = Math.abs(p.x - hz.x) < hz.w / 2 && Math.abs(p.y - hz.y) < hz.h / 2;
+            const inPool = p.x >= hz.x && p.x <= hz.x + hz.w && p.y >= hz.y && p.y <= hz.y + hz.h;
             const onBridge = hz.bridges && hz.bridges.some(br => p.x >= br.x && p.x <= br.x + br.w && p.y >= br.y && p.y <= br.y + br.h);
             if (inPool && !onBridge) this.hitPlayer(p.maxHp * 0.22 * dt * 2.5);
           } else if (hz.kind === 'ice_patch') {
-            if (dist(p.x, p.y, hz.x, hz.y) < hz.r) p.onIce = true;
+            const onPatch = (hz.w && hz.h)
+              ? (p.x >= hz.x && p.x <= hz.x + hz.w && p.y >= hz.y && p.y <= hz.y + hz.h)
+              : (dist(p.x, p.y, hz.x, hz.y) < (hz.r || 95));
+            if (onPatch) p.onIce = true;
           } else if (hz.kind === 'void_crack') {
-            hz.timer = (hz.timer + dt) % hz.period;
+            hz.timer = (hz.timer + dt) % (hz.period || 3.4);
             if (hz.timer < dt * 1.5 && dist(p.x, p.y, hz.x, hz.y) < 380) {
               this.telegraphs.push({ x: hz.x, y: hz.y, r: hz.r + 36, t: 0, dur: 1.0, dmg: Math.round(p.maxHp * 0.16) });
             }
@@ -3720,22 +4199,25 @@ const Game = {
     const ds = this.dungeonState, dg = this.dungeon, m = this.currentMap;
 
     if (boss.phase >= 2) {
-      if (m.id === 5 && !boss.p2CrystalsSpawned && dg.iceCrystals) {
+      if (m.id === 6 && !boss.p2CrystalsSpawned && dg.iceCrystals) {
         boss.p2CrystalsSpawned = true;
         boss.frostShield = true;
         dg.iceCrystals.forEach(c => { c.hp = c.maxHp = 3; });
         ds.iceCrystalsHp = dg.iceCrystals.map(() => 3);
         if (NetMgr.isHost()) NetMgr.emitDungeonState(this.getSerializableDungeonState());
-        UI.toast('❄️ BĂNG VƯƠNG ĐÓNG BĂNG BẢO HỘ! Hãy đập vỡ 3 Pha Lê Băng xung quanh sân đấu!', 'text-cyan-300');
+        UI.toast('❄️ BĂNG LONG ĐÓNG BĂNG BẢO HỘ! Hãy đập vỡ 3 Pha Lê Băng xung quanh sân đấu!', 'text-cyan-300');
       }
       if (boss.phase === 3 && !boss.p3ArenaActive) {
         boss.p3ArenaActive = true;
         if (m.id === 4) {
-          this.zones.push({ type: 'orbital', x: dg.bossRoom.cx, y: dg.bossRoom.cy, r: 165, life: 12, tick: 0, mult: 0, isHazard: true, color: '#f97316' });
+          this.zones.push({ type: 'blood_bats_domain', x: dg.bossRoom.cx, y: dg.bossRoom.cy, r: 195, life: 12, maxLife: 12, tick: 0, mult: 0, isHazard: true, color: '#be123c' });
+          UI.toast('🦇 BÁ TƯỚC PHÓNG THÍCH BÃO DƠI HUYẾT ẢNH QUANH LÂU ĐÀI!', 'text-rose-400');
+        } else if (m.id === 5) {
+          this.zones.push({ type: 'orbital', x: dg.bossRoom.cx, y: dg.bossRoom.cy, r: 165, life: 12, maxLife: 12, tick: 0, mult: 0, isHazard: true, color: '#f97316' });
           UI.toast('🌋 SÂN ĐẤU RỰC LỬA! Dung nham trào dâng quanh Điện Hỏa Vương!', 'text-orange-400');
-        } else if (m.id === 6) {
-          this.zones.push({ type: 'blackhole', x: dg.bossRoom.cx - 210, y: dg.bossRoom.cy, r: 170, life: 14, tick: 0, mult: 0, isHazard: true, color: '#a855f7' });
-          this.zones.push({ type: 'blackhole', x: dg.bossRoom.cx + 210, y: dg.bossRoom.cy, r: 170, life: 14, tick: 0, mult: 0, isHazard: true, color: '#a855f7' });
+        } else if (m.id === 7) {
+          this.zones.push({ type: 'blackhole', x: dg.bossRoom.cx - 210, y: dg.bossRoom.cy, r: 170, life: 14, maxLife: 14, tick: 0, mult: 0, isHazard: true, color: '#a855f7' });
+          this.zones.push({ type: 'blackhole', x: dg.bossRoom.cx + 210, y: dg.bossRoom.cy, r: 170, life: 14, maxLife: 14, tick: 0, mult: 0, isHazard: true, color: '#a855f7' });
           UI.toast('🕳️ SONG HỐ ĐEN HƯ KHÔNG XUẤT HIỆN!', 'text-fuchsia-400');
         }
       }
@@ -3811,7 +4293,7 @@ const Game = {
     const m = this.currentMap, p = this.p;
     if (m.isHub) return;
 
-    // Endless Rift Spawner (Map 7): Finite Floor Monster Army!
+    // Endless Rift Spawner (Map 8): Finite Floor Monster Army!
     if (m.isRift && this.riftState) {
       const rs = this.riftState;
       if (rs.nextPortalOpen || rs.spawnedMobs >= rs.totalMobs || this.enemies.length >= 16) return;
@@ -3823,13 +4305,8 @@ const Game = {
       const wtM = Math.pow(1.22, fl) * Math.pow(1.35, Account.worldTier - 1);
       const lv = 14 + fl * 8;
       const isElite = Math.random() < 0.26;
-      const hp = Math.round((56 + lv * 19) * (isElite ? 3.1 : 1) * wtM * coopScale.hpMult);
-      this.enemies.push({
-        id: Math.random(), mType: m.mobTypes[randInt(0, m.mobTypes.length - 1)], mapId: 7,
-        x: ex, y: ey, r: isElite ? 22 : 16, level: lv, hp, maxHp: hp,
-        atk: Math.round((9 + lv * 2.2) * (isElite ? 1.45 : 1) * wtM * coopScale.atkMult), def: Math.round(lv * 1.15),
-        spd: rand(94, 130), isElite, isBoss: false, atkCd: rand(1.3, 2.2), hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
-      });
+      const mType = m.mobTypes[randInt(0, m.mobTypes.length - 1)];
+      this.enemies.push(this.createMonster(mType, lv, ex, ey, { mapId: RIFT_MAP_ID, isElite, wtM, coopScale }));
       rs.spawnedMobs++;
       return;
     }
@@ -3851,7 +4328,7 @@ const Game = {
             id: Math.random(), name: m.bossName, mType: m.bossType, bossSprite: m.bossSprite || null, mapId: m.id,
             x: m.bossPos.x, y: m.bossPos.y, r: 52, level: lv, hp, maxHp: hp,
             atk: Math.round((22 + lv * 3.5) * wtM * coopScale.atkMult), def: Math.round(lv * 2),
-            spd: 92, isBoss: true, phase: 1, atkCd: 1.6, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
+            spd: 92, isBoss: true, phase: 1, atkCd: 1.6, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0, root: 0, heavySlow: 0, armorBreak: 0
           };
           this.enemies.push(boss); this.activeBoss = boss;
           SFX.play('boss');
@@ -3868,7 +4345,9 @@ const Game = {
     let ex = clamp(p.x + Math.cos(a) * d, m.border + 60, m.w - m.border - 60);
     let ey = clamp(p.y + Math.sin(a) * d, m.border + 60, m.h - m.border - 60);
     const isElite = Math.random() < 0.17;
-    const mobR = isElite ? 22 : 16;
+    const mType = m.mobTypes[randInt(0, m.mobTypes.length - 1)];
+    const profR = (typeof MOB_PROFILES !== 'undefined' && MOB_PROFILES[mType]) ? MOB_PROFILES[mType].r : 16;
+    const mobR = Math.round(profR * (isElite ? 1.28 : 1.0));
     if (this.dungeon && typeof DungeonGen !== 'undefined') {
       const rm = DungeonGen.findRoomAt(this.dungeon, ex, ey);
       if (!rm || rm.type === 'entrance' || rm.type === 'campfire' || rm.type === 'boss' || rm.secret) return;
@@ -3882,15 +4361,10 @@ const Game = {
     const wtM = Math.pow(1.42, Account.worldTier - 1);
     const lv = randInt(m.lvMin, m.lvMax) + (Account.worldTier - 1) * 15;
     const isBM = this.activeEvent && this.activeEvent.type === 'bloodmoon';
-    const hp = Math.round((48 + lv * 18) * (isElite ? 3.2 : 1) * (isBM ? 1.25 : 1) * wtM * coopScale.hpMult);
-    this.enemies.push({
-      id: Math.random(), mType: m.mobTypes[randInt(0, m.mobTypes.length - 1)], mapId: m.id,
-      x: ex, y: ey, lastSafeX: ex, lastSafeY: ey, r: mobR, level: lv, hp, maxHp: hp,
-      atk: Math.round((8 + lv * 2.1) * (isElite ? 1.5 : 1) * (isBM ? 1.25 : 1) * wtM * coopScale.atkMult),
-      def: Math.round(lv * 1.1),
-      spd: rand(86, 122) * (isBM ? 1.35 : 1), isElite, isBoss: false,
-      atkCd: rand(1.4, 2.5), hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0
-    });
+    this.enemies.push(this.createMonster(mType, lv, ex, ey, {
+      mapId: m.id, isElite, wtM, coopScale, r: mobR,
+      hpBoost: isBM ? 1.25 : 1, atkBoost: isBM ? 1.25 : 1, spdBoost: isBM ? 1.35 : 1
+    }));
   },
 
   /* ==================== MASTER LOOP ==================== */
@@ -3970,11 +4444,16 @@ const Game = {
         if (Input.keys['s'] || Input.keys['arrowdown']) my += 1;
         if (Input.keys['a'] || Input.keys['arrowleft']) mx -= 1;
         if (Input.keys['d'] || Input.keys['arrowright']) mx += 1;
-        p.moving = (Math.abs(mx) > 0.05 || Math.abs(my) > 0.05);
+        p.moving = !((p.rooted || 0) > 0 || (p.stunned || 0) > 0) && (Math.abs(mx) > 0.05 || Math.abs(my) > 0.05);
         if (p.moving) {
           const l = Math.hypot(mx, my); if (l > 1) { mx /= l; my /= l; }
           if (Math.abs(mx) > 0.05) p.facing = mx > 0 ? 1 : -1;
-          const spd = p.downed ? 75 : st.spd * (p.dashT > 0 ? 3.0 : 1) * (p.buffs.spd > 0 ? 1.25 : 1) * (p.hazardSlow ? 0.65 : 1);
+          const bSpd = (p.buffs.spd > 0 ? 1.25 : 1)
+            * (p.buffs.bloodThirst > 0 ? (1 + (p.buffs.bloodThirstSpdBonus || 0.2)) : 1)
+            * (p.buffs.dragonSoulHaste > 0 ? 1.2 : 1)
+            * (p.buffs.sylvanFieldSpd > 0 ? 1.35 : 1)
+            * ((p.slowed || 0) > 0 ? 0.58 : 1);
+          const spd = p.downed ? 75 : st.spd * (p.dashT > 0 ? 3.0 : 1) * bSpd * (p.hazardSlow ? 0.65 : 1);
           if (p.dashT > 0 && !p.downed && Account.getQualityCaps().ghosts) Pools.spawnGhost(p.ghosts, p.x, p.y, p.facing, 0.22);
           this.moveActorClamped(p, p.x + mx * spd * dt, p.y + my * spd * dt);
           if (Math.random() < dt * 8) Pools.spawnParticle(p.x, p.y + 18, rand(-18, 18), rand(-10, 5), 0.22, '#e2e8f0', 3.2);
@@ -4202,10 +4681,15 @@ const Game = {
     if (Input.keys['s'] || Input.keys['arrowdown']) my += 1;
     if (Input.keys['a'] || Input.keys['arrowleft']) mx -= 1;
     if (Input.keys['d'] || Input.keys['arrowright']) mx += 1;
-    p.moving = (Math.abs(mx) > 0.05 || Math.abs(my) > 0.05);
+    p.moving = !((p.rooted || 0) > 0 || (p.stunned || 0) > 0) && (Math.abs(mx) > 0.05 || Math.abs(my) > 0.05);
     const prevPx = p.x, prevPy = p.y;
     const feverSpd = p.combo >= 25 ? 1.1 : 1;
-    const spd = p.downed ? 75 : st.spd * feverSpd * (p.dashT > 0 ? 3.1 : 1) * (p.buffs.spd > 0 ? 1.28 : 1) * (p.hazardSlow ? 0.65 : 1);
+    const extraSpd = (p.buffs.spd > 0 ? 1.28 : 1)
+      * (p.buffs.bloodThirst > 0 ? (1 + (p.buffs.bloodThirstSpdBonus || 0.2)) : 1)
+      * (p.buffs.dragonSoulHaste > 0 ? 1.2 : 1)
+      * (p.buffs.sylvanFieldSpd > 0 ? 1.35 : 1)
+      * ((p.slowed || 0) > 0 ? 0.58 : 1);
+    const spd = p.downed ? 75 : st.spd * feverSpd * (p.dashT > 0 ? 3.1 : 1) * extraSpd * (p.hazardSlow ? 0.65 : 1);
     if (p.moving) {
       const l = Math.hypot(mx, my);
       if (l > 1) { mx /= l; my /= l; }
@@ -4237,17 +4721,41 @@ const Game = {
     const hasTargetNearby = this.autoAtk && !m.isHub && !p.downed && this.enemies.some(e => dist(p.x, p.y, e.x, e.y) < Math.max(st.range + 70, 500));
     if (!p.downed && (Input.atk || Input.keys['j'] || hasTargetNearby) && p.attackCd <= 0) this.performAttack(p);
 
-    // Allied Summons (Skeletons, Kamikaze Bone Golems, Shadow Clones, Nova Turrets & Drones)
+    // Allied Summons (Skeletons, Kamikaze Bone Golems, Vesper Shadow Clones, Nova Turrets & Drones)
     for (let i = this.summons.length - 1; i >= 0; i--) {
       const sm = this.summons[i];
       const owner = sm.ownerActor || p;
       sm.life -= dt; sm.atkCd = Math.max(0, sm.atkCd - dt);
-      if (sm.frenzy > 0) sm.frenzy -= dt;
+      if (sm.frenzy > 0) sm.frenzy = Math.max(0, sm.frenzy - dt);
+      if (sm.empowered > 0) sm.empowered = Math.max(0, sm.empowered - dt);
+      if (sm.necroDR > 0) sm.necroDR = Math.max(0, sm.necroDR - dt);
+      if (sm.hitFlash > 0) sm.hitFlash = Math.max(0, sm.hitFlash - dt);
+
+      // Enemies in contact can damage melee summons (Vesper Shadow Clones & Morwen Skeletons)
+      if (!sm.isTurret && sm.hp > 0 && typeof SpatialGrid !== 'undefined') {
+        const hitNear = SpatialGrid.query(sm.x, sm.y, (sm.r || 16) + 24, _gridBufSep);
+        const dr = sm.necroDR > 0 ? 0.75 : 1.0;
+        for (let ei = 0; ei < hitNear.length; ei++) {
+          const ce = hitNear[ei];
+          if (ce && ce.hp > 0 && dist(sm.x, sm.y, ce.x, ce.y) < (sm.r || 16) + ce.r + 3) {
+            sm.hp -= (ce.atk || 10) * dt * 0.9 * dr;
+            sm.hitFlash = 0.08;
+          }
+        }
+      }
+
       if (sm.life <= 0 || sm.hp <= 0) {
         if (sm.isBoneGolem) {
-          this.aoe(sm.x, sm.y, 130, 1.85, '#84cc16', 'poison', 50, true, sm.atk, owner);
-          const sc = SpatialGrid.query(sm.x, sm.y, 135, _gridBufAoe);
-          for (let ei = 0; ei < sc.length; ei++) if (dist(sm.x, sm.y, sc[ei].x, sc[ei].y) <= 135) sc[ei].armorBreak = 5.0;
+          this.aoe(sm.x, sm.y, 145, 2.0, '#84cc16', 'poison', 55, true, sm.atk, owner);
+          const sc = SpatialGrid.query(sm.x, sm.y, 150, _gridBufAoe);
+          for (let ei = 0; ei < sc.length; ei++) if (dist(sm.x, sm.y, sc[ei].x, sc[ei].y) <= 150) sc[ei].armorBreak = 5.5;
+        } else if (sm.isVesperClone && sm.explodeBleed) {
+          const oSt = this.getActorStats(owner);
+          this.aoe(sm.x, sm.y, 148, 2.2 * (sm.dmgScale || 1), '#a855f7', 'bleed', 45, true, oSt.atk, owner);
+          for (let k2 = 0; k2 < 12; k2++) {
+            const pa = (Math.PI * 2 / 12) * k2;
+            Pools.spawnParticle(sm.x, sm.y, Math.cos(pa) * rand(80, 190), Math.sin(pa) * rand(80, 190), 0.36, k2 % 2 === 0 ? '#a855f7' : '#22d3ee', rand(3.5, 6));
+          }
         }
         Pools.swapPop(this.summons, i);
         continue;
@@ -4285,37 +4793,65 @@ const Game = {
             }
           }
         }
-      } else {
-        const frenMult = sm.frenzy > 0 ? 1.6 : 1.0;
-        const atkMult = (sm.frenzy > 0 ? 1.25 : 1.0) * (sm.giant > 0 ? 1.4 : 1.0);
+      } else if (sm.isVesperClone) {
+        // Vesper R Shadow Clone: autonomously chases nearby enemies & slashes (45% Vesper DMG, can Crit!)
         if (tgt) {
           const a = Math.atan2(tgt.y - sm.y, tgt.x - sm.x);
+          sm.aim = a; sm.facing = Math.cos(a) >= 0 ? 1 : -1;
+          if (bd > sm.r + tgt.r + 10) {
+            const moved = this.moveEntityInWorld(sm.x, sm.y, sm.x + Math.cos(a) * sm.spd * dt, sm.y + Math.sin(a) * sm.spd * dt, sm.r);
+            sm.x = moved.x; sm.y = moved.y;
+          } else if (sm.atkCd <= 0) {
+            sm.atkCd = 0.72;
+            const oSt = this.getActorStats(owner);
+            this.hitEnemy(tgt, 0.45 * (sm.dmgScale || 1), null, oSt.atk, false, 1.0, owner);
+            this.slashArcs.push({ x: sm.x, y: sm.y, angle: a, r: 54, span: 1.2, life: 0.14, maxLife: 0.14, color: '#a855f7', xSlash: true });
+          }
+        } else if (dist(sm.x, sm.y, owner.x, owner.y) > 85) {
+          const a = Math.atan2(owner.y - sm.y, owner.x - sm.x);
+          sm.aim = a; sm.facing = Math.cos(a) >= 0 ? 1 : -1;
+          const moved = this.moveEntityInWorld(sm.x, sm.y, sm.x + Math.cos(a) * sm.spd * dt, sm.y + Math.sin(a) * sm.spd * dt, sm.r);
+          sm.x = moved.x; sm.y = moved.y;
+        }
+      } else {
+        const empSpd = sm.empowered > 0 ? (sm.empSpd || 1.25) : 1.0;
+        const empDmg = sm.empowered > 0 ? (sm.empDmg || 1.35) : 1.0;
+        const frenMult = (sm.frenzy > 0 ? 1.55 : 1.0) * empSpd;
+        const atkMult = (sm.frenzy > 0 ? 1.25 : 1.0) * (sm.giant > 0 ? 1.4 : 1.0) * empDmg;
+        if (tgt) {
+          const a = Math.atan2(tgt.y - sm.y, tgt.x - sm.x);
+          sm.aim = a; sm.facing = Math.cos(a) >= 0 ? 1 : -1;
           if (sm.isArcher && bd < 320) {
             if (sm.atkCd <= 0) {
               sm.atkCd = 0.9 / frenMult;
-              this.projs.push(Pools.allocProj({ ownerId: this.getActorId(owner), ownerActor: owner, flatAtk: sm.atk, x: sm.x, y: sm.y, vx: Math.cos(a) * 680, vy: Math.sin(a) * 680, r: 7, life: 0.65, mult: atkMult, pierce: 1, color: '#84cc16', status: 'poison', vfx: 'arrow' }));
+              this.projs.push(Pools.allocProj({ ownerId: this.getActorId(owner), ownerActor: owner, flatAtk: sm.atk, x: sm.x, y: sm.y, vx: Math.cos(a) * 680, vy: Math.sin(a) * 680, r: 7, life: 0.65, mult: atkMult, pierce: 1, explodeR: (sm.empowered > 0 && sm.splashPoison) ? 72 : 0, color: '#84cc16', status: 'poison', vfx: 'arrow' }));
             }
           } else if (bd > sm.r + tgt.r + 6) {
-            const moved = this.moveEntityInWorld(sm.x, sm.y, sm.x + Math.cos(a) * sm.spd * frenMult * dt, sm.y + Math.sin(a) * sm.spd * frenMult * dt, sm.r);
+            const moved = this.moveEntityInWorld(sm.x, sm.y, sm.x + Math.cos(a) * sm.spd * Math.min(1.5, frenMult) * dt, sm.y + Math.sin(a) * sm.spd * Math.min(1.5, frenMult) * dt, sm.r);
             sm.x = moved.x; sm.y = moved.y;
           } else if (sm.atkCd <= 0) {
             sm.atkCd = 0.85 / frenMult;
             this.hitEnemy(tgt, atkMult, 'poison', sm.atk, false, 1.0, owner);
-            this.slashArcs.push({ x: sm.x, y: sm.y, angle: a, r: 42, span: 1.1, life: 0.14, maxLife: 0.14, color: sm.frenzy > 0 ? '#facc15' : '#84cc16' });
+            if (sm.empowered > 0 && sm.splashPoison) {
+              this.aoe(tgt.x, tgt.y, 78, atkMult * 0.52, '#bef264', 'poison', 0, true, sm.atk, owner);
+            }
+            this.slashArcs.push({ x: sm.x, y: sm.y, angle: a, r: 44, span: 1.1, life: 0.14, maxLife: 0.14, color: sm.empowered > 0 ? '#fde047' : sm.frenzy > 0 ? '#facc15' : '#84cc16' });
           }
         } else if (dist(sm.x, sm.y, owner.x, owner.y) > 95) {
           const a = Math.atan2(owner.y - sm.y, owner.x - sm.x);
+          sm.facing = Math.cos(a) >= 0 ? 1 : -1;
           const moved = this.moveEntityInWorld(sm.x, sm.y, sm.x + Math.cos(a) * sm.spd * dt, sm.y + Math.sin(a) * sm.spd * dt, sm.r);
           sm.x = moved.x; sm.y = moved.y;
         }
       }
     }
 
-    // Active Zones
+    // Active Zones (including all 7 redesigned Hero Zones + Monster Ground Hazards)
     for (let i = this.zones.length - 1; i >= 0; i--) {
       const z = this.zones[i];
       const zOwner = z.ownerActor || p;
       const zSt = this.getActorStats(zOwner);
+
       if (z.type === 'meteor') {
         z.t += dt;
         if (z.t >= z.delay) {
@@ -4323,10 +4859,309 @@ const Game = {
           this.shake = Math.max(this.shake, 7);
           Pools.swapPop(this.zones, i);
           if (z.leaveBurn) {
-            this.zones.push({ ownerActor: zOwner, ownerId: z.ownerId, flatAtk: zSt.atk, type: 'dash_trail', x: z.x, y: z.y, r: z.r * 0.72, life: 2.6, tick: 0, mult: 0.55, color: z.color || '#fb923c', status: 'burn' });
+            this.zones.push({ ownerActor: zOwner, ownerId: z.ownerId, flatAtk: zSt.atk, type: 'dash_trail', x: z.x, y: z.y, r: z.r * 0.72, life: 2.6, maxLife: 2.6, tick: 0, mult: 0.55, color: z.color || '#fb923c', status: 'burn' });
           }
         }
-      } else {
+        continue;
+      }
+
+      if (z.type === 'quake_wave') {
+        // Ragnar R: Rung Chấn Địa Ngục — Expanding seismic rings with low DMG + massive Knockback, 1.2s Stun & 50% Slow!
+        z.t += dt; z.life -= dt;
+        if (!z.detonated && z.t >= (z.delay || 0)) {
+          z.detonated = true;
+          this.slashArcs.push({ x: z.x, y: z.y, angle: 0, r: z.r, life: 0.32, maxLife: 0.32, color: '#f97316', full: true });
+          if (NetMgr.isHost()) NetMgr.emitVfxAoe(z.x, z.y, z.r, '#f97316');
+          this.shake = Math.max(this.shake, 9 + (z.waveIdx || 0) * 1.5);
+          for (let k2 = 0; k2 < 14; k2++) {
+            const pa = (Math.PI * 2 / 14) * k2;
+            Pools.spawnParticle(z.x + Math.cos(pa) * z.r * 0.6, z.y + Math.sin(pa) * z.r * 0.6, Math.cos(pa) * rand(90, 180), Math.sin(pa) * rand(90, 180), 0.38, k2 % 2 === 0 ? '#ea580c' : '#a16207', rand(4, 7));
+          }
+          const qCands = SpatialGrid.query(z.x, z.y, z.r, _gridBufAoe);
+          for (let ei = 0; ei < qCands.length; ei++) {
+            const e = qCands[ei];
+            if (!e || e.hp <= 0) continue;
+            if (dist(z.x, z.y, e.x, e.y) <= z.r + e.r) {
+              this.hitEnemy(e, z.mult || 0.55, null, z.flatAtk ?? zSt.atk, false, 1.0, zOwner);
+              if (e.hp > 0) {
+                e.stun = Math.max(e.stun || 0, e.isBoss ? 0.45 : 1.2);
+                e.heavySlow = Math.max(e.heavySlow || 0, 3.0);
+                e.slow = Math.max(e.slow || 0, 3.0);
+                if (z.armorBreakWave) e.armorBreak = Math.max(e.armorBreak || 0, 5.0);
+                if (z.fragileWave) e.fragileMult = Math.max(e.fragileMult || 1.0, 1.20);
+                if (!e.isBoss && z.knockback) {
+                  const ka = Math.atan2(e.y - z.y, e.x - z.x);
+                  const moved = this.moveEntityInWorld(e.x, e.y, e.x + Math.cos(ka) * z.knockback, e.y + Math.sin(ka) * z.knockback, e.r);
+                  e.x = moved.x; e.y = moved.y;
+                  this.clampMobToOwnerRoom(e);
+                }
+              }
+            }
+          }
+          if (z.leaveLavaCracks && (z.waveIdx || 0) === 2) {
+            for (let fi = 0; fi < 3; fi++) {
+              const fa = (Math.PI * 2 / 3) * fi + 0.4;
+              this.zones.push({ ownerActor: zOwner, ownerId: z.ownerId, flatAtk: zSt.atk, type: 'dash_trail', x: z.x + Math.cos(fa) * 145, y: z.y + Math.sin(fa) * 145, r: 95, life: 4.0, maxLife: 4.0, tick: 0, mult: 0.45, color: '#ea580c', status: 'burn' });
+            }
+          }
+        }
+        if (z.life <= 0) Pools.swapPop(this.zones, i);
+        continue;
+      }
+
+      if (z.type === 'mega_laser') {
+        // Nova R: Cộng Hưởng Pháo Laser — 0.35s charge then 1.4s piercing Mega Laser from each active turret!
+        if (z.turretRef && z.turretRef.hp > 0) { z.x = z.turretRef.x; z.y = z.turretRef.y; }
+        z.t += dt; z.life -= dt; z.tick -= dt;
+        const firing = z.t >= (z.chargeDur || 0.35);
+        if (firing && z.autoTrack && this.enemies.length > 0) {
+          let bestE = null, bestD = z.len || 780;
+          const tCands = SpatialGrid.query(z.x, z.y, bestD, _gridBufHom);
+          for (let ei = 0; ei < tCands.length; ei++) {
+            const ce = tCands[ei];
+            if (!ce || ce.hp <= 0) continue;
+            const cd = dist(z.x, z.y, ce.x, ce.y);
+            if (cd < bestD) { bestD = cd; bestE = ce; }
+          }
+          if (bestE) {
+            const wantA = Math.atan2(bestE.y - z.y, bestE.x - z.x);
+            const diff = Math.atan2(Math.sin(wantA - z.angle), Math.cos(wantA - z.angle));
+            z.angle += clamp(diff, -2.2 * dt, 2.2 * dt);
+            if (z.turretRef) z.turretRef.aim = z.angle;
+          }
+        }
+        if (firing && z.tick <= 0) {
+          z.tick = 0.16;
+          const x2 = z.x + Math.cos(z.angle) * (z.len || 780);
+          const y2 = z.y + Math.sin(z.angle) * (z.len || 780);
+          this.hitLine(z.x, z.y, x2, y2, Math.round((z.w || 36) * 0.68), z.mult || 0.84, 'burn', zOwner);
+          if (zOwner === this.p) this.shake = Math.max(this.shake, 2.2);
+        }
+        if (z.life <= 0) {
+          if (z.leaveElectricBurn) {
+            for (const frac of [0.35, 0.72]) {
+              this.zones.push({
+                ownerActor: zOwner, ownerId: z.ownerId, flatAtk: zSt.atk, type: 'dash_trail',
+                x: z.x + Math.cos(z.angle) * (z.len || 780) * frac,
+                y: z.y + Math.sin(z.angle) * (z.len || 780) * frac,
+                r: 86, life: 3.0, maxLife: 3.0, tick: 0, mult: 0.52, color: '#22d3ee', status: 'burn'
+              });
+            }
+          }
+          Pools.swapPop(this.zones, i);
+        }
+        continue;
+      }
+
+      if (z.type === 'dragon_breath') {
+        // Ryujin Q: Hỏa Long Tức — 0.8s flame breath cone attached to Ryujin!
+        if (zOwner && !zOwner.downed) {
+          z.x = zOwner.x; z.y = zOwner.y;
+          const aimDiff = Math.atan2(Math.sin((zOwner.aimAngle || 0) - z.angle), Math.cos((zOwner.aimAngle || 0) - z.angle));
+          z.angle += clamp(aimDiff, -4.5 * dt, 4.5 * dt);
+        }
+        z.life -= dt; z.tick -= dt;
+        if (z.tick <= 0) {
+          z.tick = 0.16;
+          const cands = SpatialGrid.query(z.x, z.y, z.r, _gridBufProj);
+          for (let ei = 0; ei < cands.length; ei++) {
+            const e = cands[ei];
+            if (!e || e.hp <= 0) continue;
+            if (dist(z.x, z.y, e.x, e.y) <= z.r + e.r) {
+              const ea = Math.atan2(e.y - z.y, e.x - z.x);
+              const da = Math.abs(Math.atan2(Math.sin(ea - z.angle), Math.cos(ea - z.angle)));
+              if (da <= (z.halfAngle || 0.57) + 0.12) {
+                if (z.armorBreakCone) e.armorBreak = Math.max(e.armorBreak || 0, 3.5);
+                this.hitEnemy(e, z.mult || 0.72, 'burn', z.flatAtk ?? zSt.atk, false, 1.0, zOwner);
+              }
+            }
+          }
+          this.hitDungeonTargets(z.x + Math.cos(z.angle) * z.r * 0.55, z.y + Math.sin(z.angle) * z.r * 0.55, z.r * 0.5, (z.flatAtk ?? zSt.atk) * (z.mult || 0.72), true, false);
+        }
+        if (z.life <= 0) {
+          if (z.tipExplode) {
+            this.aoe(z.x + Math.cos(z.angle) * z.r * 0.72, z.y + Math.sin(z.angle) * z.r * 0.72, 128, 1.85, '#fb923c', 'burn', 65, true, z.flatAtk ?? zSt.atk, zOwner);
+          }
+          Pools.swapPop(this.zones, i);
+        }
+        continue;
+      }
+
+      if (z.type === 'dragon_mother_lane') {
+        // Ryujin R (Smolder R): Long Mẫu Giáng Thế — 0.45s telegraph -> 0.65s sweeping 220x900px Fire Dragon lane!
+        z.t += dt; z.life -= dt;
+        const ch = z.chargeDur || 0.45;
+        const tot = z.totalDur || 1.10;
+        if (z.t >= ch) {
+          const prog = clamp((z.t - ch) / Math.max(0.1, tot - ch), 0, 1);
+          const cosA = Math.cos(z.angle), sinA = Math.sin(z.angle);
+          const sweepDist = prog * (z.len || 900);
+          const halfW = (z.w || 220) * 0.5;
+          const coreW = (z.w || 220) * 0.24;
+
+          if (zOwner === this.p) this.shake = Math.max(this.shake, 5.5);
+
+          // Sweeping dragon hits every enemy once along the 900px lane (sweetspot center deals +40%/+65% DMG & 45% slow!)
+          for (let ei = this.enemies.length - 1; ei >= 0; ei--) {
+            const e = this.enemies[ei];
+            if (!e || e.hp <= 0 || z.hitIds.has(e.id)) continue;
+            const rx = e.x - z.x, ry = e.y - z.y;
+            const proj = rx * cosA + ry * sinA;
+            const perp = -rx * sinA + ry * cosA;
+            if (proj >= -30 && proj <= sweepDist + 30 && Math.abs(perp) <= halfW + e.r) {
+              z.hitIds.add(e.id);
+              const isCore = Math.abs(perp) <= coreW + e.r * 0.35;
+              const hitMult = (z.mult || 3.8) * (isCore ? (z.sweetBonus || 1.40) : 1.0);
+              this.hitEnemy(e, hitMult, 'burn', z.flatAtk ?? zSt.atk, isCore, 1.0, zOwner);
+              if (e.hp > 0 && isCore) {
+                e.heavySlow = Math.max(e.heavySlow || 0, 3.0);
+                e.slow = Math.max(e.slow || 0, 3.0);
+                if (z.awakened) e.stun = Math.max(e.stun || 0, e.isBoss ? 0.8 : 1.5);
+              }
+            }
+          }
+
+          // When Dragon Mother sweeps over Ryujin (and Co-op allies if Br.B), heal 25% (38% Br.B) Max HP!
+          const healCandidates = z.healAllies ? activeActors : [zOwner];
+          for (const ha of healCandidates) {
+            if (!ha || ha.downed) continue;
+            const hid = this.getActorId(ha);
+            if (z.healedActorIds.has(hid)) continue;
+            const rx = ha.x - z.x, ry = ha.y - z.y;
+            const proj = rx * cosA + ry * sinA;
+            const perp = -rx * sinA + ry * cosA;
+            if (proj >= -24 && proj <= sweepDist + 24 && Math.abs(perp) <= halfW + 20) {
+              z.healedActorIds.add(hid);
+              const hSt = this.getActorStats(ha);
+              const pct = ha === zOwner ? (z.healPct || 0.25) : 0.20;
+              const amt = Math.round((hSt.maxHp || ha.maxHp || 200) * pct);
+              this.healActor(ha, amt);
+              Pools.spawnFloat(ha.x, ha.y - 44, `🐉 +${fmt(amt)} HP!`, '#4ade80', 18, 1.0, true);
+            }
+          }
+        }
+        if (z.life <= 0) {
+          if (z.leaveFireSea) {
+            for (const frac of [0.25, 0.55, 0.82]) {
+              this.zones.push({
+                ownerActor: zOwner, ownerId: z.ownerId, flatAtk: zSt.atk, type: 'dash_trail',
+                x: z.x + Math.cos(z.angle) * (z.len || 900) * frac,
+                y: z.y + Math.sin(z.angle) * (z.len || 900) * frac,
+                r: 115, life: 3.5, maxLife: 3.5, tick: 0, mult: 0.65, color: '#f97316', status: 'burn'
+              });
+            }
+          }
+          Pools.swapPop(this.zones, i);
+        }
+        continue;
+      }
+
+      if (z.type === 'flower_bind') {
+        // Sylvan E: Hoa Cỏ Trói Buộc — Roots mobs entering meadow (2.2s, Boss 55% slow), Br.A poison DoT, Br.B Sylvan speed aura!
+        z.life -= dt; z.tick -= dt;
+        const fCands = SpatialGrid.query(z.x, z.y, z.r, _gridBufProj);
+        for (let ei = 0; ei < fCands.length; ei++) {
+          const e = fCands[ei];
+          if (!e || e.hp <= 0) continue;
+          if (dist(e.x, e.y, z.x, z.y) <= z.r + e.r) {
+            if (z.rootedIds && !z.rootedIds.has(e.id)) {
+              z.rootedIds.add(e.id);
+              if (e.isBoss) { e.heavySlow = Math.max(e.heavySlow || 0, z.rootDur || 2.2); e.slow = Math.max(e.slow || 0, z.rootDur || 2.2); }
+              else e.root = Math.max(e.root || 0, z.rootDur || 2.2);
+            }
+          }
+        }
+        if (z.speedAura && zOwner && dist(zOwner.x, zOwner.y, z.x, z.y) <= z.r + 80) {
+          zOwner.buffs = zOwner.buffs || {};
+          zOwner.buffs.sylvanFieldSpd = 0.4;
+        }
+        if (z.tick <= 0) {
+          z.tick = 0.5;
+          if (z.poisonDot) {
+            for (let ei = 0; ei < fCands.length; ei++) {
+              const e = fCands[ei];
+              if (e && e.hp > 0 && dist(e.x, e.y, z.x, z.y) <= z.r + e.r) {
+                this.hitEnemy(e, z.mult || 0.6, 'poison', z.flatAtk ?? zSt.atk, false, 1.0, zOwner);
+              }
+            }
+          }
+        }
+        if (z.life <= 0) {
+          if (z.awakened) {
+            for (let ei = 0; ei < fCands.length; ei++) {
+              const e = fCands[ei];
+              if (e && e.hp > 0 && dist(e.x, e.y, z.x, z.y) <= z.r + e.r) {
+                if (e.isBoss) e.heavySlow = Math.max(e.heavySlow || 0, 1.0);
+                else e.root = Math.max(e.root || 0, 1.0);
+              }
+            }
+            this.aoe(z.x, z.y, z.r, 1.6, '#4ade80', z.poisonDot ? 'poison' : null, 0, true, z.flatAtk ?? zSt.atk, zOwner);
+          }
+          Pools.swapPop(this.zones, i);
+        }
+        continue;
+      }
+
+      if (z.type === 'blood_bats_domain') {
+        // Vlad R: Huyết Vực Triệu Dơi (player) OR Ch.IV Vampire Lord P3 bat storm (isHazard)!
+        z.life -= dt; z.tick -= dt;
+        if (z.tick <= 0) {
+          z.tick = z.tickInterval || 0.38;
+          if (z.isHazard) {
+            for (const ta of activeActors) if (ta && !ta.downed && dist(ta.x, ta.y, z.x, z.y) <= z.r) this.damageActor(ta, (ta.maxHp || 200) * 0.085);
+          } else {
+            let totalDmg = 0;
+            const bCands = SpatialGrid.query(z.x, z.y, z.r, _gridBufProj);
+            for (let ei = 0; ei < bCands.length; ei++) {
+              const e = bCands[ei];
+              if (!e || e.hp <= 0) continue;
+              if (dist(e.x, e.y, z.x, z.y) <= z.r + e.r) {
+                if (z.armorBreakDomain) e.armorBreak = Math.max(e.armorBreak || 0, 4.0);
+                if (z.slowDomain) e.slow = Math.max(e.slow || 0, 2.0);
+                const dealt = this.hitEnemy(e, z.mult || 0.85, 'bleed', z.flatAtk ?? zSt.atk, false, 1.0, zOwner);
+                if (dealt > 0) totalDmg += dealt;
+              }
+            }
+            // Heal Vlad for exact 1.8% of total damage dealt (capped strictly at maxHp, ZERO Blood Shield!)
+            if (totalDmg > 0) this.healActor(zOwner, totalDmg * (z.healDmgPct || 0.018));
+            this.hitDungeonTargets(z.x, z.y, z.r, (z.flatAtk ?? zSt.atk) * (z.mult || 0.85), true, false);
+          }
+        }
+        if (z.life <= 0) {
+          if (!z.isHazard && z.awakened) {
+            for (let bi = 0; bi < 8; bi++) {
+              const ba = (Math.PI * 2 / 8) * bi;
+              this.projs.push(Pools.allocProj({
+                ownerId: z.ownerId, ownerActor: zOwner, flatAtk: z.flatAtk ?? zSt.atk,
+                x: z.x, y: z.y, vx: Math.cos(ba) * 560, vy: Math.sin(ba) * 560,
+                r: 10, life: 1.3, mult: 1.25, pierce: 2, homing: true,
+                color: '#fb7185', status: 'bleed', drainHealPct: 0.02, vfx: 'bat'
+              }));
+            }
+          }
+          Pools.swapPop(this.zones, i);
+        }
+        continue;
+      }
+
+      if (z.type === 'toxic_puddle' || z.type === 'frost_field') {
+        z.life -= dt; z.tick -= dt;
+        if (z.tick <= 0) {
+          z.tick = 0.45;
+          for (const ta of activeActors) {
+            if (!ta || ta.downed) continue;
+            if (dist(ta.x, ta.y, z.x, z.y) <= z.r + (ta.r || 18)) {
+              if (z.type === 'frost_field') ta.slowed = Math.max(ta.slowed || 0, 1.0);
+              else ta.poisoned = Math.max(ta.poisoned || 0, 1.6);
+              this.damageActor(ta, z.dmg || Math.round((ta.maxHp || 200) * 0.05));
+            }
+          }
+        }
+        if (z.life <= 0) Pools.swapPop(this.zones, i);
+        continue;
+      }
+
+      {
         z.life -= dt; z.tick -= dt;
         if (z.chase && this.enemies.length > 0) {
           const ct = this.enemies[0];
@@ -4459,13 +5294,15 @@ const Game = {
         if (!pr.hits.has(e.id) && dist(pr.x, pr.y, e.x, e.y) < pr.r + e.r) {
           pr.hits.add(e.id);
           if (pr.armorBreak) e.armorBreak = 4.0;
+          if (pr.markFragile) e.fragileMult = Math.max(e.fragileMult || 1.0, 1.20);
           if (pr.doubleChill) e.freeze = Math.max(e.freeze || 0, 1.4);
           if (pr.explodeR) {
             this.aoe(pr.x, pr.y, pr.explodeR, pr.mult, pr.color, pr.status || null, pr.knockback || 0, true, pr.flatAtk ?? prSt.atk, prOwner);
           } else {
             const extraMult = (pr.longRangeBonus && pr.originX !== undefined && dist(pr.originX, pr.originY, e.x, e.y) > 220) ? 1.55 : 1.0;
-            this.hitEnemy(e, pr.mult, pr.status || null, pr.flatAtk ?? prSt.atk, !!pr.forceCrit, (pr.extraMult || 1) * extraMult, prOwner, pr.extraPen || 0);
-            if (pr.drainHeal) this.healActor(prOwner, (prSt.maxHp || 200) * 0.045);
+            const dealt = this.hitEnemy(e, pr.mult, pr.status || null, pr.flatAtk ?? prSt.atk, !!pr.forceCrit, (pr.extraMult || 1) * extraMult, prOwner, pr.extraPen || 0);
+            if (pr.drainHealPct && dealt > 0) this.healActor(prOwner, dealt * pr.drainHealPct);
+            else if (pr.drainHeal) this.healActor(prOwner, (prSt.maxHp || 200) * 0.02);
             if (pr.mpOnHit && prOwner) prOwner.mp = Math.min(prSt.maxMp || 120, (prOwner.mp || 0) + pr.mpOnHit);
           }
           if (pr.shatterOnFreeze && e.freeze > 0) this.aoe(e.x, e.y, 125, pr.mult * 0.85, '#7dd3fc', 'slow', 0, true, pr.flatAtk ?? prSt.atk, prOwner);
@@ -4536,10 +5373,25 @@ const Game = {
     for (let i = this.telegraphs.length - 1; i >= 0; i--) {
       const tg = this.telegraphs[i]; tg.t += dt;
       if (tg.t >= tg.dur) {
-        if (dist(p.x, p.y, tg.x, tg.y) < tg.r + p.r) this.hitPlayer(tg.dmg);
+        const applyTgHit = (act) => {
+          this.damageActor(act, tg.dmg);
+          if (tg.rootSand) {
+            act.rooted = Math.max(act.rooted || 0, 1.3);
+            if (act === p) Pools.spawnFloat(act.x, act.y - 44, '🏜️ BỊ TRÓI CÁT (1.3s)!', '#fde047', 15, 0.9, true);
+          }
+          if (tg.iceRing) {
+            act.slowed = Math.max(act.slowed || 0, 2.2);
+            if (act === p) Pools.spawnFloat(act.x, act.y - 44, '❄️ ĐÓNG BĂNG CHẬM!', '#7dd3fc', 14, 0.8, false);
+          }
+          if (tg.microStun) {
+            act.stunned = Math.max(act.stunned || 0, 0.45);
+            if (act === p) Pools.spawnFloat(act.x, act.y - 44, '💫 CHOÁNG!', '#facc15', 14, 0.7, true);
+          }
+        };
+        if (dist(p.x, p.y, tg.x, tg.y) < tg.r + p.r) applyTgHit(p);
         if (NetMgr.isHost()) {
           for (const cp of this.coopPlayers.values()) {
-            if (!cp.downed && dist(cp.x, cp.y, tg.x, tg.y) < tg.r + cp.r) this.damageCoopPlayer(cp, tg.dmg);
+            if (!cp.downed && dist(cp.x, cp.y, tg.x, tg.y) < tg.r + cp.r) applyTgHit(cp);
           }
         }
         if (tg.friendlyFire) {
@@ -4560,7 +5412,7 @@ const Game = {
       }
     }
 
-    // Enemies AI with Dungeon Wall Sliding
+    // Enemies AI with Dungeon Wall Sliding (all 17 new Chapter Monsters + Vampire Lord 3-Phase Boss!)
     this.spawnLoop();
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i]; if (!e) continue;
@@ -4570,8 +5422,14 @@ const Game = {
         Pools.swapPop(this.enemies, i);
         continue;
       }
-      e.hitFlash = Math.max(0, e.hitFlash - dt); e.slow = Math.max(0, (e.slow || 0) - dt);
+      e.hitFlash = Math.max(0, e.hitFlash - dt);
+      e.slow = Math.max(0, (e.slow || 0) - dt);
+      e.heavySlow = Math.max(0, (e.heavySlow || 0) - dt);
+      e.root = Math.max(0, (e.root || 0) - dt);
       e.armorBreak = Math.max(0, (e.armorBreak || 0) - dt);
+      e.shellTimer = Math.max(0, (e.shellTimer || 0) - dt);
+      e.specCd = Math.max(0, (e.specCd || 0) - dt);
+      e.noHitTimer = (e.noHitTimer || 0) + dt;
 
       if (e.poison > 0) { e.poison -= dt; e.hp -= (e.poisonDmg || 4) * dt; if (e.hp <= 0) { this.killEnemy(e); continue; } }
       if (e.bleed > 0)  { e.bleed -= dt;  e.hp -= (e.bleedDmg || 5) * dt;  if (e.hp <= 0) { this.killEnemy(e); continue; } }
@@ -4579,19 +5437,29 @@ const Game = {
       if (e.freeze > 0) { e.freeze -= dt; continue; }
       if (e.stun > 0)   { e.stun -= dt;   continue; }
 
-      const slowMult = e.slow > 0 ? 0.55 : 1.0;
+      // Troll Băng self-regen when unhit for >= 4.0s (4% Max HP/s)
+      if (e.mType === 'ice_troll' && e.noHitTimer >= 4.0 && e.hp < e.maxHp) {
+        e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.04 * dt);
+        if (Math.random() < dt * 2.5) Pools.spawnParticle(e.x + rand(-14, 14), e.y - 12, 0, -30, 0.45, '#4ade80', 3.5);
+      }
+
+      const slowMult = (e.heavySlow > 0 ? 0.45 : (e.slow > 0 ? 0.55 : 1.0)) * (e.shellTimer > 0 ? 0.35 : 1.0);
+      const isRooted = e.root > 0;
+
       if (e.isCaravan && this.activeEvent && this.activeEvent.exitPortal) {
-        const ex = this.activeEvent.exitPortal.x, ey = this.activeEvent.exitPortal.y;
-        const ga = Math.atan2(ey - e.y, ex - e.x);
-        e.facing = Math.cos(ga) >= 0 ? 1 : -1;
-        e.x += Math.cos(ga) * e.spd * slowMult * dt;
-        e.y += Math.sin(ga) * e.spd * slowMult * dt;
-        e.coinCd -= dt;
-        if (e.coinCd <= 0) { e.coinCd = 0.45; this.pickups.push({ x: e.x, y: e.y, kind: 'gold', life: 25 }); }
-        if (dist(e.x, e.y, ex, ey) < 42) {
-          Pools.swapPop(this.enemies, i);
-          UI.toast('💨 Một Goblin Kho Báu đã tẩu thoát qua Cổng Vàng!', 'text-amber-300');
-          continue;
+        if (!isRooted) {
+          const ex = this.activeEvent.exitPortal.x, ey = this.activeEvent.exitPortal.y;
+          const ga = Math.atan2(ey - e.y, ex - e.x);
+          e.facing = Math.cos(ga) >= 0 ? 1 : -1;
+          e.x += Math.cos(ga) * e.spd * slowMult * dt;
+          e.y += Math.sin(ga) * e.spd * slowMult * dt;
+          e.coinCd -= dt;
+          if (e.coinCd <= 0) { e.coinCd = 0.45; this.pickups.push({ x: e.x, y: e.y, kind: 'gold', life: 25 }); }
+          if (dist(e.x, e.y, ex, ey) < 42) {
+            Pools.swapPop(this.enemies, i);
+            UI.toast('💨 Một Goblin Kho Báu đã tẩu thoát qua Cổng Vàng!', 'text-amber-300');
+            continue;
+          }
         }
         continue;
       }
@@ -4604,46 +5472,89 @@ const Game = {
           e.lastSafeX = e.x; e.lastSafeY = e.y;
         }
       }
-      if (d > e.r + tp.r + 4 && (!e.roomGuard || d < 720)) {
-        // SpatialHashGrid O(N) soft push-apart prevents mob pile-ups without O(N^2) scans
-        let pushX = 0, pushY = 0;
-        if (!e.isBoss && typeof SpatialGrid !== 'undefined') {
-          const nb = SpatialGrid.query(e.x, e.y, e.r * 2.2, _gridBufSep);
-          const minSep = e.r * 1.75;
-          for (let ni = 0; ni < nb.length; ni++) {
-            const o = nb[ni];
-            if (!o || o === e || o.isBoss) continue;
-            const dx = e.x - o.x, dy = e.y - o.y;
-            const d2 = dx * dx + dy * dy;
-            if (d2 > 0.25 && d2 < minSep * minSep) {
-              const sd = Math.sqrt(d2);
-              const f = (minSep - sd) / minSep * 85;
-              pushX += (dx / sd) * f;
-              pushY += (dy / sd) * f;
+
+      // Goblin Archer 0.4s visible red aim telegraph -> fires fast arrow!
+      if ((e.aimTimer || 0) > 0) {
+        e.aimTimer -= dt;
+        e.aimAngle = a;
+        if (e.aimTimer <= 0) {
+          this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(e.aimAngle) * 420, Math.sin(e.aimAngle) * 420, 6.5, 1.8, e.atk * 1.15, '#fbbf24'));
+          e.atkCd = 2.0;
+        }
+      }
+
+      // Active charge/lunge motion (Scarab, Lizardman, Desert Assassin, Voidknight, Vampire Lord dash)
+      let didMoveCustom = false;
+      if ((e.chargeTimer || 0) > 0 && !isRooted) {
+        e.chargeTimer -= dt;
+        const moved = this.moveEntityInWorld(e.x, e.y, e.x + (e.chargeVx || 0) * dt, e.y + (e.chargeVy || 0) * dt, e.r);
+        e.x = moved.x; e.y = moved.y;
+        this.clampMobToOwnerRoom(e);
+        if (e.mType === 'vampire_lord' && Math.random() < dt * 16) {
+          const ba = Math.atan2(-(e.chargeVy || 0), -(e.chargeVx || 1)) + rand(-0.6, 0.6);
+          this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(ba) * 230, Math.sin(ba) * 230, 7.5, 1.8, e.atk * 0.9, '#f43f5e'));
+        }
+        didMoveCustom = true;
+      }
+
+      // Ranged kiting archetypes (Goblin Archer, Desert Mage, Ice Mage, Fire Lizard, Bat)
+      const prof = (typeof MOB_PROFILES !== 'undefined' && MOB_PROFILES[e.mType]) ? MOB_PROFILES[e.mType] : null;
+      const isRangedMob = !e.isBoss && prof && prof.rangeMin && prof.rangeMax;
+
+      if (!didMoveCustom && !isRooted && (e.aimTimer || 0) <= 0 && (!e.roomGuard || d < 720)) {
+        let moveDir = 0;
+        if (isRangedMob) {
+          if (d > prof.rangeMax) moveDir = 1;
+          else if (d < prof.rangeMin * 0.82) moveDir = -0.75;
+        } else if (d > e.r + tp.r + 4) {
+          moveDir = 1;
+        }
+        if (moveDir !== 0) {
+          let pushX = 0, pushY = 0;
+          if (!e.isBoss && typeof SpatialGrid !== 'undefined') {
+            const nb = SpatialGrid.query(e.x, e.y, e.r * 2.2, _gridBufSep);
+            const minSep = e.r * 1.75;
+            for (let ni = 0; ni < nb.length; ni++) {
+              const o = nb[ni];
+              if (!o || o === e || o.isBoss) continue;
+              const dx = e.x - o.x, dy = e.y - o.y;
+              const d2 = dx * dx + dy * dy;
+              if (d2 > 0.25 && d2 < minSep * minSep) {
+                const sd = Math.sqrt(d2);
+                const f = (minSep - sd) / minSep * 85;
+                pushX += (dx / sd) * f;
+                pushY += (dy / sd) * f;
+              }
+            }
+          }
+          const moved = this.moveEntityInWorld(e.x, e.y, e.x + (Math.cos(a) * e.spd * moveDir * slowMult + pushX) * dt, e.y + (Math.sin(a) * e.spd * moveDir * slowMult + pushY) * dt, e.r);
+          e.x = moved.x; e.y = moved.y;
+          this.clampMobToOwnerRoom(e);
+          if (this.dungeon && typeof DungeonGen !== 'undefined' && DungeonGen.isPointStuckInWall(this.dungeon, this.dungeonState, e.x, e.y, Math.max(10, e.r - 3))) {
+            if (isFinite(e.lastSafeX) && isFinite(e.lastSafeY) && !DungeonGen.isPointStuckInWall(this.dungeon, this.dungeonState, e.lastSafeX, e.lastSafeY, Math.max(10, e.r - 3))) {
+              e.x = e.lastSafeX; e.y = e.lastSafeY;
+            } else {
+              const escRm = (e.ownerRoomId !== undefined && this.dungeon.rooms) ? this.dungeon.rooms[e.ownerRoomId] : null;
+              const esc = DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, e.x, e.y, e.r, escRm, { clearance: 20 });
+              e.x = esc.x; e.y = esc.y; e.lastSafeX = esc.x; e.lastSafeY = esc.y;
             }
           }
         }
-        const moved = this.moveEntityInWorld(e.x, e.y, e.x + (Math.cos(a) * e.spd * slowMult + pushX) * dt, e.y + (Math.sin(a) * e.spd * slowMult + pushY) * dt, e.r);
-        e.x = moved.x; e.y = moved.y;
-        this.clampMobToOwnerRoom(e);
-        if (this.dungeon && typeof DungeonGen !== 'undefined' && DungeonGen.isPointStuckInWall(this.dungeon, this.dungeonState, e.x, e.y, Math.max(10, e.r - 3))) {
-          if (isFinite(e.lastSafeX) && isFinite(e.lastSafeY) && !DungeonGen.isPointStuckInWall(this.dungeon, this.dungeonState, e.lastSafeX, e.lastSafeY, Math.max(10, e.r - 3))) {
-            e.x = e.lastSafeX; e.y = e.lastSafeY;
-          } else {
-            const escRm = (e.ownerRoomId !== undefined && this.dungeon.rooms) ? this.dungeon.rooms[e.ownerRoomId] : null;
-            const esc = DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, e.x, e.y, e.r, escRm, { clearance: 20 });
-            e.x = esc.x; e.y = esc.y; e.lastSafeX = esc.x; e.lastSafeY = esc.y;
-          }
-        }
-        if (e.isBoss && this.dungeon && this.dungeon.bossRoom) {
-          const br = this.dungeon.bossRoom;
-          e.x = clamp(e.x, br.x + e.r + 24, br.x + br.w - e.r - 24);
-          e.y = clamp(e.y, br.y + e.r + 24, br.y + br.h - e.r - 24);
-        }
+      }
+      if (e.isBoss && this.dungeon && this.dungeon.bossRoom) {
+        const br = this.dungeon.bossRoom;
+        e.x = clamp(e.x, br.x + e.r + 24, br.x + br.w - e.r - 24);
+        e.y = clamp(e.y, br.y + e.r + 24, br.y + br.h - e.r - 24);
       }
       e.vx = dt > 0.001 ? (e.x - prevEx) / dt : 0;
       e.vy = dt > 0.001 ? (e.y - prevEy) / dt : 0;
-      if (tp === p && d < e.r + p.r + 4) this.hitPlayer(e.atk * dt * 2.2);
+
+      // Contact damage + on-hit monster effects (Scorpion light poison, Slime Băng light slow!)
+      if (tp === p && d < e.r + p.r + 4) {
+        this.hitPlayer(e.atk * dt * 2.2);
+        if (e.mType === 'scorpion') p.poisoned = Math.max(p.poisoned || 0, 2.4);
+        else if (e.mType === 'slime_ice') p.slowed = Math.max(p.slowed || 0, 1.8);
+      }
 
       e.atkCd -= dt * slowMult;
       if (e.atkCd <= 0 && d < 660) {
@@ -4656,26 +5567,104 @@ const Game = {
             this.shake = Math.max(this.shake, 10);
             UI.toast(`🔥 ${e.name} bước vào GIAI ĐOẠN ${e.phase}/3${e.phase === 3 ? ' (CUỒNG NỘ)!' : '!'}`, 'text-rose-400');
           }
-          e.atkCd = e.phase === 3 ? 0.98 : e.phase === 2 ? 1.28 : 1.75;
-          e.pat = (e.pat + 1) % (e.phase === 3 ? 4 : 3);
-          if (e.pat === 0) {
-            const cnt = e.phase === 3 ? 18 : e.phase === 2 ? 14 : 9;
-            const bCol = (typeof BOSS_AURA_COLORS !== 'undefined' && BOSS_AURA_COLORS[e.bossSprite]) || (e.mType === 'frostgolem' ? '#38bdf8' : '#fb923c');
-            for (let k = 0; k < cnt; k++) { const ba = (Math.PI * 2 / cnt) * k + this.time; this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(ba) * 240, Math.sin(ba) * 240, 8.5, 3, e.atk, bCol)); }
-          } else if (e.pat === 1) {
-            for (let k = 0; k < e.phase + 2; k++) this.telegraphs.push({ x: tp.x + rand(-120, 120), y: tp.y + rand(-120, 120), r: 74, t: 0, dur: 1.05, dmg: e.atk * 1.5 });
-          } else if (e.pat === 3) {
-            for (let k = 0; k < 6; k++) {
-              const ra = (Math.PI * 2 / 6) * k + this.time;
-              this.telegraphs.push({ x: e.x + Math.cos(ra) * 165, y: e.y + Math.sin(ra) * 165, r: 72, t: 0, dur: 1.1, dmg: e.atk * 1.65 });
+          if (e.mType === 'vampire_lord') {
+            // CH.IV VAMPIRE LORD BOSS — 3 Custom Phases: Bat-Swarm Dash, Crimson Slash Rings, Bat Rain!
+            e.atkCd = e.phase === 3 ? 1.05 : e.phase === 2 ? 1.35 : 1.75;
+            e.pat = (e.pat + 1) % (e.phase === 3 ? 4 : 3);
+            if (e.pat === 0) {
+              // Bat-Swarm Dash toward target!
+              e.chargeTimer = 0.48;
+              const dSpd = e.phase === 3 ? 480 : 390;
+              e.chargeVx = Math.cos(a) * dSpd; e.chargeVy = Math.sin(a) * dSpd;
+              this.slashArcs.push({ x: e.x, y: e.y, angle: a, r: 95, life: 0.26, maxLife: 0.26, color: '#be123c', full: true });
+            } else if (e.pat === 1) {
+              // Crimson Slash Rings!
+              const cnt = e.phase === 3 ? 18 : e.phase === 2 ? 14 : 10;
+              for (let k = 0; k < cnt; k++) {
+                const ba = (Math.PI * 2 / cnt) * k + this.time;
+                this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(ba) * 265, Math.sin(ba) * 265, 9, 2.8, e.atk * 1.05, '#f43f5e'));
+              }
+              this.telegraphs.push({ x: e.x, y: e.y, r: 125, t: 0, dur: 0.8, dmg: e.atk * 1.45 });
+            } else if (e.pat === 2) {
+              // Bat Rain Telegraphs!
+              for (let k = 0; k < e.phase + 3; k++) {
+                this.telegraphs.push({ x: tp.x + rand(-145, 145), y: tp.y + rand(-145, 145), r: 72, t: 0, dur: 0.95, dmg: e.atk * 1.5 });
+              }
+            } else {
+              // Phase 3: Summon 2 Vampire Bats (cap 6) + spiral crimson burst
+              const aliveBats = this.enemies.filter(m2 => m2.mType === 'bat' && m2.hp > 0).length;
+              if (aliveBats < 5) {
+                for (let bi = 0; bi < 2; bi++) {
+                  const ba = bi * Math.PI + this.time;
+                  this.enemies.push(this.createMonster('bat', Math.max(1, e.level - 4), e.x + Math.cos(ba) * 95, e.y + Math.sin(ba) * 95, { mapId: m.id }));
+                }
+              }
+              for (let k = -3; k <= 3; k++) {
+                this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.16) * 330, Math.sin(a + k * 0.16) * 330, 8.5, 2.4, e.atk, '#be123c'));
+              }
             }
           } else {
-            for (let k = -2; k <= 2; k++) this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.18) * 315, Math.sin(a + k * 0.18) * 315, 8, 2.4, e.atk, '#f43f5e'));
+            e.atkCd = e.phase === 3 ? 0.98 : e.phase === 2 ? 1.28 : 1.75;
+            e.pat = (e.pat + 1) % (e.phase === 3 ? 4 : 3);
+            if (e.pat === 0) {
+              const cnt = e.phase === 3 ? 18 : e.phase === 2 ? 14 : 9;
+              const bCol = (typeof BOSS_AURA_COLORS !== 'undefined' && BOSS_AURA_COLORS[e.bossSprite]) || (e.mType === 'frostgolem' ? '#38bdf8' : '#fb923c');
+              for (let k = 0; k < cnt; k++) { const ba = (Math.PI * 2 / cnt) * k + this.time; this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(ba) * 240, Math.sin(ba) * 240, 8.5, 3, e.atk, bCol)); }
+            } else if (e.pat === 1) {
+              for (let k = 0; k < e.phase + 2; k++) this.telegraphs.push({ x: tp.x + rand(-120, 120), y: tp.y + rand(-120, 120), r: 74, t: 0, dur: 1.05, dmg: e.atk * 1.5 });
+            } else if (e.pat === 3) {
+              for (let k = 0; k < 6; k++) {
+                const ra = (Math.PI * 2 / 6) * k + this.time;
+                this.telegraphs.push({ x: e.x + Math.cos(ra) * 165, y: e.y + Math.sin(ra) * 165, r: 72, t: 0, dur: 1.1, dmg: e.atk * 1.65 });
+              }
+            } else {
+              for (let k = -2; k <= 2; k++) this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.18) * 315, Math.sin(a + k * 0.18) * 315, 8, 2.4, e.atk, '#f43f5e'));
+            }
           }
-        } else if (e.isElite || e.mType === 'bat') {
-          e.atkCd = 2.4;
-          if (e.isElite) this.telegraphs.push({ x: tp.x, y: tp.y, r: 54, t: 0, dur: 1.0, dmg: e.atk * 1.4 });
-          else this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a) * 265, Math.sin(a) * 265, 6, 2.2, e.atk, '#c084fc'));
+        } else if (e.mType === 'goblin_archer' && d <= 420 && (e.aimTimer || 0) <= 0) {
+          e.aimTimer = 0.42; e.aimAngle = a; e.atkCd = 2.4;
+        } else if (e.mType === 'swamp_crab' && e.specCd <= 0 && d < 260) {
+          e.shellTimer = 2.4; e.specCd = 6.2; e.atkCd = 1.6;
+          Pools.spawnFloat(e.x, e.y - 26, '🛡️ CO MAI!', '#94a3b8', 12, 0.7, false);
+        } else if ((e.mType === 'lizardman' || e.mType === 'desert_assassin' || e.mType === 'voidknight') && !isRooted && e.specCd <= 0 && d > 95 && d < 270) {
+          const lSpd = e.mType === 'desert_assassin' ? 430 : 355;
+          e.chargeTimer = 0.28; e.chargeVx = Math.cos(a) * lSpd; e.chargeVy = Math.sin(a) * lSpd;
+          e.specCd = e.mType === 'desert_assassin' ? 3.2 : 4.2; e.atkCd = 1.5;
+        } else if (e.mType === 'desert_mage' && d <= 440) {
+          e.atkCd = 3.2;
+          this.telegraphs.push({ x: tp.x, y: tp.y, r: 62, t: 0, dur: 0.85, dmg: e.atk * 1.15, rootSand: true });
+        } else if (e.mType === 'scarab' && !isRooted && e.specCd <= 0 && d < 350) {
+          e.chargeTimer = 0.56; e.chargeVx = Math.cos(a) * 395; e.chargeVy = Math.sin(a) * 395;
+          e.specCd = 4.6; e.atkCd = 1.8;
+          this.slashArcs.push({ x: e.x, y: e.y, angle: a, r: 44, span: 1.0, life: 0.2, maxLife: 0.2, color: '#fbbf24' });
+        } else if (e.mType === 'bat' && d <= 380) {
+          e.atkCd = 2.2;
+          this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a) * 290, Math.sin(a) * 290, 6.5, 2.2, e.atk, '#f43f5e'));
+        } else if (e.mType === 'fire_golem' && e.specCd <= 0 && d < 165) {
+          e.specCd = 4.2; e.atkCd = 1.8;
+          this.telegraphs.push({ x: e.x, y: e.y, r: 105, t: 0, dur: 0.72, dmg: e.atk * 1.45 });
+        } else if (e.mType === 'fire_lizard' && d <= 390) {
+          e.atkCd = 2.2;
+          this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a) * 340, Math.sin(a) * 340, 8, 2.0, e.atk * 1.1, '#f97316'));
+        } else if (e.mType === 'ice_mage' && d <= 430) {
+          e.atkCd = 2.7;
+          e._iceAlt = !e._iceAlt;
+          if (e._iceAlt) {
+            for (let k = -1; k <= 1; k++) {
+              this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.2) * 305, Math.sin(a + k * 0.2) * 305, 7, 2.0, e.atk * 0.9, '#38bdf8'));
+            }
+          } else {
+            this.zones.push({ type: 'frost_field', isHazard: true, x: tp.x, y: tp.y, r: 95, life: 3.5, maxLife: 3.5, tick: 0.3, dmg: Math.round(e.atk * 0.5), color: '#38bdf8' });
+          }
+        } else if (e.mType === 'ice_golem' && e.specCd <= 0 && d < 165) {
+          e.specCd = 4.4; e.atkCd = 1.9;
+          this.telegraphs.push({ x: e.x, y: e.y, r: 112, t: 0, dur: 0.75, dmg: e.atk * 1.45, iceRing: true });
+        } else if (e.mType === 'ice_troll' && e.specCd <= 0 && d < 145) {
+          e.specCd = 3.8; e.atkCd = 1.8;
+          this.telegraphs.push({ x: tp.x, y: tp.y, r: 80, t: 0, dur: 0.65, dmg: e.atk * 1.45, microStun: true });
+        } else if (e.isElite) {
+          e.atkCd = 2.5;
+          this.telegraphs.push({ x: tp.x, y: tp.y, r: 54, t: 0, dur: 1.0, dmg: e.atk * 1.4 });
         }
       }
     }
@@ -4909,7 +5898,13 @@ const Game = {
           weaponType: hd.stats.weaponType, weaponRarity: wep ? wep.rarity : 0,
           weaponSprite: wep ? wep.customSprite : null,
           iFrame: p.downed ? 0.2 : p.iFrame, hitFlash: p.hitFlash, showWeapon: !p.downed,
-          fever: p.combo >= 25, mist: p.buffs.mist > 0
+          fever: p.combo >= 25, mist: p.buffs.mist > 0,
+          ragnarShield: p.buffs.ragnarShield > 0 && p.shield > 0,
+          bloodThirst: p.buffs.bloodThirst > 0,
+          dragonSoul: p.buffs.dragonSoul > 0,
+          necroEmpowered: p.buffs.necroEmpowered > 0,
+          rooted: (p.rooted || 0) > 0,
+          slowed: (p.slowed || 0) > 0
         });
         if (p.downed || myBubble) {
           drawCoopHeroOverlay(ctx, p.x, p.y, NetMgr.getLocalName() || getHeroDef(p.id).name, p.hp, hd.stats.maxHp, p.downed, p.downedTimer, p.reviveProg, myBubble, this.time);

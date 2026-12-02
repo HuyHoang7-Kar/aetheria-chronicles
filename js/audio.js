@@ -22,16 +22,17 @@ const SFX = {
     this.bgmVol = Math.max(0, Math.min(1, Number(v) || 0));
   },
 
-  // Distinct musical scale, wave & tempo per Map (0=Hub, 1..6=Chapters)
+  // Distinct musical scale, wave & tempo per Map (0=Hub, 1..7=Chapters, 8=Endless Rift)
   TRACKS: {
     0: { tempo: 460, wave: 'sine',     scale: [261.63, 329.63, 392.0, 523.25, 493.88, 392.0, 329.63, 293.66], bass: [130.81, 146.83, 164.81, 130.81] }, // Sanctuary Harp
     1: { tempo: 380, wave: 'triangle', scale: [293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 440.0, 392.0],  bass: [146.83, 146.83, 196.0, 164.81] },  // Meadow Flute
     2: { tempo: 420, wave: 'sine',     scale: [246.94, 293.66, 311.13, 369.99, 392.0, 311.13, 293.66, 246.94],bass: [123.47, 116.54, 130.81, 123.47] }, // Mystic Swamp
     3: { tempo: 340, wave: 'triangle', scale: [293.66, 311.13, 369.99, 392.0, 440.0, 466.16, 369.99, 311.13], bass: [146.83, 155.56, 146.83, 130.81] }, // Desert Phrygian
-    4: { tempo: 270, wave: 'sawtooth', scale: [220.0, 233.08, 293.66, 329.63, 349.23, 293.66, 233.08, 220.0], bass: [110.0, 116.54, 98.0, 110.0] },      // Volcanic Drum
-    5: { tempo: 410, wave: 'sine',     scale: [523.25, 587.33, 659.25, 783.99, 698.46, 587.33, 523.25, 493.88],bass: [174.61, 164.81, 146.83, 130.81] }, // Frost Chimes
-    6: { tempo: 310, wave: 'sawtooth', scale: [196.0, 207.65, 246.94, 293.66, 311.13, 246.94, 207.65, 185.0], bass: [98.0, 92.5, 87.31, 98.0] },         // Void Abyss
-    7: { tempo: 240, wave: 'triangle', scale: [220.0, 261.63, 329.63, 392.0, 440.0, 523.25, 392.0, 329.63],   bass: [110.0, 130.81, 146.83, 110.0] }      // Endless Rift Rush
+    4: { tempo: 320, wave: 'triangle', scale: [246.94, 293.66, 329.63, 369.99, 440.0, 369.99, 311.13, 246.94], bass: [123.47, 146.83, 110.0, 123.47] }, // Vampire Island Gothic Sea
+    5: { tempo: 270, wave: 'sawtooth', scale: [220.0, 233.08, 293.66, 329.63, 349.23, 293.66, 233.08, 220.0], bass: [110.0, 116.54, 98.0, 110.0] },      // Volcanic Drum
+    6: { tempo: 410, wave: 'sine',     scale: [523.25, 587.33, 659.25, 783.99, 698.46, 587.33, 523.25, 493.88],bass: [174.61, 164.81, 146.83, 130.81] }, // Frost Chimes
+    7: { tempo: 310, wave: 'sawtooth', scale: [196.0, 207.65, 246.94, 293.66, 311.13, 246.94, 207.65, 185.0], bass: [98.0, 92.5, 87.31, 98.0] },         // Void Abyss
+    8: { tempo: 240, wave: 'triangle', scale: [220.0, 261.63, 329.63, 392.0, 440.0, 523.25, 392.0, 329.63],   bass: [110.0, 130.81, 146.83, 110.0] }      // Endless Rift Rush
   },
 
   init() {

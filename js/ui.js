@@ -51,7 +51,7 @@ const UI = {
     const soloSub = document.getElementById('titleSoloSub');
     if (soloSub) {
       const m = getMapDef(Account.currentMapId || 0);
-      const progChapter = Object.keys(Account.unlockedMaps || {}).map(Number).filter(id => id >= 1 && id <= 6).reduce((a, b) => Math.max(a, b), 1);
+      const progChapter = Object.keys(Account.unlockedMaps || {}).map(Number).filter(id => id >= 1 && id <= MAX_CHAPTER_ID).reduce((a, b) => Math.max(a, b), 1);
       if (Account.hasExistingSave) {
         soloSub.textContent = `Tiếp tục • ${h.name} Lv.${hd ? hd.level : 1} • ${m.isHub ? `Chương ${progChapter}` : m.chapter}`;
       } else {
@@ -594,6 +594,13 @@ const UI = {
     if (p.combo >= 25) buffs.push('🔥 FEVER');
     if (p.id === 'ryujin' && p.qiStacks > 0) buffs.push(`🐉 Long Khí x${p.qiStacks}`);
     if (p.buffs.skelFrenzy > 0) buffs.push('🦴 Đệ Xương Cuồng Nộ!');
+    if (p.buffs.necroEmpowered > 0) buffs.push(`💚 Huyết Ấn Tử Linh (${Math.ceil(p.buffs.necroEmpowered)}s)`);
+    if (p.buffs.ragnarShield > 0 && p.shield > 0) buffs.push(`🛡️ Giáp Chiến Hống (${Math.ceil(p.buffs.ragnarShield)}s)`);
+    if (p.buffs.bloodThirst > 0) buffs.push(`🩸 Khát Máu +${(p.buffs.bloodThirstLs || 6).toFixed(1)}% HM (${Math.ceil(p.buffs.bloodThirst)}s)`);
+    if (p.buffs.dragonSoul > 0) buffs.push(`🔥 Long Hồn +${Math.round(((p.buffs.dragonSoulMult || 1.35) - 1) * 100)}% ST (${Math.ceil(p.buffs.dragonSoul)}s)`);
+    if (p.buffs.sylvanFieldSpd > 0) buffs.push('🌸 Rừng Rậm (+35% TChạy)');
+    if ((p.rooted || 0) > 0) buffs.push(`🏜️ Trói Chân (${p.rooted.toFixed(1)}s)`);
+    if ((p.slowed || 0) > 0) buffs.push(`❄️ Chậm (${p.slowed.toFixed(1)}s)`);
     this._setHtml('hudBuffs', buffs.map(t => `<span class="px-2 py-0.5 rounded-lg bg-slate-900/90 border border-amber-400/50 text-[10px] font-extrabold text-amber-200">${t}</span>`).join(''));
 
     // Event Banner (Portal Ready Vote / Endless Rift Full-Clear + Surprise / Monolith / Random Event)
@@ -1578,7 +1585,8 @@ const UI = {
 
   /* ==================== BESTIARY MODAL (ELDRIN) ==================== */
   openBestiaryModal() {
-    this.openModalShell('bestiary', '📖 SỔ TAY QUÁI VẬT (BESTIARY — THƯỞNG CHỈ SỐ VĨNH VIỄN)', 'max-w-5xl');
+    const doneCnt = BESTIARY_DEFS.filter(entry => (Account.bestiary[entry.id] || 0) >= entry.target).length;
+    this.openModalShell('bestiary', `📖 SỔ TAY QUÁI VẬT (${doneCnt}/${BESTIARY_DEFS.length} — THƯỞNG CHỈ SỐ VĨNH VIỄN)`, 'max-w-5xl');
     const b = Account.getBestiaryBonuses();
     document.getElementById('modalBody').innerHTML = `
       <div class="rpg-card p-3 mb-3 flex flex-wrap items-center justify-between gap-2 text-xs bg-indigo-950/70">
@@ -1593,16 +1601,19 @@ const UI = {
           const kills = Account.bestiary[entry.id] || 0;
           const done = kills >= entry.target;
           const pct = Math.min(100, Math.round((kills / entry.target) * 100));
+          const chBadge = entry.chapter
+            ? `<span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 text-[10px] font-black text-sky-300">${entry.chapter}</span>`
+            : '';
           const bestImg = SpriteMgr.hasAsset('mobs', entry.id)
             ? `<img src="assets/mobs/${entry.id}.png" alt="${entry.name}" class="w-9 h-9 object-contain rounded-lg bg-slate-900/90 p-0.5 border border-slate-700 shrink-0">`
             : SpriteMgr.hasAsset('bosses', entry.id === 'mimic' ? 'mimic_king' : entry.id)
               ? `<img src="assets/bosses/${entry.id === 'mimic' ? 'mimic_king' : entry.id}.png" alt="${entry.name}" class="w-9 h-9 object-contain rounded-lg bg-slate-900/90 p-0.5 border border-slate-700 shrink-0">`
-              : `<span class="text-xl">${entry.icon}</span>`;
+              : `<span class="w-9 h-9 rounded-lg bg-slate-900/90 border border-slate-700 flex items-center justify-center text-xl shrink-0">${entry.icon}</span>`;
           return `
             <div class="rpg-card p-3 ${done ? 'border-emerald-400 bg-emerald-950/30' : ''}">
               <div class="flex items-center justify-between gap-2">
-                <span class="font-cartoon text-base font-extrabold text-amber-300 flex items-center gap-2">${bestImg} ${entry.name}</span>
-                <span class="font-extrabold ${done ? 'text-emerald-400' : 'text-sky-300'}">${done ? '✓ HOÀN THÀNH' : `${kills} / ${entry.target}`}</span>
+                <span class="font-cartoon text-base font-extrabold text-amber-300 flex items-center gap-2">${bestImg} <span>${entry.name}</span> ${chBadge}</span>
+                <span class="font-extrabold shrink-0 ${done ? 'text-emerald-400' : 'text-sky-300'}">${done ? '✓ HOÀN THÀNH' : `${kills} / ${entry.target}`}</span>
               </div>
               <p class="text-slate-300 mt-1">${entry.bio}</p>
               <div class="w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-slate-700 mt-2">
@@ -1617,7 +1628,7 @@ const UI = {
   /* ==================== BORIN'S FORGE (CRAFT BOSS WEAPONS) ==================== */
   openForgeModal() {
     this.openModalShell('forge', `🔥 LÒ RÈN THỢ RÈN BORIN — 🪙${fmt(Account.gold)} | ✨${fmt(Account.essence)}`, 'max-w-5xl');
-    const matSummary = MAPS.filter(m => m.bossMat).map(m => `${m.bossMat.icon} ${m.bossMat.name}: <b>${Account.bossMats[m.bossMat.id] || 0}</b>`).join(' &nbsp;•&nbsp; ');
+    const matSummary = MAPS.filter(m => !m.isRift && m.bossMat).map(m => `${m.bossMat.icon} ${m.bossMat.name}: <b>${Account.bossMats[m.bossMat.id] || 0}</b>`).join(' &nbsp;•&nbsp; ');
     document.getElementById('modalBody').innerHTML = `
       <div class="rpg-card p-2.5 mb-3 text-xs text-amber-200 flex flex-wrap items-center justify-between gap-2">
         <div>📦 Nguyên liệu Boss hiện có: ${matSummary}</div>
@@ -1813,7 +1824,7 @@ const UI = {
 
   /* ==================== STORY QUESTS & RESCUED LORE MODAL ==================== */
   openQuestModal() {
-    this.openModalShell('quest', '📜 CỐT TRUYỆN 6 CHƯƠNG & MẢNH KÝ ỨC ĐÃ THU THẬP', 'max-w-4xl');
+    this.openModalShell('quest', '📜 CỐT TRUYỆN 7 CHƯƠNG & MẢNH KÝ ỨC ĐÃ THU THẬP', 'max-w-4xl');
     const lores = Object.entries(Account.rescuedLore);
     document.getElementById('modalBody').innerHTML = `
       <div class="space-y-2.5 text-xs mb-4">
@@ -1845,9 +1856,9 @@ const UI = {
 
   claimStoryBtn(qid) { if (Account.claimStoryQuest(qid)) this.openQuestModal(); },
 
-  /* ==================== 7-MAP INSTANCED WAYSTONE ATLAS ==================== */
+  /* ==================== 9-MAP INSTANCED WAYSTONE ATLAS (HUB + 7 CHAPTERS + ENDLESS RIFT) ==================== */
   openMapModal() {
-    this.openModalShell('map', '🗺️ BÀN ĐÁ DỊCH CHUYỂN — 7 VÙNG ĐẤT TÁCH BIỆT & WORLD TIER', 'max-w-5xl');
+    this.openModalShell('map', '🗺️ BÀN ĐÁ DỊCH CHUYỂN — 7 CHƯƠNG CHIẾN ĐẤU, HẦM VÔ TẬN & WORLD TIER', 'max-w-5xl');
     const coopClientBanner = NetMgr.isClient()
       ? `<div class="rpg-card p-2.5 mb-3 bg-cyan-950/60 border-cyan-400/70 text-xs font-extrabold text-cyan-200">🌐 Bạn đang ở chế độ Co-op (Thành viên) — Chủ phòng điều khiển dịch chuyển cả đội. Bấm vào bản đồ bên dưới để gửi đề xuất cho Chủ phòng!</div>`
       : '';
@@ -1855,7 +1866,7 @@ const UI = {
       ${coopClientBanner}
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div class="lg:col-span-8 rpg-card p-3 space-y-2 text-xs">
-          <h3 class="font-cartoon text-lg text-sky-300 font-extrabold">1 Thánh Địa An Toàn + 6 Chương Chiến Đấu</h3>
+          <h3 class="font-cartoon text-lg text-sky-300 font-extrabold">1 Thánh Địa An Toàn + 7 Chương Chiến Đấu + Hầm Ngục Vô Tận</h3>
           ${MAPS.map(m => {
             const unl = Account.isMapUnlocked(m.id);
             const cur = Game.currentMap && Game.currentMap.id === m.id;
@@ -1888,7 +1899,7 @@ const UI = {
 
         <div class="lg:col-span-4 rpg-card p-3">
           <h3 class="font-cartoon text-lg text-purple-300 font-extrabold mb-1">World Tier (1–10)</h3>
-          <p class="text-xs text-slate-300 mb-3">Hạ gục <b>Chúa Tể Hư Không (Chương VI)</b> để mở Cấp Thế Giới tiếp theo.</p>
+          <p class="text-xs text-slate-300 mb-3">Hạ gục <b>Chúa Tể Hư Không (Chương VII)</b> để mở Cấp Thế Giới tiếp theo.</p>
           <div class="grid grid-cols-2 gap-2 text-xs">
             ${Array.from({ length: 10 }, (_, i) => i + 1).map(w => `
               <button onclick="UI.setWT(${w})" ${w > Account.maxWorldTier ? 'disabled' : ''}
@@ -2138,7 +2149,7 @@ const UI = {
   },
 
   openSaveModal() {
-    this.openModalShell('save', '💾 QUẢN LÝ SAVE v5 (7 VÙNG ĐẤT + 12 TƯỚNG + BESTIARY)', 'max-w-xl');
+    this.openModalShell('save', '💾 QUẢN LÝ SAVE v9 (7 CHƯƠNG + ĐẢO MA CÀ RỒNG + 12 TƯỚNG + BESTIARY)', 'max-w-xl');
     document.getElementById('modalBody').innerHTML = `
       <div class="space-y-3">
         <div class="flex flex-wrap gap-2">

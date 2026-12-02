@@ -6,8 +6,10 @@ const INK = '#14101f';
 const MAX_BAG_SIZE = 200;
 const MAX_GEM_BAG = 120;
 const BOSS_RESPAWN_MS = 180000; // Đúng 3 phút (180 giây) hồi sinh Boss sau khi chết
+const MAX_CHAPTER_ID = 7;       // 7 Chương chiến đấu (1..7)
+const RIFT_MAP_ID = 8;          // Hầm Ngục Vô Tận (Endless Rift)
 
-/* ==================== 7 INSTANCED MAPS (1 HUB + 6 CHAPTERS) ==================== */
+/* ==================== 9 INSTANCED MAPS (1 HUB + 7 CHAPTERS + 1 ENDLESS RIFT) ==================== */
 const MAPS = [
   {
     id: 0, isHub: true, chapter: 'THÁNH ĐỊA', name: 'Thánh Địa Aetheria', icon: '🏛️',
@@ -16,27 +18,27 @@ const MAPS = [
     weather: 'goldmotes', lvMin: 0, lvMax: 0, unlockLv: 1,
     spawn: { x: 900, y: 1020 },
     waystone: { x: 900, y: 840 },
-    nextPortal: { x: 900, y: 240, targetMapId: 1, label: 'Cổng Chương I: Thảo Nguyên' },
-    lore: 'Pháo đài cổ cuối cùng còn nguyên vẹn ánh sáng Cổ Ngữ, nơi quy tụ các anh hùng trước khi tiến vào 6 vùng đất bị Hư Không ăn mòn.',
+    nextPortal: { x: 900, y: 240, targetMapId: 1, label: 'Cổng Chương I: Thảo Nguyên Cổ Đại' },
+    lore: 'Pháo đài cổ cuối cùng còn nguyên vẹn ánh sáng Cổ Ngữ, nơi quy tụ các anh hùng trước khi tiến vào 7 vùng đất bị Hư Không ăn mòn.',
     mobTypes: []
   },
   {
-    id: 1, isHub: false, chapter: 'CHƯƠNG I', name: 'Thảo Nguyên Bình Minh', icon: '🌿',
+    id: 1, isHub: false, chapter: 'CHƯƠNG I', name: 'Thảo Nguyên Cổ Đại', icon: '🌿',
     w: 3400, h: 3400, border: 140, borderType: 'cliff',
     ground: '#478f4b', accent: '#86efac', tint: 'rgba(134, 239, 172, 0.05)',
     weather: 'leaves', lvMin: 1, lvMax: 20, unlockLv: 1,
     spawn: { x: 460, y: 1700 },
     returnPortal: { x: 260, y: 1700 },
     bossPos: { x: 2560, y: 1700 },
-    nextPortal: { x: 3120, y: 1700, targetMapId: 2, label: 'Cổng Chương II: Đầm Lầy Nấm' },
+    nextPortal: { x: 3120, y: 1700, targetMapId: 2, label: 'Cổng Chương II: Đầm Lầy Độc' },
     bossName: 'Vua Slime Hoàng Kim', bossType: 'slime', bossSprite: 'slime_king',
     bossMat: { id: 'mat_slime', name: 'Tinh Hạch Hoàng Kim', icon: '💛' },
-    lore: 'Đồng cỏ trù phú phía Đông Thánh Địa. Vết nứt Hư Không đầu tiên đã khiến đàn Slime hợp nhất thành Vua Slime Hoàng Kim hung dữ.',
-    rescueLore: 'Ta thấy những tia sét tím xé toạc bầu trời ngay trước khi lũ Slime hóa khổng lồ... Hãy cẩn trọng với nguồn độc từ Đầm Lầy Nấm phía trước!',
-    mobTypes: ['slime', 'goblin']
+    lore: 'Đồng cỏ trù phú phía Đông Thánh Địa. Vết nứt Hư Không đầu tiên đã khiến đàn Slime Cỏ hợp nhất thành Vua Slime Hoàng Kim hung dữ cùng bộ tộc Goblin phục kích.',
+    rescueLore: 'Ta thấy những tia sét tím xé toạc bầu trời ngay trước khi lũ Slime hóa khổng lồ... Hãy cẩn trọng với nguồn độc từ Đầm Lầy Độc phía trước!',
+    mobTypes: ['slime_grass', 'goblin_club', 'goblin_archer']
   },
   {
-    id: 2, isHub: false, chapter: 'CHƯƠNG II', name: 'Đầm Lầy Nấm Cổ', icon: '🍄',
+    id: 2, isHub: false, chapter: 'CHƯƠNG II', name: 'Đầm Lầy Độc', icon: '🍄',
     w: 3600, h: 3600, border: 145, borderType: 'moss',
     ground: '#265344', accent: '#a3e635', tint: 'rgba(132, 204, 22, 0.07)',
     weather: 'spores', lvMin: 20, lvMax: 45, unlockLv: 16,
@@ -46,9 +48,9 @@ const MAPS = [
     nextPortal: { x: 3320, y: 1800, targetMapId: 3, label: 'Cổng Chương III: Sa Mạc Pharaoh' },
     bossName: 'Cổ Thụ Ma Thần', bossType: 'treant', bossSprite: 'treant',
     bossMat: { id: 'mat_treant', name: 'Tâm Mộc Cổ Thụ', icon: '🌳' },
-    lore: 'Khu rừng nấm hàng nghìn năm tuổi ngập chìm trong bào tử độc. Thần rừng bảo hộ xưa nay đã bị ăn mòn thành Cổ Thụ Ma Thần.',
+    lore: 'Vùng đầm lầy hàng nghìn năm tuổi ngập chìm trong khí độc. Slime Độc, Cua Đầm Lầy mai cứng và bộ tộc Người Thằn Lằn canh giữ Cổ Thụ Ma Thần.',
     rescueLore: 'Các cổ thụ từng thì thầm lời chúc phúc, nhưng từ khi Hư Không thấm vào mạch nước ngầm, rễ cây biến thành xiềng xích giam cầm mọi sinh vật.',
-    mobTypes: ['goblin', 'bat', 'slime']
+    mobTypes: ['slime_toxic', 'swamp_crab', 'lizardman']
   },
   {
     id: 3, isHub: false, chapter: 'CHƯƠNG III', name: 'Sa Mạc Pharaoh', icon: '🏜️',
@@ -58,48 +60,63 @@ const MAPS = [
     spawn: { x: 460, y: 1800 },
     returnPortal: { x: 260, y: 1800 },
     bossPos: { x: 2720, y: 1800 },
-    nextPortal: { x: 3320, y: 1800, targetMapId: 4, label: 'Cổng Chương IV: Vùng Núi Hỏa Ngục' },
+    nextPortal: { x: 3320, y: 1800, targetMapId: 4, label: 'Cổng Chương IV: Đảo Ma Cà Rồng' },
     bossName: 'Rồng Xương Sa Mạc', bossType: 'skeleton', bossSprite: 'bone_dragon',
     bossMat: { id: 'mat_bone', name: 'Long Cốt Pharaoh', icon: '🦴' },
-    lore: 'Vương quốc kim tự tháp cổ đại chôn vùi dưới bão cát. Hắc khí đánh thức đội quân Khô Lâu và Rồng Xương Sa Mạc bảo vệ lăng mộ.',
-    rescueLore: 'Các Pharaoh cổ từng phong ấn một mảnh Lõi Hư Không dưới đền cát. Kẻ nào phá phong ấn đã mở đường tới Núi Hỏa Ngục!',
-    mobTypes: ['skeleton', 'golem']
+    lore: 'Vương quốc kim tự tháp cổ đại chôn vùi dưới bão cát. Bọ Cạp độc, Sát Thủ Sa Mạc, Pháp Sư Trói Cát, Bọ Hung và đội quân Người Xương canh giữ Rồng Xương Sa Mạc.',
+    rescueLore: 'Các Pharaoh cổ từng phong ấn một mảnh Lõi Hư Không dưới đền cát. Phía bên kia bờ biển đêm là Đảo Ma Cà Rồng bị nguyền rủa!',
+    mobTypes: ['scorpion', 'desert_assassin', 'desert_mage', 'scarab', 'skeleton']
   },
   {
-    id: 4, isHub: false, chapter: 'CHƯƠNG IV', name: 'Vùng Núi Hỏa Ngục', icon: '🌋',
+    id: 4, isHub: false, chapter: 'CHƯƠNG IV', name: 'Đảo Ma Cà Rồng', icon: '🦇',
+    w: 3600, h: 3600, border: 155, borderType: 'ocean',
+    ground: '#134074', accent: '#38bdf8', tint: 'rgba(14, 165, 233, 0.08)',
+    weather: 'seamist', lvMin: 75, lvMax: 105, unlockLv: 68,
+    spawn: { x: 460, y: 1800 },
+    returnPortal: { x: 260, y: 1800 },
+    bossPos: { x: 2720, y: 1800 },
+    nextPortal: { x: 3320, y: 1800, targetMapId: 5, label: 'Cổng Chương V: Vùng Núi Hỏa' },
+    bossName: 'Bá Tước Huyết Ảnh', bossType: 'vampire_lord', bossSprite: 'vampire_lord',
+    bossMat: { id: 'mat_vampire', name: 'Huyết Ấn Bá Tước', icon: '🧛' },
+    lore: 'Hòn đảo lâu đài gothic cô lập giữa đại dương xanh thẫm về đêm. Lũ Dơi Huyết Ảnh và Hiệp Sĩ Hư Không canh gác Quan Tài Cổ của Bá Tước Huyết Ảnh.',
+    rescueLore: 'Ánh trăng biển xanh rọi xuống tòa lâu đài ngập thảm đỏ. Khi Quan Tài Cổ bật nắp, Bá Tước sẽ hóa thành hàng trăm con dơi xé nát bầu trời!',
+    mobTypes: ['bat', 'voidknight']
+  },
+  {
+    id: 5, isHub: false, chapter: 'CHƯƠNG V', name: 'Vùng Núi Hỏa', icon: '🌋',
     w: 3600, h: 3600, border: 145, borderType: 'lava',
     ground: '#4a211c', accent: '#fb923c', tint: 'rgba(249, 115, 22, 0.09)',
-    weather: 'embers', lvMin: 75, lvMax: 115, unlockLv: 70,
+    weather: 'embers', lvMin: 105, lvMax: 145, unlockLv: 98,
     spawn: { x: 460, y: 1800 },
     returnPortal: { x: 260, y: 1800 },
     bossPos: { x: 2720, y: 1800 },
-    nextPortal: { x: 3320, y: 1800, targetMapId: 5, label: 'Cổng Chương V: Đỉnh Tuyết Vĩnh Hằng' },
+    nextPortal: { x: 3320, y: 1800, targetMapId: 6, label: 'Cổng Chương VI: Đỉnh Tuyết Vĩnh Cửu' },
     bossName: 'Ma Vương Dung Nham', bossType: 'magma', bossSprite: 'magma',
     bossMat: { id: 'mat_magma', name: 'Lõi Dung Nham', icon: '🔥' },
-    lore: 'Miệng núi lửa sôi sục nơi Thợ Rèn cổ đại từng đúc Thần Khí. Ma Vương Dung Nham canh giữ thanh Hỏa Ngục Đại Kiếm huyền thoại.',
+    lore: 'Miệng núi lửa sôi sục nơi Thợ Rèn cổ đại từng đúc Thần Khí. Golem Hỏa, Thằn Lằn Lửa và Slime Hỏa bảo vệ Ma Vương Dung Nham cùng thanh Hỏa Ngục Đại Kiếm.',
     rescueLore: 'Ma Vương Dung Nham được sinh ra từ chính lò rèn của các vị thần khi nham thạch hòa lẫn năng lượng Hư Không!',
-    mobTypes: ['golem', 'voidknight']
+    mobTypes: ['fire_golem', 'fire_lizard', 'slime_fire']
   },
   {
-    id: 5, isHub: false, chapter: 'CHƯƠNG V', name: 'Đỉnh Tuyết Vĩnh Hằng', icon: '❄️',
+    id: 6, isHub: false, chapter: 'CHƯƠNG VI', name: 'Đỉnh Tuyết Vĩnh Cửu', icon: '❄️',
     w: 3600, h: 3600, border: 145, borderType: 'ice',
     ground: '#33526e', accent: '#7dd3fc', tint: 'rgba(125, 211, 252, 0.08)',
-    weather: 'snow', lvMin: 115, lvMax: 160, unlockLv: 108,
+    weather: 'snow', lvMin: 145, lvMax: 190, unlockLv: 138,
     spawn: { x: 460, y: 1800 },
     returnPortal: { x: 260, y: 1800 },
     bossPos: { x: 2720, y: 1800 },
-    nextPortal: { x: 3320, y: 1800, targetMapId: 6, label: 'Cổng Chương VI: Vực Hư Không' },
+    nextPortal: { x: 3320, y: 1800, targetMapId: 7, label: 'Cổng Chương VII: Vực Thẳm Hư Không' },
     bossName: 'Băng Long Hoàng Đế', bossType: 'frostgolem', bossSprite: 'frost_dragon',
     bossMat: { id: 'mat_frost', name: 'Tinh Thể Băng Tâm', icon: '💎' },
-    lore: 'Đỉnh núi lạnh giá chạm tầng mây, nơi bão tuyết che phủ cánh cổng dẫn thẳng tới Vực Hư Không. Băng Long Hoàng Đế đóng băng mọi kẻ xâm nhập.',
-    rescueLore: 'Trên đỉnh tuyết này không khí loãng đến mức pháp lực đóng băng. Chỉ khi diệt Băng Long mới mở được ấn phong ấn Vực Hư Không!',
-    mobTypes: ['golem', 'bat', 'voidknight']
+    lore: 'Đỉnh núi lạnh giá chạm tầng mây, nơi Slime Băng, Pháp Sư Băng, Golem Băng và Troll Băng hung hãn canh gác cánh cổng dẫn tới Vực Thẳm Hư Không.',
+    rescueLore: 'Trên đỉnh tuyết này không khí loãng đến mức pháp lực đóng băng. Chỉ khi diệt Băng Long mới mở được phong ấn Vực Thẳm Hư Không!',
+    mobTypes: ['slime_ice', 'ice_mage', 'ice_golem', 'ice_troll']
   },
   {
-    id: 6, isHub: false, chapter: 'CHƯƠNG VI', name: 'Vực Hư Không', icon: '🌌',
+    id: 7, isHub: false, chapter: 'CHƯƠNG VII', name: 'Vực Thẳm Hư Không', icon: '🌌',
     w: 3600, h: 3600, border: 145, borderType: 'void',
     ground: '#1d1330', accent: '#e879f9', tint: 'rgba(168, 85, 247, 0.1)',
-    weather: 'void', lvMin: 160, lvMax: 240, unlockLv: 150,
+    weather: 'void', lvMin: 190, lvMax: 260, unlockLv: 180,
     spawn: { x: 460, y: 1800 },
     returnPortal: { x: 260, y: 1800 },
     bossPos: { x: 2720, y: 1800 },
@@ -108,10 +125,10 @@ const MAPS = [
     bossMat: { id: 'mat_void', name: 'Mảnh Hư Không Tối Thượng', icon: '🌌' },
     lore: 'Tâm điểm của mọi tai ương — không gian vỡ vụn trôi nổi giữa tinh vân. Đánh bại Chúa Tể Hư Không sẽ thanh tẩy lục địa và mở World Tier mới!',
     rescueLore: 'Ngươi đã đi tới tận cùng thế giới! Chúa Tể Hư Không không thể bị tiêu diệt hoàn toàn, nhưng mỗi lần hạ hắn sẽ mở ra Cấp Thế Giới cao hơn!',
-    mobTypes: ['skeleton', 'voidknight', 'golem']
+    mobTypes: ['voidknight', 'skeleton', 'golem']
   },
   {
-    id: 7, isHub: false, isRift: true, chapter: 'HẦM NGỤC VÔ TẬN', name: 'Vết Nứt Vô Cực (Endless Rift)', icon: '🌀',
+    id: 8, isHub: false, isRift: true, chapter: 'HẦM NGỤC VÔ TẬN', name: 'Vết Nứt Vô Cực (Endless Rift)', icon: '🌀',
     w: 2400, h: 2400, border: 130, borderType: 'void',
     ground: '#160f28', accent: '#38bdf8', tint: 'rgba(56, 189, 248, 0.08)',
     weather: 'void', lvMin: 15, lvMax: 999, unlockLv: 1,
@@ -122,7 +139,7 @@ const MAPS = [
     bossName: 'Hộ Vệ Vết Nứt', bossType: 'voidknight', bossSprite: null,
     bossMat: { id: 'mat_void', name: 'Mảnh Hư Không Tối Thượng', icon: '🌌' },
     lore: 'Đấu trường vô tận vượt ngoài thời gian. Mỗi tầng tăng mạnh sức mạnh quái vật, đổi lại rớt Ngọc Khảm, Đồ Bộ và Tinh Chất dồi dào!',
-    mobTypes: ['slime', 'goblin', 'bat', 'skeleton', 'golem', 'voidknight']
+    mobTypes: ['slime_grass', 'goblin_club', 'goblin_archer', 'slime_toxic', 'swamp_crab', 'lizardman', 'scorpion', 'desert_assassin', 'desert_mage', 'scarab', 'bat', 'skeleton', 'fire_golem', 'fire_lizard', 'ice_mage', 'ice_troll', 'voidknight']
   }
 ];
 
@@ -245,7 +262,7 @@ const HEROES = [
     skills: {
       Q: { name: 'Phi Tiêu Bóng Đêm', icon: '✴️', cd: 3.2, mp: 18, desc: 'Phóng quạt 5 phi tiêu xuyên thấu gây 165% ATK mỗi tiêu.' },
       E: { name: 'Ảnh Bộ Tàng Hình', icon: '👤', cd: 6.5, mp: 30, desc: 'Dịch chuyển nhanh, để phân thân nổ 220% ATK & +45% Chí Mạng (4s).' },
-      R: { name: 'Mưa Kiếm Tử Thần', icon: '💀', cd: 13.5, mp: 55, desc: 'Liên trảm bóng đêm cực nhanh quanh bản thân gây 550% ATK.' }
+      R: { name: 'Phân Thân Bóng Đêm', icon: '👥', cd: 14.0, mp: 55, desc: 'Triệu hồi 2 phân thân bóng tối tồn tại 8s, tự áp sát quái và mô phỏng đòn đánh/phi tiêu của Vesper (45% ST, có thể Chí Mạng).' }
     }
   },
   {
@@ -276,7 +293,7 @@ const HEROES = [
     base: { hp: 225, atk: 25, def: 9, crit: 20, critDmg: 186, atkSpd: 1.48, spd: 274 },
     skills: {
       Q: { name: 'Tiễn Xuyên Phá', icon: '🏹', cd: 3.5, mp: 18, desc: 'Bắn mũi tên siêu tốc xuyên mọi mục tiêu trên đường thẳng gây 295% ATK.' },
-      E: { name: 'Bẫy Dây Leo & Nhảy Lùi', icon: '🍃', cd: 6.0, mp: 28, desc: 'Nhảy lùi né đòn an toàn và đặt bẫy dây leo trói chân + gây 225% ATK.' },
+      E: { name: 'Hoa Cỏ Trói Buộc', icon: '🌸', cd: 6.5, mp: 28, desc: 'Tung hạt giống bung nở thảm hoa cỏ rực rỡ (R=150px, 3s), lập tức Giữ Chân quái 2.2s (Boss chậm 55%).' },
       R: { name: 'Bão Mưa Tên', icon: '🌧️', cd: 14.0, mp: 55, desc: 'Trút mưa tên liên tục 3 giây xuống vùng mục tiêu gây tổng 560% ATK.' }
     }
   },
@@ -292,8 +309,8 @@ const HEROES = [
     base: { hp: 240, atk: 28, def: 10, crit: 14, critDmg: 170, atkSpd: 1.22, spd: 252 },
     skills: {
       Q: { name: 'Linh Hồn Đeo Bám', icon: '💀', cd: 3.8, mp: 22, desc: 'Thả 3 đầu lâu nguyền rủa tự đuổi quái gây 155% ATK + Trúng Độc.' },
-      E: { name: 'Triệu Hồi Đội Quân Xương', icon: '🦴', cd: 9.0, mp: 40, desc: 'Triệu hồi 3 Chiến Binh Xương đồng minh tự lao vào chém quái trong 20s!' },
-      R: { name: 'Vòng Tròn Tử Thần', icon: '☠️', cd: 15.0, mp: 62, desc: 'Mở pháp trận tử khí cực lớn rút máu quái liên tục và hồi máu cho Morwen.' }
+      E: { name: 'Huyết Ấn Tử Linh', icon: '💚', cd: 9.0, mp: 34, desc: 'Tỏa sóng tử khí hồi ngay 18% Max HP & tăng +35% ST, +25% Tốc Đánh cho Morwen và toàn bộ Đệ Xương (7s).' },
+      R: { name: 'Triệu Hồi Đội Quân Xương', icon: '🦴', cd: 14.5, mp: 58, desc: 'Chiêu cuối gọi 4 Chiến Binh Xương tinh nhuệ mang hào quang tử khí tự động càn quét trong 24s!' }
     }
   },
   {
@@ -308,8 +325,8 @@ const HEROES = [
     base: { hp: 355, atk: 30, def: 17, crit: 13, critDmg: 172, atkSpd: 1.08, spd: 248 },
     skills: {
       Q: { name: 'Chém Cuồng Nộ', icon: '🪓', cd: 4.0, mp: 20, desc: 'Vung rìu vòng cung cực rộng gây 275% ATK và Chảy Máu.' },
-      E: { name: 'Chiến Hống Bất Khuất', icon: '🔥', cd: 8.0, mp: 32, desc: 'Gầm vang làm choáng xung quanh, tăng +35% ATK & +18% Hút Máu (5s).' },
-      R: { name: 'Bão Rìu Hủy Diệt', icon: '🌪️', cd: 14.0, mp: 55, desc: 'Xoay cuồng phong liên tục 2.6s chém tan mọi kẻ địch xung quanh (590% ATK).' }
+      E: { name: 'Chiến Hống Tạo Giáp', icon: '🛡️', cd: 8.0, mp: 32, desc: 'Gầm vang tạo sóng âm đỏ cam, nhận ngay Giáp Ảo dày 35% Max HP tồn tại 6 giây.' },
+      R: { name: 'Rung Chấn Địa Ngục', icon: '🌋', cd: 13.5, mp: 52, desc: 'Đập đất tạo 3 đợt rung chấn cực rộng (260→340px), ST nhẹ (55% ATK/đợt) nhưng hất văng, choáng 1.2s & làm chậm 50% (3s).' }
     }
   },
   {
@@ -341,7 +358,7 @@ const HEROES = [
     skills: {
       Q: { name: 'Tên Lửa Tầm Nhiệt', icon: '🚀', cd: 3.8, mp: 22, desc: 'Phóng 3 tên lửa tự tìm mục tiêu nổ AoE gây 175% ATK mỗi quả.' },
       E: { name: 'Tháp Pháo Laser', icon: '🤖', cd: 8.5, mp: 38, desc: 'Đặt Tháp Pháo Tự Động bắn laser liên thanh vào quái trong 20s (tối đa 3 tháp)!' },
-      R: { name: 'Pháo Quỹ Đạo Hủy Diệt', icon: '🛰️', cd: 15.0, mp: 62, desc: 'Gọi chùm laser vệ tinh giáng xuống thiêu rụi chiến trường gây 620% ATK + Thiêu Đốt.' }
+      R: { name: 'Cộng Hưởng Pháo Laser', icon: '⚡', cd: 13.5, mp: 56, desc: 'Tất cả Tháp Pháo [E] trên sân nạp 0.35s rồi đồng loạt bắn Mega Laser xuyên thẳng theo hướng ngắm trong 1.4s!' }
     }
   },
   {
@@ -350,14 +367,14 @@ const HEROES = [
     matchKeywords: ['vlad', 'vampire', 'alucard', 'crimson', 'blood'],
     allowedWeapons: ['Katana', 'Song Đao', 'Kiếm Đơn'],
     signatureWeapon: 'Katana',
-    signatureDesc: 'Trấn Phái (Katana): Chém bán nguyệt gây Chảy Máu và hút trực tiếp 3% Max HP!',
+    signatureDesc: 'Trấn Phái (Katana): Chém bán nguyệt gây Chảy Máu sâu & tăng tốc độ ra đòn!',
     accent: '#f43f5e',
-    passive: 'Huyết Tế Vĩnh Hằng: +12% Hút Máu mặc định; máu hồi vượt Max HP hóa thành Khiên Máu!',
+    passive: 'Huyết Mạch Cổ Đại: Mặc định hút 1.5% sát thương gây ra thành Máu (hồi tối đa bằng Max HP, không tạo giáp thừa).',
     base: { hp: 260, atk: 29, def: 11, crit: 20, critDmg: 188, atkSpd: 1.42, spd: 272 },
     skills: {
-      Q: { name: 'Đàn Dơi Huyết Nguyệt', icon: '🦇', cd: 3.5, mp: 20, desc: 'Phóng 4 dơi huyết tộc tự đuổi quái gây 165% ATK + Chảy Máu & hồi máu.' },
-      E: { name: 'Hóa Sương Mù Đỏ', icon: '🩸', cd: 7.0, mp: 32, desc: 'Hóa sương đỏ bất tử (1.4s), tăng tốc chạy & rút máu mọi quái đi qua.' },
-      R: { name: 'Huyết Nguyệt Thôn Phệ', icon: '🌙', cd: 14.0, mp: 58, desc: 'Mở huyết trận cực đại gây 560% ATK, rút cạn sinh lực quái & tạo Khiên Máu.' }
+      Q: { name: 'Đàn Dơi Huyết Nguyệt', icon: '🦇', cd: 3.5, mp: 20, desc: 'Phóng 4 dơi huyết tộc tự đuổi quái gây 165% ATK + Chảy Máu.' },
+      E: { name: 'Khát Máu Quý Tộc', icon: '🩸', cd: 8.5, mp: 28, desc: 'Tỏa sương đỏ quanh thân (không gây ST): tăng +6%→+10% Hút Máu và +20% Tốc Chạy trong 6 giây.' },
+      R: { name: 'Huyết Vực Triệu Dơi', icon: '🌙', cd: 14.0, mp: 58, desc: 'Mở pháp trận đỏ rộng (R=240px, 4.5s) triệu hồi đàn dơi cắn xé liên tục, hồi 1.8% tổng sát thương gây ra.' }
     }
   },
   {
@@ -371,9 +388,9 @@ const HEROES = [
     passive: 'Long Hồn Bùng Cháy: Đánh trúng tích Long Khí (tối đa 5 tầng: +35% ATK & +25% Tốc Đánh)!',
     base: { hp: 300, atk: 28, def: 14, crit: 18, critDmg: 185, atkSpd: 1.5, spd: 276 },
     skills: {
-      Q: { name: 'Long Quyền Xung Kích', icon: '🐉', cd: 3.4, mp: 18, desc: 'Đấm sóng khí rồng lửa rộng gây 270% ATK + Thiêu Đốt.' },
-      E: { name: 'Phi Long Hỏa Cước', icon: '🔥', cd: 6.2, mp: 30, desc: 'Lao vút tới trước kèm đá xoáy lửa (bất tử), làm choáng & gây 250% ATK.' },
-      R: { name: 'Chân Long Gầm Thét', icon: '💥', cd: 13.8, mp: 55, desc: 'Bộc phát 3 đợt sóng chấn động Hỏa Long liên tiếp gây 600% ATK diện rộng!' }
+      Q: { name: 'Hỏa Long Tức', icon: '🔥', cd: 3.6, mp: 20, desc: 'Phun luồng lửa rồng hình nón rộng (65°, 230px) trong 0.8s gây sát thương liên tục + Thiêu Đốt.' },
+      E: { name: 'Long Hồn Bộc Phát', icon: '🐉', cd: 8.5, mp: 30, desc: 'Bùng cháy hào quang rồng 7s: tăng +35% Sát Thương và kèm tia lửa cháy ở mọi đòn đánh thường.' },
+      R: { name: 'Long Mẫu Giáng Thế', icon: '☄️', cd: 15.0, mp: 60, desc: 'Gọi Long Mẫu bay quét làn lửa khổng lồ (220×900px) xuyên qua Ryujin: tâm làn +40% ST & chậm 45%, hồi ngay 25% Max HP cho Ryujin!' }
     }
   },
   {
@@ -468,20 +485,20 @@ const NPCS = {
   }
 };
 
-/* ==================== 6-CHAPTER MAIN STORY QUESTS (FROM ELDRIN) ==================== */
+/* ==================== 7-CHAPTER MAIN STORY QUESTS (FROM ELDRIN) ==================== */
 const STORY_QUESTS = [
   {
     id: 'st_ch1', chapter: 1, title: 'Chương I: Khởi Nguồn Tai Ương',
-    desc: 'Tiến vào Thảo Nguyên Bình Minh, tiêu diệt Vua Slime Hoàng Kim để mở khóa Cổng sang Đầm Lầy Nấm.',
-    eldrinIntro: 'Vết nứt đầu tiên xuất hiện ở Thảo Nguyên Bình Minh. Đàn Slime bị tiêm nhiễm hắc khí đã hợp thể thành Vua Slime Hoàng Kim. Hãy bước qua Cổng Cổ Ngữ phía Bắc Thánh Địa và hạ gục nó!',
+    desc: 'Tiến vào Thảo Nguyên Cổ Đại, tiêu diệt Vua Slime Hoàng Kim để mở khóa Cổng sang Đầm Lầy Độc.',
+    eldrinIntro: 'Vết nứt đầu tiên xuất hiện ở Thảo Nguyên Cổ Đại. Đàn Slime Cỏ và Goblin đang tụ tập dưới trướng Vua Slime Hoàng Kim. Hãy bước qua Cổng Cổ Ngữ phía Bắc Thánh Địa và hạ gục nó!',
     checkKey: 'bossMap_1', target: 1,
     rewardGold: 1200, rewardEss: 160, rewardText: '🪙1.200 + ✨160 + Vũ Khí Trấn Phái Sử Thi',
     rewardSignature: 3
   },
   {
     id: 'st_ch2', chapter: 2, title: 'Chương II: Bào Tử Mục Nát',
-    desc: 'Tiến vào Đầm Lầy Nấm Cổ và thanh tẩy Cổ Thụ Ma Thần.',
-    eldrinIntro: 'Thảo Nguyên đã tạm yên, nhưng mạch độc đang lan từ Đầm Lầy Nấm Cổ. Cổ Thụ Ma Thần từng là vị thần bảo hộ khu rừng — hãy giải thoát cho nó!',
+    desc: 'Tiến vào Đầm Lầy Độc và thanh tẩy Cổ Thụ Ma Thần.',
+    eldrinIntro: 'Thảo Nguyên đã tạm yên, nhưng mạch độc đang lan từ Đầm Lầy Độc. Cổ Thụ Ma Thần từng là vị thần bảo hộ khu rừng — hãy giải thoát cho nó!',
     checkKey: 'bossMap_2', target: 1,
     rewardGold: 2200, rewardEss: 280, rewardText: '🪙2.200 + ✨280 + Giáp Huyền Thoại',
     rewardItem: { slot: 'armor', minRar: 4 }
@@ -495,41 +512,106 @@ const STORY_QUESTS = [
     rewardItem: { slot: 'ring', minRar: 4 }
   },
   {
-    id: 'st_ch4', chapter: 4, title: 'Chương IV: Ngọn Lửa Lò Rèn Cổ',
-    desc: 'Chinh phục Vùng Núi Hỏa Ngục và hạ gục Ma Vương Dung Nham.',
-    eldrinIntro: 'Núi Hỏa Ngục đang phun trào dữ dội! Ma Vương Dung Nham đã chiếm giữ Lò Rèn của các vị thần và thanh Hỏa Ngục Đại Kiếm. Hãy hạ hắn để đoạt lại sức mạnh lửa thiêng!',
+    id: 'st_ch4', chapter: 4, title: 'Chương IV: Đảo Huyết Nguyệt Giữa Biển',
+    desc: 'Vượt biển đêm lên Đảo Ma Cà Rồng, mở Quan Tài Cổ và tiêu diệt Bá Tước Huyết Ảnh.',
+    eldrinIntro: 'Giữa vùng biển đêm xanh thẫm là Đảo Ma Cà Rồng cổ xưa! Bá Tước Huyết Ảnh đang ẩn náu trong lâu đài gothic với bầy Dơi và Hiệp Sĩ Hư Không. Hãy hạ hắn để mở đường tới Vùng Núi Hỏa!',
     checkKey: 'bossMap_4', target: 1,
-    rewardGold: 5000, rewardEss: 600, rewardText: '🔥 HỎA NGỤC ĐẠI KIẾM (Thần Thoại) + 🪙5.000',
+    rewardGold: 4300, rewardEss: 520, rewardText: '🪙4.300 + ✨520 + Giày Huyền Thoại',
+    rewardItem: { slot: 'boots', minRar: 4 }
+  },
+  {
+    id: 'st_ch5', chapter: 5, title: 'Chương V: Ngọn Lửa Lò Rèn Cổ',
+    desc: 'Chinh phục Vùng Núi Hỏa và hạ gục Ma Vương Dung Nham.',
+    eldrinIntro: 'Vùng Núi Hỏa đang phun trào dữ dội! Ma Vương Dung Nham đã chiếm giữ Lò Rèn của các vị thần và thanh Hỏa Ngục Đại Kiếm. Hãy hạ hắn để đoạt lại sức mạnh lửa thiêng!',
+    checkKey: 'bossMap_5', target: 1,
+    rewardGold: 5600, rewardEss: 680, rewardText: '🔥 HỎA NGỤC ĐẠI KIẾM (Thần Thoại) + 🪙5.600',
     rewardUnique: 'inferno_blade'
   },
   {
-    id: 'st_ch5', chapter: 5, title: 'Chương V: Phong Ấn Đỉnh Tuyết',
-    desc: 'Leo lên Đỉnh Tuyết Vĩnh Hằng và tiêu diệt Băng Long Hoàng Đế.',
-    eldrinIntro: 'Băng Long Hoàng Đế đang bảo vệ phong ấn cuối cùng chặn lối vào Vực Hư Không. Hãy mang ngọn lửa từ Núi Hỏa Ngục lên đỉnh tuyết phá vỡ băng vĩnh cửu!',
-    checkKey: 'bossMap_5', target: 1,
-    rewardGold: 7200, rewardEss: 850, rewardText: '🪙7.200 + ✨850 + Cổ Vật Thần Thoại',
+    id: 'st_ch6', chapter: 6, title: 'Chương VI: Phong Ấn Đỉnh Tuyết',
+    desc: 'Leo lên Đỉnh Tuyết Vĩnh Cửu và tiêu diệt Băng Long Hoàng Đế.',
+    eldrinIntro: 'Băng Long Hoàng Đế đang bảo vệ phong ấn cuối cùng chặn lối vào Vực Thẳm Hư Không. Hãy mang ngọn lửa từ Núi Hỏa lên đỉnh tuyết phá vỡ băng vĩnh cửu!',
+    checkKey: 'bossMap_6', target: 1,
+    rewardGold: 7800, rewardEss: 900, rewardText: '🪙7.800 + ✨900 + Cổ Vật Thần Thoại',
     rewardItem: { slot: 'amulet', minRar: 5 }
   },
   {
-    id: 'st_ch6', chapter: 6, title: 'Chương VI: Tận Cùng Hư Không',
-    desc: 'Bước vào Vực Hư Không và tiêu diệt Chúa Tể Hư Không để khai mở World Tier cao hơn!',
-    eldrinIntro: 'Đây là trận chiến quyết định vận mệnh Aetheria! Chúa Tể Hư Không đang chờ ở tâm điểm Vực Hư Không. Hãy tập hợp trang bị mạnh nhất và kết thúc tai ương này!',
-    checkKey: 'bossMap_6', target: 1,
-    rewardGold: 12000, rewardEss: 1500, rewardText: '🌌 Vũ Khí Trấn Phái Nguyên Sơ + 🪙12.000',
+    id: 'st_ch7', chapter: 7, title: 'Chương VII: Tận Cùng Hư Không',
+    desc: 'Bước vào Vực Thẳm Hư Không và tiêu diệt Chúa Tể Hư Không để khai mở World Tier cao hơn!',
+    eldrinIntro: 'Đây là trận chiến quyết định vận mệnh Aetheria! Chúa Tể Hư Không đang chờ ở tâm điểm Vực Thẳm Hư Không. Hãy tập hợp trang bị mạnh nhất và kết thúc tai ương này!',
+    checkKey: 'bossMap_7', target: 1,
+    rewardGold: 13000, rewardEss: 1600, rewardText: '🌌 Vũ Khí Trấn Phái Nguyên Sơ + 🪙13.000',
     rewardSignature: 6
   }
 ];
 
+/* ==================== MONSTER ARCHETYPE STAT & AI PROFILES ==================== */
+const MOB_PROFILES = {
+  // Ch.I Thảo Nguyên Cổ Đại
+  slime_grass:     { name: 'Slime Cỏ',            hpMult: 0.92, atkMult: 0.90, defMult: 0.85, spd: 102, r: 16, ai: 'melee_hop' },
+  goblin_club:     { name: 'Goblin Cầm Gậy',      hpMult: 0.96, atkMult: 1.05, defMult: 0.90, spd: 128, r: 16, ai: 'melee_rush' },
+  goblin_archer:   { name: 'Goblin Cầm Cung',     hpMult: 0.80, atkMult: 0.98, defMult: 0.78, spd: 104, r: 15, ai: 'archer', rangeMin: 220, rangeMax: 320 },
+  // Ch.II Đầm Lầy Độc
+  slime_toxic:     { name: 'Slime Độc',           hpMult: 0.98, atkMult: 0.96, defMult: 0.90, spd: 98,  r: 16, ai: 'toxic_slime' },
+  swamp_crab:      { name: 'Cua Đầm Lầy',         hpMult: 1.38, atkMult: 1.12, defMult: 2.15, spd: 86,  r: 19, ai: 'crab_shell' },
+  lizardman:       { name: 'Người Thằn Lằn',      hpMult: 1.04, atkMult: 1.14, defMult: 1.00, spd: 134, r: 17, ai: 'lunge_melee' },
+  // Ch.III Sa Mạc Pharaoh
+  scorpion:        { name: 'Bọ Cạp Sa Mạc',       hpMult: 1.02, atkMult: 1.12, defMult: 1.05, spd: 126, r: 17, ai: 'poison_sting' },
+  desert_assassin: { name: 'Sát Thủ Sa Mạc',      hpMult: 0.92, atkMult: 1.24, defMult: 0.85, spd: 154, r: 16, ai: 'assassin_dash' },
+  desert_mage:     { name: 'Pháp Sư Sa Mạc',      hpMult: 0.88, atkMult: 1.06, defMult: 0.82, spd: 96,  r: 16, ai: 'sand_mage', rangeMin: 240, rangeMax: 350 },
+  scarab:          { name: 'Quái Vật Bọ Hung',    hpMult: 1.32, atkMult: 1.18, defMult: 1.85, spd: 96,  r: 18, ai: 'scarab_charge' },
+  skeleton:        { name: 'Người Xương',         hpMult: 1.08, atkMult: 1.12, defMult: 1.12, spd: 108, r: 17, ai: 'melee_rush' },
+  // Ch.IV Đảo Ma Cà Rồng (dùng bat.png & voidknight.png sẵn có)
+  bat:             { name: 'Dơi Huyết Ảnh',       hpMult: 0.88, atkMult: 1.08, defMult: 0.85, spd: 130, r: 16, ai: 'bat_ranged', rangeMin: 185, rangeMax: 300 },
+  voidknight:      { name: 'Hiệp Sĩ Hư Không',    hpMult: 1.28, atkMult: 1.26, defMult: 1.35, spd: 124, r: 19, ai: 'lunge_melee' },
+  // Ch.V Vùng Núi Hỏa
+  fire_golem:      { name: 'Golem Hỏa',           hpMult: 1.65, atkMult: 1.28, defMult: 1.80, spd: 78,  r: 22, ai: 'fire_stomp' },
+  fire_lizard:     { name: 'Thằn Lằn Lửa',        hpMult: 1.02, atkMult: 1.16, defMult: 0.95, spd: 132, r: 17, ai: 'fire_spit', rangeMin: 190, rangeMax: 310 },
+  slime_fire:      { name: 'Slime Hỏa',           hpMult: 0.95, atkMult: 1.10, defMult: 0.88, spd: 112, r: 16, ai: 'fire_slime' },
+  // Ch.VI Đỉnh Tuyết Vĩnh Cửu
+  slime_ice:       { name: 'Slime Băng',          hpMult: 1.02, atkMult: 1.02, defMult: 1.05, spd: 100, r: 16, ai: 'ice_slime' },
+  ice_mage:        { name: 'Pháp Sư Băng',        hpMult: 0.90, atkMult: 1.14, defMult: 0.85, spd: 94,  r: 16, ai: 'ice_mage', rangeMin: 250, rangeMax: 360 },
+  ice_golem:       { name: 'Golem Băng',          hpMult: 1.75, atkMult: 1.26, defMult: 2.05, spd: 74,  r: 23, ai: 'ice_stomp' },
+  ice_troll:       { name: 'Troll Băng',          hpMult: 1.58, atkMult: 1.34, defMult: 1.30, spd: 108, r: 22, ai: 'ice_troll' },
+  // Legacy & Special
+  slime:           { name: 'Slime Cổ Đại',        hpMult: 0.95, atkMult: 0.95, defMult: 0.90, spd: 102, r: 16, ai: 'melee_hop' },
+  goblin:          { name: 'Goblin Đột Kích',     hpMult: 0.96, atkMult: 1.02, defMult: 0.90, spd: 124, r: 16, ai: 'melee_rush' },
+  golem:           { name: 'Golem Hư Không',      hpMult: 1.65, atkMult: 1.24, defMult: 1.85, spd: 82,  r: 21, ai: 'melee_rush' }
+};
+
 /* ==================== MONSTER BESTIARY (PERMANENT STAT BONUSES!) ==================== */
 const BESTIARY_DEFS = [
-  { id: 'slime',       name: 'Slime Thảo Nguyên',   icon: '🟢', target: 15, bonusKey: 'hp',      bonusVal: 65,  bonusLabel: '+65 Máu vĩnh viễn',       bio: 'Sinh vật gel hiền hòa trên thảo nguyên, nhưng trở nên hung hãn khi hấp thụ bụi Hư Không.' },
-  { id: 'goblin',      name: 'Goblin Đột Kích',     icon: '👺', target: 15, bonusKey: 'spd',     bonusVal: 12,  bonusLabel: '+12 Tốc Chạy vĩnh viễn',  bio: 'Tộc yêu tinh nhanh nhẹn chuyên phục kích lữ khách và cướp bóc cổ vật.' },
-  { id: 'bat',         name: 'Dơi Bào Tử Độc',      icon: '🦇', target: 15, bonusKey: 'crit',    bonusVal: 4,   bonusLabel: '+4% Chí Mạng vĩnh viễn',  bio: 'Sinh sống trong Đầm Lầy Nấm, bắn ra cầu độc tố làm suy yếu con mồi từ xa.' },
-  { id: 'skeleton',    name: 'Chiến Binh Khô Lâu',  icon: '💀', target: 15, bonusKey: 'atk',     bonusVal: 14,  bonusLabel: '+14 Công (ATK) vĩnh viễn',bio: 'Cận vệ bất tử của các Pharaoh cổ đại, thức tỉnh khi phong ấn sa mạc rạn nứt.' },
-  { id: 'golem',       name: 'Người Đá Cổ Đại',     icon: '🗿', target: 15, bonusKey: 'def',     bonusVal: 10,  bonusLabel: '+10 Thủ (DEF) vĩnh viễn', bio: 'Khối đá sống mang lõi năng lượng địa nhiệt, giáp dày và sức chịu đựng phi thường.' },
-  { id: 'voidknight',  name: 'Hiệp Sĩ Hư Không',    icon: '👾', target: 12, bonusKey: 'critDmg', bonusVal: 22,  bonusLabel: '+22% ST Chí Mạng vĩnh viễn',bio: 'Những chiến binh sa ngã bị tinh vân Hư Không điều khiển, mang sức mạnh hủy diệt.' },
-  { id: 'bloodwolf',   name: 'Huyết Lang Ma Vương', icon: '🐺', target: 1,  bonusKey: 'lifesteal',bonusVal: 3,  bonusLabel: '+3% Hút Máu vĩnh viễn',   bio: 'Ác thú ẩn chỉ xuất hiện khi hiến tế đủ 20 Huyết Ngọc trong sự kiện Huyết Nguyệt.' },
-  { id: 'mimic',       name: 'Vua Rương Quái Vật',  icon: '🧰', target: 1,  bonusKey: 'atk',     bonusVal: 20,  bonusLabel: '+20 Công (ATK) vĩnh viễn',bio: 'Kẻ giả dạng Rương Khổng Lồ cuối Đoàn Quái Kho Báu để nuốt chửng kẻ tham lam.' }
+  // Ch.I
+  { id: 'slime_grass',     chapter: 'Ch.I',   name: 'Slime Cỏ',            icon: '🟢', target: 15, bonusKey: 'hp',       bonusVal: 45,  bonusLabel: '+45 Máu vĩnh viễn',       bio: 'Sinh vật thạch xanh lá mang mầm cỏ trên đỉnh, nhảy áp sát cắn cận chiến trên Thảo Nguyên Cổ Đại.' },
+  { id: 'goblin_club',     chapter: 'Ch.I',   name: 'Goblin Cầm Gậy',      icon: '👺', target: 15, bonusKey: 'spd',      bonusVal: 6,   bonusLabel: '+6 Tốc Chạy vĩnh viễn',   bio: 'Yêu tinh nhanh nhẹn cầm chùy gỗ gai lao thẳng vào áp sát đập mạnh.' },
+  { id: 'goblin_archer',   chapter: 'Ch.I',   name: 'Goblin Cầm Cung',     icon: '🏹', target: 15, bonusKey: 'crit',     bonusVal: 2,   bonusLabel: '+2% Chí Mạng vĩnh viễn',  bio: 'Xạ thủ yêu tinh giữ khoảng cách 220–320px, giương cung ngắm bắn mũi tên gỗ từ xa.' },
+  // Ch.II
+  { id: 'slime_toxic',     chapter: 'Ch.II',  name: 'Slime Độc',           icon: '🟣', target: 15, bonusKey: 'hp',       bonusVal: 50,  bonusLabel: '+50 Máu vĩnh viễn',       bio: 'Thạch tím-lục chứa đầy độc tố đầm lầy; khi tan vỡ để lại vũng độc ăn mòn mặt đất.' },
+  { id: 'swamp_crab',      chapter: 'Ch.II',  name: 'Cua Đầm Lầy',         icon: '🦀', target: 12, bonusKey: 'def',      bonusVal: 8,   bonusLabel: '+8 Thủ (DEF) vĩnh viễn',  bio: 'Quái vật giáp mai cực cứng, kẹp càng uy lực và biết co vào mai giảm mạnh sát thương.' },
+  { id: 'lizardman',       chapter: 'Ch.II',  name: 'Người Thằn Lằn',      icon: '🦎', target: 15, bonusKey: 'spd',      bonusVal: 7,   bonusLabel: '+7 Tốc Chạy vĩnh viễn',   bio: 'Chiến binh bò sát nhanh nhẹn của đầm lầy, chuyên lao lướt tầm ngắn đâm giáo sắc bén.' },
+  // Ch.III
+  { id: 'scorpion',        chapter: 'Ch.III', name: 'Bọ Cạp Sa Mạc',       icon: '🦂', target: 15, bonusKey: 'atk',      bonusVal: 8,   bonusLabel: '+8 Công (ATK) vĩnh viễn', bio: 'Bọ cạp khổng lồ với chiếc đuôi chích nọc độc di chuyển thoăn thoắt trên cồn cát.' },
+  { id: 'desert_assassin', chapter: 'Ch.III', name: 'Sát Thủ Sa Mạc',      icon: '🥷', target: 12, bonusKey: 'crit',     bonusVal: 2.5, bonusLabel: '+2.5% Chí Mạng vĩnh viễn',bio: 'Kẻ hành thích quấn khăn cát di chuyển cực nhanh, lướt ngắn chém song đoản đao chí tử.' },
+  { id: 'desert_mage',     chapter: 'Ch.III', name: 'Pháp Sư Sa Mạc',      icon: '🧙', target: 12, bonusKey: 'critDmg',  bonusVal: 12,  bonusLabel: '+12% ST Chí Mạng vĩnh viễn',bio: 'Triệu hồi vòng cát xoáy dưới chân kẻ địch — chạm phải sẽ bị Trói Cát giữ chân tại chỗ!' },
+  { id: 'scarab',          chapter: 'Ch.III', name: 'Quái Vật Bọ Hung',    icon: '🪲', target: 12, bonusKey: 'def',      bonusVal: 8,   bonusLabel: '+8 Thủ (DEF) vĩnh viễn',  bio: 'Bọ hung giáp vàng-đen cứng cáp, tụ lực lao húc thẳng như đạn pháo.' },
+  { id: 'skeleton',        chapter: 'Ch.III', name: 'Chiến Binh Khô Lâu',  icon: '💀', target: 15, bonusKey: 'atk',      bonusVal: 10,  bonusLabel: '+10 Công (ATK) vĩnh viễn',bio: 'Cận vệ bất tử của các Pharaoh cổ đại, vung kiếm khiên áp sát chém mạnh.' },
+  // Ch.IV
+  { id: 'bat',             chapter: 'Ch.IV',  name: 'Dơi Huyết Ảnh',       icon: '🦇', target: 15, bonusKey: 'crit',     bonusVal: 3,   bonusLabel: '+3% Chí Mạng vĩnh viễn',  bio: 'Đàn dơi đêm trên Đảo Ma Cà Rồng, bay lượn phóng sóng âm và cầu huyết năng từ xa.' },
+  { id: 'voidknight',      chapter: 'Ch.IV',  name: 'Hiệp Sĩ Hư Không',    icon: '👾', target: 12, bonusKey: 'critDmg',  bonusVal: 16,  bonusLabel: '+16% ST Chí Mạng vĩnh viễn',bio: 'Chiến binh bóng tối tuần tra lâu đài Ma Cà Rồng và Vực Hư Không với những nhát chém chớp nhoáng.' },
+  { id: 'vampire_lord',    chapter: 'Ch.IV',  name: 'Bá Tước Huyết Ảnh',   icon: '🧛', target: 1,  bonusKey: 'lifesteal',bonusVal: 2,   bonusLabel: '+2% Hút Máu vĩnh viễn',   bio: 'Chúa tể lâu đài giữa biển đêm, hóa thân thành đàn dơi lao xé và gọi mưa dơi huyết tộc.' },
+  // Ch.V
+  { id: 'fire_golem',      chapter: 'Ch.V',   name: 'Golem Hỏa',           icon: '🌋', target: 12, bonusKey: 'hp',       bonusVal: 65,  bonusLabel: '+65 Máu vĩnh viễn',       bio: 'Khối đá núi lửa nứt mạch nham thạch máu cực trâu, dậm đất tạo vòng sóng lửa nóng bỏng.' },
+  { id: 'fire_lizard',     chapter: 'Ch.V',   name: 'Thằn Lằn Lửa',        icon: '🦎', target: 15, bonusKey: 'atk',      bonusVal: 10,  bonusLabel: '+10 Công (ATK) vĩnh viễn',bio: 'Bò sát hỏa diệm nhanh nhẹn phun cầu lửa tầm trung thiêu đốt kẻ xâm nhập.' },
+  { id: 'slime_fire',      chapter: 'Ch.V',   name: 'Slime Hỏa',           icon: '🔥', target: 15, bonusKey: 'critDmg',  bonusVal: 12,  bonusLabel: '+12% ST Chí Mạng vĩnh viễn',bio: 'Thạch nham thạch phát sáng cam đỏ, phát nổ tia lửa khi bị tiêu diệt.' },
+  // Ch.VI
+  { id: 'slime_ice',       chapter: 'Ch.VI',  name: 'Slime Băng',          icon: '🧊', target: 15, bonusKey: 'def',      bonusVal: 7,   bonusLabel: '+7 Thủ (DEF) vĩnh viễn',  bio: 'Thạch pha lê băng giá, mỗi cú chạm đều làm chậm tốc chạy kẻ địch.' },
+  { id: 'ice_mage',        chapter: 'Ch.VI',  name: 'Pháp Sư Băng',        icon: '❄️', target: 12, bonusKey: 'crit',     bonusVal: 3,   bonusLabel: '+3% Chí Mạng vĩnh viễn',  bio: 'Phóng gai băng tầm xa và trải vòng sương giá đóng băng bước chân đối thủ.' },
+  { id: 'ice_golem',       chapter: 'Ch.VI',  name: 'Golem Băng',          icon: '💎', target: 12, bonusKey: 'def',      bonusVal: 10,  bonusLabel: '+10 Thủ (DEF) vĩnh viễn', bio: 'Khối băng pha lê khổng lồ giáp dày, đập đất tạo gai băng sắc nhọn.' },
+  { id: 'ice_troll',       chapter: 'Ch.VI',  name: 'Troll Băng',          icon: '👹', target: 12, bonusKey: 'hp',       bonusVal: 75,  bonusLabel: '+75 Máu vĩnh viễn',       bio: 'Quái thú hung hãn vung chùy băng gây choáng nhẹ và tự hồi máu khi không bị đánh.' },
+  // Ch.VII & Hidden Bosses
+  { id: 'golem',           chapter: 'Ch.VII', name: 'Golem Hư Không',      icon: '🗿', target: 12, bonusKey: 'def',      bonusVal: 10,  bonusLabel: '+10 Thủ (DEF) vĩnh viễn', bio: 'Cự nhân đá mang lõi tinh vân Hư Không, phòng thủ kiên cố trong Vực Thẳm.' },
+  { id: 'bloodwolf',       chapter: 'Sự Kiện',name: 'Huyết Lang Ma Vương', icon: '🐺', target: 1,  bonusKey: 'lifesteal',bonusVal: 3,   bonusLabel: '+3% Hút Máu vĩnh viễn',   bio: 'Ác thú ẩn chỉ xuất hiện khi hiến tế đủ 20 Huyết Ngọc trong sự kiện Huyết Nguyệt.' },
+  { id: 'mimic',           chapter: 'Sự Kiện',name: 'Vua Rương Quái Vật',  icon: '🧰', target: 1,  bonusKey: 'atk',      bonusVal: 20,  bonusLabel: '+20 Công (ATK) vĩnh viễn',bio: 'Kẻ giả dạng Rương Khổng Lồ cuối Đoàn Quái Kho Báu để nuốt chửng kẻ tham lam.' }
 ];
 
 /* ==================== SERAPHINA BLESSINGS (10 MINUTES = 600s) ==================== */
@@ -560,12 +642,13 @@ const DEVIL_PACTS = [
 
 /* ==================== BORIN BOSS-MATERIAL CRAFTING RECIPES ==================== */
 const BOSS_CRAFT_RECIPES = [
-  { id: 'craft_inferno',  name: 'Hỏa Ngục Đại Kiếm',   subType: 'Đại Kiếm',    matId: 'mat_magma',  matNeed: 1, gold: 3200, ess: 250, unique: 'inferno_blade', desc: 'Vũ khí Thần Thoại độc nhất — Sóng Lửa Dung Nham (Kael, Ragnar).' },
-  { id: 'craft_slime',    name: 'Kiếm Hoàng Kim Cổ',   subType: 'Kiếm Đơn',    sprite: 'golden_ancient_sword', matId: 'mat_slime',  matNeed: 1, gold: 1400, ess: 120, minRar: 4, desc: 'Vũ khí Trấn Phái Huyền Thoại cho Kael / Vlad.' },
-  { id: 'craft_treant',   name: 'Cung Trường Cổ Thụ',  subType: 'Cung Trường', sprite: 'treant_longbow',       matId: 'mat_treant', matNeed: 1, gold: 1800, ess: 160, minRar: 4, desc: 'Vũ khí Trấn Phái Huyền Thoại cho Sylvan / Vance.' },
-  { id: 'craft_bone',     name: 'Lưỡi Hái Pharaoh',    subType: 'Lưỡi Hái',    sprite: 'pharaoh_scythe',       matId: 'mat_bone',   matNeed: 1, gold: 2400, ess: 200, minRar: 5, desc: 'Vũ khí Trấn Phái Thần Thoại cho Morwen.' },
-  { id: 'craft_frost',    name: 'Cầu Pha Lê Băng Tâm', subType: 'Cầu Pha Lê',  sprite: 'frostheart_orb',       matId: 'mat_frost',  matNeed: 1, gold: 3500, ess: 280, minRar: 5, desc: 'Vũ khí Trấn Phái Thần Thoại cho Freya / Lyra / Nyx.' },
-  { id: 'craft_void',     name: 'Song Đao Hư Không',   subType: 'Song Đao',    sprite: 'void_twin_daggers',    matId: 'mat_void',   matNeed: 1, gold: 5000, ess: 420, minRar: 6, desc: 'Vũ khí Trấn Phái Nguyên Sơ cho Vesper / Vlad / Ryujin.' }
+  { id: 'craft_inferno',  name: 'Hỏa Ngục Đại Kiếm',   subType: 'Đại Kiếm',    matId: 'mat_magma',   matNeed: 1, gold: 3200, ess: 250, unique: 'inferno_blade', desc: 'Vũ khí Thần Thoại độc nhất — Sóng Lửa Dung Nham (Kael, Ragnar).' },
+  { id: 'craft_slime',    name: 'Kiếm Hoàng Kim Cổ',   subType: 'Kiếm Đơn',    sprite: 'golden_ancient_sword', matId: 'mat_slime',   matNeed: 1, gold: 1400, ess: 120, minRar: 4, desc: 'Vũ khí Trấn Phái Huyền Thoại cho Kael / Vlad.' },
+  { id: 'craft_treant',   name: 'Cung Trường Cổ Thụ',  subType: 'Cung Trường', sprite: 'treant_longbow',       matId: 'mat_treant',  matNeed: 1, gold: 1800, ess: 160, minRar: 4, desc: 'Vũ khí Trấn Phái Huyền Thoại cho Sylvan / Vance.' },
+  { id: 'craft_bone',     name: 'Lưỡi Hái Pharaoh',    subType: 'Lưỡi Hái',    sprite: 'pharaoh_scythe',       matId: 'mat_bone',    matNeed: 1, gold: 2400, ess: 200, minRar: 5, desc: 'Vũ khí Trấn Phái Thần Thoại cho Morwen.' },
+  { id: 'craft_vampire',  name: 'Huyết Đao Bá Tước',   subType: 'Katana',      sprite: 'katana',               matId: 'mat_vampire', matNeed: 1, gold: 2800, ess: 230, minRar: 5, desc: 'Katana Huyết Tộc Thần Thoại rèn từ Huyết Ấn Bá Tước cho Vlad / Vesper.' },
+  { id: 'craft_frost',    name: 'Cầu Pha Lê Băng Tâm', subType: 'Cầu Pha Lê',  sprite: 'frostheart_orb',       matId: 'mat_frost',   matNeed: 1, gold: 3500, ess: 280, minRar: 5, desc: 'Vũ khí Trấn Phái Thần Thoại cho Freya / Lyra / Nyx.' },
+  { id: 'craft_void',     name: 'Song Đao Hư Không',   subType: 'Song Đao',    sprite: 'void_twin_daggers',    matId: 'mat_void',    matNeed: 1, gold: 5000, ess: 420, minRar: 6, desc: 'Vũ khí Trấn Phái Nguyên Sơ cho Vesper / Vlad / Ryujin.' }
 ];
 
 /* ==================== UTILITY HELPERS ==================== */
