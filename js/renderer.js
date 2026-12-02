@@ -714,6 +714,19 @@ function drawNPCVisual(ctx, npcId, x, y, time, scale = 1, marker = null, inRange
     drawGlowSprite(ctx, 19, -4, 18, '#c084fc', 0.65);
     ctx.fillStyle = '#c084fc';
     ctx.beginPath(); ctx.arc(19, -4, 6, 0, Math.PI * 2); ctx.fill();
+  } else if (npcId === 'carpenter') {
+    // Master Carpenter Cedric: warm leather apron, ochre cap, wooden mallet & chisel
+    ctx.fillStyle = '#92400e'; ctx.beginPath(); ctx.roundRect(-14, -4, 28, 25, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#d97706'; ctx.fillRect(-9, 0, 18, 20); ctx.strokeRect(-9, 0, 18, 20);
+    ctx.fillStyle = '#fbbf24'; ctx.fillRect(-9, 5, 18, 4);
+    ctx.fillStyle = '#fde2c4'; ctx.beginPath(); ctx.arc(0, -16, 13, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    // Friendly eyes & beard
+    ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(-4.5, -16, 2, 0, Math.PI * 2); ctx.arc(4.5, -16, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#78350f'; ctx.beginPath(); ctx.arc(0, -20, 13.5, Math.PI * 0.95, Math.PI * 2.05); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#f59e0b'; ctx.fillRect(-13, -23, 26, 4.5); ctx.strokeRect(-13, -23, 26, 4.5);
+    // Wooden carpenter mallet in hand
+    ctx.fillStyle = '#78350f'; ctx.fillRect(15, -10, 4, 20); ctx.strokeRect(15, -10, 4, 20);
+    ctx.fillStyle = '#b45309'; ctx.beginPath(); ctx.roundRect(11, -18, 13, 9, 2); ctx.fill(); ctx.stroke();
   } else {
     // Lost Knight
     ctx.fillStyle = '#94a3b8'; ctx.beginPath(); ctx.roundRect(-12, -4, 24, 24, 6); ctx.fill(); ctx.stroke();

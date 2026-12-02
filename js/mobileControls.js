@@ -89,7 +89,7 @@ const MobileControls = {
     }
     const layer = document.getElementById('mobileCombatLayer');
     if (layer) {
-      const inPlay = (typeof Game !== 'undefined' && Game.state === 'PLAYING');
+      const inPlay = (typeof Game !== 'undefined' && Game.state === 'PLAYING' && !Game.decorateMode);
       layer.classList.toggle('hidden', !(active && inPlay));
     }
     this.syncOrientationOverlay();
@@ -505,6 +505,12 @@ const MobileControls = {
     if (!it) return null;
     const icons = {
       npc: '💬',
+      hub_door: '🚪',
+      quest_board: '📜',
+      coop_board: '🌐',
+      furniture_shop: '🛋️',
+      oracle_statue: '✨',
+      weapon_rack: '⚔️',
       campfire: '🔥',
       portal: '🚪',
       rift_next: '🌀',
@@ -520,6 +526,12 @@ const MobileControls = {
     };
     let label = it.label || 'Tương tác';
     if (it.kind === 'npc' && it.npc) label = `Nói chuyện (${it.npc.name})`;
+    else if (it.kind === 'hub_door') label = it.label.replace(/^[^\s]+\s/, '');
+    else if (it.kind === 'quest_board') label = 'Bảng Ủy Thác';
+    else if (it.kind === 'coop_board') label = 'Tổ Đội Co-op';
+    else if (it.kind === 'furniture_shop') label = 'Tiệm Nội Thất';
+    else if (it.kind === 'oracle_statue') label = 'Đài Thần Khải';
+    else if (it.kind === 'weapon_rack') label = 'Giá Vũ Khí';
     else if (it.kind === 'campfire') label = 'Lửa trại';
     else if (it.kind === 'portal') label = it.unlocked === false ? 'Cổng khóa' : 'Vào Cổng';
     else if (it.kind === 'rift_next') label = `Vào Cổng T.${Game.riftState ? Game.riftState.floor + 1 : ''}`;

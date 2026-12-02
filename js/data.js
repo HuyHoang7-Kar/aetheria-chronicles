@@ -12,14 +12,14 @@ const RIFT_MAP_ID = 8;          // Hầm Ngục Vô Tận (Endless Rift)
 /* ==================== 9 INSTANCED MAPS (1 HUB + 7 CHAPTERS + 1 ENDLESS RIFT) ==================== */
 const MAPS = [
   {
-    id: 0, isHub: true, chapter: 'THÁNH ĐỊA', name: 'Thánh Địa Aetheria', icon: '🏛️',
-    w: 1800, h: 1800, border: 120, borderType: 'sanctuary',
-    ground: '#332b4a', accent: '#fde047', tint: 'rgba(251, 191, 36, 0.04)',
+    id: 0, isHub: true, chapter: 'THÀNH PHỐ', name: 'Thành Phố Aetheria', icon: '🏛️',
+    w: 2600, h: 2200, border: 112, borderType: 'sanctuary',
+    ground: '#4e7c44', accent: '#fde047', tint: 'rgba(251, 191, 36, 0.04)',
     weather: 'goldmotes', lvMin: 0, lvMax: 0, unlockLv: 1,
-    spawn: { x: 900, y: 1020 },
-    waystone: { x: 900, y: 840 },
-    nextPortal: { x: 900, y: 240, targetMapId: 1, label: 'Cổng Chương I: Thảo Nguyên Cổ Đại' },
-    lore: 'Pháo đài cổ cuối cùng còn nguyên vẹn ánh sáng Cổ Ngữ, nơi quy tụ các anh hùng trước khi tiến vào 7 vùng đất bị Hư Không ăn mòn.',
+    spawn: { x: 1300, y: 1295 },
+    waystone: { x: 1300, y: 1455 },
+    nextPortal: { x: 1300, y: 1975, targetMapId: 1, label: 'Cổng Nam → Chương I: Thảo Nguyên Cổ Đại' },
+    lore: 'Thành phố Aetheria sầm uất bao quanh Quảng Trường Mạo Hiểm Giả, Phố Đông chế tác, Khu Nhà Ở phía Tây và Đại Thánh Đường uy nghiêm ở phương Bắc.',
     mobTypes: []
   },
   {
@@ -435,22 +435,27 @@ const SUBSTAT_POOL = [
   { key: 'cdr',       label: 'Giảm Hồi Chiêu', min: 2,   max: 9,  sfx: '%' }
 ];
 
-/* ==================== 5 MAIN NPCS ==================== */
+/* ==================== 6 MAIN NPCS ==================== */
 const NPCS = {
   eldrin: {
-    id: 'eldrin', name: 'Học Giả Eldrin', role: 'Lưu Trữ Sư Thánh Địa', color: '#60a5fa',
-    x: 560, y: 690,
-    greeting: 'Chào vị đấu sĩ! Bảy vùng đất của Aetheria từng là một thể thống nhất, cho đến khi Vết Nứt Hư Không tách rời chúng thành các thực tại cô lập. Hãy xem Sổ Tay Quái Vật hoặc nhận Nhiệm Vụ Chính Tuyến từ ta!'
+    id: 'eldrin', name: 'Học Giả Eldrin', role: 'Lưu Trữ Sư Thư Viện', color: '#60a5fa',
+    x: 1980, y: 965,
+    greeting: 'Chào vị đấu sĩ! Chào mừng tới Thư Viện Phố Đông. Bảy vùng đất của Aetheria từng là một thể thống nhất, cho đến khi Vết Nứt Hư Không tách rời chúng. Hãy xem Sổ Tay Quái Vật hoặc nhận Nhiệm Vụ Chính Tuyến từ ta!'
   },
   borin: {
     id: 'borin', name: 'Thợ Rèn Borin', role: 'Bậc Thầy Lò Rèn', color: '#fb923c',
-    x: 1240, y: 690,
-    greeting: 'Haha! Nghe tiếng búa đập chưa? Đem Vàng, Tinh Chất hoặc Nguyên Liệu từ các Boss chương tới đây, ta sẽ rèn cho ngươi những món Vũ Khí sắc bén đúng chuẩn từng lớp tướng!'
+    x: 2160, y: 1360,
+    greeting: 'Haha! Nghe tiếng búa đập chưa? Đem Vàng, Tinh Chất hoặc Nguyên Liệu từ các Boss chương tới Lò Rèn Phố Đông, ta sẽ rèn cho ngươi những món Vũ Khí sắc bén đúng chuẩn từng lớp tướng!'
   },
   seraphina: {
     id: 'seraphina', name: 'Nữ Tu Sĩ Seraphina', role: 'Người Giữ Ánh Sáng', color: '#f472b6',
-    x: 900, y: 1280,
-    greeting: 'Ánh sáng Thánh Địa luôn che chở cho ngươi. Hãy nghỉ ngơi hồi phục hoàn toàn sinh lực, nhận một Phước Lành Chuyến Đi kéo dài 10 phút, hoặc thanh tẩy lại điểm Tiềm Năng nếu muốn đổi lối đánh.'
+    x: 1160, y: 615,
+    greeting: 'Ánh sáng từ Đại Thánh Đường luôn che chở cho ngươi. Hãy nghỉ ngơi hồi phục hoàn toàn sinh lực, nhận một Phước Lành Chuyến Đi kéo dài 10 phút, hoặc thanh tẩy lại điểm Kỹ Năng nếu muốn đổi lối đánh.'
+  },
+  carpenter: {
+    id: 'carpenter', name: 'Thợ Mộc Cedric', role: 'Chủ Tiệm Nội Thất', color: '#fbbf24',
+    x: 1970, y: 1700,
+    greeting: 'Hoan nghênh ghé Tiệm Nội Thất Aetheria! Nhà riêng của bạn ở Khu Tây đã sẵn sàng rồi đấy — mua thêm bàn ghế, đèn chùm, lò sưởi, thảm hoàng gia hoặc lát sàn mới rồi về Phòng Riêng bấm [🔨 Trang Trí] nhé!'
   },
   shade: {
     id: 'shade', name: 'Thương Nhân Bóng Đêm Shade', role: 'Chợ Đen Lữ Hành', color: '#c084fc',

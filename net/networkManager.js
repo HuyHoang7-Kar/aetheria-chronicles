@@ -684,6 +684,13 @@ const NetMgr = (() => {
           const dState = Game.getSerializableDungeonState();
           if (dState) hostSend(SyncProtocol.encodeEvent('DUNGEON_STATE', dState), pid);
         }
+        // Sync current Hub sub-zone (city / house / sanctuary) & Host house layout to newly ready Client!
+        if (typeof Game !== 'undefined' && Game.currentMap && Game.currentMap.isHub && (Game.hubSubZone || 'city') !== 'city') {
+          const hLayout = (Game.hubSubZone === 'house' && typeof HousingSys !== 'undefined')
+            ? HousingSys.getSerializableHousing(Account.housing)
+            : null;
+          hostSend(SyncProtocol.encodeEvent('HUB_ZONE', { z: Game.hubSubZone, l: hLayout }), pid);
+        }
       }
     } else if (msg.t === 'E') {
       const ev = msg.ev, d = msg.d || {};
@@ -1088,6 +1095,15 @@ const NetMgr = (() => {
       if (typeof Game !== 'undefined' && Game.applyNetDungeonState) {
         Game.applyNetDungeonState(d);
       }
+    } else if (evName === 'HUB_ZONE') {
+      if (typeof Game !== 'undefined' && Game.enterHubSubZone && Game.currentMap && Game.currentMap.isHub) {
+        Game.enterHubSubZone(d.z || 'city', { fromNetSync: true, remoteHousing: d.l || null });
+      }
+    } else if (evName === 'HOUSE_LAYOUT') {
+      if (typeof Game !== 'undefined' && typeof HousingSys !== 'undefined' && d.l) {
+        Game.remoteHostHousing = HousingSys.normalizeHousing(d.l);
+        if (typeof UI !== 'undefined' && UI.updateHousingHUD) UI.updateHousingHUD();
+      }
     } else if (evName === 'BOSS_FORESHADOW') {
       if (typeof Game !== 'undefined' && Game.triggerBossForeshadowUI) {
         Game.triggerBossForeshadowUI(d.m, d.sc, d.q);
@@ -1151,6 +1167,13 @@ const NetMgr = (() => {
           Pools.spawnFloat(Game.p.x, Game.p.y - 36, `+ ${it.name}`, RARITIES[it.rarity].color, 15, 1.0, false);
         }
         SFX.play('loot', it.rarity);
+      }
+      if (d.fd && typeof FURNITURE_BY_ID !== 'undefined' && FURNITURE_BY_ID[d.fd] && Account.addFurniture) {
+        const fDef = FURNITURE_BY_ID[d.fd];
+        Account.addFurniture(d.fd, 1);
+        if (typeof UI !== 'undefined' && UI.toast) {
+          UI.toast(`🏡 Kỷ Vật Trang Trí Hiếm! Nhận [${fDef.icon} ${fDef.name}] vào Phòng Riêng!`, 'text-amber-300');
+        }
       }
       Account.save(false);
     } else if (evName === 'TEAM_BUFF') {
@@ -1339,12 +1362,23 @@ const NetMgr = (() => {
     hostSend(SyncProtocol.encodeEvent('VFX_AOE', { x: Math.round(x), y: Math.round(y), r: Math.round(r), c: color || '#fbbf24' }));
   }
 
-  function emitPersonalLoot(enemy, exp, gold, ess, dropItem) {
+  function emitPersonalLoot(enemy, exp, gold, ess, dropItem, furnDropId = null) {
     if (!isHost() || peers.size === 0) return;
     hostSend(SyncProtocol.encodeEvent('LOOT', {
       lv: enemy.level, isBoss: !!enemy.isBoss, isElite: !!enemy.isElite,
-      exp, g: gold, es: ess, drop: !!dropItem
+      exp, g: gold, es: ess, drop: !!dropItem,
+      ...(furnDropId ? { fd: furnDropId } : {})
     }));
+  }
+
+  function emitHubSubZone(subZone, housingLayout = null) {
+    if (!isHost() || peers.size === 0) return;
+    hostSend(SyncProtocol.encodeEvent('HUB_ZONE', { z: subZone || 'city', l: housingLayout || null }));
+  }
+
+  function emitHouseLayout(housingLayout) {
+    if (!isHost() || peers.size === 0 || !housingLayout) return;
+    hostSend(SyncProtocol.encodeEvent('HOUSE_LAYOUT', { l: housingLayout }));
   }
 
   function emitTeamBuff(hpAmt, shieldAmt, casterName, extra = null) {
@@ -1555,7 +1589,7 @@ const NetMgr = (() => {
     disconnect, tick, recordFrameForFps, sendChat, showChatBubble, queueClientAction,
     emitChangeMap, emitMapChange, emitBossSpawn, emitSkillCast, emitCombatVfx, emitDmgPopup, emitVfxHit, emitVfxAoe,
     emitDungeonState, emitBossForeshadow, emitBossRitual, emitBossDefeated, emitPlayerTeleport,
-    emitPersonalLoot, emitTeamBuff, emitDowned, emitRevived,
+    emitPersonalLoot, emitHubSubZone, emitHouseLayout, emitTeamBuff, emitDowned, emitRevived,
     getInviteLink, getAutoJoinRoomFromURL, getDiagnostics,
     getRole: () => role,
     getRoomCode: () => roomCode,

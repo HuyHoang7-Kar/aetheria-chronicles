@@ -110,6 +110,16 @@ const SpriteMgr = {
       });
     });
 
+    // Optional future NPC PNGs (villager / carpenter) — cleanly fall back to Cel-Shaded Chibi 2D if absent
+    ['villager', 'carpenter'].forEach(k => {
+      if (this.ASSET_MANIFEST.npcs.includes(k)) return;
+      this.preloadImage(`assets/npcs/${k}.png`, img => {
+        img._scaled = this.prescaleImage(img, 132);
+        this.npcSprites[k] = img;
+        if (!this.ASSET_MANIFEST.npcs.includes(k)) this.ASSET_MANIFEST.npcs.push(k);
+      });
+    });
+
     // Automatically attempt loading optional 2.5D wall PNG textures (assets/walls/wall_ch1.png .. wall_ch7.png)
     for (let ch = 1; ch <= 7; ch++) {
       this.preloadImage(`assets/walls/wall_ch${ch}.png`, img => {

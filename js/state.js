@@ -231,6 +231,7 @@ const Account = {
   maxRiftFloor: 0,
   achievements: {},
   steleClaimed: {}, // mapId -> true when Ancient Stele (+1 SP for all heroes) has been claimed in Secret Room
+  housing: null,    // Player Room & Decoration layout (4 starter items + 28 catalog items)
   progress: { kills: 0, bossKills: 0, enhances: 0, maxCombo: 0, coopGames: 0 },
   hasExistingSave: false,
   onboardingDismissed: false,
@@ -294,6 +295,7 @@ const Account = {
     this.maxRiftFloor = 0;
     this.achievements = {};
     this.steleClaimed = {};
+    this.housing = (typeof HousingSys !== 'undefined') ? HousingSys.createDefaultHousing() : null;
     this.progress = { kills: 0, bossKills: 0, enhances: 0, maxCombo: 0, coopGames: 0 };
 
     for (const h of HEROES) {
@@ -651,6 +653,35 @@ const Account = {
     return true;
   },
 
+  addFurniture(itemId, count = 1) {
+    if (typeof HousingSys === 'undefined' || !FURNITURE_BY_ID[itemId]) return false;
+    if (!this.housing) this.housing = HousingSys.createDefaultHousing();
+    const def = FURNITURE_BY_ID[itemId];
+    if (def.placement === 'floor_style') {
+      this.housing.unlockedFloors = this.housing.unlockedFloors || { wood_warm: true };
+      this.housing.unlockedFloors[def.floorKey] = true;
+    } else {
+      this.housing.owned = this.housing.owned || {};
+      this.housing.owned[itemId] = (this.housing.owned[itemId] || 0) + Math.max(1, count);
+    }
+    this.save(false);
+    return true;
+  },
+
+  buyFurniture(itemId) {
+    if (typeof HousingSys === 'undefined' || !FURNITURE_BY_ID[itemId]) return { ok: false, msg: 'Vật phẩm không tồn tại!' };
+    const def = FURNITURE_BY_ID[itemId];
+    if (!def.shop || def.price <= 0) return { ok: false, msg: 'Món này không bán tại tiệm!' };
+    if (!this.housing) this.housing = HousingSys.createDefaultHousing();
+    if (def.placement === 'floor_style' && HousingSys.isFloorUnlocked(this.housing, def.floorKey)) {
+      return { ok: false, msg: 'Bạn đã sở hữu kiểu sàn này rồi!' };
+    }
+    if (this.gold < def.price) return { ok: false, msg: `Cần 🪙 ${fmt(def.price)} Vàng!` };
+    this.gold -= def.price;
+    this.addFurniture(itemId, 1);
+    return { ok: true, def };
+  },
+
   /** One-time hard wipe of ALL legacy game keys from localStorage & sessionStorage */
   wipeLegacyStorage() {
     const matchRe = /aetheria|save|game|player|inventory|hero/i;
@@ -688,6 +719,7 @@ const Account = {
         rescuedLore: this.rescuedLore, blessing: this.blessing, devilPact: this.devilPact,
         gems: this.gems, maxRiftFloor: this.maxRiftFloor, achievements: this.achievements,
         steleClaimed: this.steleClaimed,
+        housing: this.housing,
         progress: this.progress,
         onboardingDismissed: !!this.onboardingDismissed,
         settings: this.settings,
@@ -776,6 +808,9 @@ const Account = {
       if (typeof d.maxRiftFloor === 'number') this.maxRiftFloor = d.maxRiftFloor;
       if (d.achievements) this.achievements = { ...d.achievements };
       if (d.steleClaimed) this.steleClaimed = { ...d.steleClaimed };
+      if (typeof HousingSys !== 'undefined') {
+        this.housing = HousingSys.normalizeHousing(d.housing);
+      }
       if (d.progress) this.progress = { ...this.progress, ...d.progress };
       this.saveSchemaVersion = 10;
 

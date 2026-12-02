@@ -580,9 +580,18 @@ body.mobile-touch-active #mobileHudQuickBtns {
   #hudBossName, #hudBossPhase {
     font-size: 10px !important;
   }
-  #hudDungeonTracker, #hudEvent {
+  #hudDungeonTracker, #hudEvent, #hudHousingBar {
     font-size: 10px !important;
     padding: 3px 8px !important;
+  }
+  #decorateDrawer {
+    padding: 6px 8px !important;
+    max-width: 98vw !important;
+    bottom: 4px !important;
+  }
+  #decorateDrawer .decorate-card {
+    min-width: 96px !important;
+    padding: 5px 6px !important;
   }
 
   .hud-minimap-box {

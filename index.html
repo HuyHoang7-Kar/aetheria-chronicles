@@ -7,7 +7,7 @@
   <title>AETHERIA CHRONICLES: BIÊN NIÊN SỬ 7 CHƯƠNG (v9.0)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=9.0">
+  <link rel="stylesheet" href="css/style.css?v=9.3">
 </head>
 <body>
 
@@ -313,6 +313,18 @@
 
     <div id="hudDungeonTracker" class="hidden rpg-panel px-3.5 py-1 bg-slate-950/90 border-amber-400/60 text-[11px] font-extrabold text-amber-200 flex items-center gap-3"></div>
 
+    <!-- Player Housing Cozy Badge + Decorate Mode Toggle (shown ONLY inside Player House!) -->
+    <div id="hudHousingBar" class="hidden pointer-events-auto rpg-panel px-3 py-1 bg-slate-950/92 border-amber-400/75 text-[11px] font-extrabold text-amber-200 flex flex-wrap items-center justify-center gap-2">
+      <span id="hudCozyBadge" class="flex items-center gap-1">
+        🏡 Độ Ấm Cúng: <b id="hudCozyVal" class="text-amber-300">0</b>
+        <span id="hudCozyTier" class="px-1.5 py-0.2 rounded-full bg-amber-400/20 border border-amber-400/50 text-[10px]">🪵 Túp Lều</span>
+      </span>
+      <button id="btnToggleDecorate" onclick="UI.toggleDecorateMode()" class="rpg-btn px-2.5 py-1 rounded-xl bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 text-xs font-extrabold">
+        🔨 Trang Trí
+      </button>
+      <span id="hudGuestBadge" class="hidden text-[10px] text-cyan-300 font-extrabold">👁️ Tham quan nhà Chủ phòng</span>
+    </div>
+
     <div id="hudEvent" class="hidden rpg-panel px-4 py-1.5 w-full bg-fuchsia-950/95 border-fuchsia-400">
       <div class="flex items-center justify-between text-xs font-extrabold text-fuchsia-200">
         <span id="hudEventTitle">⚡ SỰ KIỆN ĐẶC BIỆT</span>
@@ -410,6 +422,15 @@
       <button onclick="UI.sendQuickPing('🎒 Chờ mặc đồ!')" class="rpg-btn py-2 px-2 rounded-xl bg-purple-600 text-white text-xs font-extrabold">🎒 Chờ mặc đồ!</button>
       <button onclick="UI.sendQuickPing('🌀 Đi qua cổng!')" class="rpg-btn py-2 px-2 rounded-xl bg-sky-500 text-slate-950 text-xs font-extrabold">🌀 Đi qua cổng!</button>
     </div>
+  </div>
+
+  <!-- Bottom Decorate Drawer (Player House Decorate Mode — Touch & PC Friendly!) -->
+  <div id="decorateDrawer" class="hidden fixed bottom-2 left-1/2 -translate-x-1/2 z-30 pointer-events-auto w-[96vw] max-w-4xl rpg-panel p-2.5 bg-slate-950/96 border-amber-400/80 flex flex-col gap-2">
+    <div class="flex flex-wrap items-center justify-between gap-1.5">
+      <div id="decorateTabs" class="flex flex-wrap items-center gap-1"></div>
+      <div id="decorateSelectedActions" class="flex flex-wrap items-center gap-1.5"></div>
+    </div>
+    <div id="decorateItemStrip" class="flex items-stretch gap-2 overflow-x-auto pb-1"></div>
   </div>
 
   <!-- Bottom-Left: Touch Virtual Joystick -->
@@ -614,22 +635,23 @@
   </div>
 </div>
 
-<!-- ==================== MODULAR GAME SCRIPTS (CACHE-BUSTED v9.2) ==================== -->
-<script src="js/security.js?v=9.2"></script>
-<script src="js/data.js?v=9.2"></script>
-<script src="js/skillTrees.js?v=9.2"></script>
-<script src="js/dungeonGenerator.js?v=9.2"></script>
-<script src="js/audio.js?v=9.2"></script>
-<script src="js/pool.js?v=9.2"></script>
-<script src="js/sprites.js?v=9.2"></script>
-<script src="js/mobSprites.js?v=9.2"></script>
-<script src="js/state.js?v=9.2"></script>
-<script src="net/syncProtocol.js?v=9.2"></script>
-<script src="net/interpolator.js?v=9.2"></script>
-<script src="net/networkManager.js?v=9.2"></script>
-<script src="js/renderer.js?v=9.2"></script>
-<script src="js/engine.js?v=9.2"></script>
-<script src="js/mobileControls.js?v=9.2"></script>
-<script src="js/ui.js?v=9.2"></script>
+<!-- ==================== MODULAR GAME SCRIPTS (CACHE-BUSTED v9.3) ==================== -->
+<script src="js/security.js?v=9.3"></script>
+<script src="js/data.js?v=9.3"></script>
+<script src="js/skillTrees.js?v=9.3"></script>
+<script src="js/dungeonGenerator.js?v=9.3"></script>
+<script src="js/audio.js?v=9.3"></script>
+<script src="js/pool.js?v=9.3"></script>
+<script src="js/sprites.js?v=9.3"></script>
+<script src="js/mobSprites.js?v=9.3"></script>
+<script src="js/housing.js?v=9.3"></script>
+<script src="js/state.js?v=9.3"></script>
+<script src="net/syncProtocol.js?v=9.3"></script>
+<script src="net/interpolator.js?v=9.3"></script>
+<script src="net/networkManager.js?v=9.3"></script>
+<script src="js/renderer.js?v=9.3"></script>
+<script src="js/engine.js?v=9.3"></script>
+<script src="js/mobileControls.js?v=9.3"></script>
+<script src="js/ui.js?v=9.3"></script>
 </body>
 </html>

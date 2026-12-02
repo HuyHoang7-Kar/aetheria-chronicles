@@ -42,6 +42,14 @@ const Game = {
   bossReadyAutoSpawn: {}, // mapId -> true when 3-minute timer just completed
   nearbyInteract: null,
 
+  // Aetheria City, Sanctuary & Player Housing state
+  hubSubZone: 'city', // 'city' | 'house' | 'sanctuary'
+  remoteHostHousing: null,
+  decorateMode: false,
+  decorateTab: 'furniture',
+  decorateTool: { mode: 'select', itemId: null, selectedUid: null, rot: 0, hoverGx: -1, hoverGy: -1 },
+  villagers: [],
+
   allocNetId() {
     return this.nextNetId++;
   },
@@ -192,6 +200,7 @@ const Game = {
         if (this.state === 'DIALOGUE') UI.closeDialogue();
         else if (this.state === 'MODAL') UI.closeModal();
         else if (this.state === 'SELECT') this.returnToTitle();
+        else if (this.state === 'PLAYING' && this.decorateMode && typeof UI !== 'undefined' && UI.toggleDecorateMode) UI.toggleDecorateMode(false);
         else if (this.state === 'PLAYING') UI.openPause();
         return;
       }
@@ -219,13 +228,40 @@ const Game = {
     });
     window.addEventListener('keyup', e => { Input.keys[e.key.toLowerCase()] = false; });
     window.addEventListener('blur', () => { Input.keys = {}; Input.atk = false; Input.joyX = 0; Input.joyY = 0; });
-    this.canvas.addEventListener('mousemove', e => { Input.mx = e.clientX; Input.my = e.clientY; });
+    this.canvas.addEventListener('mousemove', e => {
+      Input.mx = e.clientX; Input.my = e.clientY;
+      if (this.decorateMode && this.currentMap && this.currentMap.isHub && this.hubSubZone === 'house') {
+        this.updateDecorateHoverFromScreen(e.clientX, e.clientY);
+      }
+    });
     this.canvas.addEventListener('mousedown', e => {
-      if (e.button === 0 && this.state === 'PLAYING') {
+      if (this.state !== 'PLAYING') return;
+      if (this.decorateMode && this.currentMap && this.currentMap.isHub && this.hubSubZone === 'house') {
+        if (e.button === 0) {
+          this.handleHouseDecoratePointer(e.clientX, e.clientY);
+        } else if (e.button === 2) {
+          if (this.decorateTool.mode === 'place') this.decorateTool.rot = (this.decorateTool.rot + 1) & 3;
+          else if (this.decorateTool.selectedUid && typeof UI !== 'undefined' && UI.rotateSelectedFurniture) UI.rotateSelectedFurniture();
+        }
+        return;
+      }
+      if (e.button === 0) {
         Input.atk = true;
         this.onManualAttackPress();
       }
     });
+    this.canvas.addEventListener('contextmenu', e => {
+      if (this.decorateMode && this.hubSubZone === 'house') e.preventDefault();
+    });
+    this.canvas.addEventListener('touchstart', e => {
+      if (this.state === 'PLAYING' && this.decorateMode && this.currentMap && this.currentMap.isHub && this.hubSubZone === 'house') {
+        const t0 = e.changedTouches && e.changedTouches[0];
+        if (t0) {
+          e.preventDefault();
+          this.handleHouseDecoratePointer(t0.clientX, t0.clientY);
+        }
+      }
+    }, { passive: false });
     window.addEventListener('mouseup', () => { Input.atk = false; });
     this.mini.addEventListener('click', () => {
       if (this.state !== 'PLAYING') return;
@@ -431,15 +467,18 @@ const Game = {
     // Build Map-Specific Props & NPCs (deterministic seeded props + safe spawn check!)
     this.props = [];
     this.mapNpcs = [];
+    this.decorateMode = false;
+    this.hubSubZone = 'city';
     if (m.isHub) {
-      this.props.push({ x: 900, y: 1180, type: 'fountain' });
       this.mapNpcs.push(
         { ...NPCS.eldrin, x: NPCS.eldrin.x, y: NPCS.eldrin.y },
         { ...NPCS.borin, x: NPCS.borin.x, y: NPCS.borin.y },
-        { ...NPCS.seraphina, x: NPCS.seraphina.x, y: NPCS.seraphina.y }
+        { ...NPCS.seraphina, x: NPCS.seraphina.x, y: NPCS.seraphina.y },
+        { ...NPCS.carpenter, x: NPCS.carpenter.x, y: NPCS.carpenter.y }
       );
-      for (const [tx, ty] of [[320,380],[1480,380],[320,1420],[1480,1420]]) {
-        this.props.push({ x: tx, y: ty, type: 'tree' });
+      this.initCityVillagers();
+      if (NetMgr.isHost() && NetMgr.emitHubSubZone) {
+        NetMgr.emitHubSubZone('city', null);
       }
     } else if (this.dungeon) {
       const dg = this.dungeon;
@@ -500,7 +539,223 @@ const Game = {
     if (btnHub) btnHub.classList.toggle('hidden', m.isHub);
     if (NetMgr.isClient() && NetMgr.notifyMapReady) NetMgr.notifyMapReady(m.id);
     if (typeof UI !== 'undefined' && UI.updateOnboardingGuide) UI.updateOnboardingGuide();
+    if (typeof UI !== 'undefined' && UI.updateHousingHUD) UI.updateHousingHUD();
     Account.save(false);
+  },
+
+  /* ==================== AETHERIA CITY SUB-ZONES, VILLAGERS & HOUSING ==================== */
+  getActiveHousingData() {
+    if (typeof NetMgr !== 'undefined' && NetMgr.isClient && NetMgr.isClient() && this.remoteHostHousing) {
+      return this.remoteHostHousing;
+    }
+    if (!Account.housing && typeof HousingSys !== 'undefined') {
+      Account.housing = HousingSys.createDefaultHousing();
+    }
+    return Account.housing;
+  },
+
+  initCityVillagers() {
+    this.villagers = [];
+    if (typeof CITY_LAYOUT === 'undefined' || !Array.isArray(CITY_LAYOUT.villagerSpecs)) return;
+    CITY_LAYOUT.villagerSpecs.forEach((sp, idx) => {
+      const start = sp.path[0] || { x: 1300, y: 1200 };
+      this.villagers.push({
+        ...sp,
+        x: start.x, y: start.y,
+        wpIdx: 1 % sp.path.length,
+        facing: 1,
+        moving: true,
+        phase: idx * 1.15,
+        bubble: '',
+        bubbleTimer: 0,
+        nextBubbleCd: 2.5 + idx * 2.1
+      });
+    });
+  },
+
+  updateCityVillagers(dt) {
+    if (!this.villagers || this.villagers.length === 0) return;
+    for (const v of this.villagers) {
+      const tgt = v.path[v.wpIdx];
+      if (tgt) {
+        const dx = tgt.x - v.x, dy = tgt.y - v.y;
+        const d = Math.hypot(dx, dy);
+        if (d < 8) {
+          v.wpIdx = (v.wpIdx + 1) % v.path.length;
+        } else {
+          const step = Math.min(d, (v.speed || 46) * dt);
+          v.x += (dx / d) * step;
+          v.y += (dy / d) * step;
+          if (Math.abs(dx) > 1.5) v.facing = dx > 0 ? 1 : -1;
+          v.moving = true;
+        }
+      }
+      if (v.bubbleTimer > 0) {
+        v.bubbleTimer -= dt;
+        if (v.bubbleTimer <= 0) v.bubble = '';
+      } else {
+        v.nextBubbleCd -= dt;
+        if (v.nextBubbleCd <= 0 && Array.isArray(v.lines) && v.lines.length) {
+          v.bubble = v.lines[Math.floor(Math.random() * v.lines.length)];
+          v.bubbleTimer = 4.2;
+          v.nextBubbleCd = 9 + Math.random() * 9;
+        }
+      }
+    }
+  },
+
+  enterHubSubZone(targetZone, opts = {}) {
+    if (!this.currentMap || !this.currentMap.isHub) return false;
+    const valid = ['city', 'house', 'sanctuary'];
+    const nextZone = valid.includes(targetZone) ? targetZone : 'city';
+    const prevZone = this.hubSubZone || 'city';
+    if (this.transitioning && !opts.fromNetSync) return false;
+
+    const applyZoneSwap = () => {
+      this.hubSubZone = nextZone;
+      if (nextZone !== 'house') {
+        this.decorateMode = false;
+        this.decorateTool = { mode: 'select', itemId: null, selectedUid: null, rot: 0, hoverGx: -1, hoverGy: -1 };
+      }
+      if (opts.remoteHousing) {
+        this.remoteHostHousing = HousingSys.normalizeHousing(opts.remoteHousing);
+      } else if (nextZone === 'city') {
+        this.remoteHostHousing = null;
+      }
+
+      // Safe spawn point ALWAYS >= 48px clear of doors & walls!
+      let sp = CITY_LAYOUT.spawn;
+      if (nextZone === 'house') sp = HOUSE_LAYOUT.spawn;
+      else if (nextZone === 'sanctuary') sp = SANCTUARY_LAYOUT.spawn;
+      else if (prevZone === 'house') sp = CITY_LAYOUT.doors[0].exitSpawn;
+      else if (prevZone === 'sanctuary') sp = CITY_LAYOUT.doors[1].exitSpawn;
+
+      if (this.p) {
+        this.p.x = sp.x; this.p.y = sp.y;
+        this.p.vx = 0; this.p.vy = 0;
+        this.camX = sp.x; this.camY = sp.y;
+      }
+      for (const cp of this.coopPlayers.values()) {
+        cp.x = sp.x + rand(-26, 26);
+        cp.y = sp.y + rand(-18, 18);
+        cp.vx = 0; cp.vy = 0;
+      }
+
+      if (nextZone === 'city') {
+        this.mapNpcs = [
+          { ...NPCS.eldrin, x: NPCS.eldrin.x, y: NPCS.eldrin.y },
+          { ...NPCS.borin, x: NPCS.borin.x, y: NPCS.borin.y },
+          { ...NPCS.seraphina, x: NPCS.seraphina.x, y: NPCS.seraphina.y },
+          { ...NPCS.carpenter, x: NPCS.carpenter.x, y: NPCS.carpenter.y }
+        ];
+        if (!this.villagers || this.villagers.length === 0) this.initCityVillagers();
+      } else {
+        this.mapNpcs = [];
+      }
+
+      this._minimapLastTime = -1;
+      if (typeof UI !== 'undefined') {
+        if (UI.updateHousingHUD) UI.updateHousingHUD();
+        if (UI.updateHUD) UI.updateHUD();
+      }
+      if (!opts.fromNetSync && typeof NetMgr !== 'undefined' && NetMgr.isHost && NetMgr.isHost() && NetMgr.emitHubSubZone) {
+        const layoutPayload = nextZone === 'house' ? HousingSys.getSerializableHousing(Account.housing) : null;
+        NetMgr.emitHubSubZone(nextZone, layoutPayload);
+      }
+    };
+
+    // Instant swap for headless tests / non-DOM environments; smooth 0.25s fade in browser!
+    const fade = (typeof document !== 'undefined') ? document.getElementById('mapFadeOverlay') : null;
+    if (!fade || opts.instant) {
+      applyZoneSwap();
+      return true;
+    }
+
+    this.transitioning = true;
+    SFX.play('portal');
+    fade.style.transition = 'opacity 125ms ease';
+    fade.style.opacity = '1';
+    setTimeout(() => {
+      applyZoneSwap();
+      fade.style.opacity = '0';
+      setTimeout(() => {
+        this.transitioning = false;
+        fade.style.transition = '';
+      }, 125);
+    }, 125);
+    return true;
+  },
+
+  updateDecorateHoverFromScreen(clientX, clientY) {
+    if (!this.canvas || typeof HousingSys === 'undefined') return;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const zm = this.camZoom || 1;
+    const wx = this.camX + (clientX - vw / 2) / zm;
+    const wy = this.camY + (clientY - vh / 2) / zm;
+    const g = HousingSys.worldToGrid(wx, wy);
+    this.decorateTool.hoverGx = g.gx;
+    this.decorateTool.hoverGy = g.gy;
+  },
+
+  handleHouseDecoratePointer(clientX, clientY) {
+    if (!this.decorateMode || this.hubSubZone !== 'house' || typeof HousingSys === 'undefined') return;
+    if (typeof NetMgr !== 'undefined' && NetMgr.isClient && NetMgr.isClient()) return;
+    this.updateDecorateHoverFromScreen(clientX, clientY);
+    const gx = this.decorateTool.hoverGx, gy = this.decorateTool.hoverGy;
+    if (!Account.housing) Account.housing = HousingSys.createDefaultHousing();
+    const housing = Account.housing;
+    const tool = this.decorateTool;
+
+    if (tool.mode === 'place' && tool.itemId) {
+      const def = FURNITURE_BY_ID[tool.itemId];
+      const placed = HousingSys.placeItem(housing, tool.itemId, gx, gy, tool.rot || 0);
+      if (placed) {
+        SFX.play('equip');
+        Account.save(false);
+        if (NetMgr.isHost && NetMgr.isHost() && NetMgr.emitHouseLayout) {
+          NetMgr.emitHouseLayout(HousingSys.getSerializableHousing(housing));
+        }
+        if (HousingSys.getAvailableCount(housing, tool.itemId) <= 0) {
+          tool.mode = 'select';
+          tool.itemId = null;
+          tool.selectedUid = placed.uid;
+        }
+        if (typeof UI !== 'undefined') {
+          if (UI.renderDecorateDrawer) UI.renderDecorateDrawer();
+          if (UI.updateHousingHUD) UI.updateHousingHUD();
+        }
+      } else {
+        UI.toast(def && def.placement === 'wall'
+          ? '⚠️ Món treo tường cần đặt vào dải tường phía trên (tránh ô cửa sổ)!'
+          : '⚠️ Vị trí này đã có đồ hoặc chặn lối cửa ra vào!', 'text-rose-300');
+      }
+      return;
+    }
+
+    if (tool.mode === 'move' && tool.selectedUid) {
+      const ok = HousingSys.moveItem(housing, tool.selectedUid, gx, gy);
+      if (ok) {
+        SFX.play('equip');
+        tool.mode = 'select';
+        Account.save(false);
+        if (NetMgr.isHost && NetMgr.isHost() && NetMgr.emitHouseLayout) {
+          NetMgr.emitHouseLayout(HousingSys.getSerializableHousing(housing));
+        }
+        if (typeof UI !== 'undefined') {
+          if (UI.renderDecorateDrawer) UI.renderDecorateDrawer();
+          if (UI.updateHousingHUD) UI.updateHousingHUD();
+        }
+      } else {
+        UI.toast('⚠️ Không thể di chuyển vật phẩm vào ô này!', 'text-rose-300');
+      }
+      return;
+    }
+
+    // Select placed furniture on grid tap/click
+    const hit = HousingSys.findPlacedAtGrid(housing, gx, gy);
+    tool.selectedUid = hit ? hit.uid : null;
+    if (hit) SFX.play('blip');
+    if (typeof UI !== 'undefined' && UI.renderDecorateDrawer) UI.renderDecorateDrawer();
   },
 
   initWeatherParticles(m) {
@@ -538,7 +793,7 @@ const Game = {
       document.getElementById('chapterNum').textContent = m.chapter;
       document.getElementById('chapterName').textContent = m.name.toUpperCase();
       document.getElementById('chapterSub').textContent = m.isHub
-        ? 'Khu Vực An Toàn • Gặp NPC Học Giả Eldrin, Thợ Rèn Borin & Nữ Tu Sĩ Seraphina'
+        ? 'Khu An Toàn (+25% Tốc Chạy) • Quảng Trường • Phố Đông (Borin, Eldrin, Nội Thất) • Phòng Riêng • Đại Thánh Đường'
         : `Cấp khuyến nghị ${m.lvMin}–${m.lvMax} • Boss: ${m.bossName}`;
     }
     el.classList.remove('hidden', 'chapter-banner-anim');
@@ -920,6 +1175,48 @@ const Game = {
     const p = this.p, m = this.currentMap;
     this.nearbyInteract = null;
 
+    // 0. Hub Sub-Zone Interactables (City Doors/Boards/Shop, Sanctuary Exit/Statue, House Weapon Rack/Exit)
+    if (m.isHub && typeof CITY_LAYOUT !== 'undefined') {
+      const zone = this.hubSubZone || 'city';
+      if (zone === 'house') {
+        const housing = this.getActiveHousingData();
+        if (housing && Array.isArray(housing.placed)) {
+          for (const pl of housing.placed) {
+            const def = FURNITURE_BY_ID[pl.itemId];
+            if (!def || !def.isWeaponRack) continue;
+            const cPos = HousingSys.placedCenterWorld(pl);
+            if (dist(p.x, p.y, cPos.x, cPos.y) <= 88) {
+              const mw = pl.mountedWeapon;
+              this.nearbyInteract = {
+                kind: 'weapon_rack', rackUid: pl.uid, mountedWeapon: mw,
+                label: mw ? `⚔️ Giá Vũ Khí (${mw.name}) — Đổi / Gỡ` : '⚔️ Giá Treo Vũ Khí — Chọn Vũ Khí Trưng Bày'
+              };
+              return;
+            }
+          }
+        }
+        const ex = HOUSE_LAYOUT.exitDoor;
+        if (dist(p.x, p.y, ex.x, ex.y) <= ex.r) {
+          this.nearbyInteract = { kind: 'hub_door', doorId: 'house_exit', targetZone: 'city', label: ex.label };
+          return;
+        }
+        return;
+      }
+      if (zone === 'sanctuary') {
+        const ex = SANCTUARY_LAYOUT.exitDoor;
+        if (dist(p.x, p.y, ex.x, ex.y) <= ex.r) {
+          this.nearbyInteract = { kind: 'hub_door', doorId: 'sanctuary_exit', targetZone: 'city', label: ex.label };
+          return;
+        }
+        const stObj = SANCTUARY_LAYOUT.oracleStatue;
+        if (dist(p.x, p.y, stObj.x, stObj.y) <= stObj.r) {
+          this.nearbyInteract = { kind: 'oracle_statue', label: stObj.label };
+          return;
+        }
+        return;
+      }
+    }
+
     // 1. Check NPCs within 95px
     for (const npc of this.mapNpcs) {
       if (dist(p.x, p.y, npc.x, npc.y) <= 95) {
@@ -932,8 +1229,24 @@ const Game = {
       }
     }
 
+    // 1b. Aetheria City Doors & Stations (House Door, Sanctuary Gate, Quest Board, Co-op Board, Furniture Shop)
+    if (m.isHub && (this.hubSubZone || 'city') === 'city' && typeof CITY_LAYOUT !== 'undefined') {
+      for (const dr of CITY_LAYOUT.doors) {
+        if (dist(p.x, p.y, dr.x, dr.y) <= dr.r) {
+          this.nearbyInteract = { kind: 'hub_door', doorId: dr.id, targetZone: dr.targetZone, label: dr.label };
+          return;
+        }
+      }
+      for (const stn of CITY_LAYOUT.stations) {
+        if (dist(p.x, p.y, stn.x, stn.y) <= stn.r) {
+          this.nearbyInteract = { kind: stn.kind, label: stn.label };
+          return;
+        }
+      }
+    }
+
     // 2. Hub Waystone
-    if (m.isHub && m.waystone && dist(p.x, p.y, m.waystone.x, m.waystone.y) <= 95) {
+    if (m.isHub && (this.hubSubZone || 'city') === 'city' && m.waystone && dist(p.x, p.y, m.waystone.x, m.waystone.y) <= 95) {
       this.nearbyInteract = { kind: 'waystone', label: 'Mở Bàn Đá Dịch Chuyển (7 Chương + Vô Tận)' };
       return;
     }
@@ -1025,6 +1338,27 @@ const Game = {
     const it = this.nearbyInteract;
     if (it.kind === 'npc') {
       UI.openDialogue(it.npc.id);
+    } else if (it.kind === 'hub_door') {
+      if (NetMgr.isClient()) {
+        NetMgr.sendClientAction({ type: 'INTERACT', kind: 'hub_door', targetZone: it.targetZone });
+      } else {
+        this.enterHubSubZone(it.targetZone);
+      }
+    } else if (it.kind === 'quest_board') {
+      UI.openQuestModal();
+    } else if (it.kind === 'coop_board') {
+      UI.openCoopModal();
+    } else if (it.kind === 'furniture_shop') {
+      UI.openFurnitureShopModal();
+    } else if (it.kind === 'oracle_statue') {
+      UI.toast('✨ Ánh sáng ấm áp từ Đài Thần Khải lan tỏa khắp Thánh Địa. Bục Cao phía Bắc vẫn lặng yên chờ đợi...', 'text-amber-200');
+    } else if (it.kind === 'weapon_rack') {
+      if (NetMgr.isClient()) {
+        const mw = it.mountedWeapon;
+        UI.toast(mw ? `⚔️ Vũ khí trưng bày của Chủ phòng: ${mw.name}${mw.enhance > 0 ? ' +' + mw.enhance : ''}` : '⚔️ Giá Vũ Khí của Chủ phòng hiện đang trống.', 'text-sky-300');
+      } else {
+        UI.openWeaponRackModal(it.rackUid);
+      }
     } else if (it.kind === 'waystone') {
       UI.openMapModal();
     } else if (it.kind === 'portal') {
@@ -2237,6 +2571,13 @@ const Game = {
   moveActorClamped(actor, nx, ny) {
     if (!actor) return;
     const m = this.currentMap, r = actor.r || 18, pad = m.border + r;
+    if (m && m.isHub && typeof resolveCircleAABB === 'function' && typeof getHubSubZoneColliders === 'function') {
+      const hc = getHubSubZoneColliders(this.hubSubZone || 'city');
+      const res = resolveCircleAABB(nx, ny, r, hc.rects, hc.bounds);
+      actor.x = res.x; actor.y = res.y;
+      actor.lastSafeX = res.x; actor.lastSafeY = res.y;
+      return;
+    }
     const checkR = Math.max(10, r - 3);
     if (this.dungeon && typeof DungeonGen !== 'undefined') {
       if (isFinite(actor.x) && isFinite(actor.y) && !DungeonGen.isPointStuckInWall(this.dungeon, this.dungeonState, actor.x, actor.y, checkR)) {
@@ -2781,9 +3122,24 @@ const Game = {
     this.gainExp(hd, expGain);
 
     const coopScale = this.getCoopScaling();
+    // Bonus Rare Furniture Drop (11 Chapter 1..7 items — NEVER replaces combat equipment drops!)
+    let furnDropItem = null;
+    if (!m.isHub && m.id >= 1 && m.id <= MAX_CHAPTER_ID && typeof HousingSys !== 'undefined') {
+      const chapDrops = FURNITURE_CATALOG.filter(f => f.dropMapId === m.id);
+      const hasAnyChapDrop = Account.housing && Account.housing.owned && chapDrops.some(f => (Account.housing.owned[f.id] || 0) > 0);
+      const dropChance = e.isBoss ? (hasAnyChapDrop ? 0.45 : 1.0) : (e.isElite ? 0.08 : 0);
+      if (dropChance > 0 && Math.random() < dropChance) {
+        furnDropItem = HousingSys.getBossDropForMap(m.id);
+        if (furnDropItem) {
+          Account.addFurniture(furnDropItem.id, 1);
+          SFX.play('lvl');
+          UI.toast(`🏡 Kỷ Vật Trang Trí Hiếm! Nhận [${furnDropItem.icon} ${furnDropItem.name}] vào Phòng Riêng!`, 'text-amber-300');
+        }
+      }
+    }
     if (NetMgr.isHost()) {
       const clientGetsItem = e.isBoss ? true : (Math.random() < 0.0001);
-      NetMgr.emitPersonalLoot(e, expGain, goldGain, essGain, clientGetsItem);
+      NetMgr.emitPersonalLoot(e, expGain, goldGain, essGain, clientGetsItem, furnDropItem ? furnDropItem.id : null);
     }
 
     if (e.isBoss) {
@@ -3220,6 +3576,10 @@ const Game = {
       cp.facing = Math.cos(data.aim) >= 0 ? 1 : -1;
     }
     if (data.type === 'INTERACT') {
+      if (data.kind === 'hub_door' && this.currentMap && this.currentMap.isHub && data.targetZone) {
+        this.enterHubSubZone(data.targetZone);
+        return;
+      }
       if (this.executeDungeonInteract) this.executeDungeonInteract(data.kind || '', data, cp);
       return;
     }
@@ -3310,15 +3670,18 @@ const Game = {
         * (cp.buffs && cp.buffs.dragonSoulHaste > 0 ? 1.2 : 1)
         * (cp.buffs && cp.buffs.sylvanFieldSpd > 0 ? 1.35 : 1)
         * ((cp.slowed || 0) > 0 ? 0.58 : 1);
-      const mvSpd = !cpCanMove ? 0 : (cp.downed ? 75 : cp.spd * (cp.dashT > 0 ? 2.6 : 1) * cpSpdBuff);
+      const mvSpd = !cpCanMove ? 0 : (cp.downed ? 75 : cp.spd * (m.isHub ? 1.25 : 1) * (cp.dashT > 0 ? 2.6 : 1) * cpSpdBuff);
       if (inp.d) {
         if (!cp.downed && cpCanMove) this.performDash(cp, inp.mx, inp.my, inp.a);
         inp.d = false;
       }
       cp.moving = cpCanMove && (Math.abs(inp.mx || 0) > 0.05 || Math.abs(inp.my || 0) > 0.05);
       const prevCpX = cp.x, prevCpY = cp.y;
+      const hb = (m.isHub && typeof getHubSubZoneColliders === 'function')
+        ? getHubSubZoneColliders(this.hubSubZone || 'city').bounds
+        : { minX: m.border, maxX: m.w - m.border, minY: m.border, maxY: m.h - m.border };
 
-      if (cpCanMove && inp.hasPos && inp.cx >= m.border && inp.cx <= m.w - m.border && inp.cy >= m.border && inp.cy <= m.h - m.border) {
+      if (cpCanMove && inp.hasPos && inp.cx >= hb.minX && inp.cx <= hb.maxX && inp.cy >= hb.minY && inp.cy <= hb.maxY) {
         const dx = inp.cx - cp.x, dy = inp.cy - cp.y;
         const d = Math.hypot(dx, dy);
         const maxStep = Math.max(mvSpd * 3.8 * dt + 48, 160);
@@ -4430,12 +4793,13 @@ const Game = {
             * (p.buffs.dragonSoulHaste > 0 ? 1.2 : 1)
             * (p.buffs.sylvanFieldSpd > 0 ? 1.35 : 1)
             * ((p.slowed || 0) > 0 ? 0.58 : 1);
-          const spd = p.downed ? 75 : st.spd * (p.dashT > 0 ? 3.0 : 1) * bSpd * (p.hazardSlow ? 0.65 : 1);
+          const spd = p.downed ? 75 : st.spd * (m.isHub ? 1.25 : 1) * (p.dashT > 0 ? 3.0 : 1) * bSpd * (p.hazardSlow ? 0.65 : 1);
           if (p.dashT > 0 && !p.downed && Account.getQualityCaps().ghosts) Pools.spawnGhost(p.ghosts, p.x, p.y, p.facing, 0.22);
           this.moveActorClamped(p, p.x + mx * spd * dt, p.y + my * spd * dt);
           if (Math.random() < dt * 8) Pools.spawnParticle(p.x, p.y + 18, rand(-18, 18), rand(-10, 5), 0.22, '#e2e8f0', 3.2);
         }
-        const wantAtk = Input.atk || Input.keys['j'] || (this.autoAtk && this.hasClientAutoAtkTarget());
+        if (m.isHub && (this.hubSubZone || 'city') === 'city') this.updateCityVillagers(dt);
+        const wantAtk = !this.decorateMode && (Input.atk || Input.keys['j'] || (this.autoAtk && this.hasClientAutoAtkTarget()));
         if (!p.downed && wantAtk && p.attackCd <= 0) {
           this.performAttack(p, this.getAim(), true);
         }
@@ -4666,7 +5030,7 @@ const Game = {
       * (p.buffs.dragonSoulHaste > 0 ? 1.2 : 1)
       * (p.buffs.sylvanFieldSpd > 0 ? 1.35 : 1)
       * ((p.slowed || 0) > 0 ? 0.58 : 1);
-    const spd = p.downed ? 75 : st.spd * feverSpd * (p.dashT > 0 ? 3.1 : 1) * extraSpd * (p.hazardSlow ? 0.65 : 1);
+    const spd = p.downed ? 75 : st.spd * (m.isHub ? 1.25 : 1) * feverSpd * (p.dashT > 0 ? 3.1 : 1) * extraSpd * (p.hazardSlow ? 0.65 : 1);
     if (p.moving) {
       const l = Math.hypot(mx, my);
       if (l > 1) { mx /= l; my /= l; }
@@ -4687,16 +5051,19 @@ const Game = {
     p.vx = dt > 0.001 ? (p.x - prevPx) / dt : 0;
     p.vy = dt > 0.001 ? (p.y - prevPy) / dt : 0;
 
-    this.camX += (p.x - this.camX) * Math.min(1, dt * 10);
-    this.camY += (p.y - this.camY) * Math.min(1, dt * 10);
+    const camTargetX = (m.isHub && this.hubSubZone === 'house' && this.decorateMode && typeof HOUSE_LAYOUT !== 'undefined') ? HOUSE_LAYOUT.w / 2 : p.x;
+    const camTargetY = (m.isHub && this.hubSubZone === 'house' && this.decorateMode && typeof HOUSE_LAYOUT !== 'undefined') ? HOUSE_LAYOUT.h / 2 + 50 : p.y;
+    this.camX += (camTargetX - this.camX) * Math.min(1, dt * 10);
+    this.camY += (camTargetY - this.camY) * Math.min(1, dt * 10);
     const zm = this.camZoom || 1;
     Input.wx = this.camX + (Input.mx - vw / 2) / zm;
     Input.wy = this.camY + (Input.my - vh / 2) / zm;
 
+    if (m.isHub && (this.hubSubZone || 'city') === 'city') this.updateCityVillagers(dt);
     this.detectInteractable();
 
     const hasTargetNearby = this.autoAtk && !m.isHub && !p.downed && this.enemies.some(e => dist(p.x, p.y, e.x, e.y) < Math.max(st.range + 70, 500));
-    if (!p.downed && (Input.atk || Input.keys['j'] || hasTargetNearby) && p.attackCd <= 0) this.performAttack(p);
+    if (!p.downed && !this.decorateMode && (Input.atk || Input.keys['j'] || hasTargetNearby) && p.attackCd <= 0) this.performAttack(p);
 
     // Allied Summons (Skeletons, Kamikaze Bone Golems, Vesper Shadow Clones, Nova Turrets & Drones)
     for (let i = this.summons.length - 1; i >= 0; i--) {
@@ -5741,26 +6108,34 @@ const Game = {
     const viewRect = { left: this.camX - halfW, right: this.camX + halfW, top: this.camY - halfH, bottom: this.camY + halfH };
     const inView = (x, y, pad = 0) => x >= viewRect.left - pad && x <= viewRect.right + pad && y >= viewRect.top - pad && y <= viewRect.bottom + pad;
 
+    ctx.fillStyle = '#0f0c1a';
+    ctx.fillRect(0, 0, w, h);
+
     ctx.save();
     ctx.translate(w / 2, h / 2);
     ctx.scale(zm, zm);
     ctx.translate(-w / 2 - camX, -h / 2 - camY);
 
-    const usedChunks = (typeof MapChunkCache !== 'undefined') ? MapChunkCache.drawVisible(ctx, this, m, viewRect) : false;
-    if (!usedChunks) {
-      ctx.fillStyle = MapPatterns[m.id] || m.ground;
-      ctx.fillRect(0, 0, m.w, m.h);
-      drawMapBorders(ctx, m, this.time, viewRect);
+    if (m.isHub && typeof CityHousingRenderer !== 'undefined') {
+      CityHousingRenderer.drawFloor(ctx, this, viewRect, this.time);
+    } else {
+      const usedChunks = (typeof MapChunkCache !== 'undefined') ? MapChunkCache.drawVisible(ctx, this, m, viewRect) : false;
+      if (!usedChunks) {
+        ctx.fillStyle = MapPatterns[m.id] || m.ground;
+        ctx.fillRect(0, 0, m.w, m.h);
+        drawMapBorders(ctx, m, this.time, viewRect);
+      }
+
+      if (this.dungeon) {
+        if (typeof drawDungeonFloorObjects === 'function') drawDungeonFloorObjects(ctx, this, viewRect, this.time, usedChunks);
+        else if (typeof drawDungeonWorld === 'function') drawDungeonWorld(ctx, this, this.time);
+      }
     }
 
-    if (this.dungeon) {
-      if (typeof drawDungeonFloorObjects === 'function') drawDungeonFloorObjects(ctx, this, viewRect, this.time, usedChunks);
-      else if (typeof drawDungeonWorld === 'function') drawDungeonWorld(ctx, this, this.time);
-    }
-
-    if (m.isHub && m.waystone && inView(m.waystone.x, m.waystone.y, 110)) drawWaystone(ctx, m.waystone.x, m.waystone.y, this.time);
-    if (m.returnPortal && inView(m.returnPortal.x, m.returnPortal.y, 100)) drawPortal(ctx, m.returnPortal.x, m.returnPortal.y, '🏛️ Cổng Về Thánh Địa', true, '#38bdf8', this.time);
-    if (m.nextPortal && inView(m.nextPortal.x, m.nextPortal.y, 100)) {
+    const hubInCity = !m.isHub || (this.hubSubZone || 'city') === 'city';
+    if (m.isHub && hubInCity && m.waystone && inView(m.waystone.x, m.waystone.y, 110)) drawWaystone(ctx, m.waystone.x, m.waystone.y, this.time);
+    if (m.returnPortal && inView(m.returnPortal.x, m.returnPortal.y, 100)) drawPortal(ctx, m.returnPortal.x, m.returnPortal.y, '🏛️ Cổng Về Thành Phố', true, '#38bdf8', this.time);
+    if (m.nextPortal && hubInCity && inView(m.nextPortal.x, m.nextPortal.y, 100)) {
       const bossDead = m.isHub || !!(Account.defeatedBossMaps && Account.defeatedBossMaps[m.id]) || !!(this.dungeonState && this.dungeonState.bossRitualState === 'defeated');
       const unl = bossDead && Account.isMapUnlocked(m.nextPortal.targetMapId);
       const lockMsg = unl ? '' : `Hạ gục ${m.bossName} để mở khóa`;
@@ -5904,12 +6279,18 @@ const Game = {
         }
       }
     });
+    if (m.isHub && typeof CityHousingRenderer !== 'undefined') {
+      CityHousingRenderer.collectRenderables(ctx, this, renderList, viewRect, this.time);
+    }
     if (this.dungeon && typeof collectDungeonRenderables === 'function') {
       collectDungeonRenderables(ctx, this, renderList, viewRect, this.time);
     }
     renderList.sort((a, b) => a.y - b.y);
     for (let ri = 0; ri < renderList.length; ri++) renderList[ri].fn();
 
+    if (m.isHub && typeof CityHousingRenderer !== 'undefined') {
+      CityHousingRenderer.drawOverlay(ctx, this, viewRect, this.time);
+    }
     if (this.dungeon && typeof drawDungeonForeground === 'function') {
       drawDungeonForeground(ctx, this, this.time);
     }
@@ -5977,7 +6358,9 @@ const Game = {
       }
       if (lockMobs.length > 0) drawOffscreenLockdownArrows(ctx, this.camX, this.camY, w, h, zm, lockMobs, this.time);
     }
-    drawWeatherScreen(ctx, m, this.weatherPts, w, h);
+    if (!(m.isHub && this.hubSubZone === 'house')) {
+      drawWeatherScreen(ctx, m, this.weatherPts, w, h);
+    }
 
     const isBloodMoonNow = (this.activeEvent && this.activeEvent.type === 'bloodmoon') || (cEvView && cEvView.k === 'bloodmoon');
     if (isBloodMoonNow) {
@@ -5999,6 +6382,10 @@ const Game = {
 
   renderMinimap() {
     const mc = this.mCtx, m = this.currentMap;
+    if (m && m.isHub && typeof CityHousingRenderer !== 'undefined') {
+      CityHousingRenderer.drawHubMinimap(mc, this);
+      return;
+    }
     if (this.dungeon && typeof drawDungeonMinimap === 'function') {
       drawDungeonMinimap(mc, this);
       return;

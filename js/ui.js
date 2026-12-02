@@ -470,9 +470,14 @@ const UI = {
     this._setHidden('hudSkillDot', curSp <= 0);
     this._setText('hudCoords', `${Math.round(p.x / 4) * 4}, ${Math.round(p.y / 4) * 4}`);
 
-    this._setText('hudBiome', m.isHub
-      ? `${m.icon} ${m.name} (An Toàn)`
-      : `${m.icon} ${m.chapter}: ${m.name} (Lv ${m.lvMin}–${m.lvMax})`);
+    let biomeTxt = `${m.icon} ${m.chapter}: ${m.name} (Lv ${m.lvMin}–${m.lvMax})`;
+    if (m.isHub) {
+      const hz = Game.hubSubZone || 'city';
+      if (hz === 'sanctuary') biomeTxt = '🏛️ Thánh Địa Aetheria (Nội Điện)';
+      else if (hz === 'house') biomeTxt = NetMgr.isClient() ? '🏠 Phòng Riêng (Nhà Chủ Phòng)' : '🏠 Phòng Riêng Của Bạn';
+      else biomeTxt = '🏙️ Thành Phố Aetheria (An Toàn • +25% Tốc Chạy)';
+    }
+    this._setText('hudBiome', biomeTxt);
 
     if (Game.dungeon && Game.dungeonState && !m.isHub && !m.isRift) {
       const ds = Game.dungeonState;
@@ -1050,6 +1055,9 @@ const UI = {
       text = 'Ta đã hồi đầy 100% Máu & Mana cho ngươi miễn phí! Hãy chọn Phước Lành Chuyến Đi (10 phút) hoặc Tẩy Điểm Tiềm Năng bên dưới.';
       actions.push({ label: '✨ Chọn Phước Lành (10 Phút) & Tẩy Điểm', cls: 'bg-pink-400 text-slate-950', fn: () => { UI.closeDialogue(); UI.openSeraphinaModal(); } });
       actions.push({ label: '💬 Hỏi về Thánh Địa', cls: 'bg-slate-700 text-slate-100', fn: () => UI.startTypewriter('Thánh Địa Aetheria được bao bọc bởi kết giới Ánh Sáng nên quái vật không thể xâm nhập. Hãy luôn ghé Bàn Đá Dịch Chuyển ở trung tâm để bay tới bất kỳ chương nào ngươi đã mở khóa!') });
+    } else if (npcId === 'carpenter') {
+      actions.push({ label: '🛋️ Mở Tiệm Nội Thất (Mua Bằng Vàng)', cls: 'bg-amber-400 text-slate-950', fn: () => { UI.closeDialogue(); UI.openFurnitureShopModal(); } });
+      actions.push({ label: '💬 Hỏi về Độ Ấm Cúng & Giá Vũ Khí', cls: 'bg-slate-700 text-slate-100', fn: () => UI.startTypewriter('Mỗi món đồ khác loại bạn đặt trong Phòng Riêng ở Khu Tây sẽ tăng Điểm Ấm Cúng và danh hiệu ngôi nhà! Đừng quên tương tác [F] vào Giá Treo Vũ Khí để trưng bày vũ khí xịn nhất từ Kho Đồ, và săn Boss 7 Chương để sưu tập 11 Kỷ Vật Trang Trí hiếm!') });
     } else if (npcId === 'shade') {
       actions.push({ label: '🕶️ Mở Chợ Đen Bóng Đêm', cls: 'bg-purple-500 text-white', fn: () => { UI.closeDialogue(); UI.openShadeModal(); } });
       actions.push({ label: '💬 Hỏi về vùng đất này', cls: 'bg-slate-700 text-slate-100', fn: () => UI.startTypewriter(Game.currentMap.lore) });
@@ -2405,6 +2413,371 @@ const UI = {
       if (Game.state === 'SELECT') this.renderCharSelect();
       if (Game.state === 'PLAYING') this.updateHUD();
     }
+  },
+
+  /* ==================== PLAYER HOUSING, DECORATE DRAWER, FURNITURE SHOP & WEAPON RACK ==================== */
+  updateHousingHUD() {
+    const bar = document.getElementById('hudHousingBar');
+    const drawer = document.getElementById('decorateDrawer');
+    const inHouse = !!(Game.currentMap && Game.currentMap.isHub && Game.hubSubZone === 'house');
+    const isClient = typeof NetMgr !== 'undefined' && NetMgr.isClient && NetMgr.isClient();
+
+    if (bar) bar.classList.toggle('hidden', !inHouse);
+    if (inHouse && typeof HousingSys !== 'undefined') {
+      const housing = Game.getActiveHousingData ? Game.getActiveHousingData() : Account.housing;
+      const cozy = HousingSys.computeCozyScore(housing);
+      const valEl = document.getElementById('hudCozyVal');
+      const tierEl = document.getElementById('hudCozyTier');
+      if (valEl) valEl.textContent = String(cozy.score);
+      if (tierEl) {
+        tierEl.textContent = `${cozy.tier.icon} ${cozy.tier.title}`;
+        tierEl.style.color = cozy.tier.color;
+      }
+      const btnDec = document.getElementById('btnToggleDecorate');
+      const guestEl = document.getElementById('hudGuestBadge');
+      if (btnDec) {
+        btnDec.classList.toggle('hidden', isClient);
+        btnDec.textContent = Game.decorateMode ? '✅ Xong Trang Trí' : '🔨 Trang Trí';
+      }
+      if (guestEl) guestEl.classList.toggle('hidden', !isClient);
+    }
+
+    const showDrawer = inHouse && !isClient && !!Game.decorateMode;
+    if (drawer) drawer.classList.toggle('hidden', !showDrawer);
+
+    // Hide bottom combat bars & mobile combat pad cleanly while decorating so grid taps never collide!
+    const botBar = document.getElementById('hudBottomBar');
+    const mobLayer = document.getElementById('mobileCombatLayer');
+    if (botBar) botBar.classList.toggle('hidden', showDrawer || (typeof MobileControls !== 'undefined' && MobileControls.isActive && MobileControls.isActive()));
+    if (mobLayer && typeof MobileControls !== 'undefined') {
+      if (showDrawer) mobLayer.classList.add('hidden');
+      else if (MobileControls.applyModeClass) MobileControls.applyModeClass();
+    }
+    if (showDrawer) this.renderDecorateDrawer();
+  },
+
+  toggleDecorateMode(forceState = null) {
+    if (!Game.currentMap || !Game.currentMap.isHub || Game.hubSubZone !== 'house') return;
+    if (typeof NetMgr !== 'undefined' && NetMgr.isClient && NetMgr.isClient()) {
+      this.toast('👁️ Chỉ Chủ phòng mới có thể sắp xếp đồ trong căn phòng này!', 'text-sky-300');
+      return;
+    }
+    const next = forceState === null ? !Game.decorateMode : !!forceState;
+    Game.decorateMode = next;
+    Game.decorateTool = { mode: 'select', itemId: null, selectedUid: null, rot: 0, hoverGx: -1, hoverGy: -1 };
+    Input.atk = false;
+    SFX.play('equip');
+    this.updateHousingHUD();
+    if (next) this.toast('🔨 Chế độ Trang Trí: Chọn món bên dưới rồi chạm/click vào ô lưới để đặt, hoặc chạm vào đồ sẵn có để Xoay/Di chuyển/Cất!', 'text-amber-200');
+  },
+
+  setDecorateTab(tabId) {
+    Game.decorateTab = tabId;
+    SFX.play('blip');
+    this.renderDecorateDrawer();
+  },
+
+  pickDecorateItem(itemId) {
+    if (!Account.housing || typeof HousingSys === 'undefined') return;
+    const def = FURNITURE_BY_ID[itemId];
+    if (!def) return;
+    if (def.placement === 'floor_style') {
+      if (!HousingSys.isFloorUnlocked(Account.housing, def.floorKey)) {
+        this.toast('🔒 Hãy mua kiểu sàn này tại Tiệm Nội Thất ở Phố Đông!', 'text-rose-300');
+        return;
+      }
+      HousingSys.setFloorStyle(Account.housing, def.floorKey);
+      Account.save(false);
+      SFX.play('lvl');
+      if (NetMgr.isHost && NetMgr.isHost() && NetMgr.emitHouseLayout) {
+        NetMgr.emitHouseLayout(HousingSys.getSerializableHousing(Account.housing));
+      }
+      this.toast(`✨ Đã đổi sàn thành ${def.name}!`, 'text-emerald-300');
+      this.updateHousingHUD();
+      return;
+    }
+    const avail = HousingSys.getAvailableCount(Account.housing, itemId);
+    if (avail <= 0) {
+      this.toast('📦 Đã đặt hết món này! Bạn có thể cất bớt món cũ hoặc mua thêm tại Tiệm Nội Thất.', 'text-amber-300');
+      return;
+    }
+    Game.decorateTool = { mode: 'place', itemId, selectedUid: null, rot: 0, hoverGx: -1, hoverGy: -1 };
+    SFX.play('blip');
+    this.renderDecorateDrawer();
+  },
+
+  rotateSelectedFurniture() {
+    if (!Account.housing || typeof HousingSys === 'undefined') return;
+    const tool = Game.decorateTool;
+    if (tool.mode === 'place' && tool.itemId) {
+      tool.rot = (tool.rot + 1) & 3;
+      SFX.play('blip');
+      return;
+    }
+    if (!tool.selectedUid) return;
+    if (HousingSys.rotateItem(Account.housing, tool.selectedUid)) {
+      SFX.play('equip');
+      Account.save(false);
+      if (NetMgr.isHost && NetMgr.isHost() && NetMgr.emitHouseLayout) {
+        NetMgr.emitHouseLayout(HousingSys.getSerializableHousing(Account.housing));
+      }
+      this.renderDecorateDrawer();
+    } else {
+      this.toast('⚠️ Không đủ chỗ xoay món đồ tại vị trí này!', 'text-rose-300');
+    }
+  },
+
+  startMoveSelectedFurniture() {
+    if (!Game.decorateTool || !Game.decorateTool.selectedUid) return;
+    Game.decorateTool.mode = 'move';
+    SFX.play('blip');
+    this.toast('✋ Chạm/Click vào ô lưới mới để đặt lại món đồ!', 'text-sky-300');
+    this.renderDecorateDrawer();
+  },
+
+  stowSelectedFurniture() {
+    if (!Account.housing || !Game.decorateTool || !Game.decorateTool.selectedUid) return;
+    if (HousingSys.stowItem(Account.housing, Game.decorateTool.selectedUid)) {
+      Game.decorateTool.selectedUid = null;
+      Game.decorateTool.mode = 'select';
+      SFX.play('equip');
+      Account.save(false);
+      if (NetMgr.isHost && NetMgr.isHost() && NetMgr.emitHouseLayout) {
+        NetMgr.emitHouseLayout(HousingSys.getSerializableHousing(Account.housing));
+      }
+      this.updateHousingHUD();
+    }
+  },
+
+  renderDecorateDrawer() {
+    if (typeof HousingSys === 'undefined') return;
+    const tabsEl = document.getElementById('decorateTabs');
+    const actEl = document.getElementById('decorateSelectedActions');
+    const stripEl = document.getElementById('decorateItemStrip');
+    if (!tabsEl || !actEl || !stripEl) return;
+
+    const housing = Account.housing || (Account.housing = HousingSys.createDefaultHousing());
+    const curTab = Game.decorateTab || 'furniture';
+    const tool = Game.decorateTool || { mode: 'select' };
+
+    tabsEl.innerHTML = FURNITURE_TABS.map(t => `
+      <button onclick="UI.setDecorateTab('${t.id}')"
+              class="rpg-btn px-2.5 py-1 rounded-xl text-[11px] font-extrabold ${curTab === t.id ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200'}">
+        ${t.icon} ${t.label}
+      </button>`).join('');
+
+    const selPlaced = tool.selectedUid ? (housing.placed || []).find(x => x.uid === tool.selectedUid) : null;
+    const selDef = selPlaced ? FURNITURE_BY_ID[selPlaced.itemId] : null;
+    let actHtml = '';
+    if (tool.mode === 'place' && tool.itemId) {
+      const pDef = FURNITURE_BY_ID[tool.itemId];
+      actHtml += `<span class="text-[11px] font-extrabold text-emerald-300">📍 Đặt: ${pDef ? pDef.name : ''}</span>`;
+      actHtml += `<button onclick="UI.rotateSelectedFurniture()" class="rpg-btn px-2 py-1 rounded-lg bg-sky-500 text-slate-950 text-[11px] font-extrabold">🔄 Xoay</button>`;
+      actHtml += `<button onclick="Game.decorateTool.mode='select'; Game.decorateTool.itemId=null; UI.renderDecorateDrawer();" class="rpg-btn px-2 py-1 rounded-lg bg-slate-700 text-white text-[11px] font-extrabold">Hủy</button>`;
+    } else if (selPlaced && selDef) {
+      actHtml += `<span class="text-[11px] font-extrabold text-amber-300 hidden sm:inline">✨ ${selDef.name}</span>`;
+      actHtml += `<button onclick="UI.rotateSelectedFurniture()" class="rpg-btn px-2 py-1 rounded-lg bg-sky-500 text-slate-950 text-[11px] font-extrabold">🔄 Xoay</button>`;
+      actHtml += `<button onclick="UI.startMoveSelectedFurniture()" class="rpg-btn px-2 py-1 rounded-lg ${tool.mode === 'move' ? 'bg-emerald-400 text-slate-950' : 'bg-indigo-500 text-white'} text-[11px] font-extrabold">✋ Di Chuyển</button>`;
+      if (selDef.isWeaponRack) {
+        actHtml += `<button onclick="UI.openWeaponRackModal('${selPlaced.uid}')" class="rpg-btn px-2 py-1 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-extrabold">⚔️ Treo Vũ Khí</button>`;
+      }
+      actHtml += `<button onclick="UI.stowSelectedFurniture()" class="rpg-btn px-2 py-1 rounded-lg bg-rose-500 text-white text-[11px] font-extrabold">📦 Cất</button>`;
+    } else {
+      actHtml += `<span class="text-[10px] text-slate-300 font-bold hidden sm:inline">Chọn món để đặt hoặc chạm vào đồ trong phòng để sửa</span>`;
+    }
+    actHtml += `<button onclick="UI.toggleDecorateMode(false)" class="rpg-btn px-2.5 py-1 rounded-lg bg-emerald-400 text-slate-950 text-[11px] font-extrabold">✅ Xong</button>`;
+    actEl.innerHTML = actHtml;
+
+    const items = FURNITURE_CATALOG.filter(f => f.tab === curTab);
+    stripEl.innerHTML = items.map(def => {
+      if (def.placement === 'floor_style') {
+        const unlocked = HousingSys.isFloorUnlocked(housing, def.floorKey);
+        const active = housing.floorStyle === def.floorKey;
+        return `
+          <button onclick="UI.pickDecorateItem('${def.id}')"
+                  class="decorate-card shrink-0 min-w-[116px] rpg-card p-2 text-left transition ${active ? 'border-emerald-400 bg-emerald-950/60' : unlocked ? 'hover:bg-slate-800/90' : 'opacity-45'}">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-lg leading-none">${def.icon}</span>
+              <span class="text-[9px] font-black px-1.5 py-0.2 rounded-full ${active ? 'bg-emerald-400 text-slate-950' : unlocked ? 'bg-sky-500/30 text-sky-200' : 'bg-slate-800 text-slate-400'}">
+                ${active ? 'Đang dùng' : unlocked ? 'Đổi sàn' : 'Chưa mua'}
+              </span>
+            </div>
+            <div class="text-[11px] font-extrabold text-amber-200 truncate mt-1">${def.name}</div>
+            <div class="text-[9px] text-slate-300 font-bold">🏡 +${def.cozy} Ấm Cúng</div>
+          </button>`;
+      }
+      const owned = (housing.owned && housing.owned[def.id]) || 0;
+      const avail = HousingSys.getAvailableCount(housing, def.id);
+      const isPicking = tool.mode === 'place' && tool.itemId === def.id;
+      return `
+        <button onclick="UI.pickDecorateItem('${def.id}')"
+                class="decorate-card shrink-0 min-w-[118px] rpg-card p-2 text-left transition ${isPicking ? 'ring-2 ring-emerald-400 border-emerald-400 bg-emerald-950/55' : owned > 0 ? 'hover:bg-slate-800/90' : 'opacity-45'}">
+          <div class="flex items-center justify-between gap-1">
+            <span class="text-lg leading-none">${def.icon}</span>
+            <span class="text-[9px] font-black px-1.5 py-0.2 rounded-full ${avail > 0 ? 'bg-amber-400 text-slate-950' : owned > 0 ? 'bg-slate-700 text-slate-200' : 'bg-slate-900 text-slate-400'}">
+              ${owned > 0 ? `Còn ${avail}/${owned}` : def.dropMapId ? `Boss Ch.${def.dropMapId}` : 'Chưa có'}
+            </span>
+          </div>
+          <div class="text-[11px] font-extrabold text-amber-200 truncate mt-1">${def.name}</div>
+          <div class="text-[9px] text-slate-300 font-bold">${def.placement === 'wall' ? '🖼️ Treo tường' : def.placement === 'overhead' ? '✨ Treo trần' : def.placement === 'rug' ? '🧶 Thảm' : `${def.w}×${def.h} ô`} • 🏡+${def.cozy}</div>
+        </button>`;
+    }).join('');
+  },
+
+  openFurnitureShopModal() {
+    if (typeof HousingSys === 'undefined') return;
+    if (!Account.housing) Account.housing = HousingSys.createDefaultHousing();
+    this.openModalShell('furniture_shop', `🛋️ TIỆM NỘI THẤT THỢ MỘC CEDRIC — 🪙 ${fmt(Account.gold)}`, 'max-w-5xl');
+    this.renderFurnitureShopModal();
+  },
+
+  buyFurnitureFromShop(itemId) {
+    const res = Account.buyFurniture(itemId);
+    if (!res.ok) return this.toast(`❌ ${res.msg}`, 'text-rose-400');
+    SFX.play('lvl');
+    this.toast(`🛋️ Đã mua [${res.def.icon} ${res.def.name}]! Về Phòng Riêng ở Khu Tây bấm [🔨 Trang Trí] để đặt ngay.`, 'text-emerald-300');
+    this.renderFurnitureShopModal();
+    if (Game.state === 'PLAYING') this.updateHUD();
+  },
+
+  renderFurnitureShopModal() {
+    const body = document.getElementById('modalBody');
+    const titleEl = document.getElementById('modalTitle');
+    if (!body || typeof HousingSys === 'undefined') return;
+    if (titleEl) titleEl.textContent = `🛋️ TIỆM NỘI THẤT THỢ MỘC CEDRIC — 🪙 ${fmt(Account.gold)}`;
+    const housing = Account.housing || (Account.housing = HousingSys.createDefaultHousing());
+    const cozy = HousingSys.computeCozyScore(housing);
+    const shopItems = FURNITURE_CATALOG.filter(f => f.shop);
+    const rareItems = FURNITURE_CATALOG.filter(f => f.dropMapId);
+
+    body.innerHTML = `
+      <div class="space-y-4 text-xs">
+        <div class="rpg-card p-3 bg-amber-950/35 border-amber-400/60 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="font-cartoon text-base font-extrabold text-amber-300">🏡 Phòng Riêng Của Bạn — ${cozy.tier.icon} ${cozy.tier.title}</div>
+            <div class="text-[11px] text-slate-300">Điểm Ấm Cúng hiện tại: <b class="text-amber-300">${cozy.score}</b> (${cozy.distinct} loại đồ khác nhau đã bài trí • Thuần thẩm mỹ)</div>
+          </div>
+          <div class="text-sm font-black text-amber-300">🪙 ${fmt(Account.gold)} Vàng</div>
+        </div>
+
+        <div>
+          <h3 class="font-cartoon text-base font-extrabold text-amber-300 mb-2">🪵 Đồ Nội Thất & Sàn Bán Bằng Vàng (${shopItems.length} món)</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            ${shopItems.map(def => {
+              const isFloor = def.placement === 'floor_style';
+              const ownedFloor = isFloor && HousingSys.isFloorUnlocked(housing, def.floorKey);
+              const ownedCnt = isFloor ? (ownedFloor ? 1 : 0) : ((housing.owned && housing.owned[def.id]) || 0);
+              const canAfford = Account.gold >= def.price && !ownedFloor;
+              return `
+                <div class="rpg-card p-2.5 flex flex-col justify-between gap-2">
+                  <div>
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="flex items-center gap-2 min-w-0">
+                        <span class="text-2xl leading-none">${def.icon}</span>
+                        <div class="min-w-0">
+                          <div class="font-extrabold text-amber-200 truncate">${def.name}</div>
+                          <div class="text-[10px] text-emerald-300 font-bold">🏡 +${def.cozy} Ấm Cúng • ${isFloor ? 'Kiểu Sàn' : def.placement === 'wall' ? 'Treo Tường' : def.placement === 'overhead' ? 'Treo Trần' : `${def.w}×${def.h} ô`}</div>
+                        </div>
+                      </div>
+                      <span class="px-1.5 py-0.5 rounded bg-slate-900 text-[10px] font-bold text-slate-300 shrink-0">${ownedCnt > 0 ? `Có: ${ownedCnt}` : 'Chưa có'}</span>
+                    </div>
+                    <p class="text-[11px] text-slate-300 mt-1.5 leading-snug">${def.desc}</p>
+                  </div>
+                  <button onclick="UI.buyFurnitureFromShop('${def.id}')" ${ownedFloor ? 'disabled' : ''}
+                          class="rpg-btn w-full py-1.5 rounded-xl text-xs font-extrabold ${ownedFloor ? 'bg-emerald-800/60 text-emerald-200 cursor-default' : canAfford ? 'bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950' : 'bg-slate-800 text-slate-400'}">
+                    ${ownedFloor ? '✅ Đã Sở Hữu Kiểu Sàn' : `🪙 Mua — ${fmt(def.price)} Vàng`}
+                  </button>
+                </div>`;
+            }).join('')}
+          </div>
+        </div>
+
+        <div>
+          <h3 class="font-cartoon text-base font-extrabold text-purple-300 mb-2">🏆 Bộ Sưu Tập 11 Kỷ Vật Trang Trí Rớt Từ Boss 7 Chương (Rớt Kèm — Không Mất Slot Trang Bị!)</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            ${rareItems.map(def => {
+              const cnt = (housing.owned && housing.owned[def.id]) || 0;
+              const mapD = getMapDef(def.dropMapId);
+              return `
+                <div class="rpg-card p-2.5 flex items-center gap-2.5 ${cnt > 0 ? 'border-purple-400/70 bg-purple-950/35' : 'opacity-75'}">
+                  <span class="text-2xl leading-none">${def.icon}</span>
+                  <div class="flex-1 min-w-0">
+                    <div class="flex items-center justify-between gap-1">
+                      <span class="font-extrabold text-purple-200 truncate">${def.name}</span>
+                      <span class="text-[10px] font-black px-1.5 py-0.2 rounded ${cnt > 0 ? 'bg-emerald-400 text-slate-950' : 'bg-slate-800 text-slate-400'}">${cnt > 0 ? `Đã có ×${cnt}` : `Ch.${def.dropMapId}`}</span>
+                    </div>
+                    <div class="text-[10px] text-slate-300 truncate">${mapD ? mapD.chapter + ': ' + mapD.name : ''} • 🏡+${def.cozy}</div>
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>
+        </div>
+      </div>`;
+  },
+
+  openWeaponRackModal(rackUid) {
+    if (typeof HousingSys === 'undefined') return;
+    if (!Account.housing) Account.housing = HousingSys.createDefaultHousing();
+    this._activeRackUid = rackUid;
+    this.openModalShell('weapon_rack', '⚔️ GIÁ TREO VŨ KHÍ — CHỌN VŨ KHÍ TRƯNG BÀY TRONG PHÒNG', 'max-w-4xl');
+    this.renderWeaponRackModal();
+  },
+
+  mountWeaponOnActiveRack(weaponUid) {
+    if (!this._activeRackUid || !Account.housing) return;
+    const wep = weaponUid ? Account.bag.find(it => it.uid === weaponUid && it.slot === 'weapon') : null;
+    if (HousingSys.setWeaponOnRack(Account.housing, this._activeRackUid, wep || null)) {
+      Account.save(false);
+      SFX.play('equip');
+      if (NetMgr.isHost && NetMgr.isHost() && NetMgr.emitHouseLayout) {
+        NetMgr.emitHouseLayout(HousingSys.getSerializableHousing(Account.housing));
+      }
+      this.toast(wep ? `⚔️ Đã trưng bày [${wep.name}] lên Giá Vũ Khí!` : '📦 Đã gỡ vũ khí khỏi Giá Treo.', 'text-amber-300');
+      this.updateHousingHUD();
+      this.closeModal();
+    }
+  },
+
+  renderWeaponRackModal() {
+    const body = document.getElementById('modalBody');
+    if (!body || !Account.housing) return;
+    const rack = (Account.housing.placed || []).find(x => x.uid === this._activeRackUid);
+    const mounted = rack ? rack.mountedWeapon : null;
+    const weaponsInBag = (Account.bag || []).filter(it => it && it.slot === 'weapon');
+
+    body.innerHTML = `
+      <div class="space-y-3 text-xs">
+        <div class="rpg-card p-3 bg-amber-950/35 border-amber-400/60 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="font-extrabold text-amber-300">Đang trưng bày trên giá: ${mounted ? `${mounted.name}${mounted.enhance > 0 ? ' +' + mounted.enhance : ''}` : 'Trống'}</div>
+            <div class="text-[11px] text-slate-300">Vũ khí được trưng bày trực tiếp bằng hình dáng thật + hào quang phẩm chất (vẫn an toàn trong Kho Đồ của bạn!).</div>
+          </div>
+          ${mounted ? `<button onclick="UI.mountWeaponOnActiveRack(null)" class="rpg-btn px-3 py-1.5 rounded-xl bg-rose-500 text-white font-extrabold">✕ Gỡ Khỏi Giá</button>` : ''}
+        </div>
+        ${weaponsInBag.length === 0 ? `
+          <div class="rpg-card p-6 text-center text-slate-300 font-bold">
+            🎒 Kho Đồ hiện chưa có vũ khí nào dự trữ. Hãy nhặt thêm vũ khí từ 7 Chương hoặc rèn tại Lò Rèn Borin rồi quay lại treo nhé!
+          </div>
+        ` : `
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            ${weaponsInBag.map(w => {
+              const rar = RARITIES[w.rarity || 0] || RARITIES[0];
+              const isMounted = mounted && mounted.uid === w.uid;
+              return `
+                <button onclick="UI.mountWeaponOnActiveRack('${w.uid}')"
+                        class="rpg-card p-2.5 flex items-center gap-2.5 text-left transition ${isMounted ? 'border-emerald-400 bg-emerald-950/45' : 'hover:bg-slate-800/90'}">
+                  <div class="w-10 h-10 rounded-xl bg-slate-950/90 border flex items-center justify-center shrink-0" style="border-color:${rar.color}">
+                    ${getSlotVisualHTML(w, rar.color, 26)}
+                  </div>
+                  <div class="flex-1 min-w-0">
+                    <div class="font-extrabold truncate" style="color:${rar.color}">${w.name}${w.enhance > 0 ? ' +' + w.enhance : ''}</div>
+                    <div class="text-[10px] text-slate-300 font-bold">${rar.name} • ${w.subType || getWeaponTypeName(w.weaponType)} • ATK ${LootSys.effMain(w)}</div>
+                  </div>
+                  ${isMounted ? '<span class="text-[10px] font-black text-emerald-300 shrink-0">Đang treo</span>' : ''}
+                </button>`;
+            }).join('')}
+          </div>`}
+      </div>`;
   }
 };
 
