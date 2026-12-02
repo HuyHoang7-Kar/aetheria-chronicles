@@ -358,7 +358,7 @@ const HEROES = [
     skills: {
       Q: { name: 'Tên Lửa Tầm Nhiệt', icon: '🚀', cd: 3.8, mp: 22, desc: 'Phóng 3 tên lửa tự tìm mục tiêu nổ AoE gây 175% ATK mỗi quả.' },
       E: { name: 'Tháp Pháo Laser', icon: '🤖', cd: 8.5, mp: 38, desc: 'Đặt Tháp Pháo Tự Động bắn laser liên thanh vào quái trong 20s (tối đa 3 tháp)!' },
-      R: { name: 'Cộng Hưởng Pháo Laser', icon: '⚡', cd: 13.5, mp: 56, desc: 'Tất cả Tháp Pháo [E] trên sân nạp 0.35s rồi đồng loạt bắn Mega Laser xuyên thẳng theo hướng ngắm trong 1.4s!' }
+      R: { name: 'Cộng Hưởng Pháo Laser', icon: '⚡', cd: 13.5, mp: 56, desc: 'Tất cả Tháp Pháo [E] trên sân gồng 0.35s rồi đồng loạt bắn Mega Laser dài 900px, rộng 42px xuyên thẳng theo hướng ngắm trong 1.4s!' }
     }
   },
   {
@@ -373,7 +373,7 @@ const HEROES = [
     base: { hp: 260, atk: 29, def: 11, crit: 20, critDmg: 188, atkSpd: 1.42, spd: 272 },
     skills: {
       Q: { name: 'Đàn Dơi Huyết Nguyệt', icon: '🦇', cd: 3.5, mp: 20, desc: 'Phóng 4 dơi huyết tộc tự đuổi quái gây 165% ATK + Chảy Máu.' },
-      E: { name: 'Khát Máu Quý Tộc', icon: '🩸', cd: 8.5, mp: 28, desc: 'Tỏa sương đỏ quanh thân (không gây ST): tăng +6%→+10% Hút Máu và +20% Tốc Chạy trong 6 giây.' },
+      E: { name: 'Khát Máu Quý Tộc', icon: '🩸', cd: 8.5, mp: 28, desc: 'Tỏa sương đỏ quanh thân (không gây ST): tăng +8% Hút Máu và +20% Tốc Chạy trong 6 giây.' },
       R: { name: 'Huyết Vực Triệu Dơi', icon: '🌙', cd: 14.0, mp: 58, desc: 'Mở pháp trận đỏ rộng (R=240px, 4.5s) triệu hồi đàn dơi cắn xé liên tục, hồi 1.8% tổng sát thương gây ra.' }
     }
   },

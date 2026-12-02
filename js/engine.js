@@ -1590,8 +1590,8 @@ const Game = {
         if (isLocal && (actor.noMpCd || 0) <= 0) {
           actor.noMpCd = 0.7;
           SFX.play('blip');
-          Pools.spawnFloat(actor.x, actor.y - 42, '⚠️ Cần đặt Tháp Pháo [E]!', '#fbbf24', 14, 0.95, false);
-          UI.toast('⚠️ Cần đặt ít nhất 1 Tháp Pháo [E] trước!', 'text-amber-300');
+          Pools.spawnFloat(actor.x, actor.y - 42, '⚠️ Hãy đặt Tháp Pháo [E] trước!', '#fbbf24', 14, 0.95, false);
+          UI.toast('⚠️ Hãy đặt Tháp Pháo [E] trước!', 'text-amber-300');
         }
         return false;
       }
@@ -1814,6 +1814,7 @@ const Game = {
               e.slow = Math.max(e.slow || 0, 2.2);
             } else {
               e.root = Math.max(e.root || 0, 2.2);
+              e.rootedTimer = e.root;
             }
             this.hitEnemy(e, 0.95 * dmgScale, mod.branch === 'A' ? 'poison' : null, st.atk, false, 1.0, actor);
           }
@@ -2027,8 +2028,9 @@ const Game = {
           this.summons.push(holo);
           myTurrets = [holo];
         }
-        const convX = actor.x + Math.cos(aim) * 520, convY = actor.y + Math.sin(aim) * 520;
-        const beamW = mod.branch === 'A' ? 54 : 36;
+        const convX = actor.x + Math.cos(aim) * 560, convY = actor.y + Math.sin(aim) * 560;
+        const beamW = mod.branch === 'A' ? 63 : 42;
+        const beamLen = Math.round(900 * rngScale);
         const beamMult = (mod.awakened ? 1.05 : 0.84) * dmgScale * bp;
         for (const sm of myTurrets) {
           if (mod.branch === 'B') sm.life = sm.isDrone ? 22 : 20;
@@ -2036,10 +2038,10 @@ const Game = {
           sm.aim = tAim;
           addZone({
             type: 'mega_laser',
-            x: sm.x, y: sm.y, r: 780,
+            x: sm.x, y: sm.y, r: beamLen,
             turretRef: sm,
             angle: tAim,
-            len: Math.round(780 * rngScale),
+            len: beamLen,
             w: beamW,
             t: 0, chargeDur: 0.35, totalDur: 1.75, life: 1.75, maxLife: 1.75,
             tick: 0,
@@ -2064,8 +2066,8 @@ const Game = {
           });
         }
       } else if (k === 'E') {
-        // VLAD E REDESIGN: Khát Máu Quý Tộc — ZERO DAMAGE, ZERO SHIELD! Buffs +6%->10% Lifesteal (14% Br.B) & +20% Move Speed (6s/8s)!
-        const lsBonus = (6 + Math.min(5, mod.lv || 0) * 0.8) + (mod.branch === 'B' ? 4 : 0);
+        // VLAD E REDESIGN: Khát Máu Quý Tộc — ZERO DAMAGE, ZERO SHIELD! Buffs +8% base Lifesteal (+12%+ Br.B) & +20% Move Speed (6s/8s)!
+        const lsBonus = (8 + Math.min(5, mod.lv || 0) * 0.5) + (mod.branch === 'B' ? 4 : 0);
         const dur = mod.branch === 'B' ? 8.0 : 6.0;
         buffs.bloodThirst = dur;
         buffs.bloodThirstLs = lsBonus;
@@ -2440,7 +2442,7 @@ const Game = {
     }
 
     const ragnarSigLs = (heroId === 'ragnar' && st.hasSignature) ? ragnarMissing * 15 : 0;
-    const vladEBoostLs = (buffs.bloodThirst > 0) ? (buffs.bloodThirstLs || 6) : 0;
+    const vladEBoostLs = (buffs.bloodThirst > 0) ? (buffs.bloodThirstLs || 8) : 0;
     const totalLs = (st.lifesteal || 0) + (buffs.ls > 0 ? 18 : 0) + vladEBoostLs + ragnarMissing * 22 + ragnarSigLs;
     if (totalLs > 0) this.healActor(a, dmg * (totalLs / 100));
 
@@ -4915,7 +4917,7 @@ const Game = {
         z.t += dt; z.life -= dt; z.tick -= dt;
         const firing = z.t >= (z.chargeDur || 0.35);
         if (firing && z.autoTrack && this.enemies.length > 0) {
-          let bestE = null, bestD = z.len || 780;
+          let bestE = null, bestD = z.len || 900;
           const tCands = SpatialGrid.query(z.x, z.y, bestD, _gridBufHom);
           for (let ei = 0; ei < tCands.length; ei++) {
             const ce = tCands[ei];
@@ -4932,9 +4934,9 @@ const Game = {
         }
         if (firing && z.tick <= 0) {
           z.tick = 0.16;
-          const x2 = z.x + Math.cos(z.angle) * (z.len || 780);
-          const y2 = z.y + Math.sin(z.angle) * (z.len || 780);
-          this.hitLine(z.x, z.y, x2, y2, Math.round((z.w || 36) * 0.68), z.mult || 0.84, 'burn', zOwner);
+          const x2 = z.x + Math.cos(z.angle) * (z.len || 900);
+          const y2 = z.y + Math.sin(z.angle) * (z.len || 900);
+          this.hitLine(z.x, z.y, x2, y2, Math.round((z.w || 42) * 0.68), z.mult || 0.84, 'burn', zOwner);
           if (zOwner === this.p) this.shake = Math.max(this.shake, 2.2);
         }
         if (z.life <= 0) {
@@ -4942,8 +4944,8 @@ const Game = {
             for (const frac of [0.35, 0.72]) {
               this.zones.push({
                 ownerActor: zOwner, ownerId: z.ownerId, flatAtk: zSt.atk, type: 'dash_trail',
-                x: z.x + Math.cos(z.angle) * (z.len || 780) * frac,
-                y: z.y + Math.sin(z.angle) * (z.len || 780) * frac,
+                x: z.x + Math.cos(z.angle) * (z.len || 900) * frac,
+                y: z.y + Math.sin(z.angle) * (z.len || 900) * frac,
                 r: 86, life: 3.0, maxLife: 3.0, tick: 0, mult: 0.52, color: '#22d3ee', status: 'burn'
               });
             }
@@ -5067,7 +5069,7 @@ const Game = {
             if (z.rootedIds && !z.rootedIds.has(e.id)) {
               z.rootedIds.add(e.id);
               if (e.isBoss) { e.heavySlow = Math.max(e.heavySlow || 0, z.rootDur || 2.2); e.slow = Math.max(e.slow || 0, z.rootDur || 2.2); }
-              else e.root = Math.max(e.root || 0, z.rootDur || 2.2);
+              else { e.root = Math.max(e.root || 0, z.rootDur || 2.2); e.rootedTimer = e.root; }
             }
           }
         }
@@ -5092,7 +5094,7 @@ const Game = {
               const e = fCands[ei];
               if (e && e.hp > 0 && dist(e.x, e.y, z.x, z.y) <= z.r + e.r) {
                 if (e.isBoss) e.heavySlow = Math.max(e.heavySlow || 0, 1.0);
-                else e.root = Math.max(e.root || 0, 1.0);
+                else { e.root = Math.max(e.root || 0, 1.0); e.rootedTimer = e.root; }
               }
             }
             this.aoe(z.x, z.y, z.r, 1.6, '#4ade80', z.poisonDot ? 'poison' : null, 0, true, z.flatAtk ?? zSt.atk, zOwner);
@@ -5426,6 +5428,9 @@ const Game = {
       e.slow = Math.max(0, (e.slow || 0) - dt);
       e.heavySlow = Math.max(0, (e.heavySlow || 0) - dt);
       e.root = Math.max(0, (e.root || 0) - dt);
+      e.rootedTimer = Math.max(0, (e.rootedTimer || 0) - dt);
+      if (e.root > e.rootedTimer) e.rootedTimer = e.root;
+      else if (e.rootedTimer > e.root) e.root = e.rootedTimer;
       e.armorBreak = Math.max(0, (e.armorBreak || 0) - dt);
       e.shellTimer = Math.max(0, (e.shellTimer || 0) - dt);
       e.specCd = Math.max(0, (e.specCd || 0) - dt);

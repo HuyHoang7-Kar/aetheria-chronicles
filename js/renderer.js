@@ -1510,7 +1510,7 @@ function drawStatusOverlays(ctx, e, time, s) {
     ctx.stroke(); ctx.setLineDash([]); ctx.restore();
   }
   // Sylvan E Root: curling vibrant green vines & blooming flowers wrapped around mob feet!
-  if (e.root > 0) {
+  if (e.root > 0 || e.rootedTimer > 0) {
     ctx.save();
     ctx.translate(e.x, e.y + 12 * s);
     ctx.strokeStyle = '#15803d'; ctx.lineWidth = 4.5 * Math.min(1.5, s);
@@ -2947,8 +2947,8 @@ function drawZoneVfx(ctx, z, time) {
   // Angled directional zones (Nova Mega Laser, Ryujin Flame Cone, Ryujin Smolder Dragon Lane) draw custom geometry without circular base!
   if (z.type === 'mega_laser') {
     const ch = z.chargeDur || 0.35;
-    const len = z.len || 780;
-    const bw = z.w || 36;
+    const len = z.len || 900;
+    const bw = z.w || 42;
     ctx.rotate(z.angle || 0);
     if ((z.t || 0) < ch) {
       const p = clamp((z.t || 0) / ch, 0, 1);
