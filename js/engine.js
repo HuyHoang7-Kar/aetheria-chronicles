@@ -2164,6 +2164,12 @@ const Game = {
         if (ic.hp > 0 && dist(x, y, ic.x, ic.y) <= r + 28) {
           ic.hp = Math.max(0, ic.hp - 1);
           if (this.dungeonState && this.dungeonState.iceCrystalsHp) this.dungeonState.iceCrystalsHp[i] = ic.hp;
+          const shCnt = ic.hp <= 0 ? 18 : 6;
+          for (let pk = 0; pk < shCnt; pk++) {
+            const pa = (Math.PI * 2 / shCnt) * pk + rand(-0.25, 0.25);
+            const ps = ic.hp <= 0 ? rand(95, 235) : rand(55, 130);
+            Pools.spawnParticle(ic.x + rand(-12, 12), ic.y - 16 + rand(-14, 14), Math.cos(pa) * ps, Math.sin(pa) * ps - 24, ic.hp <= 0 ? rand(0.38, 0.65) : 0.30, pk % 3 === 0 ? '#e0f2fe' : pk % 3 === 1 ? '#7dd3fc' : '#38bdf8', ic.hp <= 0 ? rand(4, 7.5) : rand(3, 5));
+          }
           Pools.spawnFloat(ic.x, ic.y - 28, ic.hp <= 0 ? '❄️ VỠ PHA LÊ!' : `❄️ (${ic.hp}/${ic.maxHp})`, '#7dd3fc', 14, 0.7, true);
           SFX.play(ic.hp <= 0 ? 'lvl' : 'freeze');
           if (NetMgr.isHost() && this.getSerializableDungeonState) NetMgr.emitDungeonState(this.getSerializableDungeonState());
@@ -5637,7 +5643,13 @@ const Game = {
           this.bossWaitingRespawn[mid] = false;
           delete Account.bossRespawnAt[mid];
           this.bossReadyAutoSpawn[mid] = true;
-          if (m.id !== mid) UI.toast(`☠️ Boss Chương tại ${getMapDef(mid).name} đã hồi sinh sau 3 phút!`, 'text-amber-300');
+          if (m.id === mid && this.dungeon && this.dungeonState && this.dungeonState.bossRitualState === 'defeated') {
+            this.dungeonState.bossRitualState = 'idle';
+            if (NetMgr.isHost() && this.getSerializableDungeonState) NetMgr.emitDungeonState(this.getSerializableDungeonState());
+            UI.toast(`☠️ ${getMapDef(mid).bossName} đã tái xuất! Bấm [F] tại Bàn Thờ để khiêu chiến lại!`, 'text-amber-300');
+          } else if (m.id !== mid) {
+            UI.toast(`☠️ Boss Chương tại ${getMapDef(mid).name} đã hồi sinh sau 3 phút!`, 'text-amber-300');
+          }
         }
       }
     }

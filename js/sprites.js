@@ -35,7 +35,14 @@ const SpriteMgr = {
       'slime_ice', 'ice_mage', 'ice_golem', 'ice_troll'
     ],
     npcs:    ['eldrin', 'borin', 'seraphina', 'shade', 'knight', 'carpenter', 'villager', 'villager_baker', 'villager_elder', 'villager_flower', 'villager_market', 'villager_merchant'],
-    props:   ['waypoint_hub', 'portal_locked', 'portal_open', 'cursed_monolith', 'blood_altar', 'devil_shrine', 'quest_board', 'coop_board', 'tree', 'pinetree', 'mushroom', 'cactus', 'sea_brazier', 'crystal', 'rock', 'treasure_chest', 'campfire', 'ancient_stele'],
+    props:   [
+      'waypoint_hub', 'portal_locked', 'portal_open', 'cursed_monolith', 'blood_altar', 'devil_shrine',
+      'quest_board', 'coop_board', 'tree', 'pinetree', 'mushroom', 'cactus', 'sea_brazier',
+      'crystal', 'rock', 'treasure_chest', 'campfire', 'ancient_stele',
+      'boss_ritual_ch1', 'boss_ritual_ch2', 'boss_ritual_ch3', 'boss_ritual_ch4',
+      'boss_ritual_ch5', 'boss_ritual_ch6', 'boss_ritual_ch7',
+      'arena_ice_crystal', 'arena_pillar', 'nova_drone'
+    ],
     weapons: ['inferno_blade', 'greatsword', 'daggers', 'staff', 'longbow', 'grimoire', 'battle_axe', 'revolver', 'gauntlets', 'treant_longbow', 'void_twin_daggers'],
     items:   ['gem_ruby', 'gem_emerald', 'gem_sapphire', 'gem_topaz', 'gem_amethyst', 'armor', 'helmet', 'boots', 'ring', 'relic'],
     buildings: [
@@ -144,7 +151,8 @@ const SpriteMgr = {
       });
     });
     this.ASSET_MANIFEST.props.forEach(k => {
-      this.preloadImage(`assets/props/${k}.png`, img => { img._scaled = this.prescaleImage(img, 186); this.propSprites[k] = img; });
+      const maxPx = (k.startsWith('boss_ritual_') || k === 'arena_pillar') ? 256 : (k === 'arena_ice_crystal' ? 192 : 186);
+      this.preloadImage(`assets/props/${k}.png`, img => { img._scaled = this.prescaleImage(img, maxPx); this.propSprites[k] = img; });
     });
     this.ASSET_MANIFEST.weapons.forEach(k => {
       this.preloadImage(`assets/weapons/${k}.png`, img => { img._scaled = this.prescaleImage(img, 96); this.weaponSprites[k] = img; });

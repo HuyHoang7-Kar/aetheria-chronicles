@@ -1067,17 +1067,28 @@ function drawTurret(ctx, sm, time) {
   const ovCol = sm.overdrive ? '#facc15' : '#38bdf8';
 
   if (sm.isDrone) {
-    // Floating tactical Nova Guard Drone (Branch B)
-    const bob = Math.sin(time * 8 + sm.id * 5) * 4;
-    ctx.fillStyle = 'rgba(10,7,20,0.36)'; ctx.beginPath(); ctx.ellipse(0, 14, 14, 5, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.translate(0, -10 + bob);
-    ctx.strokeStyle = ovCol; ctx.lineWidth = 2; ctx.globalAlpha = 0.55;
-    ctx.beginPath(); ctx.arc(0, 0, 20 + Math.sin(time * 10) * 2, 0, Math.PI * 2); ctx.stroke();
-    ctx.globalAlpha = 1;
-    ctx.lineWidth = 2.4; ctx.strokeStyle = INK;
-    ctx.fillStyle = '#334155'; ctx.beginPath(); ctx.arc(-11, 2, 5, 0, Math.PI * 2); ctx.arc(11, 2, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.ellipse(0, 0, 14, 11, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#22d3ee'; ctx.beginPath(); ctx.arc(Math.cos(aimA) * 5, Math.sin(aimA) * 3, 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    // Floating tactical Nova Guard Drone (Branch B — nova_drone.png with horizontal target flip + smooth bob!)
+    const bob = Math.sin(time * 5 + (sm.id || 0) * 5) * 4;
+    ctx.fillStyle = 'rgba(10,7,20,0.36)'; ctx.beginPath(); ctx.ellipse(0, 14, 15, 5.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.translate(0, -14 + bob);
+    const dImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.propSprites) ? SpriteMgr.propSprites.nova_drone : null;
+    if (dImg && dImg.complete && dImg.naturalWidth > 0) {
+      if (sm.overdrive) drawGlowSprite(ctx, 0, 0, 32, '#facc15', 0.42);
+      const targetH = 52;
+      const targetW = targetH * (dImg.naturalWidth / Math.max(1, dImg.naturalHeight));
+      ctx.save();
+      ctx.scale(Math.cos(aimA) >= 0 ? 1 : -1, 1);
+      ctx.drawImage(getFastSprite(dImg), -targetW * 0.5, -targetH * 0.52, targetW, targetH);
+      ctx.restore();
+    } else {
+      ctx.strokeStyle = ovCol; ctx.lineWidth = 2; ctx.globalAlpha = 0.55;
+      ctx.beginPath(); ctx.arc(0, 0, 20 + Math.sin(time * 10) * 2, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = 2.4; ctx.strokeStyle = INK;
+      ctx.fillStyle = '#334155'; ctx.beginPath(); ctx.arc(-11, 2, 5, 0, Math.PI * 2); ctx.arc(11, 2, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.ellipse(0, 0, 14, 11, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#22d3ee'; ctx.beginPath(); ctx.arc(Math.cos(aimA) * 5, Math.sin(aimA) * 3, 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
     ctx.restore();
   } else {
     const tImg = typeof SpriteMgr !== 'undefined' && SpriteMgr.mobSprites ? SpriteMgr.mobSprites.turret : null;
@@ -2835,86 +2846,112 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
     }
   }
 
-  // 9. 6 Chapter-Unique Boss Ritual Altars (when idle)
-  if (dg.bossPos && ds.bossRitualState === 'idle') {
+  // 9. 7 Chapter-Unique Boss Ritual Altars (boss_ritual_ch1..7 PNGs, bottom-center anchored + respawn dimming!)
+  const snapBcAlt = (typeof NetMgr !== 'undefined' && NetMgr.isClient && NetMgr.isClient() && typeof NetInterpolator !== 'undefined' && NetInterpolator.getLastSnapshot && NetInterpolator.getLastSnapshot())
+    ? (NetInterpolator.getLastSnapshot().bc || 0) : 0;
+  const altarBossCd = (typeof NetMgr !== 'undefined' && NetMgr.isClient && NetMgr.isClient())
+    ? snapBcAlt : (game && game.getBossCooldownSec ? Math.ceil(game.getBossCooldownSec(dg.mapId)) : 0);
+  if (dg.bossPos && (ds.bossRitualState === 'idle' || (ds.bossRitualState === 'defeated' && altarBossCd > 0))) {
     const bp = dg.bossPos;
+    const isRespawning = altarBossCd > 0;
+    const chIdx = clamp(Math.floor(dg.mapId || 1), 1, 7);
+    const altarKey = `boss_ritual_ch${chIdx}`;
     renderList.push({
       y: bp.y + 14,
       fn: () => {
         ctx.save(); ctx.translate(bp.x, bp.y);
         const bob = Math.sin(time * 3.5) * 4;
-        ctx.fillStyle = 'rgba(10,7,20,0.45)'; ctx.beginPath(); ctx.ellipse(0, 18, 34, 12, 0, 0, Math.PI * 2); ctx.fill();
-        ArtCache.draw(ctx, `boss_ritual_ch${dg.mapId}`, 86, 86, 43, 60, g => {
-          g.strokeStyle = INK; g.lineWidth = 2.8; g.lineJoin = 'round';
-          // Stone Pedestal Plinth
-          g.fillStyle = pal.face; g.beginPath(); g.roundRect(-28, -2, 56, 20, 6); g.fill(); g.stroke();
-          g.fillStyle = pal.topBevel; g.beginPath(); g.ellipse(0, -2, 28, 10, 0, 0, Math.PI * 2); g.fill(); g.stroke();
-          if (dg.mapId === 1) {
-            // Ch.1 Golden Slime Crown
-            g.fillStyle = '#f59e0b';
-            g.beginPath(); g.moveTo(-16, -6); g.lineTo(-20, -28); g.lineTo(-8, -18); g.lineTo(0, -34); g.lineTo(8, -18); g.lineTo(20, -28); g.lineTo(16, -6); g.closePath();
-            g.fill(); g.stroke();
-            g.fillStyle = '#fde047'; g.fillRect(-14, -12, 28, 5);
-            g.fillStyle = '#ef4444'; g.beginPath(); g.arc(0, -18, 4.5, 0, Math.PI * 2); g.fill(); g.stroke();
-          } else if (dg.mapId === 2) {
-            // Ch.2 Ancient Root Gripping Sword
-            g.fillStyle = '#cbd5e1'; g.beginPath(); g.roundRect(-4, -44, 8, 40, 2); g.fill(); g.stroke();
-            g.fillStyle = '#facc15'; g.fillRect(-12, -32, 24, 5); g.strokeRect(-12, -32, 24, 5);
-            g.fillStyle = '#365314';
-            g.beginPath(); g.moveTo(-20, 6); g.quadraticCurveTo(-12, -18, 8, -14); g.quadraticCurveTo(22, -6, 18, 8); g.closePath(); g.fill(); g.stroke();
-            g.fillStyle = '#a3e635'; g.beginPath(); g.arc(-10, -10, 4, 0, Math.PI * 2); g.arc(10, -6, 3.5, 0, Math.PI * 2); g.fill();
-          } else if (dg.mapId === 3) {
-            // Ch.3 Pharaoh Sarcophagus Shrine
-            g.fillStyle = '#d97706'; g.beginPath(); g.moveTo(-18, 8); g.lineTo(-14, -34); g.lineTo(0, -44); g.lineTo(14, -34); g.lineTo(18, 8); g.closePath(); g.fill(); g.stroke();
-            g.fillStyle = '#fde047'; g.fillRect(-10, -24, 20, 5); g.fillRect(-10, -12, 20, 5);
-            g.fillStyle = '#2dd4bf'; g.beginPath(); g.arc(0, -32, 5, 0, Math.PI * 2); g.fill(); g.stroke();
-          } else if (dg.mapId === 4) {
-            // Ch.IV Vampire Island: Ancient Gothic Vampire Coffin (Quan Tài Cổ!)
-            g.fillStyle = '#450a0a';
-            g.beginPath(); g.moveTo(-14, 12); g.lineTo(-20, -18); g.lineTo(-10, -40); g.lineTo(10, -40); g.lineTo(20, -18); g.lineTo(14, 12); g.closePath(); g.fill(); g.stroke();
-            g.fillStyle = '#7f1d1d';
-            g.beginPath(); g.moveTo(-10, 8); g.lineTo(-15, -18); g.lineTo(-7, -34); g.lineTo(7, -34); g.lineTo(15, -18); g.lineTo(10, 8); g.closePath(); g.fill();
-            g.strokeStyle = '#cbd5e1'; g.lineWidth = 2.4;
-            g.beginPath(); g.moveTo(0, -28); g.lineTo(0, 2); g.moveTo(-8, -18); g.lineTo(8, -18); g.stroke();
-            g.fillStyle = '#f43f5e'; g.beginPath(); g.arc(0, -18, 4.2, 0, Math.PI * 2); g.fill();
-          } else if (dg.mapId === 5) {
-            // Ch.V Hellfire Obsidian Sword in Lava Basin
-            g.fillStyle = '#ea580c'; g.beginPath(); g.ellipse(0, -2, 22, 8, 0, 0, Math.PI * 2); g.fill();
-            g.fillStyle = '#1c1917'; g.beginPath(); g.moveTo(-6, 0); g.lineTo(-5, -36); g.lineTo(0, -48); g.lineTo(5, -36); g.lineTo(6, 0); g.closePath(); g.fill(); g.stroke();
-            g.fillStyle = '#f97316'; g.fillRect(-1.5, -40, 3, 36);
-            g.fillStyle = '#9a3412'; g.fillRect(-14, -26, 28, 6); g.strokeRect(-14, -26, 28, 6);
-          } else if (dg.mapId === 6) {
-            // Ch.VI Ancient Frozen Dragon Crystal
-            g.fillStyle = '#38bdf8';
-            g.beginPath(); g.moveTo(0, -50); g.lineTo(18, -16); g.lineTo(12, 6); g.lineTo(-12, 6); g.lineTo(-18, -16); g.closePath(); g.fill(); g.stroke();
-            g.fillStyle = '#e0f2fe';
-            g.beginPath(); g.moveTo(0, -50); g.lineTo(-5, -12); g.lineTo(-12, 4); g.lineTo(-17, -16); g.closePath(); g.fill();
-          } else {
-            // Ch.VII Void Rift Obsidian Monolith
-            g.fillStyle = '#1e1b4b';
-            g.beginPath(); g.moveTo(0, -46); g.lineTo(16, -14); g.lineTo(0, 4); g.lineTo(-16, -14); g.closePath(); g.fill(); g.stroke();
-            g.fillStyle = '#e879f9'; g.beginPath(); g.arc(0, -20, 7, 0, Math.PI * 2); g.fill();
+        ctx.fillStyle = 'rgba(10,7,20,0.45)'; ctx.beginPath(); ctx.ellipse(0, 18, 38, 13, 0, 0, Math.PI * 2); ctx.fill();
+        const aImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.propSprites) ? SpriteMgr.propSprites[altarKey] : null;
+        if (aImg && aImg.complete && aImg.naturalWidth > 0) {
+          ctx.save();
+          if (isRespawning) ctx.globalAlpha = 0.55;
+          const targetH = chIdx === 7 ? 104 : chIdx === 2 ? 98 : 94;
+          const targetW = targetH * (aImg.naturalWidth / Math.max(1, aImg.naturalHeight));
+          if (!isRespawning) {
+            drawGlowSprite(ctx, 0, -targetH * 0.34, targetH * 0.55, chIdx === 4 ? '#f43f5e' : pal.rune, 0.30);
           }
-        });
-        ctx.save(); ctx.translate(0, -22 + bob);
-        ctx.strokeStyle = dg.mapId === 4 ? '#f43f5e' : pal.rune; ctx.lineWidth = 2.4; ctx.globalAlpha = 0.72;
-        ctx.beginPath(); ctx.arc(0, 0, 26 + Math.sin(time * 4) * 3, 0, Math.PI * 2); ctx.stroke();
-        ctx.restore();
+          ctx.drawImage(getFastSprite(aImg), -targetW * 0.5, -targetH + 22, targetW, targetH);
+          ctx.restore();
+        } else {
+          ctx.save();
+          if (isRespawning) ctx.globalAlpha = 0.55;
+          ArtCache.draw(ctx, altarKey, 86, 86, 43, 60, g => {
+            g.strokeStyle = INK; g.lineWidth = 2.8; g.lineJoin = 'round';
+            g.fillStyle = pal.face; g.beginPath(); g.roundRect(-28, -2, 56, 20, 6); g.fill(); g.stroke();
+            g.fillStyle = pal.topBevel; g.beginPath(); g.ellipse(0, -2, 28, 10, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+            if (dg.mapId === 1) {
+              g.fillStyle = '#f59e0b';
+              g.beginPath(); g.moveTo(-16, -6); g.lineTo(-20, -28); g.lineTo(-8, -18); g.lineTo(0, -34); g.lineTo(8, -18); g.lineTo(20, -28); g.lineTo(16, -6); g.closePath();
+              g.fill(); g.stroke();
+              g.fillStyle = '#fde047'; g.fillRect(-14, -12, 28, 5);
+              g.fillStyle = '#ef4444'; g.beginPath(); g.arc(0, -18, 4.5, 0, Math.PI * 2); g.fill(); g.stroke();
+            } else if (dg.mapId === 2) {
+              g.fillStyle = '#cbd5e1'; g.beginPath(); g.roundRect(-4, -44, 8, 40, 2); g.fill(); g.stroke();
+              g.fillStyle = '#facc15'; g.fillRect(-12, -32, 24, 5); g.strokeRect(-12, -32, 24, 5);
+              g.fillStyle = '#365314';
+              g.beginPath(); g.moveTo(-20, 6); g.quadraticCurveTo(-12, -18, 8, -14); g.quadraticCurveTo(22, -6, 18, 8); g.closePath(); g.fill(); g.stroke();
+              g.fillStyle = '#a3e635'; g.beginPath(); g.arc(-10, -10, 4, 0, Math.PI * 2); g.arc(10, -6, 3.5, 0, Math.PI * 2); g.fill();
+            } else if (dg.mapId === 3) {
+              g.fillStyle = '#d97706'; g.beginPath(); g.moveTo(-18, 8); g.lineTo(-14, -34); g.lineTo(0, -44); g.lineTo(14, -34); g.lineTo(18, 8); g.closePath(); g.fill(); g.stroke();
+              g.fillStyle = '#fde047'; g.fillRect(-10, -24, 20, 5); g.fillRect(-10, -12, 20, 5);
+              g.fillStyle = '#2dd4bf'; g.beginPath(); g.arc(0, -32, 5, 0, Math.PI * 2); g.fill(); g.stroke();
+            } else if (dg.mapId === 4) {
+              g.fillStyle = '#450a0a';
+              g.beginPath(); g.moveTo(-14, 12); g.lineTo(-20, -18); g.lineTo(-10, -40); g.lineTo(10, -40); g.lineTo(20, -18); g.lineTo(14, 12); g.closePath(); g.fill(); g.stroke();
+              g.fillStyle = '#7f1d1d';
+              g.beginPath(); g.moveTo(-10, 8); g.lineTo(-15, -18); g.lineTo(-7, -34); g.lineTo(7, -34); g.lineTo(15, -18); g.lineTo(10, 8); g.closePath(); g.fill();
+              g.strokeStyle = '#cbd5e1'; g.lineWidth = 2.4;
+              g.beginPath(); g.moveTo(0, -28); g.lineTo(0, 2); g.moveTo(-8, -18); g.lineTo(8, -18); g.stroke();
+              g.fillStyle = '#f43f5e'; g.beginPath(); g.arc(0, -18, 4.2, 0, Math.PI * 2); g.fill();
+            } else if (dg.mapId === 5) {
+              g.fillStyle = '#ea580c'; g.beginPath(); g.ellipse(0, -2, 22, 8, 0, 0, Math.PI * 2); g.fill();
+              g.fillStyle = '#1c1917'; g.beginPath(); g.moveTo(-6, 0); g.lineTo(-5, -36); g.lineTo(0, -48); g.lineTo(5, -36); g.lineTo(6, 0); g.closePath(); g.fill(); g.stroke();
+              g.fillStyle = '#f97316'; g.fillRect(-1.5, -40, 3, 36);
+              g.fillStyle = '#9a3412'; g.fillRect(-14, -26, 28, 6); g.strokeRect(-14, -26, 28, 6);
+            } else if (dg.mapId === 6) {
+              g.fillStyle = '#38bdf8';
+              g.beginPath(); g.moveTo(0, -50); g.lineTo(18, -16); g.lineTo(12, 6); g.lineTo(-12, 6); g.lineTo(-18, -16); g.closePath(); g.fill(); g.stroke();
+              g.fillStyle = '#e0f2fe';
+              g.beginPath(); g.moveTo(0, -50); g.lineTo(-5, -12); g.lineTo(-12, 4); g.lineTo(-17, -16); g.closePath(); g.fill();
+            } else {
+              g.fillStyle = '#1e1b4b';
+              g.beginPath(); g.moveTo(0, -46); g.lineTo(16, -14); g.lineTo(0, 4); g.lineTo(-16, -14); g.closePath(); g.fill(); g.stroke();
+              g.fillStyle = '#e879f9'; g.beginPath(); g.arc(0, -20, 7, 0, Math.PI * 2); g.fill();
+            }
+          });
+          ctx.restore();
+        }
+        if (!isRespawning) {
+          ctx.save(); ctx.translate(0, -24 + bob);
+          ctx.strokeStyle = chIdx === 4 ? '#f43f5e' : pal.rune; ctx.lineWidth = 2.4; ctx.globalAlpha = 0.72;
+          ctx.beginPath(); ctx.arc(0, 0, 28 + Math.sin(time * 4) * 3, 0, Math.PI * 2); ctx.stroke();
+          ctx.restore();
+        }
         ctx.textAlign = 'center'; ctx.font = '900 13px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 4;
-        const ritualLabel = dg.mapId === 1 ? '👑 Vương Miện Vua Slime [F]'
-          : dg.mapId === 2 ? '🌳 Gốc Cây Cổ Kiếm [F]'
-          : dg.mapId === 3 ? '🏺 Bàn Thờ Pharaoh [F]'
-          : dg.mapId === 4 ? '⚰️ Quan Tài Cổ [F]'
-          : dg.mapId === 5 ? '🔥 Đỉnh Kiếm Dung Nham [F]'
-          : dg.mapId === 6 ? '❄️ Khối Băng Cổ [F]' : '🕳️ Vết Rách Hư Không [F]';
-        ctx.strokeText(ritualLabel, 0, 44); ctx.fillStyle = '#fecaca'; ctx.fillText(ritualLabel, 0, 44);
+        if (isRespawning) {
+          const mm = String(Math.floor(altarBossCd / 60)).padStart(2, '0');
+          const ss = String(altarBossCd % 60).padStart(2, '0');
+          const cdLbl = `⏳ Boss hồi sinh sau: ${mm}:${ss}`;
+          ctx.strokeText(cdLbl, 0, 44); ctx.fillStyle = '#fde047'; ctx.fillText(cdLbl, 0, 44);
+        } else {
+          const ritualLabel = chIdx === 1 ? '👑 Vương Miện Vua Slime [F]'
+            : chIdx === 2 ? '🌳 Gốc Cây Cổ Kiếm [F]'
+            : chIdx === 3 ? '🏺 Bàn Thờ Pharaoh [F]'
+            : chIdx === 4 ? '⚰️ Quan Tài Cổ [F]'
+            : chIdx === 5 ? '🔥 Đỉnh Kiếm Dung Nham [F]'
+            : chIdx === 6 ? '❄️ Khối Băng Cổ [F]' : '🕳️ Vết Rách Hư Không [F]';
+          ctx.strokeText(ritualLabel, 0, 44); ctx.fillStyle = '#fecaca'; ctx.fillText(ritualLabel, 0, 44);
+        }
         ctx.restore();
       }
     });
   }
 
-  // 10. Boss Arena Stone Pillars (3 States: Intact -> Cracked w/ smoke -> Ruined rubble!) & Ch.5 Ice Crystals
+  // 10. Boss Arena Stone Pillars (arena_pillar.png: Intact -> Cracked tilt+cracks+smoke -> Ruined 35% base+rubble!) & Ch.VI Ice Crystals
   if (dg.arenaPillars) {
+    const pImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.propSprites) ? SpriteMgr.propSprites.arena_pillar : null;
+    const hasPillarImg = !!(pImg && pImg.complete && pImg.naturalWidth > 0);
     for (let i = 0; i < dg.arenaPillars.length; i++) {
       const pl = dg.arenaPillars[i];
       if (viewRect && (pl.x + 60 < viewRect.left || pl.x - 60 > viewRect.right || pl.y + 60 < viewRect.top || pl.y - 60 > viewRect.bottom)) continue;
@@ -2925,48 +2962,90 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
         y: pl.y + (intact ? 16 : -999),
         fn: () => {
           ctx.save(); ctx.translate(pl.x, pl.y);
-          ArtCache.draw(ctx, `arena_pillar_m${dg.mapId}_${pState}_r${pl.r}`, 88, 92, 44, 62, g => {
-            g.strokeStyle = INK; g.lineWidth = 2.8; g.lineJoin = 'round';
+          if (hasPillarImg) {
+            const fastP = getFastSprite(pImg);
+            const natW = fastP.width || pImg.naturalWidth;
+            const natH = fastP.height || pImg.naturalHeight;
+            const targetH = Math.max(92, (pl.r || 26) * 3.6);
+            const targetW = targetH * (natW / Math.max(1, natH));
             if (pState === 'ruined') {
-              g.fillStyle = 'rgba(10,7,20,0.28)'; g.beginPath(); g.ellipse(0, 4, pl.r + 8, 12, 0, 0, Math.PI * 2); g.fill();
-              const chunks = [[-14, 2, 11], [10, -2, 9], [-2, 6, 8], [16, 6, 6]];
-              for (const [cx, cy, cr] of chunks) {
-                g.fillStyle = pal.faceDark; g.beginPath(); g.arc(cx, cy, cr, 0, Math.PI * 2); g.fill(); g.stroke();
-                g.fillStyle = pal.topBevel; g.beginPath(); g.arc(cx - 2, cy - 2, cr * 0.55, 0, Math.PI * 2); g.fill();
+              // Sập: draw only bottom 35% pedestal base + scattered broken stone rubble
+              ctx.fillStyle = 'rgba(10,7,20,0.32)'; ctx.beginPath(); ctx.ellipse(0, 10, pl.r + 10, 12, 0, 0, Math.PI * 2); ctx.fill();
+              const srcY = Math.floor(natH * 0.65);
+              const srcH = Math.max(1, natH - srcY);
+              const baseH = targetH * 0.35;
+              ctx.drawImage(fastP, 0, srcY, natW, srcH, -targetW * 0.5, -baseH + 18, targetW, baseH);
+              const rubble = [[-22, 8, 7.5], [20, 5, 6.5], [-10, 15, 5.5], [14, 14, 6]];
+              ctx.strokeStyle = INK; ctx.lineWidth = 2;
+              for (const [rx, ry, rr] of rubble) {
+                ctx.fillStyle = pal.faceDark; ctx.beginPath(); ctx.arc(rx, ry, rr, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                ctx.fillStyle = pal.topBevel; ctx.beginPath(); ctx.arc(rx - 1.5, ry - 1.5, rr * 0.5, 0, Math.PI * 2); ctx.fill();
               }
             } else {
-              g.fillStyle = 'rgba(10,7,20,0.36)'; g.beginPath(); g.ellipse(0, 18, pl.r + 8, 12, 0, 0, Math.PI * 2); g.fill();
-              g.fillStyle = pal.face; g.beginPath(); g.roundRect(-pl.r, -34, pl.r * 2, 52, 12); g.fill(); g.stroke();
-              g.fillStyle = pal.faceDark; g.fillRect(0, -28, pl.r - 3, 44);
-              g.fillStyle = pal.topBevel; g.beginPath(); g.ellipse(0, -30, pl.r, 14, 0, 0, Math.PI * 2); g.fill(); g.stroke();
-              g.strokeStyle = pal.rune; g.lineWidth = 2.2;
-              g.beginPath(); g.arc(0, -6, 6, 0, Math.PI * 2); g.stroke();
+              ctx.fillStyle = 'rgba(10,7,20,0.40)'; ctx.beginPath(); ctx.ellipse(0, 18, pl.r + 9, 12, 0, 0, Math.PI * 2); ctx.fill();
+              ctx.save();
+              if (pState === 'cracked') ctx.rotate(i % 2 === 0 ? 0.055 : -0.055);
+              ctx.drawImage(fastP, -targetW * 0.5, -targetH + 22, targetW, targetH);
               if (pState === 'cracked') {
-                g.strokeStyle = '#fb923c'; g.lineWidth = 3;
-                g.beginPath(); g.moveTo(-pl.r + 5, -24); g.lineTo(-2, -10); g.lineTo(pl.r - 4, -18);
-                g.moveTo(-2, -10); g.lineTo(6, 12); g.stroke();
-                g.strokeStyle = INK; g.lineWidth = 2;
-                g.beginPath(); g.moveTo(-pl.r + 6, -23); g.lineTo(-1, -9); g.lineTo(pl.r - 3, -17);
-                g.moveTo(-1, -9); g.lineTo(7, 13); g.stroke();
+                ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 2.6;
+                ctx.beginPath();
+                ctx.moveTo(-targetW * 0.32, -targetH * 0.54); ctx.lineTo(-2, -targetH * 0.38); ctx.lineTo(targetW * 0.30, -targetH * 0.46);
+                ctx.moveTo(-2, -targetH * 0.38); ctx.lineTo(6, -targetH * 0.14);
+                ctx.moveTo(-targetW * 0.24, -targetH * 0.24); ctx.lineTo(-5, -targetH * 0.32);
+                ctx.stroke();
+                ctx.strokeStyle = INK; ctx.lineWidth = 2.0;
+                ctx.beginPath();
+                ctx.moveTo(-targetW * 0.31, -targetH * 0.53); ctx.lineTo(-1, -targetH * 0.37); ctx.lineTo(targetW * 0.31, -targetH * 0.45);
+                ctx.moveTo(-1, -targetH * 0.37); ctx.lineTo(7, -targetH * 0.13);
+                ctx.stroke();
               }
+              ctx.restore();
             }
-          });
+          } else {
+            ArtCache.draw(ctx, `arena_pillar_m${dg.mapId}_${pState}_r${pl.r}`, 88, 92, 44, 62, g => {
+              g.strokeStyle = INK; g.lineWidth = 2.8; g.lineJoin = 'round';
+              if (pState === 'ruined') {
+                g.fillStyle = 'rgba(10,7,20,0.28)'; g.beginPath(); g.ellipse(0, 4, pl.r + 8, 12, 0, 0, Math.PI * 2); g.fill();
+                const chunks = [[-14, 2, 11], [10, -2, 9], [-2, 6, 8], [16, 6, 6]];
+                for (const [cx, cy, cr] of chunks) {
+                  g.fillStyle = pal.faceDark; g.beginPath(); g.arc(cx, cy, cr, 0, Math.PI * 2); g.fill(); g.stroke();
+                  g.fillStyle = pal.topBevel; g.beginPath(); g.arc(cx - 2, cy - 2, cr * 0.55, 0, Math.PI * 2); g.fill();
+                }
+              } else {
+                g.fillStyle = 'rgba(10,7,20,0.36)'; g.beginPath(); g.ellipse(0, 18, pl.r + 8, 12, 0, 0, Math.PI * 2); g.fill();
+                g.fillStyle = pal.face; g.beginPath(); g.roundRect(-pl.r, -34, pl.r * 2, 52, 12); g.fill(); g.stroke();
+                g.fillStyle = pal.faceDark; g.fillRect(0, -28, pl.r - 3, 44);
+                g.fillStyle = pal.topBevel; g.beginPath(); g.ellipse(0, -30, pl.r, 14, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+                g.strokeStyle = pal.rune; g.lineWidth = 2.2;
+                g.beginPath(); g.arc(0, -6, 6, 0, Math.PI * 2); g.stroke();
+                if (pState === 'cracked') {
+                  g.strokeStyle = '#fb923c'; g.lineWidth = 3;
+                  g.beginPath(); g.moveTo(-pl.r + 5, -24); g.lineTo(-2, -10); g.lineTo(pl.r - 4, -18);
+                  g.moveTo(-2, -10); g.lineTo(6, 12); g.stroke();
+                  g.strokeStyle = INK; g.lineWidth = 2;
+                  g.beginPath(); g.moveTo(-pl.r + 6, -23); g.lineTo(-1, -9); g.lineTo(pl.r - 3, -17);
+                  g.moveTo(-1, -9); g.lineTo(7, 13); g.stroke();
+                }
+              }
+            });
+          }
           if (intact && dg.mapId === 4) {
             // Gothic Blue-Flame Torch crowning each of the 4 Vampire Castle Pillars!
+            const capY = hasPillarImg ? -Math.max(92, (pl.r || 26) * 3.6) + 28 : -32;
             const fl = Math.sin(time * 14 + i * 2.1) * 3;
-            drawGlowSprite(ctx, 0, -44, 34, '#38bdf8', 0.45);
+            drawGlowSprite(ctx, 0, capY - 12, 34, '#38bdf8', 0.45);
             ctx.fillStyle = '#0ea5e9'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
             ctx.beginPath();
-            ctx.moveTo(-11, -32); ctx.quadraticCurveTo(-8, -50, 0, -56 + fl);
-            ctx.quadraticCurveTo(9, -49, 11, -32); ctx.closePath(); ctx.fill(); ctx.stroke();
+            ctx.moveTo(-10, capY); ctx.quadraticCurveTo(-7, capY - 18, 0, capY - 24 + fl);
+            ctx.quadraticCurveTo(8, capY - 17, 10, capY); ctx.closePath(); ctx.fill(); ctx.stroke();
             ctx.fillStyle = '#e0f2fe';
-            ctx.beginPath(); ctx.moveTo(-5, -33); ctx.quadraticCurveTo(0, -48 + fl * 0.6, 5, -33); ctx.closePath(); ctx.fill();
+            ctx.beginPath(); ctx.moveTo(-4.5, capY - 1); ctx.quadraticCurveTo(0, capY - 16 + fl * 0.6, 4.5, capY - 1); ctx.closePath(); ctx.fill();
           }
           if (cracked) {
-            for (let sm = 0; sm < 2; sm++) {
-              const p = (time * 1.1 + sm * 0.5 + i * 0.25) % 1;
-              ctx.fillStyle = `rgba(148, 163, 184, ${(1 - p) * 0.42})`;
-              ctx.beginPath(); ctx.arc(Math.sin(time * 4 + sm) * 6, -34 - p * 26, 4 + p * 6, 0, Math.PI * 2); ctx.fill();
+            for (let sm = 0; sm < 3; sm++) {
+              const p = (time * 1.15 + sm * 0.34 + i * 0.25) % 1;
+              ctx.fillStyle = `rgba(148, 163, 184, ${(1 - p) * 0.45})`;
+              ctx.beginPath(); ctx.arc(Math.sin(time * 4 + sm * 1.9) * 8, -46 - p * 30, 4 + p * 6.5, 0, Math.PI * 2); ctx.fill();
             }
           }
           ctx.restore();
@@ -2975,26 +3054,45 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
     }
   }
   if (dg.iceCrystals && dg.iceCrystals.length > 0) {
+    const icImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.propSprites) ? SpriteMgr.propSprites.arena_ice_crystal : null;
+    const hasIcImg = !!(icImg && icImg.complete && icImg.naturalWidth > 0);
     for (let i = 0; i < dg.iceCrystals.length; i++) {
       const ic = dg.iceCrystals[i];
       const hp = ds.iceCrystalsHp ? ds.iceCrystalsHp[i] : ic.hp;
+      const maxHp = ic.maxHp || 3;
       if (hp <= 0) continue;
-      if (viewRect && (ic.x + 50 < viewRect.left || ic.x - 50 > viewRect.right || ic.y + 50 < viewRect.top || ic.y - 50 > viewRect.bottom)) continue;
+      if (viewRect && (ic.x + 60 < viewRect.left || ic.x - 60 > viewRect.right || ic.y + 60 < viewRect.top || ic.y - 60 > viewRect.bottom)) continue;
       renderList.push({
         y: ic.y + 12,
         fn: () => {
           ctx.save(); ctx.translate(ic.x, ic.y);
-          ctx.fillStyle = 'rgba(10,7,20,0.34)'; ctx.beginPath(); ctx.ellipse(0, 18, 18, 7, 0, 0, Math.PI * 2); ctx.fill();
-          ArtCache.draw(ctx, 'arena_ice_crystal', 44, 58, 22, 34, g => {
-            g.strokeStyle = INK; g.lineWidth = 2.6; g.lineJoin = 'round';
-            g.fillStyle = '#0284c7';
-            g.beginPath(); g.moveTo(0, -30); g.lineTo(18, -2); g.lineTo(0, 22); g.lineTo(-18, -2); g.closePath(); g.fill(); g.stroke();
-            g.fillStyle = '#7dd3fc';
-            g.beginPath(); g.moveTo(0, -30); g.lineTo(-3, -2); g.lineTo(0, 20); g.lineTo(-17, -2); g.closePath(); g.fill();
-            g.fillStyle = '#e0f2fe'; g.beginPath(); g.arc(-4, -10, 3.5, 0, Math.PI * 2); g.fill();
-          });
+          const bob = Math.sin(time * 3.8 + i * 2.1) * 3.5;
+          ctx.fillStyle = 'rgba(10,7,20,0.36)'; ctx.beginPath(); ctx.ellipse(0, 18, 22, 8, 0, 0, Math.PI * 2); ctx.fill();
+          let barY = -40;
+          if (hasIcImg) {
+            const targetH = 74;
+            const targetW = targetH * (icImg.naturalWidth / Math.max(1, icImg.naturalHeight));
+            drawGlowSprite(ctx, 0, -targetH * 0.3 + bob, 44, '#38bdf8', 0.32);
+            ctx.drawImage(getFastSprite(icImg), -targetW * 0.5, -targetH + 22 + bob, targetW, targetH);
+            barY = -targetH + 10 + bob;
+          } else {
+            ctx.save(); ctx.translate(0, bob);
+            ArtCache.draw(ctx, 'arena_ice_crystal', 44, 58, 22, 34, g => {
+              g.strokeStyle = INK; g.lineWidth = 2.6; g.lineJoin = 'round';
+              g.fillStyle = '#0284c7';
+              g.beginPath(); g.moveTo(0, -30); g.lineTo(18, -2); g.lineTo(0, 22); g.lineTo(-18, -2); g.closePath(); g.fill(); g.stroke();
+              g.fillStyle = '#7dd3fc';
+              g.beginPath(); g.moveTo(0, -30); g.lineTo(-3, -2); g.lineTo(0, 20); g.lineTo(-17, -2); g.closePath(); g.fill();
+              g.fillStyle = '#e0f2fe'; g.beginPath(); g.arc(-4, -10, 3.5, 0, Math.PI * 2); g.fill();
+            });
+            ctx.restore();
+            barY = -42 + bob;
+          }
+          const bw = 42;
+          ctx.fillStyle = INK; ctx.fillRect(-bw * 0.5 - 1, barY - 1, bw + 2, 7);
+          ctx.fillStyle = '#38bdf8'; ctx.fillRect(-bw * 0.5, barY, bw * clamp(hp / maxHp, 0, 1), 5);
           ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.2;
-          const icLbl = `❄️ Pha Lê (${hp}/3)`;
+          const icLbl = `❄️ Pha Lê (${hp}/${maxHp})`;
           ctx.strokeText(icLbl, 0, 38); ctx.fillStyle = '#e0f2fe'; ctx.fillText(icLbl, 0, 38);
           ctx.restore();
         }
