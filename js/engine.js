@@ -1980,7 +1980,7 @@ const Game = {
       NetMgr.emitCombatVfx(actorId, 'SKILL', k, actor.x, actor.y, aim, st.weaponType, heroId, mod.branch, mod.lv);
     }
 
-    const dmgScale = mod.dmgMult || 1.0;
+    const dmgScale = (mod.dmgMult || 1.0) * (1 + (st.skillDmg || 0) / 100);
     const rngScale = mod.rangeMult || 1.0;
     const bp = mod.branchPower || 1.0;
     const addProj = (opts) => this.projs.push(Pools.allocProj({ ownerId: actorId, ownerActor: actor, flatAtk: st.atk, pierce: 1, status: null, ...opts }));
@@ -2666,6 +2666,22 @@ const Game = {
     return drop;
   },
 
+  safeMaterialDrop(x, y, matId, life = 120, radius = 14) {
+    const matDef = typeof getBossMaterialDef === 'function' ? getBossMaterialDef(matId) : null;
+    if (!matDef || !this.currentMap) return null;
+    const m = this.currentMap, pad = (m.border || 55) + radius + 4;
+    let sx = clamp(isFinite(x) ? x : m.spawn.x, pad, m.w - pad);
+    let sy = clamp(isFinite(y) ? y : m.spawn.y, pad, m.h - pad);
+    if (this.dungeon && typeof DungeonGen !== 'undefined') {
+      const safe = DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, sx, sy, radius, null, { clearance: 18, skipObjects: true });
+      sx = clamp(safe.x, pad, m.w - pad);
+      sy = clamp(safe.y, pad, m.h - pad);
+    }
+    const drop = { x: sx, y: sy, kind: 'material', matId, matDef, life };
+    this.loots.push(drop);
+    return drop;
+  },
+
   aoe(x, y, r, mult, color, status = null, knockback = 0, isSkill = true, flatAtk = null, actor = this.p) {
     this.slashArcs.push({ x, y, angle: 0, r, life: 0.28, maxLife: 0.28, color, full: true });
     if (NetMgr.isHost()) NetMgr.emitVfxAoe(x, y, r, color);
@@ -2695,7 +2711,7 @@ const Game = {
     this.hitDungeonTargets(x, y, r, (flatAtk ?? st.atk) * mult, isSkill, false);
   },
 
-  hitEnemy(e, mult, status = null, flatAtk = null, forceCrit = false, extraMult = 1.0, actor = this.p, extraPen = 0) {
+  hitEnemy(e, mult, status = null, flatAtk = null, forceCrit = false, extraMult = 1.0, actor = this.p, extraPen = 0, fromRedPassive = false) {
     if (!e || e.hp <= 0) return 0;
     if (e.frostShield) {
       Pools.spawnFloat(e.x, e.y - 36, '❄️ Bất Tử (Phá Pha Lê!)', '#7dd3fc', 13, 0.65, false);
@@ -2704,6 +2720,9 @@ const Game = {
     const a = actor || this.p;
     const heroId = this.getActorHeroId(a);
     const st = this.getActorStats(a);
+    const wep = this.getActorWeapon(a);
+    const rp = (wep && wep.redPassive) || st.redPassive || null;
+    const rPwr = rp ? (rp.power || 1.0) : 1.0;
     const maxHp = st.maxHp || a.maxHp || 200;
     const buffs = a.buffs || {};
 
@@ -2730,6 +2749,8 @@ const Game = {
     if (heroId === 'nyx') defMult -= 0.25;
     if (st.sets && st.sets.void4) defMult -= 0.20;
     if (e.armorBreak > 0) defMult -= 0.35;
+    if ((e.sandCurse || 0) > 0) defMult -= (e.sandCursePen || 0.20); // Ch.III Red Passive: Lời Nguyền Cát Bụi (-20% Giáp)
+    if (rp && rp.id === 'vet_cat_hu_khong') defMult -= 0.25 * rPwr;  // Ch.VII Red Passive: Vết Cắt Hư Không (Xuyên 25% Giáp)
     const effDef = Math.max(0, (e.def || 0) * Math.max(0.1, defMult));
     const shellScale = (e.shellTimer || 0) > 0 ? 0.50 : 1.0; // Swamp Crab shell guard (-50% DMG for 2s)
     dmg = Math.max(1, Math.round(dmg * (100 / (100 + effDef)) * shellScale));
@@ -2739,15 +2760,122 @@ const Game = {
     if (isCrit && heroId === 'vesper') status = 'bleed';
     if (!status && heroId === 'vlad' && buffs.bloodThirst > 0 && buffs.bloodThirstAwakened) status = 'bleed';
 
-    if (status === 'poison') { e.poison = 4.0; e.poisonDmg = Math.max(4, Math.round((flatAtk ?? st.atk) * 0.35)); }
-    else if (status === 'bleed') { e.bleed = 4.0; e.bleedDmg = Math.max(5, Math.round((flatAtk ?? st.atk) * 0.42)); }
-    else if (status === 'burn') { e.burn = 4.0; e.burnDmg = Math.max(6, Math.round((flatAtk ?? st.atk) * 0.46)); }
+    if (status === 'poison') { e.poison = Math.max(e.poison || 0, 4.0); e.poisonDmg = Math.max(e.poisonDmg || 0, Math.max(4, Math.round((flatAtk ?? st.atk) * 0.35))); }
+    else if (status === 'bleed') { e.bleed = Math.max(e.bleed || 0, 4.0); e.bleedDmg = Math.max(e.bleedDmg || 0, Math.max(5, Math.round((flatAtk ?? st.atk) * 0.42))); }
+    else if (status === 'burn') { e.burn = Math.max(e.burn || 0, 4.0); e.burnDmg = Math.max(e.burnDmg || 0, Math.max(6, Math.round((flatAtk ?? st.atk) * 0.46))); }
     else if (status === 'stun') { e.stun = Math.max(e.stun || 0, e.isBoss ? 0.7 : 1.8); }
     else if (status === 'freeze') { e.freeze = Math.max(e.freeze || 0, e.isBoss ? 1.1 : 2.4); }
     else if (status === 'slow') { e.slow = Math.max(e.slow || 0, 2.5); }
     else if (status === 'root') {
       if (e.isBoss) { e.heavySlow = Math.max(e.heavySlow || 0, 2.2); e.slow = Math.max(e.slow || 0, 2.2); }
       else e.root = Math.max(e.root || 0, 2.2);
+    }
+
+    // Layer-2 Ch.II (Độc Dược) Theme: light poison damage on every hit!
+    if (!fromRedPassive && (st.wepThemePoison || 0) > 0 && e.hp > 0) {
+      e.poison = Math.max(e.poison || 0, 2.5);
+      e.poisonDmg = Math.max(e.poisonDmg || 0, Math.max(3, Math.round((flatAtk ?? st.atk) * st.wepThemePoison)));
+    }
+
+    // ==================== 7 BOSS RED WEAPON PASSIVES (ACTIVE IN SOLO & CO-OP HOST) ====================
+    if (!fromRedPassive && rp) {
+      const ownerIdRp = this.getActorId(a);
+      if (rp.id === 'hoang_kim_chan') {
+        // Ch.I: Hoàng Kim Chấn — 22% nổ sóng vàng choáng 0.6s + ST theo HP tối đa (8% MaxHP * rPwr)
+        if ((a.redGoldCd || 0) <= 0 && Math.random() < 0.22) {
+          a.redGoldCd = 2.5;
+          const waveR = 135;
+          const waveDmg = Math.max(8, Math.round(maxHp * 0.08 * rPwr));
+          this.slashArcs.push({ x: e.x, y: e.y, angle: 0, r: waveR, life: 0.28, maxLife: 0.28, color: '#facc15', full: true });
+          if (NetMgr.isHost()) NetMgr.emitVfxAoe(e.x, e.y, waveR, '#facc15');
+          Pools.spawnFloat(e.x, e.y - 42, '💛 HOÀNG KIM CHẤN!', '#facc15', 15, 0.85, true);
+          const gCands = (typeof SpatialGrid !== 'undefined' && SpatialGrid._used.length > 0) ? SpatialGrid.query(e.x, e.y, waveR + 24, _gridBufAoe) : this.enemies;
+          for (let gi = 0; gi < gCands.length; gi++) {
+            const ne = gCands[gi];
+            if (!ne || ne.hp <= 0 || dist(e.x, e.y, ne.x, ne.y) > waveR + ne.r) continue;
+            ne.hp -= waveDmg;
+            ne.hitFlash = 0.1;
+            ne.stun = Math.max(ne.stun || 0, 0.6 * rPwr);
+            Pools.spawnFloat(ne.x, ne.y - 26, `💛${fmt(waveDmg)}`, '#fde047', 14, 0.72, false);
+            if (ne !== e && ne.hp <= 0) this.killEnemy(ne, a);
+          }
+        }
+      } else if (rp.id === 'doc_to_rung_doc') {
+        // Ch.II: Độc Tố Rừng Độc — Trúng Độc 4s, cộng dồn tối đa 5 tầng!
+        e.redPoisonStacks = Math.min(5, (e.redPoisonStacks || 0) + 1);
+        e.poison = 4.0;
+        const stackDps = Math.max(5, Math.round((flatAtk ?? st.atk) * 0.18 * rPwr * e.redPoisonStacks));
+        e.poisonDmg = Math.max(e.poisonDmg || 0, stackDps);
+        for (let pk = 0; pk < 3; pk++) Pools.spawnParticle(e.x + rand(-10, 10), e.y - 8, rand(-40, 40), rand(-50, -10), 0.35, '#84cc16', 3.5);
+        if (e.redPoisonStacks >= 5 && (e.redPoisonFloatCd || 0) <= 0) {
+          e.redPoisonFloatCd = 1.6;
+          Pools.spawnFloat(e.x, e.y - 40, '☠️ ĐỘC x5!', '#bef264', 14, 0.75, true);
+        }
+      } else if (rp.id === 'loi_nguyen_cat_bui') {
+        // Ch.III: Lời Nguyền Cát Bụi — Giảm 20% Giáp trong 4s + 20% tỷ lệ Trói Chân Cát 0.8s!
+        e.sandCurse = 4.0;
+        e.sandCursePen = 0.20 * rPwr;
+        if ((a.redSandCd || 0) <= 0 && Math.random() < 0.20) {
+          a.redSandCd = 3.0;
+          if (e.isBoss) { e.heavySlow = Math.max(e.heavySlow || 0, 0.8 * rPwr); e.slow = Math.max(e.slow || 0, 0.8 * rPwr); }
+          else { e.root = Math.max(e.root || 0, 0.8 * rPwr); e.rootedTimer = Math.max(e.rootedTimer || 0, 0.8 * rPwr); }
+          this.slashArcs.push({ x: e.x, y: e.y, angle: 0, r: 58, life: 0.24, maxLife: 0.24, color: '#eab308', full: true });
+          Pools.spawnFloat(e.x, e.y - 40, '🏜️ TRÓI CÁT!', '#fde047', 14, 0.75, true);
+        }
+      } else if (rp.id === 'huyet_anh_trao') {
+        // Ch.IV: Huyết Ảnh Trảo — Gây Xuất Huyết + gọi Dơi Huyết tấn công mỗi 4s!
+        e.bleed = Math.max(e.bleed || 0, 4.0);
+        e.bleedDmg = Math.max(e.bleedDmg || 0, Math.max(5, Math.round((flatAtk ?? st.atk) * 0.42 * rPwr)));
+        if ((a.redBatCd || 0) <= 0) {
+          a.redBatCd = 4.0;
+          const ba = Math.atan2(e.y - a.y, e.x - a.x);
+          this.projs.push(Pools.allocProj({
+            ownerId: ownerIdRp, ownerActor: a, flatAtk: flatAtk ?? st.atk,
+            x: a.x, y: a.y, vx: Math.cos(ba) * 560, vy: Math.sin(ba) * 560,
+            r: 12, life: 1.35, mult: 1.45 * rPwr, pierce: 1, homing: true,
+            color: '#f43f5e', status: 'bleed', drainHealPct: 0.025, vfx: 'bat', fromRedPassive: true
+          }));
+          Pools.spawnFloat(a.x, a.y - 42, '🦇 HUYẾT ẢNH TRẢO!', '#fb7185', 14, 0.75, true);
+        }
+      } else if (rp.id === 'bung_no_nham_thach') {
+        // Ch.V: Bùng Nổ Nham Thạch — Đòn chí mạng gây nổ lửa AOE nhỏ + Thiêu Đốt!
+        if (isCrit && (a.redLavaCd || 0) <= 0) {
+          a.redLavaCd = 0.6;
+          const lR = 108;
+          this.slashArcs.push({ x: e.x, y: e.y, angle: 0, r: lR, life: 0.25, maxLife: 0.25, color: '#f97316', full: true });
+          if (NetMgr.isHost()) NetMgr.emitVfxAoe(e.x, e.y, lR, '#f97316');
+          for (let lk = 0; lk < 8; lk++) {
+            const la = (Math.PI * 2 / 8) * lk;
+            Pools.spawnParticle(e.x, e.y, Math.cos(la) * rand(80, 175), Math.sin(la) * rand(80, 175), 0.34, lk % 2 === 0 ? '#f97316' : '#fde047', rand(3.5, 6));
+          }
+          const lCands = (typeof SpatialGrid !== 'undefined' && SpatialGrid._used.length > 0) ? SpatialGrid.query(e.x, e.y, lR + 24, _gridBufAoe) : this.enemies;
+          for (let li = 0; li < lCands.length; li++) {
+            const ne = lCands[li];
+            if (ne && ne.hp > 0 && dist(e.x, e.y, ne.x, ne.y) <= lR + ne.r) {
+              this.hitEnemy(ne, 0.75 * rPwr, 'burn', flatAtk ?? st.atk, false, 1.0, a, 0, true);
+            }
+          }
+        }
+      } else if (rp.id === 'suong_gia_vinh_cuu') {
+        // Ch.VI: Sương Giá Vĩnh Cửu — Làm chậm địch 35% trong 3s; đủ 5 đòn gây Đóng Băng 1s!
+        e.frostRedSlow = 3.0;
+        e.frostRedHits = (e.frostRedHits || 0) + 1;
+        if (e.frostRedHits >= 5) {
+          e.frostRedHits = 0;
+          e.freeze = Math.max(e.freeze || 0, 1.0 * rPwr);
+          this.slashArcs.push({ x: e.x, y: e.y, angle: 0, r: 68, life: 0.26, maxLife: 0.26, color: '#38bdf8', full: true });
+          Pools.spawnFloat(e.x, e.y - 42, '❄️ SƯƠNG GIÁ ĐÓNG BĂNG!', '#7dd3fc', 14, 0.85, true);
+        }
+      } else if (rp.id === 'vet_cat_hu_khong') {
+        // Ch.VII: Vết Cắt Hư Không — (Xuyên 25% Giáp ở trên) + ST chuẩn sau mỗi đòn thứ 4!
+        a.voidCutHits = (a.voidCutHits || 0) + 1;
+        if (a.voidCutHits % 4 === 0 && e.hp > 0) {
+          const trueDmg = Math.max(5, Math.round((flatAtk ?? st.atk) * 1.10 * rPwr));
+          e.hp -= trueDmg;
+          this.slashArcs.push({ x: e.x, y: e.y, angle: rand(0, Math.PI), r: 74, span: 1.2, life: 0.22, maxLife: 0.22, color: '#c084fc', xSlash: true });
+          Pools.spawnFloat(e.x, e.y - 44, `🌌 +${fmt(trueDmg)} CHUẨN!`, '#e879f9', 16, 0.9, true);
+        }
+      }
     }
 
     // Ryujin E Lv.5 Awakening: hitting burning enemy while Dragon Soul active heals 2% HP & reduces Q CD by 0.3s
@@ -3126,15 +3254,16 @@ const Game = {
       for (let g = 0; g < cnt; g++) this.pickups.push({ x: e.x + rand(-22, 22), y: e.y + rand(-22, 22), kind: 'bloodgem', life: 45 });
     }
 
-    Account.gold += Math.round((14 + e.level * 3.5) * (e.isBoss ? 22 : e.isElite ? 4 : 1) * wtM * fortuneMult);
-    Account.essence += Math.round((2 + e.level * 0.5) * (e.isBoss ? 18 : e.isElite ? 3 : 1) * wtM);
-    if (Math.random() < (e.isBoss ? 1 : 0.08)) Account.potions = Math.min(20, Account.potions + 1);
-
     const expGain = Math.round((25 + e.level * 6.8) * (e.isBoss ? 18 : e.isElite ? 3.5 : 1) * wtM * fortuneMult);
-    const goldGain = Math.round((14 + e.level * 3.5) * (e.isBoss ? 22 : e.isCaravan ? 10 : e.isElite ? 4 : 1) * wtM * fortuneMult);
+    const goldGain = Math.max(1, Math.round((14 + e.level * 3.5) * (e.isBoss ? 22 : e.isCaravan ? 10 : e.isElite ? 4 : 1) * wtM * fortuneMult * GOLD_DROP_MULT));
     const essGain = Math.round((2 + e.level * 0.5) * (e.isBoss ? 18 : e.isCaravan ? 8 : e.isElite ? 3 : 1) * wtM);
+    Account.gold += goldGain;
+    Account.essence += essGain;
+    if (Math.random() < (e.isBoss ? 1 : 0.08)) Account.potions = Math.min(20, Account.potions + 1);
     this.gainExp(hd, expGain);
 
+    const dropCh = m.isRift ? (((this.riftState ? this.riftState.floor : 1) - 1) % 7) + 1 : clamp(m.id || 1, 1, 7);
+    const isChapterBoss = !!(e.isBoss && !e.isRiftGuardian && e.mType !== 'bloodwolf' && e.mType !== 'mimic' && !m.isRift);
     const coopScale = this.getCoopScaling();
     // Bonus Rare Furniture Drop (11 Chapter 1..7 items — NEVER replaces combat equipment drops!)
     let furnDropItem = null;
@@ -3151,22 +3280,59 @@ const Game = {
         }
       }
     }
+
+    // Host-Authoritative Co-op Personal Loot Broadcast (same 10% mob weapon drop & 3-tier Boss roll!)
     if (NetMgr.isHost()) {
-      const clientGetsItem = e.isBoss ? true : (Math.random() < 0.0001);
-      NetMgr.emitPersonalLoot(e, expGain, goldGain, essGain, clientGetsItem, furnDropItem ? furnDropItem.id : null);
+      let coopExtra = { ch: dropCh };
+      if (isChapterBoss) {
+        const clientBossRoll = LootSys.rollBossDropTier(dropCh);
+        coopExtra.bossTier = clientBossRoll.tier;
+        if (clientBossRoll.kind === 'material') coopExtra.matId = clientBossRoll.matId;
+        else if (clientBossRoll.item) coopExtra.wepType = clientBossRoll.item.weaponType;
+      } else if (!e.isBoss && Math.random() < MOB_WEAPON_DROP_CHANCE) {
+        const clientMobWep = LootSys.generateMobWeaponDrop(dropCh);
+        coopExtra.mobWepRar = clientMobWep.rarity;
+        coopExtra.wepType = clientMobWep.weaponType;
+      }
+      NetMgr.emitPersonalLoot(e, expGain, goldGain, essGain, e.isBoss && !isChapterBoss, furnDropItem ? furnDropItem.id : null, coopExtra);
     }
 
-    if (e.isBoss) {
-      for (let i = 0; i < 3; i++) {
-        const it = LootSys.generate(e.level, null, 3, (Account.worldTier - 1) * 28 + coopScale.mfBonus, null, p.id);
+    if (isChapterBoss) {
+      // STRICT 3-TIER CHAPTER BOSS DROP (50% Tier 1 White +0 Boss Pool Weapon | 40% Tier 2 Boss Mat | 10% Tier 3 Boss Mat)
+      const bossDrop = LootSys.rollBossDropTier(dropCh);
+      if (bossDrop.kind === 'weapon' && bossDrop.item) {
+        this.safeLootDrop(e.x + rand(-24, 24), e.y + rand(-24, 24), bossDrop.item, 120);
+        SFX.play('loot', bossDrop.item.rarity);
+        UI.toast(`⚔️ [Boss Cấp 1 — 50%] Hạ ${e.name}! Rơi Vũ Khí Trắng (+0): ${bossDrop.item.name}!`, 'text-slate-200');
+      } else if (bossDrop.kind === 'material' && bossDrop.matId) {
+        this.safeMaterialDrop(e.x + rand(-18, 18), e.y + rand(-18, 18), bossDrop.matId, 120);
+        SFX.play('loot', bossDrop.tier === 3 ? 5 : 3);
+        const mDef = bossDrop.matDef;
+        UI.toast(`${mDef ? mDef.icon : '💎'} [Boss Cấp ${bossDrop.tier} — ${bossDrop.tier === 3 ? '10%' : '40%'}] Hạ ${e.name}! Rơi [${mDef ? mDef.name : bossDrop.matId}]!`, bossDrop.tier === 3 ? 'text-amber-300' : 'text-purple-300');
+      }
+      // Bonus 1 non-weapon armor/accessory drop so defensive slots progress without breaking strict weapon pool
+      const armorSlots = ['armor', 'helmet', 'boots', 'ring', 'amulet'];
+      const armIt = LootSys.generate(e.level, armorSlots[randInt(0, armorSlots.length - 1)], 2, (Account.worldTier - 1) * 24 + coopScale.mfBonus, null, p.id, dropCh);
+      this.safeLootDrop(e.x + rand(-36, 36), e.y + rand(-36, 36), armIt, 100);
+    } else if (e.isBoss) {
+      // Non-chapter bosses (Rift Guardian / Event Bosses)
+      const armorSlots = ['armor', 'helmet', 'boots', 'ring', 'amulet'];
+      for (let i = 0; i < 2; i++) {
+        const it = LootSys.generate(e.level, armorSlots[randInt(0, armorSlots.length - 1)], 3, (Account.worldTier - 1) * 28 + coopScale.mfBonus, null, p.id, dropCh);
         this.safeLootDrop(e.x + rand(-34, 34), e.y + rand(-34, 34), it, 95);
         SFX.play('loot', it.rarity);
       }
-    } else if (Math.random() < 0.0001) {
-      const it = LootSys.generate(e.level + 2, null, 4, (Account.worldTier - 1) * 28 + coopScale.mfBonus + 80, null, p.id);
-      this.safeLootDrop(e.x + rand(-20, 20), e.y + rand(-20, 20), it, 120);
-      SFX.play('lvl');
-      UI.toast(`🌟 KỲ TÍCH 0.01%! Quái thường vừa đánh rơi [${RARITIES[it.rarity].name}] ${it.name}!`, 'text-amber-300');
+    } else if (Math.random() < MOB_WEAPON_DROP_CHANCE) {
+      // STRICT NORMAL MOB WEAPON DROP: 10% chance, always +0, 90.0 / 6.8 / 2.5 / 0.4 / 0.2 / 0.1%
+      const wep = LootSys.generateMobWeaponDrop(dropCh);
+      this.safeLootDrop(e.x + rand(-20, 20), e.y + rand(-20, 20), wep, 110);
+      if (wep.rarity >= 3) SFX.play('loot', wep.rarity);
+      if (wep.rarity >= 5) {
+        SFX.play('lvl');
+        UI.toast(`🌟 KỲ TÍCH 0.1%! Quái thường vừa đánh rơi Vũ Khí ĐỎ [${wep.name}] (+0)!`, 'text-rose-300');
+      } else if (wep.rarity >= 4) {
+        UI.toast(`✨ HIẾM 0.2%! Quái thường rơi Vũ Khí VÀNG [${wep.name}] (+0)!`, 'text-amber-300');
+      }
     }
 
     if (e.isBoss) {
@@ -3174,15 +3340,17 @@ const Game = {
       Account.progress.bossKills++;
 
       if (e.mType === 'bloodwolf') {
-        UI.toast('🐺 Đã hạ gục Boss ẩn HUYẾT LANG MA VƯƠNG! Rơi đồ Thần Thoại!', 'text-rose-400');
-        this.safeLootDrop(e.x, e.y, LootSys.generate(e.level + 5, null, 5, 100, null, p.id), 120);
+        UI.toast('🐺 Đã hạ gục Boss ẩn HUYẾT LANG MA VƯƠNG! Rơi trang bị Đỏ!', 'text-rose-400');
+        this.safeLootDrop(e.x, e.y, LootSys.generate(e.level + 5, 'amulet', 5, 100, null, p.id, dropCh), 120);
         this.activeEvent = null;
         return;
       }
       if (e.mType === 'mimic') {
-        UI.toast('🧰 Đã tiêu diệt VUA RƯƠNG QUÁI VẬT! Kho báu khổng lồ bùng nổ!', 'text-amber-300');
-        Account.gold += 1800;
-        for (let i = 0; i < 2; i++) this.safeLootDrop(e.x + rand(-35, 35), e.y + rand(-35, 35), LootSys.generate(e.level + 4, null, 4, 80, null, p.id), 120);
+        const mimicGold = Math.round(1800 * GOLD_DROP_MULT);
+        UI.toast(`🧰 Đã tiêu diệt VUA RƯƠNG QUÁI VẬT! Nhận +${fmt(mimicGold)} Vàng & kho báu!`, 'text-amber-300');
+        Account.gold += mimicGold;
+        const armorSlots = ['armor', 'helmet', 'boots', 'ring', 'amulet'];
+        for (let i = 0; i < 2; i++) this.safeLootDrop(e.x + rand(-35, 35), e.y + rand(-35, 35), LootSys.generate(e.level + 4, armorSlots[randInt(0, armorSlots.length - 1)], 4, 80, null, p.id, dropCh), 120);
         this.activeEvent = null;
         return;
       }
@@ -3215,14 +3383,6 @@ const Game = {
       } else {
         Account.defeatedBossMaps[m.id] = true;
         if (nextMapId) Account.unlockedMaps[nextMapId] = true;
-      }
-      if (m.bossMat) {
-        Account.bossMats[m.bossMat.id] = (Account.bossMats[m.bossMat.id] || 0) + 1;
-        UI.toast(`🏆 Hạ ${e.name}! Nhận ${m.bossMat.icon} ${m.bossMat.name} • Cổng Chương tiếp theo đã mở!`, 'text-amber-300');
-      }
-      if (m.id === 5 && Math.random() < 0.65) {
-        this.safeLootDrop(e.x, e.y, LootSys.createUnique('inferno_blade', e.level), 120);
-        UI.toast('🔥 Ma Vương Dung Nham đánh rơi HỎA NGỤC ĐẠI KIẾM!', 'text-orange-400');
       }
       if (m.nextPortal) {
         if (wasFirst) UI.toast(`🔓 Xiềng xích đã vỡ! Mở khóa ${m.nextPortal.label}!`, 'text-emerald-300');
@@ -3385,9 +3545,13 @@ const Game = {
     const skillLevels = peerObj.skillLevels || { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0 };
     const skillBranches = peerObj.skillBranches || { BASIC: null, Q: null, E: null, R: null, DASH: null };
     const dashMod = (typeof SkillTreeSys !== 'undefined') ? SkillTreeSys.getSkillMods(peerObj.heroId, skillLevels, skillBranches, 'DASH') : { maxCharges: 1 };
+    const rpObj = peerObj.rpId && RED_WEAPON_PASSIVES[peerObj.rpId]
+      ? { ...RED_WEAPON_PASSIVES[peerObj.rpId], power: peerObj.rpPow || 1.0 }
+      : null;
     const st = {
       atk, def: peerObj.def || hDef.base.def || 10, maxHp, maxMp, mpRegen: peerObj.mpRegen || 6.8,
-      crit: peerObj.critRate ?? 14, critDmg: peerObj.critDmg ?? 170, atkSpd, cdr: peerObj.cdr || 0,
+      crit: peerObj.critRate ?? 14, critDmg: peerObj.critDmg ?? 170, atkSpd, skillDmg: peerObj.skillDmg || 0,
+      wepThemePoison: peerObj.wepThemePoison || 0, redPassive: rpObj, cdr: peerObj.cdr || 0,
       spd, ranged: peerObj.ranged !== undefined ? !!peerObj.ranged : !!hDef.ranged,
       range: peerObj.range || hDef.range || 105, weaponShape: peerObj.weaponShape || hDef.weaponShape || 'arc',
       weaponType: peerObj.weaponType || hDef.weaponType, lifesteal: peerObj.lifesteal || 0,
@@ -3403,7 +3567,7 @@ const Game = {
       hp: maxHp, maxHp, mp: maxMp, maxMp, shield: 0,
       atk, spd, atkSpd, ranged: st.ranged, range: st.range, weaponShape: st.weaponShape,
       stats: st,
-      weapon: { id: peerObj.weaponId || '', type: st.weaponType, rarity: peerObj.weaponRarity || 1, customSprite: peerObj.weaponSprite || '' },
+      weapon: { id: peerObj.weaponId || '', type: st.weaponType, rarity: peerObj.weaponRarity || 1, customSprite: peerObj.weaponSprite || '', uniqueEffect: peerObj.wu || null, redPassive: rpObj },
       atkCd: 0, attackCd: 0, comboStep: 0, atkCount: 0, combo: 0, comboTimer: 0, qiStacks: 0, qiTimer: 0,
       skillCds: [0, 0, 0], cd: { Q: 0, E: 0, R: 0 },
       dashCd: 0, dashT: 0, dashCharges: dashMod.maxCharges || 1, dashMaxCharges: dashMod.maxCharges || 1, dashChargeTimer: 0, dashTrailT: 0,
@@ -3453,13 +3617,18 @@ const Game = {
     const dashMod = (typeof SkillTreeSys !== 'undefined') ? SkillTreeSys.getSkillMods(cp.heroId, cp.skillLevels, cp.skillBranches, 'DASH') : { maxCharges: 1 };
     cp.dashMaxCharges = dashMod.maxCharges || 1;
     cp.dashCharges = Math.min(cp.dashMaxCharges, cp.dashCharges ?? cp.dashMaxCharges);
-    cp.weapon = { id: peerObj.weaponId || (cp.weapon && cp.weapon.id) || '', type: cp.weaponType, rarity: cp.weaponRarity, customSprite: cp.weaponSprite };
+    const rpObj = peerObj.rpId && RED_WEAPON_PASSIVES[peerObj.rpId]
+      ? { ...RED_WEAPON_PASSIVES[peerObj.rpId], power: peerObj.rpPow || 1.0 }
+      : null;
+    cp.weapon = { id: peerObj.weaponId || (cp.weapon && cp.weapon.id) || '', type: cp.weaponType, rarity: cp.weaponRarity, customSprite: cp.weaponSprite, uniqueEffect: peerObj.wu || null, redPassive: rpObj };
     cp.stats = {
       atk: cp.atk, def: peerObj.def || (cp.stats && cp.stats.def) || 10,
       maxHp: newMax, maxMp: cp.maxMp, mpRegen: peerObj.mpRegen || 6.8,
       crit: peerObj.critRate ?? (cp.stats && cp.stats.crit) ?? 14,
       critDmg: peerObj.critDmg ?? (cp.stats && cp.stats.critDmg) ?? 170,
-      atkSpd: cp.atkSpd, cdr: peerObj.cdr ?? (cp.stats && cp.stats.cdr) ?? 0,
+      atkSpd: cp.atkSpd, skillDmg: peerObj.skillDmg ?? (cp.stats && cp.stats.skillDmg) ?? 0,
+      wepThemePoison: peerObj.wepThemePoison ?? 0, redPassive: rpObj,
+      cdr: peerObj.cdr ?? (cp.stats && cp.stats.cdr) ?? 0,
       spd: cp.spd, ranged: cp.ranged, range: cp.range, weaponShape: cp.weaponShape, weaponType: cp.weaponType,
       lifesteal: peerObj.lifesteal ?? (cp.stats && cp.stats.lifesteal) ?? 0,
       sets: peerObj.sets || (cp.stats && cp.stats.sets) || {}
@@ -3969,11 +4138,13 @@ const Game = {
     if (Math.random() < 0.5) {
       // 50% Jackpot Treasure!
       SFX.play('lvl');
-      Account.gold += 1400;
+      const jackGold = Math.round(1400 * GOLD_DROP_MULT);
+      Account.gold += jackGold;
+      const armorSlots = ['armor', 'helmet', 'boots', 'ring', 'amulet'];
       for (let i = 0; i < 3; i++) {
-        this.safeLootDrop(cx + rand(-40, 40), cy + rand(-40, 40), LootSys.generate(lv + 3, null, 3, 90, null, this.p.id), 100);
+        this.safeLootDrop(cx + rand(-40, 40), cy + rand(-40, 40), LootSys.generate(lv + 3, armorSlots[randInt(0, armorSlots.length - 1)], 3, 90, null, this.p.id), 100);
       }
-      UI.toast('👑 KHO BÁU THẬT! Nhận +1.400 Vàng & 3 trang bị Sử Thi → Huyền Thoại!', 'text-amber-300');
+      UI.toast(`👑 KHO BÁU THẬT! Nhận +${fmt(jackGold)} Vàng & 3 trang bị Tím → Vàng!`, 'text-amber-300');
       this.activeEvent = null;
     } else {
       // 50% MIMIC KING TRAP!
@@ -4101,11 +4272,13 @@ const Game = {
         ds.openedChests[ch.id] = true;
         const lv = Math.max(m.lvMin, Account.heroes[this.p.id].level);
         const rar = ch.rarity || 3;
-        const it = LootSys.generate(lv, null, rar, 60 + Account.worldTier * 20, null, this.p.id);
+        const armorSlots = ['armor', 'helmet', 'boots', 'ring', 'amulet'];
+        const it = LootSys.generate(lv, armorSlots[randInt(0, armorSlots.length - 1)], rar, 60 + Account.worldTier * 20, null, this.p.id);
         this.safeLootDrop(ch.x, ch.y + 16, it, 120);
-        Account.gold += 350 + Account.worldTier * 150;
+        const chestGold = Math.round((350 + Account.worldTier * 150) * GOLD_DROP_MULT);
+        Account.gold += chestGold;
         SFX.play('loot', it.rarity);
-        UI.toast(`🧰 Mở Rương Mê Cung nhận [${RARITIES[it.rarity].name}] ${it.name}!`, 'text-amber-300');
+        UI.toast(`🧰 Mở Rương Mê Cung nhận +${fmt(chestGold)}🪙 & [${RARITIES[it.rarity].name}] ${it.name}!`, 'text-amber-300');
         if (NetMgr.isHost()) NetMgr.emitDungeonState(this.getSerializableDungeonState());
         return true;
       }
@@ -4975,10 +5148,15 @@ const Game = {
     }
     if (m.isRift && this.riftState) this.checkRiftFloorClear();
 
-    // Active continuous buffs for ALL Host/Client actors (Ragnar Whirlwind, Vlad Mist, Vance BulletTime)
+    // Active continuous buffs & Red Weapon Passive cooldowns for ALL Host/Client actors
     const activeActors = [p, ...(NetMgr.isHost() ? [...this.coopPlayers.values()] : [])];
     for (const act of activeActors) {
-      if (!act || act.downed || !act.buffs) continue;
+      if (!act || act.downed) continue;
+      if (act.redGoldCd > 0) act.redGoldCd = Math.max(0, act.redGoldCd - dt);
+      if (act.redSandCd > 0) act.redSandCd = Math.max(0, act.redSandCd - dt);
+      if (act.redBatCd > 0) act.redBatCd = Math.max(0, act.redBatCd - dt);
+      if (act.redLavaCd > 0) act.redLavaCd = Math.max(0, act.redLavaCd - dt);
+      if (!act.buffs) continue;
       const ast = this.getActorStats(act);
       if (act.buffs.whirl > 0 && Math.floor(this.time * 12) !== Math.floor((this.time - dt) * 12)) {
         this.aoe(act.x, act.y, 155, 0.78, '#f97316', null, 0, true, ast.atk, act);
@@ -5659,7 +5837,7 @@ const Game = {
             this.aoe(pr.x, pr.y, pr.explodeR, pr.mult, pr.color, pr.status || null, pr.knockback || 0, true, pr.flatAtk ?? prSt.atk, prOwner);
           } else {
             const extraMult = (pr.longRangeBonus && pr.originX !== undefined && dist(pr.originX, pr.originY, e.x, e.y) > 220) ? 1.55 : 1.0;
-            const dealt = this.hitEnemy(e, pr.mult, pr.status || null, pr.flatAtk ?? prSt.atk, !!pr.forceCrit, (pr.extraMult || 1) * extraMult, prOwner, pr.extraPen || 0);
+            const dealt = this.hitEnemy(e, pr.mult, pr.status || null, pr.flatAtk ?? prSt.atk, !!pr.forceCrit, (pr.extraMult || 1) * extraMult, prOwner, pr.extraPen || 0, !!pr.fromRedPassive);
             if (pr.drainHealPct && dealt > 0) this.healActor(prOwner, dealt * pr.drainHealPct);
             else if (pr.drainHeal) this.healActor(prOwner, (prSt.maxHp || 200) * 0.02);
             if (pr.mpOnHit && prOwner) prOwner.mp = Math.min(prSt.maxMp || 120, (prOwner.mp || 0) + pr.mpOnHit);
@@ -5789,11 +5967,18 @@ const Game = {
       if (e.root > e.rootedTimer) e.rootedTimer = e.root;
       else if (e.rootedTimer > e.root) e.root = e.rootedTimer;
       e.armorBreak = Math.max(0, (e.armorBreak || 0) - dt);
+      e.sandCurse = Math.max(0, (e.sandCurse || 0) - dt);
+      e.frostRedSlow = Math.max(0, (e.frostRedSlow || 0) - dt);
+      e.redPoisonFloatCd = Math.max(0, (e.redPoisonFloatCd || 0) - dt);
       e.shellTimer = Math.max(0, (e.shellTimer || 0) - dt);
       e.specCd = Math.max(0, (e.specCd || 0) - dt);
       e.noHitTimer = (e.noHitTimer || 0) + dt;
 
-      if (e.poison > 0) { e.poison -= dt; e.hp -= (e.poisonDmg || 4) * dt; if (e.hp <= 0) { this.killEnemy(e); continue; } }
+      if (e.poison > 0) {
+        e.poison -= dt; e.hp -= (e.poisonDmg || 4) * dt;
+        if (e.poison <= 0) { e.redPoisonStacks = 0; e.poisonDmg = 0; }
+        if (e.hp <= 0) { this.killEnemy(e); continue; }
+      }
       if (e.bleed > 0)  { e.bleed -= dt;  e.hp -= (e.bleedDmg || 5) * dt;  if (e.hp <= 0) { this.killEnemy(e); continue; } }
       if (e.burn > 0)   { e.burn -= dt;   e.hp -= (e.burnDmg || 6) * dt;   if (e.hp <= 0) { this.killEnemy(e); continue; } }
       if (e.freeze > 0) { e.freeze -= dt; continue; }
@@ -5805,7 +5990,7 @@ const Game = {
         if (Math.random() < dt * 2.5) Pools.spawnParticle(e.x + rand(-14, 14), e.y - 12, 0, -30, 0.45, '#4ade80', 3.5);
       }
 
-      const slowMult = (e.heavySlow > 0 ? 0.45 : (e.slow > 0 ? 0.55 : 1.0)) * (e.shellTimer > 0 ? 0.35 : 1.0);
+      const slowMult = (e.heavySlow > 0 ? 0.45 : (e.slow > 0 ? 0.55 : 1.0)) * (e.frostRedSlow > 0 ? 0.65 : 1.0) * (e.shellTimer > 0 ? 0.35 : 1.0);
       const isRooted = e.root > 0;
 
       if (e.isCaravan && this.activeEvent && this.activeEvent.exitPortal) {
@@ -6052,8 +6237,9 @@ const Game = {
       if (pd < 150) { const pa = Math.atan2(p.y - pk.y, p.x - pk.x); pk.x += Math.cos(pa) * 340 * dt; pk.y += Math.sin(pa) * 340 * dt; }
       if (pd < 42) {
         if (pk.kind === 'gold') {
-          Account.gold += 45;
-          Pools.spawnFloat(p.x, p.y - 30, '+45🪙', '#fde047', 13, 0.6, false);
+          const coinGold = Math.max(1, Math.round(45 * GOLD_DROP_MULT));
+          Account.gold += coinGold;
+          Pools.spawnFloat(p.x, p.y - 30, `+${coinGold}🪙`, '#fde047', 13, 0.6, false);
         } else if (pk.kind === 'bloodgem' && this.activeEvent && this.activeEvent.type === 'bloodmoon') {
           this.activeEvent.gems++;
           Pools.spawnFloat(p.x, p.y - 30, `🩸 ${this.activeEvent.gems}/20`, '#f43f5e', 14, 0.7, false);
@@ -6064,11 +6250,23 @@ const Game = {
       }
     }
 
-    // Loot Drops
+    // Loot Drops (Equipment + Named Boss Materials)
     for (let i = this.loots.length - 1; i >= 0; i--) {
       const l = this.loots[i]; l.life -= dt;
       if (l.life <= 0) { Pools.swapPop(this.loots, i); continue; }
       const ld = dist(p.x, p.y, l.x, l.y);
+      if (l.kind === 'material' && l.matId) {
+        if (ld < 165) { const la = Math.atan2(p.y - l.y, p.x - l.x); l.x += Math.cos(la) * 350 * dt; l.y += Math.sin(la) * 350 * dt; }
+        if (ld < 48) {
+          const mDef = l.matDef || getBossMaterialDef(l.matId);
+          Account.addMaterial(l.matId, 1);
+          Account.save(false);
+          SFX.play('loot', mDef && mDef.tier === 3 ? 5 : 3);
+          Pools.spawnFloat(p.x, p.y - 38, `+1 ${mDef ? mDef.name : l.matId}`, mDef ? mDef.color : '#fbbf24', mDef && mDef.tier === 3 ? 17 : 15, 1.15, !!(mDef && mDef.tier === 3));
+          Pools.swapPop(this.loots, i);
+        }
+        continue;
+      }
       if (ld < 145 && Account.bag.length < MAX_BAG_SIZE) { const la = Math.atan2(p.y - l.y, p.x - l.x); l.x += Math.cos(la) * 320 * dt; l.y += Math.sin(la) * 320 * dt; }
       if (ld < 48 && Account.bag.length < MAX_BAG_SIZE) {
         Account.bag.push(l.item);
@@ -6195,7 +6393,28 @@ const Game = {
     }
 
     for (const l of this.loots) {
-      if (!inView(l.x, l.y, 40)) continue;
+      if (!inView(l.x, l.y, 48)) continue;
+      if (l.kind === 'material' && l.matId) {
+        const mDef = l.matDef || getBossMaterialDef(l.matId);
+        const col = mDef ? mDef.color : '#fbbf24';
+        const bh = mDef && mDef.tier === 3 ? 115 : 85;
+        const grd = ctx.createLinearGradient(l.x, l.y, l.x, l.y - bh);
+        grd.addColorStop(0, col + 'ee'); grd.addColorStop(1, col + '00');
+        ctx.fillStyle = grd; ctx.fillRect(l.x - 6, l.y - bh, 12, bh);
+        const bobY = l.y + Math.sin(this.time * 5.5 + l.x) * 4;
+        const mSpr = (typeof SpriteMgr !== 'undefined' && SpriteMgr.itemSprites) ? SpriteMgr.itemSprites[l.matId] : null;
+        if (mSpr && mSpr.complete && mSpr.naturalWidth > 0) {
+          ctx.drawImage(mSpr, l.x - 16, bobY - 16, 32, 32);
+        } else if (typeof drawBossMaterialIconOnCtx === 'function') {
+          ctx.save(); ctx.translate(l.x - 16, bobY - 16);
+          drawBossMaterialIconOnCtx(ctx, l.matId, 32);
+          ctx.restore();
+        } else {
+          ctx.fillStyle = col; ctx.strokeStyle = INK; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(l.x, bobY, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        }
+        continue;
+      }
       const col = RARITIES[l.item.rarity].color;
       if (l.item.rarity >= 2) {
         const bh = 70 + l.item.rarity * 13;
@@ -6204,7 +6423,7 @@ const Game = {
         ctx.fillStyle = grd; ctx.fillRect(l.x - 5, l.y - bh, 10, bh);
       }
       ctx.fillStyle = col; ctx.strokeStyle = INK; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(l.x, l.y + Math.sin(this.time * 5) * 4, l.item.uniqueEffect ? 12 : 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(l.x, l.y + Math.sin(this.time * 5) * 4, (l.item.redPassive || l.item.uniqueEffect) ? 12 : 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
 
     const hd = Account.heroes[p.id], wep = hd.equip.weapon;

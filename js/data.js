@@ -414,14 +414,121 @@ const EQUIP_SLOTS = [
 ];
 
 const RARITIES = [
-  { id: 0, name: 'Thường',      color: '#cbd5e1', mult: 1.0,  subs: 1, salvage: 8 },
-  { id: 1, name: 'Hiếm',        color: '#4ade80', mult: 1.28, subs: 2, salvage: 18 },
-  { id: 2, name: 'Tinh Anh',    color: '#60a5fa', mult: 1.62, subs: 3, salvage: 40 },
-  { id: 3, name: 'Sử Thi',      color: '#c084fc', mult: 2.12, subs: 4, salvage: 90 },
-  { id: 4, name: 'Huyền Thoại', color: '#fbbf24', mult: 2.85, subs: 5, salvage: 200 },
-  { id: 5, name: 'Thần Thoại',  color: '#f87171', mult: 3.9,  subs: 6, salvage: 450 },
-  { id: 6, name: 'Nguyên Sơ',   color: '#e879f9', mult: 5.35, subs: 6, salvage: 1000 }
+  { id: 0, key: 'common',    name: 'Trắng (Thường)',     shortName: 'Trắng',     color: '#cbd5e1', mult: 1.00, subs: 0, salvage: 8 },
+  { id: 1, key: 'uncommon',  name: 'Xanh Lá (Hiếm)',     shortName: 'Xanh lá',   color: '#4ade80', mult: 1.30, subs: 1, salvage: 18 },
+  { id: 2, key: 'rare',      name: 'Xanh Dương (Tinh Anh)', shortName: 'Xanh dương', color: '#60a5fa', mult: 1.65, subs: 2, salvage: 40 },
+  { id: 3, key: 'epic',      name: 'Tím (Sử Thi)',       shortName: 'Tím',       color: '#c084fc', mult: 2.10, subs: 3, salvage: 90 },
+  { id: 4, key: 'legendary', name: 'Vàng (Huyền Thoại)', shortName: 'Vàng',      color: '#fbbf24', mult: 2.65, subs: 4, salvage: 200 },
+  { id: 5, key: 'mythic',    name: 'Đỏ (Thần Thoại)',    shortName: 'Đỏ',        color: '#f87171', mult: 3.25, subs: 4, salvage: 450 },
+  { id: 6, key: 'mythic',    name: 'Đỏ (Nguyên Sơ)',     shortName: 'Đỏ',        color: '#e879f9', mult: 3.25, subs: 4, salvage: 650 }
 ];
+
+const RARITY_KEY_BY_ID = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'mythic'];
+const RARITY_ID_BY_KEY = { common: 0, uncommon: 1, rare: 2, epic: 3, legendary: 4, mythic: 5 };
+function getRarityKey(r) {
+  if (typeof r === 'string') return RARITY_ID_BY_KEY[r] !== undefined ? r : 'common';
+  return RARITY_KEY_BY_ID[clamp(Math.floor(r || 0), 0, RARITY_KEY_BY_ID.length - 1)] || 'common';
+}
+function getRarityId(r) {
+  if (typeof r === 'number') return clamp(Math.floor(r), 0, 5);
+  return RARITY_ID_BY_KEY[r] ?? 0;
+}
+
+/* ==================== BALANCED STAT SCALING, 2x ENHANCE COST & DROP ECONOMY ==================== */
+const GOLD_DROP_MULT = 0.33; // Siết lượng Vàng rơi xuống 33% (trong khoảng 30%–35%)
+const MOB_WEAPON_DROP_CHANCE = 0.10; // Quái thường rơi vũ khí đúng 10%
+const MOB_WEAPON_RARITY_WEIGHTS = [
+  { rarity: 0, key: 'common',    chance: 90.0 },
+  { rarity: 1, key: 'uncommon',  chance: 6.8  },
+  { rarity: 2, key: 'rare',      chance: 2.5  },
+  { rarity: 3, key: 'epic',      chance: 0.4  },
+  { rarity: 4, key: 'legendary', chance: 0.2  },
+  { rarity: 5, key: 'mythic',    chance: 0.1  }
+];
+const BOSS_DROP_TIERS = {
+  tier1WeaponChance: 50,   // 50% Vũ Khí Trắng (+0) thuộc Rổ Vũ Khí Boss
+  tier2MatChance: 40,      // 40% Vật Phẩm Boss Cấp 2
+  tier3MatChance: 10       // 10% Vật Phẩm Boss Cấp 3
+};
+
+const RARITY_STAT_MULT = {
+  common:    1.00,
+  uncommon:  1.30,
+  rare:      1.65,
+  epic:      2.10,
+  legendary: 2.65,
+  mythic:    3.25
+};
+
+const WEAPON_BASE_ATK_CURVE = {
+  common:    { base: 20, perLvl: 2.0  }, // +0 = 20, +20 = 60
+  uncommon:  { base: 26, perLvl: 3.0  }, // +0 = 26, +20 = 86
+  rare:      { base: 33, perLvl: 4.0  }, // +0 = 33, +20 = 113
+  epic:      { base: 42, perLvl: 5.5  }, // +0 = 42, +20 = 152
+  legendary: { base: 53, perLvl: 7.5  }, // +0 = 53, +20 = 203
+  mythic:    { base: 65, perLvl: 10.0 }  // +0 = 65, +20 = 265
+};
+
+const WEAPON_ATK_BALANCE = {
+  greatsword: 1.10,
+  axe:        1.10,
+  dagger:     0.95,
+  bow:        0.95,
+  gun:        0.95,
+  staff:      1.00,
+  book:       1.00,
+  gloves:     1.00
+};
+
+function getChapterMult(chapter = 1) {
+  const ch = clamp(Math.floor(Number(chapter) || 1), 1, 7);
+  return Math.round((1 + (ch - 1) * 0.08) * 100) / 100; // Ch.1 = 1.00x .. Ch.7 = 1.48x
+}
+
+// Hằng số cường hóa dùng chung cho Vũ Khí & Thánh Di Vật (đắt gấp đôi mỗi bậc hiếm!)
+const MAX_WEAPON_ENHANCE = 20;
+const RARITY_COST_MULT = {
+  common:    1,
+  uncommon:  2,
+  rare:      4,
+  epic:      8,
+  legendary: 16,
+  mythic:    32
+};
+const FODDER_BASE_EXP = {
+  common:    100,
+  uncommon:  200,
+  rare:      400,
+  epic:      800,
+  legendary: 1600,
+  mythic:    3200
+};
+const WEAPON_ENHANCE_MILESTONES = [4, 8, 12, 16, 20];
+
+function expNeeded(lvl, rarity) {
+  const rKey = getRarityKey(rarity);
+  const mult = RARITY_COST_MULT[rKey] || 1;
+  return (40 + Math.max(0, Math.floor(lvl || 0)) * 15) * mult;
+}
+
+function totalExpForLevels(fromLvl, toLvl, rarity) {
+  let sum = 0;
+  for (let l = Math.max(0, Math.floor(fromLvl)); l < Math.min(MAX_WEAPON_ENHANCE, Math.floor(toLvl)); l++) {
+    sum += expNeeded(l, rarity);
+  }
+  return sum;
+}
+
+function getFodderExp(item) {
+  if (!item) return 0;
+  const rKey = getRarityKey(item.rarity);
+  const baseExp = FODDER_BASE_EXP[rKey] || 100;
+  const enhLvl = Math.max(0, Math.floor(item.enhance || 0));
+  const invested = (enhLvl > 0 || (item.exp || 0) > 0)
+    ? (totalExpForLevels(0, enhLvl, rKey) + Math.max(0, Math.floor(item.exp || 0)))
+    : 0;
+  return Math.round(baseExp + invested * 0.80);
+}
 
 const SUBSTAT_POOL = [
   { key: 'atk',       label: 'Công (ATK)',     min: 4,   max: 14, sfx: '' },
@@ -430,6 +537,7 @@ const SUBSTAT_POOL = [
   { key: 'crit',      label: 'Chí Mạng',       min: 1.5, max: 6,  sfx: '%' },
   { key: 'critDmg',   label: 'ST Chí Mạng',    min: 8,   max: 24, sfx: '%' },
   { key: 'atkSpd',    label: 'Tốc Đánh',       min: 3,   max: 11, sfx: '%' },
+  { key: 'skillDmg',  label: 'ST Kỹ Năng',     min: 4,   max: 12, sfx: '%' },
   { key: 'spd',       label: 'Tốc Chạy',       min: 4,   max: 14, sfx: '' },
   { key: 'lifesteal', label: 'Hút Máu',        min: 1,   max: 4,  sfx: '%' },
   { key: 'cdr',       label: 'Giảm Hồi Chiêu', min: 2,   max: 9,  sfx: '%' }
@@ -622,17 +730,199 @@ const DEVIL_PACTS = [
   }
 ];
 
-/* ==================== BORIN BOSS-MATERIAL CRAFTING RECIPES (STRICT 8 WEAPON TYPES) ==================== */
-const BOSS_CRAFT_RECIPES = [
-  { id: 'craft_inferno',     name: 'Hỏa Ngục Đại Kiếm',            weaponType: 'greatsword', subType: 'Đại Kiếm',         matId: 'mat_magma',   matNeed: 1, gold: 3200, ess: 250, unique: 'inferno_blade', desc: 'Đại Kiếm Thần Thoại độc nhất — Sóng Lửa Dung Nham (Kael).' },
-  { id: 'craft_slime',       name: 'Rìu Hoàng Kim Cổ',             weaponType: 'axe',        subType: 'Rìu',              sprite: 'battle_axe',        matId: 'mat_slime',   matNeed: 1, gold: 1400, ess: 120, minRar: 4, desc: 'Rìu Huyền Thoại rèn từ Tinh Hạch Hoàng Kim (Ragnar).' },
-  { id: 'craft_treant',      name: 'Cung Cổ Thụ',                  weaponType: 'bow',        subType: 'Cung',             sprite: 'treant_longbow',    matId: 'mat_treant',  matNeed: 1, gold: 1800, ess: 160, minRar: 4, desc: 'Cung Huyền Thoại rèn từ Tâm Mộc Cổ Thụ (Sylvan).' },
-  { id: 'craft_bone',        name: 'Sách Cổ Ngữ Pharaoh',          weaponType: 'book',       subType: 'Sách',             sprite: 'grimoire',          matId: 'mat_bone',    matNeed: 1, gold: 2400, ess: 200, minRar: 5, desc: 'Sách Thần Thoại rèn từ Long Cốt Pharaoh (Morwen, Vlad, Nyx).' },
-  { id: 'craft_vampire',     name: 'Dao Găm Huyết Ảnh',            weaponType: 'dagger',     subType: 'Dao Găm',          sprite: 'void_twin_daggers', matId: 'mat_vampire', matNeed: 1, gold: 2800, ess: 230, minRar: 5, desc: 'Dao Găm Thần Thoại rèn từ Huyết Ấn Bá Tước (Vesper).' },
-  { id: 'craft_frost',       name: 'Trượng Băng Tâm',              weaponType: 'staff',      subType: 'Trượng',           sprite: 'staff',             matId: 'mat_frost',   matNeed: 1, gold: 3500, ess: 280, minRar: 5, desc: 'Trượng Thần Thoại rèn từ Tinh Thể Băng Tâm (Freya, Lyra).' },
-  { id: 'craft_void_gun',    name: 'Súng Hư Không Tối Thượng',     weaponType: 'gun',        subType: 'Súng',             sprite: 'revolver',          matId: 'mat_void',    matNeed: 1, gold: 5000, ess: 420, minRar: 6, desc: 'Súng Nguyên Sơ rèn từ Mảnh Hư Không (Nova, Vance).' },
-  { id: 'craft_void_gloves', name: 'Găng Tay Đấm Bốc Hư Không',    weaponType: 'gloves',     subType: 'Găng Tay Đấm Bốc', sprite: 'gauntlets',         matId: 'mat_void',    matNeed: 1, gold: 5000, ess: 420, minRar: 6, desc: 'Găng Tay Đấm Bốc Nguyên Sơ rèn từ Mảnh Hư Không (Ryujin).' }
-];
+/* ==================== 14 NAMED BOSS CRAFTING MATERIALS (TIERS 2 & 3, CH.I -> CH.VII) ==================== */
+const BOSS_CRAFT_MATERIALS = {
+  boss_mat_t2_ch1: {
+    id: 'boss_mat_t2_ch1', chapter: 1, tier: 2, bossName: 'Vua Slime Hoàng Kim',
+    name: 'Gel Hoàng Kim Kết Tinh', icon: '🟨', color: '#facc15', accent: '#fef08a',
+    desc: 'Khối thạch vàng đặc quánh rỉ ra từ thân Vua Slime, ánh lên tia sáng kim loại.'
+  },
+  boss_mat_t3_ch1: {
+    id: 'boss_mat_t3_ch1', chapter: 1, tier: 3, bossName: 'Vua Slime Hoàng Kim',
+    name: 'Mảnh Vương Miện Slime', icon: '👑', color: '#f59e0b', accent: '#ef4444',
+    desc: 'Mảnh vàng ròng khảm hồng ngọc vỡ từ vương miện Vua Slime, lưu giữ xung lực Hoàng Kim Chấn.'
+  },
+  boss_mat_t2_ch2: {
+    id: 'boss_mat_t2_ch2', chapter: 2, tier: 2, bossName: 'Cổ Thụ Ma Thần',
+    name: 'Nhựa Độc Cổ Thụ', icon: '🧪', color: '#84cc16', accent: '#a855f7',
+    desc: 'Lọ nhựa cây tím-lục đặc sánh rỉ từ vỏ Cổ Thụ, bốc hơi axit ăn mòn.'
+  },
+  boss_mat_t3_ch2: {
+    id: 'boss_mat_t3_ch2', chapter: 2, tier: 3, bossName: 'Cổ Thụ Ma Thần',
+    name: 'Lõi Tim Rừng Độc', icon: '🌳', color: '#22c55e', accent: '#bef264',
+    desc: 'Khối gỗ hóa ngọc đen-lục ở tâm Cổ Thụ, thấm đẫm Độc Tố Rừng Độc.'
+  },
+  boss_mat_t2_ch3: {
+    id: 'boss_mat_t2_ch3', chapter: 3, tier: 2, bossName: 'Rồng Xương Sa Mạc',
+    name: 'Xương Sườn Cổ Long', icon: '🦴', color: '#eab308', accent: '#fef3c7',
+    desc: 'Đốt xương trắng ngà cứng như thép phủ cát vàng, khắc mờ ký tự Pharaoh.'
+  },
+  boss_mat_t3_ch3: {
+    id: 'boss_mat_t3_ch3', chapter: 3, tier: 3, bossName: 'Rồng Xương Sa Mạc',
+    name: 'Hồn Ngọc Rồng Xương', icon: '💠', color: '#d97706', accent: '#c084fc',
+    desc: 'Tinh thể tím-vàng lấy từ hốc ngực Rồng Xương, ẩn chứa Lời Nguyền Cát Bụi.'
+  },
+  boss_mat_t2_ch4: {
+    id: 'boss_mat_t2_ch4', chapter: 4, tier: 2, bossName: 'Bá Tước Huyết Ảnh',
+    name: 'Nanh Dơi Quý Tộc', icon: '🦷', color: '#f43f5e', accent: '#ffe4e6',
+    desc: 'Răng nanh sắc lẹm ánh đỏ thẫm của Huyết Tộc Biển Đêm, lạnh toát khi chạm vào.'
+  },
+  boss_mat_t3_ch4: {
+    id: 'boss_mat_t3_ch4', chapter: 4, tier: 3, bossName: 'Bá Tước Huyết Ảnh',
+    name: 'Huyết Tinh Bá Tước', icon: '🩸', color: '#be123c', accent: '#fb7185',
+    desc: 'Viên hồng ngọc cô đặc từ huyết mạch thuần chủng của Bá Tước, mang sức mạnh Huyết Ảnh Trảo.'
+  },
+  boss_mat_t2_ch5: {
+    id: 'boss_mat_t2_ch5', chapter: 5, tier: 2, bossName: 'Ma Vương Dung Nham',
+    name: 'Đá Hắc Diện Nung Đỏ', icon: '🪨', color: '#ea580c', accent: '#fb923c',
+    desc: 'Mảnh giáp núi lửa đen nứt mạch nham thạch rực hồng không bao giờ nguội.'
+  },
+  boss_mat_t3_ch5: {
+    id: 'boss_mat_t3_ch5', chapter: 5, tier: 3, bossName: 'Ma Vương Dung Nham',
+    name: 'Lõi Hỏa Ngục Tinh Khiết', icon: '🔥', color: '#f97316', accent: '#fde047',
+    desc: 'Quả cầu dung nham cô đặc xoay tròn trong lớp vỏ đá cháy, chứa uy lực Bùng Nổ Nham Thạch.'
+  },
+  boss_mat_t2_ch6: {
+    id: 'boss_mat_t2_ch6', chapter: 6, tier: 2, bossName: 'Băng Long Hoàng Đế',
+    name: 'Vảy Băng Pha Lê', icon: '❄️', color: '#38bdf8', accent: '#e0f2fe',
+    desc: 'Chiếc vảy rồng trong suốt sắc cạnh như kim cương xanh băng, làm đóng sương không khí.'
+  },
+  boss_mat_t3_ch6: {
+    id: 'boss_mat_t3_ch6', chapter: 6, tier: 3, bossName: 'Băng Long Hoàng Đế',
+    name: 'Trái Tim Sương Giá', icon: '💎', color: '#0284c7', accent: '#7dd3fc',
+    desc: 'Tinh thể băng vĩnh cửu ngưng tụ từ hơi thở Băng Long, phát ra hàn khí Sương Giá Vĩnh Cửu.'
+  },
+  boss_mat_t2_ch7: {
+    id: 'boss_mat_t2_ch7', chapter: 7, tier: 2, bossName: 'Chúa Tể Hư Không',
+    name: 'Mảnh Vỡ Tinh Vân', icon: '✨', color: '#a855f7', accent: '#e879f9',
+    desc: 'Mảnh tinh thể đen-tím lơ lửng bất chấp trọng lực, rỉ ra năng lượng Hư Không.'
+  },
+  boss_mat_t3_ch7: {
+    id: 'boss_mat_t3_ch7', chapter: 7, tier: 3, bossName: 'Chúa Tể Hư Không',
+    name: 'Con Mắt Hư Không', icon: '🌌', color: '#9333ea', accent: '#f0abfc',
+    desc: 'Lõi tinh cầu tím sẫm của Chúa Tể Hư Không làm bóp méo không gian, mang sức mạnh Vết Cắt Hư Không.'
+  }
+};
+const BOSS_CRAFT_MATERIAL_LIST = Object.values(BOSS_CRAFT_MATERIALS);
+const getBossMaterialDef = id => BOSS_CRAFT_MATERIALS[id] || null;
+const getBossMaterialId = (chapter, tier) => `boss_mat_t${tier === 3 ? 3 : 2}_ch${clamp(Math.floor(chapter || 1), 1, 7)}`;
+
+/* ==================== 3-LAYER BORIN MIXING FORGE & 7 RED PASSIVES ==================== */
+const FORGE_MODES = {
+  2: {
+    tier: 2,
+    label: 'Rèn Cấp 2',
+    coreNeed: 2,
+    catalystNeed: 1,
+    totalNeed: 3,
+    baseGold: 350,
+    goldPerChapter: 150,
+    rates: [
+      { rarity: 2, key: 'rare',      label: 'Xanh dương', chance: 70 },
+      { rarity: 3, key: 'epic',      label: 'Tím',        chance: 29 },
+      { rarity: 4, key: 'legendary', label: 'Vàng',       chance: 1  }
+    ]
+  },
+  3: {
+    tier: 3,
+    label: 'Rèn Cấp 3',
+    coreNeed: 3,
+    catalystNeed: 1,
+    totalNeed: 4,
+    baseGold: 1000,
+    goldPerChapter: 350,
+    rates: [
+      { rarity: 3, key: 'epic',      label: 'Tím',  chance: 80 },
+      { rarity: 4, key: 'legendary', label: 'Vàng', chance: 19 },
+      { rarity: 5, key: 'mythic',    label: 'Đỏ',   chance: 1  }
+    ]
+  }
+};
+
+const BOSS_FORGE_PROFILES = {
+  1: {
+    chapter: 1, bossName: 'Vua Slime Hoàng Kim', themeName: 'Hoàng Kim', color: '#facc15', icon: '👑',
+    weaponPool: ['greatsword', 'gauntlets', 'staff'],
+    themeDesc: '+20% giá trị dòng HP & cộng thêm HP nền',
+    theme: { hpLinePct: 0.20, flatHpBase: 45 },
+    redPassive: {
+      id: 'hoang_kim_chan', chapter: 1, name: 'Hoàng Kim Chấn', icon: '💛', color: '#facc15',
+      desc: '22% tỷ lệ nổ sóng vàng gây sát thương theo 8% HP tối đa + Choáng 0.6s (CD 2.5s).'
+    }
+  },
+  2: {
+    chapter: 2, bossName: 'Cổ Thụ Ma Thần', themeName: 'Độc Dược', color: '#84cc16', icon: '🌳',
+    weaponPool: ['longbow', 'grimoire', 'staff'],
+    themeDesc: '+8% Tốc đánh cơ bản & thêm sát thương độc nhẹ mỗi đòn',
+    theme: { atkSpd: 8, poisonHitPct: 0.14 },
+    redPassive: {
+      id: 'doc_to_rung_doc', chapter: 2, name: 'Độc Tố Rừng Độc', icon: '☠️', color: '#84cc16',
+      desc: 'Mỗi đòn áp Trúng Độc 4s, cộng dồn tối đa 5 tầng ăn mòn máu địch.'
+    }
+  },
+  3: {
+    chapter: 3, bossName: 'Rồng Xương Sa Mạc', themeName: 'Sa Mạc', color: '#eab308', icon: '🦴',
+    weaponPool: ['daggers', 'greatsword', 'longbow'],
+    themeDesc: '+4% Tỉ lệ Chí mạng cơ bản',
+    theme: { crit: 4 },
+    redPassive: {
+      id: 'loi_nguyen_cat_bui', chapter: 3, name: 'Lời Nguyền Cát Bụi', icon: '🏜️', color: '#eab308',
+      desc: 'Giảm 20% Giáp địch trong 4s & 20% tỷ lệ Trói Chân Cát 0.8s (CD 3s).'
+    }
+  },
+  4: {
+    chapter: 4, bossName: 'Bá Tước Huyết Ảnh', themeName: 'Huyết Ảnh', color: '#f43f5e', icon: '🦇',
+    weaponPool: ['daggers', 'grimoire', 'revolver'],
+    themeDesc: '+3%–5% Hút máu (tăng dần từ Xanh dương → Đỏ)',
+    theme: { lifestealByRar: { common: 2.0, uncommon: 2.5, rare: 3.0, epic: 3.6, legendary: 4.3, mythic: 5.0 } },
+    redPassive: {
+      id: 'huyet_anh_trao', chapter: 4, name: 'Huyết Ảnh Trảo', icon: '🩸', color: '#f43f5e',
+      desc: 'Đòn đánh gây Xuất Huyết & triệu hồi Dơi Huyết tấn công mục tiêu mỗi 4s.'
+    }
+  },
+  5: {
+    chapter: 5, bossName: 'Ma Vương Dung Nham', themeName: 'Hỏa Ngục', color: '#fb923c', icon: '🔥',
+    weaponPool: ['greatsword', 'battle_axe', 'gauntlets'],
+    themeDesc: '+12% ATK nền',
+    theme: { atkPct: 0.12 },
+    redPassive: {
+      id: 'bung_no_nham_thach', chapter: 5, name: 'Bùng Nổ Nham Thạch', icon: '🌋', color: '#f97316',
+      desc: 'Đòn Chí Mạng kích hoạt nổ lửa AOE nhỏ gây 75% ATK + Thiêu Đốt (CD 0.6s).'
+    }
+  },
+  6: {
+    chapter: 6, bossName: 'Băng Long Hoàng Đế', themeName: 'Sương Giá', color: '#38bdf8', icon: '❄️',
+    weaponPool: ['battle_axe', 'staff', 'longbow'],
+    themeDesc: '+4% Giảm Hồi Chiêu (CDR) cộng thêm',
+    theme: { cdr: 4 },
+    redPassive: {
+      id: 'suong_gia_vinh_cuu', chapter: 6, name: 'Sương Giá Vĩnh Cửu', icon: '🧊', color: '#38bdf8',
+      desc: 'Làm chậm địch 35% trong 3s; đủ 5 đòn gây Đóng Băng 1s.'
+    }
+  },
+  7: {
+    chapter: 7, bossName: 'Chúa Tể Hư Không', themeName: 'Tinh Vân', color: '#c084fc', icon: '🌌',
+    weaponPool: ['revolver', 'grimoire', 'daggers'],
+    themeDesc: '+15% Sát thương Chí mạng & hệ số Chương cao nhất (1.48x)',
+    theme: { critDmg: 15 },
+    redPassive: {
+      id: 'vet_cat_hu_khong', chapter: 7, name: 'Vết Cắt Hư Không', icon: '🌌', color: '#c084fc',
+      desc: 'Xuyên 25% Giáp mọi đòn & mỗi đòn thứ 4 gây thêm 110% ATK Sát Thương Chuẩn.'
+    }
+  }
+};
+
+const RED_WEAPON_PASSIVES = Object.fromEntries(
+  Object.values(BOSS_FORGE_PROFILES).map(p => [p.redPassive.id, p.redPassive])
+);
+const getBossForgeProfile = ch => BOSS_FORGE_PROFILES[clamp(Math.floor(Number(ch) || 1), 1, 7)] || BOSS_FORGE_PROFILES[1];
+const getForgeGoldCost = (tier, coreChapter) => {
+  const fm = FORGE_MODES[tier === 3 ? 3 : 2];
+  return fm.baseGold + clamp(Math.floor(coreChapter || 1), 1, 7) * fm.goldPerChapter;
+};
+
+/* Legacy alias kept empty/mapped cleanly for any external reference */
+const BOSS_CRAFT_RECIPES = [];
 
 /* ==================== UTILITY HELPERS ==================== */
 const Input = { keys: {}, mx: 0, my: 0, wx: 900, wy: 900, atk: false, joyX: 0, joyY: 0 };
@@ -643,8 +933,157 @@ const randInt = (a, b) => Math.floor(rand(a, b + 1));
 const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : Math.floor(n).toString();
 const getHeroDef = id => HEROES.find(h => h.id === id) || HEROES[0];
 const getMapDef = id => MAPS.find(m => m.id === id) || MAPS[0];
-const getWeaponMeta = idOrName => WEAPON_TYPES.find(w => w.id === idOrName || w.name === idOrName) || WEAPON_TYPES[0];
+const WEAPON_ID_ALIASES = {
+  greatsword: 'greatsword',
+  daggers: 'dagger',
+  dagger: 'dagger',
+  staff: 'staff',
+  longbow: 'bow',
+  bow: 'bow',
+  grimoire: 'book',
+  book: 'book',
+  battle_axe: 'axe',
+  axe: 'axe',
+  revolver: 'gun',
+  gun: 'gun',
+  gauntlets: 'gloves',
+  gloves: 'gloves'
+};
+const getWeaponMeta = idOrName => {
+  const mapped = WEAPON_ID_ALIASES[idOrName] || idOrName;
+  return WEAPON_TYPES.find(w => w.id === mapped || w.name === idOrName || w.sprite === idOrName) || WEAPON_TYPES[0];
+};
 const getWeaponTypeName = idOrName => getWeaponMeta(idOrName).name;
+
+/** Crisp procedural Canvas fallback renderer for all 14 Boss Materials (used whenever PNG assets/items/<id>.png is absent) */
+function drawBossMaterialIconOnCtx(ctx, matId, size = 40) {
+  const def = getBossMaterialDef(matId);
+  if (!ctx || !def) return;
+  const s = size / 40;
+  ctx.save();
+  ctx.scale(s, s);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.2;
+
+  // Tier halo background
+  const bgGrd = ctx.createRadialGradient(20, 20, 3, 20, 20, 18);
+  bgGrd.addColorStop(0, def.color + '66');
+  bgGrd.addColorStop(1, def.color + '00');
+  ctx.fillStyle = bgGrd;
+  ctx.beginPath(); ctx.arc(20, 20, 18, 0, Math.PI * 2); ctx.fill();
+
+  const ch = def.chapter, t3 = def.tier === 3;
+  if (ch === 1 && !t3) {
+    // Gel Hoàng Kim Kết Tinh: glossy golden jelly cube
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath(); ctx.roundRect(8, 10, 24, 22, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath(); ctx.ellipse(15, 16, 5, 3, -0.3, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(13, 14.5, 1.8, 0, Math.PI * 2); ctx.fill();
+  } else if (ch === 1 && t3) {
+    // Mảnh Vương Miện Slime: gold crown shard with ruby
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath(); ctx.moveTo(7, 30); ctx.lineTo(5, 12); ctx.lineTo(14, 19); ctx.lineTo(20, 7); ctx.lineTo(26, 19); ctx.lineTo(35, 12); ctx.lineTo(33, 30); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fde047'; ctx.fillRect(9, 25, 22, 4);
+    ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(20, 20, 4.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  } else if (ch === 2 && !t3) {
+    // Nhựa Độc Cổ Thụ: glowing purple-green poison vial
+    ctx.fillStyle = '#365314'; ctx.beginPath(); ctx.roundRect(15, 6, 10, 6, 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#a855f7'; ctx.beginPath(); ctx.arc(20, 24, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#84cc16'; ctx.beginPath(); ctx.arc(20, 25, 8.5, 0.1, Math.PI - 0.1); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#bef264'; ctx.beginPath(); ctx.arc(17, 22, 2.2, 0, Math.PI * 2); ctx.arc(23, 27, 1.8, 0, Math.PI * 2); ctx.fill();
+  } else if (ch === 2 && t3) {
+    // Lõi Tim Rừng Độc: jade-black heartwood crystal
+    ctx.fillStyle = '#14532d';
+    ctx.beginPath(); ctx.moveTo(20, 5); ctx.lineTo(32, 16); ctx.lineTo(28, 34); ctx.lineTo(12, 34); ctx.lineTo(8, 16); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#4ade80';
+    ctx.beginPath(); ctx.moveTo(20, 11); ctx.lineTo(27, 19); ctx.lineTo(20, 30); ctx.lineTo(13, 19); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(20, 19, 3, 0, Math.PI * 2); ctx.fill();
+  } else if (ch === 3 && !t3) {
+    // Xương Sườn Cổ Long: curved ivory dragon rib with golden sand runes
+    ctx.fillStyle = '#fef3c7';
+    ctx.beginPath(); ctx.moveTo(10, 31); ctx.quadraticCurveTo(8, 12, 29, 9); ctx.lineTo(32, 15); ctx.quadraticCurveTo(16, 17, 16, 33); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = '#d97706'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(15, 22); ctx.lineTo(19, 20); ctx.moveTo(21, 16); ctx.lineTo(25, 14); ctx.stroke();
+  } else if (ch === 3 && t3) {
+    // Hồn Ngọc Rồng Xương: gold-purple soul diamond
+    ctx.fillStyle = '#9333ea';
+    ctx.beginPath(); ctx.moveTo(20, 4); ctx.lineTo(33, 20); ctx.lineTo(20, 36); ctx.lineTo(7, 20); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath(); ctx.moveTo(20, 10); ctx.lineTo(27, 20); ctx.lineTo(20, 30); ctx.lineTo(13, 20); ctx.closePath(); ctx.fill(); ctx.stroke();
+  } else if (ch === 4 && !t3) {
+    // Nanh Dơi Quý Tộc: crimson-tipped curved fang
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath(); ctx.moveTo(12, 8); ctx.quadraticCurveTo(28, 12, 24, 34); ctx.quadraticCurveTo(15, 24, 12, 8); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#e11d48';
+    ctx.beginPath(); ctx.moveTo(20, 23); ctx.lineTo(25, 23); ctx.lineTo(24, 34); ctx.closePath(); ctx.fill();
+  } else if (ch === 4 && t3) {
+    // Huyết Tinh Bá Tước: faceted blood ruby drop
+    ctx.fillStyle = '#be123c';
+    ctx.beginPath(); ctx.moveTo(20, 5); ctx.quadraticCurveTo(34, 19, 30, 29); ctx.quadraticCurveTo(20, 37, 10, 29); ctx.quadraticCurveTo(6, 19, 20, 5); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fb7185'; ctx.beginPath(); ctx.ellipse(16, 18, 3.5, 6, -0.35, 0, Math.PI * 2); ctx.fill();
+  } else if (ch === 5 && !t3) {
+    // Đá Hắc Diện Nung Đỏ: cracked obsidian plate glowing orange
+    ctx.fillStyle = '#1c1917';
+    ctx.beginPath(); ctx.moveTo(10, 9); ctx.lineTo(29, 7); ctx.lineTo(34, 23); ctx.lineTo(24, 34); ctx.lineTo(8, 28); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = '#f97316'; ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.moveTo(13, 14); ctx.lineTo(21, 20); ctx.lineTo(29, 15); ctx.moveTo(21, 20); ctx.lineTo(18, 30); ctx.stroke();
+  } else if (ch === 5 && t3) {
+    // Lõi Hỏa Ngục Tinh Khiết: swirling lava orb in charred shell
+    ctx.fillStyle = '#dc2626'; ctx.beginPath(); ctx.arc(20, 20, 13, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fb923c'; ctx.beginPath(); ctx.arc(20, 20, 9, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(18, 18, 4.5, 0, Math.PI * 2); ctx.fill();
+  } else if (ch === 6 && !t3) {
+    // Vảy Băng Pha Lê: sharp cyan dragon scale
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath(); ctx.moveTo(20, 6); ctx.lineTo(32, 16); ctx.lineTo(27, 33); ctx.lineTo(13, 33); ctx.lineTo(8, 16); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#e0f2fe';
+    ctx.beginPath(); ctx.moveTo(20, 8); ctx.lineTo(13, 18); ctx.lineTo(20, 28); ctx.closePath(); ctx.fill();
+  } else if (ch === 6 && t3) {
+    // Trái Tim Sương Giá: frost heart crystal
+    ctx.fillStyle = '#0284c7';
+    ctx.beginPath(); ctx.moveTo(20, 34); ctx.lineTo(7, 19); ctx.lineTo(13, 9); ctx.lineTo(20, 14); ctx.lineTo(27, 9); ctx.lineTo(33, 19); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#bae6fd'; ctx.beginPath(); ctx.arc(20, 20, 5.5, 0, Math.PI * 2); ctx.fill();
+  } else if (ch === 7 && !t3) {
+    // Mảnh Vỡ Tinh Vân: floating dark-violet nebula crystal shard
+    ctx.fillStyle = '#4c1d95';
+    ctx.beginPath(); ctx.moveTo(22, 5); ctx.lineTo(32, 17); ctx.lineTo(24, 35); ctx.lineTo(10, 24); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#e879f9'; ctx.beginPath(); ctx.arc(19, 18, 3.2, 0, Math.PI * 2); ctx.arc(25, 24, 2, 0, Math.PI * 2); ctx.fill();
+  } else {
+    // Con Mắt Hư Không: cosmic eye orb
+    ctx.fillStyle = '#581c87';
+    ctx.beginPath(); ctx.ellipse(20, 20, 15, 11, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#e879f9'; ctx.beginPath(); ctx.arc(20, 20, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#0f0720'; ctx.beginPath(); ctx.ellipse(20, 20, 2.5, 5.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(17.5, 17.5, 1.8, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function getBossMaterialVisualHTML(matId, size = 36) {
+  const def = getBossMaterialDef(matId);
+  if (!def) return '';
+  if (typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('items', matId)) {
+    return `<img src="assets/items/${matId}.png" alt="${def.name}" style="width:${size}px;height:${size}px;object-fit:contain;display:inline-block;vertical-align:middle;filter:drop-shadow(0 0 5px ${def.color})">`;
+  }
+  return `<canvas data-boss-mat="${matId}" width="${size}" height="${size}" style="width:${size}px;height:${size}px;display:inline-block;vertical-align:middle;flex-shrink:0"></canvas>`;
+}
+
+function hydrateBossMaterialCanvases(rootEl = null) {
+  if (typeof document === 'undefined') return;
+  const host = rootEl || document;
+  host.querySelectorAll('canvas[data-boss-mat]').forEach(cv => {
+    const mid = cv.getAttribute('data-boss-mat');
+    const ctx = cv.getContext('2d');
+    if (ctx && mid) {
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      drawBossMaterialIconOnCtx(ctx, mid, cv.width);
+    }
+  });
+}
 
 function canHeroEquipWeapon(heroOrId, item) {
   if (!item || item.slot !== 'weapon') return true;

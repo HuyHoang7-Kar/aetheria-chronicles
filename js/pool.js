@@ -102,6 +102,8 @@ const Pools = {
     pr.poisonCloud = !!opts.poisonCloud;
     pr.leaveBurn = !!opts.leaveBurn;
     pr.drainHeal = !!opts.drainHeal;
+    pr.drainHealPct = opts.drainHealPct || 0;
+    pr.fromRedPassive = !!opts.fromRedPassive;
     pr.mpOnHit = opts.mpOnHit || 0;
     pr.primeShotOnHit = !!opts.primeShotOnHit;
     return pr;

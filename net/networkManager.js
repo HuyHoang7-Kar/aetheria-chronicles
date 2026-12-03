@@ -405,6 +405,10 @@ const NetMgr = (() => {
       moveSpd: Math.round(st.spd || 215),
       as: Math.round((st.atkSpd || 1.6) * 100),
       atkSpd: st.atkSpd || 1.6,
+      skillDmg: st.skillDmg || 0,
+      wepThemePoison: st.wepThemePoison || 0,
+      rpId: (wep && wep.redPassive) ? wep.redPassive.id : '',
+      rpPow: (wep && wep.redPassive) ? (wep.redPassive.power || 1.0) : 1.0,
       cdr: st.cdr || 0,
       lifesteal: st.lifesteal || 0,
       rg: st.ranged ? 1 : 0,
@@ -582,6 +586,10 @@ const NetMgr = (() => {
     if (msg.moveSpd || msg.spd) p.spd = msg.moveSpd || msg.spd;
     if (msg.atkSpd !== undefined) p.atkSpd = msg.atkSpd;
     else if (msg.as) p.atkSpd = msg.as / 100;
+    if (msg.skillDmg !== undefined) p.skillDmg = msg.skillDmg;
+    if (msg.wepThemePoison !== undefined) p.wepThemePoison = msg.wepThemePoison;
+    if (msg.rpId !== undefined) p.rpId = msg.rpId;
+    if (msg.rpPow !== undefined) p.rpPow = msg.rpPow;
     if (msg.cdr !== undefined) p.cdr = msg.cdr;
     if (msg.lifesteal !== undefined) p.lifesteal = msg.lifesteal;
     if (msg.rg !== undefined) p.ranged = !!msg.rg;
@@ -1160,8 +1168,43 @@ const NetMgr = (() => {
       Account.gold += d.g || 0;
       Account.essence += d.es || 0;
       if (typeof Game !== 'undefined' && Game.gainExp && Game.p) Game.gainExp(hd, d.exp || 0);
-      if (d.drop && Account.bag.length < MAX_BAG_SIZE) {
-        const it = LootSys.generate(d.lv || hd.level, null, d.isBoss ? 3 : 4, (Account.worldTier - 1) * 28 + 25, null, Account.activeHeroId);
+      const dropCh = clamp(Math.floor(d.ch || 1), 1, 7);
+      if (d.bossTier === 2 || d.bossTier === 3) {
+        if (d.matId && Account.addMaterial) {
+          Account.addMaterial(d.matId, 1);
+          const mDef = getBossMaterialDef(d.matId);
+          if (typeof Pools !== 'undefined' && typeof Game !== 'undefined' && Game.p) {
+            Pools.spawnFloat(Game.p.x, Game.p.y - 38, `+1 ${mDef ? mDef.name : d.matId}`, mDef ? mDef.color : '#fbbf24', d.bossTier === 3 ? 17 : 15, 1.15, d.bossTier === 3);
+          }
+          if (typeof UI !== 'undefined' && UI.toast && mDef) {
+            UI.toast(`${mDef.icon} [Boss Cấp ${d.bossTier}] Nhận [${mDef.name}] vào Kho Nguyên Liệu!`, d.bossTier === 3 ? 'text-amber-300' : 'text-purple-300');
+          }
+          SFX.play('loot', d.bossTier === 3 ? 5 : 3);
+        }
+      } else if (d.bossTier === 1 && Account.bag.length < MAX_BAG_SIZE) {
+        const prof = getBossForgeProfile(dropCh);
+        const wType = d.wepType || prof.weaponPool[0];
+        const it = LootSys.createWeapon({ weaponType: wType, rarity: 0, chapter: dropCh, customName: `${getWeaponMeta(wType).name} ${prof.themeName}` });
+        Account.bag.push(it);
+        if (typeof Pools !== 'undefined' && typeof Game !== 'undefined' && Game.p) {
+          Pools.spawnFloat(Game.p.x, Game.p.y - 36, `+ ${it.name} (+0)`, RARITIES[0].color, 15, 1.0, false);
+        }
+        SFX.play('loot', 0);
+      } else if (typeof d.mobWepRar === 'number' && Account.bag.length < MAX_BAG_SIZE) {
+        const it = LootSys.createWeapon({
+          weaponType: d.wepType || null,
+          rarity: d.mobWepRar,
+          chapter: dropCh,
+          coreChapter: d.mobWepRar >= 5 ? dropCh : null
+        });
+        Account.bag.push(it);
+        if (typeof Pools !== 'undefined' && typeof Game !== 'undefined' && Game.p) {
+          Pools.spawnFloat(Game.p.x, Game.p.y - 36, `+ ${it.name} (+0)`, RARITIES[it.rarity].color, 15, 1.0, it.rarity >= 4);
+        }
+        SFX.play('loot', it.rarity);
+      } else if (d.drop && Account.bag.length < MAX_BAG_SIZE) {
+        const armorSlots = ['armor', 'helmet', 'boots', 'ring', 'amulet'];
+        const it = LootSys.generate(d.lv || hd.level, armorSlots[randInt(0, armorSlots.length - 1)], d.isBoss ? 3 : 2, (Account.worldTier - 1) * 28 + 25, null, Account.activeHeroId, dropCh);
         Account.bag.push(it);
         if (typeof Pools !== 'undefined' && typeof Game !== 'undefined' && Game.p) {
           Pools.spawnFloat(Game.p.x, Game.p.y - 36, `+ ${it.name}`, RARITIES[it.rarity].color, 15, 1.0, false);
@@ -1362,12 +1405,13 @@ const NetMgr = (() => {
     hostSend(SyncProtocol.encodeEvent('VFX_AOE', { x: Math.round(x), y: Math.round(y), r: Math.round(r), c: color || '#fbbf24' }));
   }
 
-  function emitPersonalLoot(enemy, exp, gold, ess, dropItem, furnDropId = null) {
+  function emitPersonalLoot(enemy, exp, gold, ess, dropItem, furnDropId = null, extra = null) {
     if (!isHost() || peers.size === 0) return;
     hostSend(SyncProtocol.encodeEvent('LOOT', {
       lv: enemy.level, isBoss: !!enemy.isBoss, isElite: !!enemy.isElite,
       exp, g: gold, es: ess, drop: !!dropItem,
-      ...(furnDropId ? { fd: furnDropId } : {})
+      ...(furnDropId ? { fd: furnDropId } : {}),
+      ...(extra || {})
     }));
   }
 

@@ -1,35 +1,401 @@
 /* ============================================================================
-   ITEM GENERATOR (STRICT 8 WEAPON TYPES), HARD SAVE WIPE & ACCOUNT STATE v3
+   ITEM GENERATOR (STRICT 8 WEAPON TYPES), 3-LAYER FORGE, FODDER ENHANCE & SAVE v4
    ============================================================================ */
-const SAVE_SCHEMA_VERSION = 'v3_single_weapon_wipe';
+const SAVE_SCHEMA_VERSION = 'v4_weapon_forge_overhaul';
 
 const LootSys = {
   uid: 1,
   PREFIX: ['Thánh Quang', 'Bóng Đêm', 'Tinh Tú', 'Rừng Xanh', 'Tử Linh', 'Cuồng Nộ', 'Băng Giá', 'Hư Không', 'Long Tộc', 'Pharaoh'],
 
+  /** Roll normal mob weapon rarity strictly matching 90.0 / 6.8 / 2.5 / 0.4 / 0.2 / 0.1 = 100% */
+  rollMobWeaponRarity() {
+    const roll = Math.random() * 100;
+    let acc = 0;
+    for (const w of MOB_WEAPON_RARITY_WEIGHTS) {
+      acc += w.chance;
+      if (roll < acc) return w.rarity;
+    }
+    return 0;
+  },
+
+  /** Roll Boss 3-Tier Drop (50% Tier 1 White +0 weapon from Boss pool | 40% Tier 2 Mat | 10% Tier 3 Mat) */
+  rollBossDropTier(chapter = 1) {
+    const ch = clamp(Math.floor(Number(chapter) || 1), 1, 7);
+    const prof = getBossForgeProfile(ch);
+    const roll = Math.random() * 100;
+    if (roll < BOSS_DROP_TIERS.tier1WeaponChance) {
+      const poolChoice = prof.weaponPool[randInt(0, prof.weaponPool.length - 1)];
+      const weapon = this.createWeapon({
+        weaponType: poolChoice,
+        rarity: 0,
+        chapter: ch,
+        customName: `${getWeaponMeta(poolChoice).name} ${prof.themeName}`
+      });
+      return { tier: 1, kind: 'weapon', chapter: ch, item: weapon };
+    }
+    if (roll < BOSS_DROP_TIERS.tier1WeaponChance + BOSS_DROP_TIERS.tier2MatChance) {
+      const matId = getBossMaterialId(ch, 2);
+      return { tier: 2, kind: 'material', chapter: ch, matId, matDef: getBossMaterialDef(matId) };
+    }
+    const matId = getBossMaterialId(ch, 3);
+    return { tier: 3, kind: 'material', chapter: ch, matId, matDef: getBossMaterialDef(matId) };
+  },
+
+  /** Roll Borin Forge rarity strictly matching Tier 2 (70/29/1) or Tier 3 (80/19/1) */
+  rollForgeRarity(tier = 2) {
+    const mode = FORGE_MODES[tier === 3 ? 3 : 2];
+    const roll = Math.random() * 100;
+    let acc = 0;
+    for (const rt of mode.rates) {
+      acc += rt.chance;
+      if (roll < acc) return rt.rarity;
+    }
+    return mode.rates[0].rarity;
+  },
+
+  /** Compute Layer-2 / Layer-3 Boss Theme stat bonus (scale: 1.0 Core, 1.25 Pure, 0.50 Hybrid Catalyst) */
+  computeBossThemeBonus(chapter, rarityId, scale = 1.0) {
+    const ch = clamp(Math.floor(Number(chapter) || 1), 1, 7);
+    const prof = getBossForgeProfile(ch);
+    const rKey = getRarityKey(rarityId);
+    const rMult = RARITY_STAT_MULT[rKey] || 1.0;
+    const chMult = getChapterMult(ch);
+    const t = prof.theme || {};
+    const out = { chapter: ch, themeName: prof.themeName, scale, descParts: [] };
+
+    if (t.hpLinePct) {
+      out.hpLinePct = Math.round(t.hpLinePct * scale * 1000) / 1000;
+      out.flatHp = Math.round((t.flatHpBase || 45) * rMult * chMult * scale);
+      out.descParts.push(`+${Math.round(out.hpLinePct * 100)}% dòng HP & +${out.flatHp} HP nền`);
+    }
+    if (t.atkSpd) {
+      out.atkSpd = Math.round(t.atkSpd * scale * 10) / 10;
+      out.poisonHitPct = Math.round((t.poisonHitPct || 0.14) * scale * 100) / 100;
+      out.descParts.push(`+${out.atkSpd}% Tốc đánh & độc nhẹ (${Math.round(out.poisonHitPct * 100)}% ATK)`);
+    }
+    if (t.crit) {
+      out.crit = Math.round(t.crit * scale * 10) / 10;
+      out.descParts.push(`+${out.crit}% Chí mạng`);
+    }
+    if (t.lifestealByRar) {
+      const baseLs = t.lifestealByRar[rKey] ?? 3.0;
+      out.lifesteal = Math.round(baseLs * scale * 10) / 10;
+      out.descParts.push(`+${out.lifesteal}% Hút máu`);
+    }
+    if (t.atkPct) {
+      out.atkPct = Math.round(t.atkPct * scale * 1000) / 1000;
+      out.descParts.push(`+${Math.round(out.atkPct * 1000) / 10}% ATK nền`);
+    }
+    if (t.cdr) {
+      out.cdr = Math.round(t.cdr * scale * 10) / 10;
+      out.descParts.push(`+${out.cdr}% Giảm Hồi Chiêu`);
+    }
+    if (t.critDmg) {
+      out.critDmg = Math.round(t.critDmg * scale * 10) / 10;
+      out.descParts.push(`+${out.critDmg}% ST Chí mạng`);
+    }
+    out.summary = out.descParts.join(', ');
+    return out;
+  },
+
+  /** Roll a single balanced weapon substat value for a given key, rarity & chapter */
+  makeWeaponSubstat(key, rarityId, chapter = 1, hpLineBoostPct = 0) {
+    const rKey = getRarityKey(rarityId);
+    const rMult = RARITY_STAT_MULT[rKey] || 1.0;
+    const chMult = getChapterMult(chapter);
+    const def = SUBSTAT_POOL.find(s => s.key === key) || SUBSTAT_POOL[0];
+    let val = 0;
+    if (key === 'hp') {
+      val = Math.round(rand(42, 68) * rMult * chMult * (1 + Math.max(0, hpLineBoostPct || 0)));
+    } else if (key === 'atkSpd') {
+      val = Math.round(rand(3.2, 5.4) * (0.72 + rMult * 0.34) * 10) / 10;
+    } else if (key === 'skillDmg') {
+      val = Math.round(rand(4.5, 7.5) * (0.72 + rMult * 0.36) * 10) / 10;
+    } else if (key === 'cdr') {
+      val = Math.round(rand(2.4, 4.2) * (0.72 + rMult * 0.30) * 10) / 10;
+    } else if (key === 'crit') {
+      val = Math.round(rand(2.0, 3.8) * (0.72 + rMult * 0.34) * 10) / 10;
+    } else if (key === 'critDmg') {
+      val = Math.round(rand(8.5, 14.5) * (0.72 + rMult * 0.42) * 10) / 10;
+    } else {
+      val = def.sfx === '%'
+        ? Math.max(1, Math.round(rand(def.min, def.max) * (0.7 + rMult * 0.32) * 10) / 10)
+        : Math.max(2, Math.round(rand(def.min, def.max) * rMult * 0.6 * chMult));
+    }
+    return { key: def.key, label: def.label, val, sfx: def.sfx, upgrades: 0 };
+  },
+
+  /** Strict weapon substat lines by rarity:
+   *  Common(0): 0 sub (1 line: ATK)
+   *  Uncommon(1): 1 role-appropriate sub (2 lines)
+   *  Rare(2): + CDR (3 lines)
+   *  Epic(3): + Crit OR CritDmg (4 lines)
+   *  Legendary(4) & Mythic(5): + BOTH Crit AND CritDmg (5 lines; Mythic adds Red Passive!) */
+  rollWeaponSubstats(weaponType, rarityId, chapter = 1, hpLineBoostPct = 0) {
+    const r = getRarityId(rarityId);
+    if (r <= 0) return [];
+    const wt = getWeaponMeta(weaponType).id;
+    let roleKey = 'atkSpd';
+    if (wt === 'greatsword' || wt === 'axe' || wt === 'gloves') {
+      roleKey = Math.random() < 0.5 ? 'hp' : 'atkSpd';
+    } else if (wt === 'dagger' || wt === 'bow' || wt === 'gun') {
+      roleKey = 'atkSpd';
+    } else {
+      // staff, book
+      roleKey = Math.random() < 0.5 ? 'hp' : 'skillDmg';
+    }
+
+    const subs = [this.makeWeaponSubstat(roleKey, r, chapter, hpLineBoostPct)];
+    if (r >= 2) subs.push(this.makeWeaponSubstat('cdr', r, chapter, hpLineBoostPct));
+    if (r === 3) {
+      subs.push(this.makeWeaponSubstat(Math.random() < 0.5 ? 'crit' : 'critDmg', r, chapter, hpLineBoostPct));
+    } else if (r >= 4) {
+      subs.push(this.makeWeaponSubstat('crit', r, chapter, hpLineBoostPct));
+      subs.push(this.makeWeaponSubstat('critDmg', r, chapter, hpLineBoostPct));
+    }
+    return subs;
+  },
+
+  /** Calculate weapon ATK at any enhance level (+0..+20) using exact balanced WEAPON_BASE_ATK_CURVE */
+  calcWeaponAtk(item, enhanceLvl = null) {
+    const rKey = getRarityKey(item.rarity);
+    const curve = WEAPON_BASE_ATK_CURVE[rKey] || WEAPON_BASE_ATK_CURVE.common;
+    const enh = enhanceLvl !== null ? Math.max(0, Math.min(MAX_WEAPON_ENHANCE, enhanceLvl)) : Math.max(0, Math.min(MAX_WEAPON_ENHANCE, item.enhance || 0));
+    const chMult = getChapterMult(item.chapter || item.coreChapter || 1);
+    const wtId = getWeaponMeta(item.weaponType || item.subType).id;
+    const wepBal = WEAPON_ATK_BALANCE[wtId] || 1.0;
+    const atkPctBonus = (item.themeBonus && item.themeBonus.atkPct ? item.themeBonus.atkPct : 0)
+      + (item.catalystBonus && item.catalystBonus.atkPct ? item.catalystBonus.atkPct : 0);
+    return Math.round((curve.base + enh * curve.perLvl) * chMult * wepBal * (1 + atkPctBonus));
+  },
+
+  /** Unified Weapon Factory (ALWAYS starts at +0, supports mob drop, Boss Tier 1, and Borin 3-Layer Forge) */
+  createWeapon(opts = {}) {
+    const wt = opts.weaponType ? getWeaponMeta(opts.weaponType) : WEAPON_TYPES[randInt(0, WEAPON_TYPES.length - 1)];
+    const r = getRarityId(opts.rarity ?? 0);
+    const rKey = getRarityKey(r);
+    const coreChapter = opts.coreChapter ? clamp(Math.floor(opts.coreChapter), 1, 7) : null;
+    const catalystChapter = opts.catalystChapter ? clamp(Math.floor(opts.catalystChapter), 1, 7) : null;
+    const chapter = clamp(Math.floor(opts.chapter || coreChapter || 1), 1, 7);
+    const forgeMode = opts.forgeMode || null; // 'pure' | 'hybrid' | null
+
+    // Layer 2 & Layer 3 Theme Bonuses
+    let themeBonus = null;
+    let catalystBonus = null;
+    const effectiveCoreCh = coreChapter || (r >= 5 ? chapter : null);
+    if (effectiveCoreCh) {
+      const coreScale = forgeMode === 'pure' ? 1.25 : 1.0;
+      themeBonus = this.computeBossThemeBonus(effectiveCoreCh, r, coreScale);
+      if (forgeMode === 'hybrid' && catalystChapter && catalystChapter !== effectiveCoreCh) {
+        catalystBonus = this.computeBossThemeBonus(catalystChapter, r, 0.50);
+      }
+    }
+
+    const hpLineBoostPct = (themeBonus && themeBonus.hpLinePct ? themeBonus.hpLinePct : 0)
+      + (catalystBonus && catalystBonus.hpLinePct ? catalystBonus.hpLinePct : 0);
+
+    // Naming & Boss Signature Sprite selection
+    let name = opts.customName || '';
+    if (!name) {
+      if (effectiveCoreCh && forgeMode === 'pure') {
+        const cp = getBossForgeProfile(effectiveCoreCh);
+        name = `${cp.themeName} ${wt.name} [Thuần Khiết]`;
+      } else if (effectiveCoreCh && forgeMode === 'hybrid' && catalystChapter) {
+        const cp = getBossForgeProfile(effectiveCoreCh);
+        const catP = getBossForgeProfile(catalystChapter);
+        name = `${cp.themeName} – ${catP.themeName} ${wt.name}`;
+      } else if (effectiveCoreCh) {
+        const cp = getBossForgeProfile(effectiveCoreCh);
+        name = `${cp.themeName} ${wt.name}`;
+      } else {
+        const pre = this.PREFIX[randInt(0, this.PREFIX.length - 1)];
+        name = `${wt.name} ${pre}`;
+      }
+    }
+
+    let customSprite = opts.customSprite || null;
+    if (!customSprite && effectiveCoreCh) {
+      if (effectiveCoreCh === 5 && wt.id === 'greatsword') customSprite = 'inferno_blade';
+      else if (effectiveCoreCh === 2 && wt.id === 'bow') customSprite = 'treant_longbow';
+      else if (effectiveCoreCh === 4 && wt.id === 'dagger') customSprite = 'void_twin_daggers';
+    }
+
+    // Layer 4 Red Passive (always attached when r >= 5 Mythic Red!)
+    let redPassive = null;
+    let uniqueEffect = opts.uniqueEffect || null;
+    let uniqueDesc = opts.uniqueDesc || null;
+    if (r >= 5) {
+      const rpCh = effectiveCoreCh || chapter;
+      const rpDef = getBossForgeProfile(rpCh).redPassive;
+      const rpPower = forgeMode === 'pure' ? 1.15 : 1.0;
+      redPassive = {
+        id: rpDef.id,
+        chapter: rpCh,
+        name: rpDef.name,
+        icon: rpDef.icon,
+        color: rpDef.color,
+        desc: rpDef.desc,
+        power: rpPower
+      };
+      if (!uniqueDesc) {
+        uniqueDesc = `${rpDef.icon} Nội Tại Đỏ [${rpDef.name}${rpPower > 1 ? ' +15% Thuần Khiết' : ''}]: ${rpDef.desc}`;
+      }
+    }
+
+    const substats = this.rollWeaponSubstats(wt.id, r, chapter, hpLineBoostPct);
+    const sockets = r >= 5 ? 3 : r >= 4 ? 2 : r >= 2 ? 1 : 0;
+    const setId = r >= 3 ? SET_IDS[randInt(0, SET_IDS.length - 1)] : null;
+
+    const item = {
+      uid: (opts.uidPrefix || 'wep_') + Date.now() + '_' + (this.uid++),
+      slot: 'weapon',
+      weaponType: wt.id,
+      subType: wt.name,
+      customSprite,
+      name,
+      rarity: r,
+      rarityKey: rKey,
+      chapter,
+      coreChapter: effectiveCoreCh,
+      catalystChapter: forgeMode === 'hybrid' ? catalystChapter : (forgeMode === 'pure' ? effectiveCoreCh : null),
+      forgeMode,
+      themeBonus,
+      catalystBonus,
+      redPassive,
+      uniqueEffect,
+      uniqueDesc,
+      level: 0,
+      enhance: 0,
+      exp: 0,
+      totalInvestedExp: 0,
+      locked: !!opts.locked,
+      isDefault: !!opts.isDefault,
+      setId,
+      sockets,
+      gems: [],
+      mainStat: { key: 'atk', label: 'Công (ATK)', val: 20, sfx: '' },
+      substats
+    };
+    item.mainStat.val = this.calcWeaponAtk(item, 0);
+    return item;
+  },
+
+  /** Roll a Normal Monster Weapon Drop (always +0, random among 8 weapon types, exact 90/6.8/2.5/0.4/0.2/0.1%) */
+  generateMobWeaponDrop(chapter = 1) {
+    const ch = clamp(Math.floor(Number(chapter) || 1), 1, 7);
+    const r = this.rollMobWeaponRarity();
+    const wt = WEAPON_TYPES[randInt(0, WEAPON_TYPES.length - 1)];
+    return this.createWeapon({
+      weaponType: wt.id,
+      rarity: r,
+      chapter: ch,
+      coreChapter: r >= 5 ? ch : null // 0.1% Đỏ từ quái thường tự gán Hệ Phẩm & Nội Tại Đỏ của Boss Chương hiện tại!
+    });
+  },
+
+  /** Borin 3-Layer Mixing Forge Preview (no mutations) */
+  getForgePreview(tier = 2, coreChapter = 1, catalystChapter = 1) {
+    const t = tier === 3 ? 3 : 2;
+    const mode = FORGE_MODES[t];
+    const cCh = clamp(Math.floor(Number(coreChapter) || 1), 1, 7);
+    const kCh = clamp(Math.floor(Number(catalystChapter) || 1), 1, 7);
+    const isPure = cCh === kCh;
+    const coreProf = getBossForgeProfile(cCh);
+    const catProf = getBossForgeProfile(kCh);
+    const coreMatId = getBossMaterialId(cCh, t);
+    const catMatId = getBossMaterialId(kCh, t);
+    const goldCost = getForgeGoldCost(t, cCh);
+    const sampleRar = t === 3 ? 3 : 2;
+    const coreBonus = this.computeBossThemeBonus(cCh, sampleRar, isPure ? 1.25 : 1.0);
+    const catBonus = isPure ? null : this.computeBossThemeBonus(kCh, sampleRar, 0.50);
+    const coreHave = Account.getMaterialCount(coreMatId);
+    const catHave = Account.getMaterialCount(catMatId);
+    const canAffordMats = isPure
+      ? (coreHave >= mode.totalNeed)
+      : (coreHave >= mode.coreNeed && catHave >= mode.catalystNeed);
+    const canForge = canAffordMats && Account.gold >= goldCost && Account.bag.length < MAX_BAG_SIZE;
+
+    return {
+      tier: t,
+      mode,
+      coreChapter: cCh,
+      catalystChapter: kCh,
+      isPure,
+      forgeMode: isPure ? 'pure' : 'hybrid',
+      coreProf,
+      catProf,
+      coreMatId,
+      catMatId,
+      coreMatDef: getBossMaterialDef(coreMatId),
+      catMatDef: getBossMaterialDef(catMatId),
+      coreHave,
+      catHave,
+      coreNeed: isPure ? mode.totalNeed : mode.coreNeed,
+      catalystNeed: isPure ? 0 : mode.catalystNeed,
+      goldCost,
+      weaponPool: coreProf.weaponPool.map(w => getWeaponMeta(w)),
+      coreBonus,
+      catBonus,
+      rates: mode.rates,
+      redPassive: coreProf.redPassive,
+      redPassivePureBoost: isPure ? '+15% hiệu lực Nội Tại Đỏ' : null,
+      namePattern: isPure
+        ? `${coreProf.themeName} [Vũ Khí] [Thuần Khiết]`
+        : `${coreProf.themeName} – ${catProf.themeName} [Vũ Khí]`,
+      canAffordMats,
+      canForge
+    };
+  },
+
+  /** Execute Borin 3-Layer Mixing Forge (deducts materials + Gold, spawns +0 weapon into Account.bag) */
+  forgeBossWeapon(tier = 2, coreChapter = 1, catalystChapter = 1) {
+    const prev = this.getForgePreview(tier, coreChapter, catalystChapter);
+    if (Account.bag.length >= MAX_BAG_SIZE) return { ok: false, msg: `Túi đồ đã đầy (${MAX_BAG_SIZE}/${MAX_BAG_SIZE})!` };
+    if (!prev.canAffordMats) return { ok: false, msg: 'Chưa đủ Vật Phẩm Boss để rèn!' };
+    if (Account.gold < prev.goldCost) return { ok: false, msg: `Cần 🪙 ${fmt(prev.goldCost)} Vàng để rèn!` };
+
+    if (prev.isPure) {
+      Account.addMaterial(prev.coreMatId, -prev.mode.totalNeed);
+    } else {
+      Account.addMaterial(prev.coreMatId, -prev.mode.coreNeed);
+      Account.addMaterial(prev.catMatId, -prev.mode.catalystNeed);
+    }
+    Account.gold -= prev.goldCost;
+
+    const rolledRar = this.rollForgeRarity(prev.tier);
+    const poolChoice = prev.coreProf.weaponPool[randInt(0, prev.coreProf.weaponPool.length - 1)];
+    const item = this.createWeapon({
+      weaponType: poolChoice,
+      rarity: rolledRar,
+      chapter: prev.coreChapter,
+      coreChapter: prev.coreChapter,
+      catalystChapter: prev.catalystChapter,
+      forgeMode: prev.forgeMode
+    });
+    Account.bag.push(item);
+    Account.save(false);
+    return { ok: true, item, preview: prev };
+  },
+
   /**
-   * Smart Loot Generator (STRICT 8 WEAPON TYPES ONLY):
-   * When dropping a weapon without forcedWeaponType, 65% rolls activeHero's exact weaponType,
-   * 35% rolls from the other 7 valid weapon types to encourage trying all 12 heroes!
+   * General Equipment Generator:
+   * - Weapons delegate strictly to createWeapon (+0, balanced base ATK, exact rarity lines).
+   * - Armor & Accessories retain level/rarity scaling cleanly.
    */
-  generate(level, forcedSlot = null, minRar = 0, mf = 0, forcedWeaponType = null, activeHeroId = null) {
+  generate(level, forcedSlot = null, minRar = 0, mf = 0, forcedWeaponType = null, activeHeroId = null, chapterOverride = null) {
     const devilMult = (Account.devilPact && Account.devilPact.id === 'glass_loot' && Account.devilPact.rem > 0) ? 3.0 : 1.0;
     const blessMf = (Account.blessing && Account.blessing.id === 'fortune' && Account.blessing.rem > 0) ? 35 : 0;
     const effMf = mf + blessMf;
 
     const roll = Math.random() * 100 - effMf * 0.08;
     const legThresh = 10 * devilMult;
-    const mythThresh = 3.4 * Math.min(2.2, devilMult);
-    const primThresh = 0.9 * Math.min(2.0, devilMult);
+    const mythThresh = 2.6 * Math.min(2.2, devilMult);
 
-    let r = roll < primThresh ? 6 : roll < mythThresh ? 5 : roll < legThresh ? 4 : roll < 24 ? 3 : roll < 47 ? 2 : roll < 73 ? 1 : 0;
-    r = Math.max(r, minRar);
-    const rar = RARITIES[r];
+    let r = roll < mythThresh ? 5 : roll < legThresh ? 4 : roll < 24 ? 3 : roll < 47 ? 2 : roll < 73 ? 1 : 0;
+    r = clamp(Math.max(r, getRarityId(minRar)), 0, 5);
     const slotObj = forcedSlot ? EQUIP_SLOTS.find(s => s.key === forcedSlot) : EQUIP_SLOTS[randInt(0, EQUIP_SLOTS.length - 1)];
     const slot = slotObj.key;
-    const pre = this.PREFIX[randInt(0, this.PREFIX.length - 1)];
 
-    let weaponType = null, subType = null, name = '', mainStat = {};
     if (slot === 'weapon') {
       let wt = null;
       if (forcedWeaponType) {
@@ -45,11 +411,14 @@ const LootSys = {
       } else {
         wt = WEAPON_TYPES[randInt(0, WEAPON_TYPES.length - 1)];
       }
-      weaponType = wt.id;
-      subType = wt.name;
-      name = `${wt.name} ${pre}`;
-      mainStat = { key: 'atk', label: 'Công (ATK)', val: Math.round((16 + level * 3.8) * rar.mult * wt.atkMult * rand(0.92, 1.1)), sfx: '' };
-    } else if (slot === 'armor') {
+      const ch = chapterOverride || clamp(Math.ceil((level || 1) / 30), 1, 7);
+      return this.createWeapon({ weaponType: wt.id, rarity: r, chapter: ch, coreChapter: r >= 5 ? ch : null });
+    }
+
+    const rar = RARITIES[r];
+    const pre = this.PREFIX[randInt(0, this.PREFIX.length - 1)];
+    let name = '', mainStat = {};
+    if (slot === 'armor') {
       name = `Áo Giáp ${pre}`;
       mainStat = { key: 'hp', label: 'Máu (HP)', val: Math.round((68 + level * 15.5) * rar.mult * rand(0.92, 1.1)), sfx: '' };
     } else if (slot === 'helmet') {
@@ -67,8 +436,9 @@ const LootSys = {
     }
 
     const pool = [...SUBSTAT_POOL].sort(() => Math.random() - 0.5);
+    const subCnt = Math.max(1, rar.subs || 1);
     const substats = [];
-    for (let i = 0; i < rar.subs; i++) {
+    for (let i = 0; i < subCnt; i++) {
       const a = pool[i % pool.length];
       const v = a.sfx === '%'
         ? Math.max(1, Math.round(rand(a.min, a.max) * (0.7 + rar.mult * 0.35) * 10) / 10)
@@ -81,90 +451,187 @@ const LootSys = {
 
     return {
       uid: 'it_' + Date.now() + '_' + (this.uid++),
-      slot, weaponType, subType, name, rarity: r, level, enhance: 0, locked: false, isDefault: false,
+      slot, weaponType: null, subType: null, name, rarity: r, level, enhance: 0, locked: false, isDefault: false,
       setId, sockets, gems: [],
       mainStat, substats
     };
   },
 
-  /** Create each hero's exact Uncommon Green (#4ade80) starter weapon — locked & unsellable */
+  /** Create each hero's exact Uncommon Green (#4ade80) +0 starter weapon — locked & unsellable */
   createDefaultWeapon(heroDef) {
     const h = (typeof heroDef === 'string') ? getHeroDef(heroDef) : heroDef;
     const wt = getWeaponMeta(h.weaponType);
-    const rar = RARITIES[1]; // Uncommon Green (#4ade80)
-    return {
-      uid: `def_wep_${h.id}_${Date.now()}_${this.uid++}`,
-      slot: 'weapon',
+    return this.createWeapon({
+      uidPrefix: `def_wep_${h.id}_`,
       weaponType: wt.id,
-      subType: wt.name,
-      name: h.defaultWeaponName || `${wt.name} Khởi Nguyên`,
       rarity: 1,
-      level: 1,
-      enhance: 0,
+      chapter: 1,
+      customName: h.defaultWeaponName || `${wt.name} Khởi Nguyên`,
       locked: true,
-      isDefault: true,
-      setId: null,
-      sockets: 0,
-      gems: [],
-      mainStat: {
-        key: 'atk', label: 'Công (ATK)',
-        val: Math.round((16 + 3.8) * rar.mult * wt.atkMult), sfx: ''
-      },
-      substats: [
-        { key: 'crit', label: 'Chí Mạng', val: 2.5, sfx: '%' },
-        { key: 'atkSpd', label: 'Tốc Đánh', val: 5, sfx: '%' }
-      ]
+      isDefault: true
+    });
+  },
+
+  /** Story/Unique Red Mythic Weapon (ALWAYS starts at +0 with Ch.V Red Passive!) */
+  createUnique(uniqueId, level = 20) {
+    const ch = 5;
+    return this.createWeapon({
+      uidPrefix: 'unq_',
+      weaponType: 'greatsword',
+      rarity: 5,
+      chapter: ch,
+      coreChapter: ch,
+      forgeMode: 'pure',
+      customName: 'Hỏa Ngục Đại Kiếm [Thuần Khiết]',
+      customSprite: 'inferno_blade',
+      uniqueEffect: 'inferno_wave',
+      locked: true
+    });
+  },
+
+  /** Compute remaining EXP needed to reach +20 from item's current enhance & exp */
+  getRemainingExpToMax(item) {
+    if (!item || (item.enhance || 0) >= MAX_WEAPON_ENHANCE) return 0;
+    const rem = totalExpForLevels(item.enhance || 0, MAX_WEAPON_ENHANCE, item.rarity) - Math.max(0, Math.floor(item.exp || 0));
+    return Math.max(0, rem);
+  },
+
+  /** Check whether a bag weapon can legally be fed as fodder (NEVER equipped, locked, default, or target itself) */
+  isValidWeaponFodder(fodder, targetUid, equippedUidsSet = null) {
+    if (!fodder || fodder.slot !== 'weapon') return false;
+    if (fodder.uid === targetUid) return false;
+    if (fodder.locked || fodder.isDefault) return false;
+    if (equippedUidsSet && equippedUidsSet.has(fodder.uid)) return false;
+    return true;
+  },
+
+  /** Preview fodder enhancement outcome (no mutations) */
+  previewWeaponFodderEnhance(targetItem, fodderUids = []) {
+    if (!targetItem || targetItem.slot !== 'weapon') return null;
+    const equippedSet = Account.getAllEquippedUids();
+    const uidSet = new Set(fodderUids);
+    const validFodders = Account.bag.filter(it => uidSet.has(it.uid) && this.isValidWeaponFodder(it, targetItem.uid, equippedSet));
+    const rawExp = validFodders.reduce((s, f) => s + getFodderExp(f), 0);
+    const maxRem = this.getRemainingExpToMax(targetItem);
+    const expConsumed = Math.min(rawExp, maxRem);
+    const goldCost = Math.round(expConsumed * 1.0);
+
+    let simLvl = Math.max(0, Math.floor(targetItem.enhance || 0));
+    let simExp = Math.max(0, Math.floor(targetItem.exp || 0)) + expConsumed;
+    const milestonesHit = [];
+    while (simLvl < MAX_WEAPON_ENHANCE) {
+      const need = expNeeded(simLvl, targetItem.rarity);
+      if (simExp >= need) {
+        simExp -= need;
+        simLvl++;
+        if (WEAPON_ENHANCE_MILESTONES.includes(simLvl)) milestonesHit.push(simLvl);
+      } else {
+        break;
+      }
+    }
+    if (simLvl >= MAX_WEAPON_ENHANCE) simExp = 0;
+
+    return {
+      validFodders,
+      fodderCount: validFodders.length,
+      rawExp,
+      expConsumed,
+      goldCost,
+      fromLvl: Math.max(0, Math.floor(targetItem.enhance || 0)),
+      toLvl: simLvl,
+      newExp: simExp,
+      nextNeed: simLvl < MAX_WEAPON_ENHANCE ? expNeeded(simLvl, targetItem.rarity) : 0,
+      fromAtk: this.effMain(targetItem),
+      toAtk: this.calcWeaponAtk(targetItem, simLvl),
+      milestonesHit,
+      canEnhance: validFodders.length > 0 && expConsumed > 0 && Account.gold >= goldCost && (targetItem.enhance || 0) < MAX_WEAPON_ENHANCE
     };
   },
 
-  createUnique(uniqueId, level = 20) {
-    const isPrimal = uniqueId === 'inferno_blade_primal';
-    const r = isPrimal ? 6 : 5;
-    const rar = RARITIES[r];
+  /** Boost 1 random existing substat when weapon reaches +4 / +8 / +12 / +16 / +20 */
+  upgradeRandomSubstat(item) {
+    if (!item || !Array.isArray(item.substats) || item.substats.length === 0) return null;
+    const sub = item.substats[randInt(0, item.substats.length - 1)];
+    const rMult = RARITY_STAT_MULT[getRarityKey(item.rarity)] || 1.0;
+    const chMult = getChapterMult(item.chapter || 1);
+    const hpBoost = (item.themeBonus && item.themeBonus.hpLinePct ? item.themeBonus.hpLinePct : 0)
+      + (item.catalystBonus && item.catalystBonus.hpLinePct ? item.catalystBonus.hpLinePct : 0);
+    let delta = 0;
+    if (sub.key === 'hp') delta = Math.round(rand(22, 38) * rMult * chMult * (1 + hpBoost));
+    else if (sub.key === 'atkSpd') delta = Math.round(rand(1.5, 2.8) * (0.75 + rMult * 0.25) * 10) / 10;
+    else if (sub.key === 'skillDmg') delta = Math.round(rand(2.0, 3.6) * (0.75 + rMult * 0.28) * 10) / 10;
+    else if (sub.key === 'cdr') delta = Math.round(rand(1.0, 2.0) * (0.75 + rMult * 0.22) * 10) / 10;
+    else if (sub.key === 'crit') delta = Math.round(rand(1.1, 2.2) * (0.75 + rMult * 0.24) * 10) / 10;
+    else if (sub.key === 'critDmg') delta = Math.round(rand(4.0, 7.5) * (0.75 + rMult * 0.30) * 10) / 10;
+    else delta = sub.sfx === '%' ? Math.round(rand(1.0, 2.5) * 10) / 10 : Math.max(2, Math.round(rand(3, 7) * rMult));
+    sub.val = sub.sfx === '%' ? Math.round((sub.val + delta) * 10) / 10 : Math.round(sub.val + delta);
+    sub.upgrades = (sub.upgrades || 0) + 1;
+    return { key: sub.key, label: sub.label, delta, sfx: sub.sfx, newVal: sub.val };
+  },
+
+  /** Execute Weapon Fodder Enhancement (+0 -> +20, 2x scaling per rarity, milestones at +4/+8/+12/+16/+20) */
+  enhanceWeaponWithFodder(targetItem, fodderUids = []) {
+    const prev = this.previewWeaponFodderEnhance(targetItem, fodderUids);
+    if (!prev || prev.fodderCount === 0) return { ok: false, msg: 'Hãy chọn ít nhất 1 vũ khí phôi hợp lệ!' };
+    if ((targetItem.enhance || 0) >= MAX_WEAPON_ENHANCE) return { ok: false, msg: 'Vũ khí đã đạt cấp tối đa (+20)!' };
+    if (Account.gold < prev.goldCost) return { ok: false, msg: `Cần 🪙 ${fmt(prev.goldCost)} Vàng để cường hóa!` };
+
+    const consumeSet = new Set(prev.validFodders.map(f => f.uid));
+    Account.bag = Account.bag.filter(it => !consumeSet.has(it.uid));
+    Account.gold -= prev.goldCost;
+
+    targetItem.enhance = prev.toLvl;
+    targetItem.level = prev.toLvl;
+    targetItem.exp = prev.newExp;
+    targetItem.totalInvestedExp = (targetItem.totalInvestedExp || 0) + prev.expConsumed;
+    targetItem.mainStat.val = this.calcWeaponAtk(targetItem, 0);
+
+    const milestoneUpgrades = [];
+    for (const ms of prev.milestonesHit) {
+      const up = this.upgradeRandomSubstat(targetItem);
+      if (up) milestoneUpgrades.push({ milestone: ms, ...up });
+    }
+
+    Account.progress.enhances += Math.max(1, prev.toLvl - prev.fromLvl);
+    Account.checkAchievements();
+    Account.save(false);
     return {
-      uid: 'unq_' + Date.now() + '_' + (this.uid++),
-      slot: 'weapon',
-      weaponType: 'greatsword',
-      subType: 'Đại Kiếm',
-      customSprite: 'inferno_blade',
-      uniqueEffect: 'inferno_wave',
-      uniqueDesc: '🔥 Cổ Ngữ Hỏa Ngục: Đòn đánh luôn gây Thiêu Đốt và mỗi 3 đòn tung Sóng Lửa Dung Nham (200% ATK)!',
-      name: isPrimal ? 'Hỏa Ngục Đại Kiếm [Nguyên Sơ]' : 'Hỏa Ngục Đại Kiếm',
-      rarity: r,
-      level: Math.max(15, level),
-      enhance: isPrimal ? 5 : 2,
-      locked: true,
-      isDefault: false,
-      setId: 'set_void',
-      sockets: 3,
-      gems: [],
-      mainStat: {
-        key: 'atk', label: 'Công (ATK)',
-        val: Math.round((28 + level * 4.5) * rar.mult * 1.4), sfx: ''
-      },
-      substats: [
-        { key: 'crit',      label: 'Chí Mạng',       val: isPrimal ? 16 : 12, sfx: '%' },
-        { key: 'critDmg',   label: 'ST Chí Mạng',    val: isPrimal ? 68 : 48, sfx: '%' },
-        { key: 'atkSpd',    label: 'Tốc Đánh',       val: isPrimal ? 22 : 16, sfx: '%' },
-        { key: 'lifesteal', label: 'Hút Máu',        val: isPrimal ? 8  : 5.5, sfx: '%' },
-        { key: 'hp',        label: 'Máu (HP)',       val: Math.round((160 + level * 18) * (isPrimal ? 1.4 : 1)), sfx: '' },
-        { key: 'cdr',       label: 'Giảm Hồi Chiêu', val: isPrimal ? 14 : 10, sfx: '%' }
-      ]
+      ok: true,
+      fromLvl: prev.fromLvl,
+      toLvl: prev.toLvl,
+      expConsumed: prev.expConsumed,
+      goldCost: prev.goldCost,
+      fodderCount: prev.fodderCount,
+      milestoneUpgrades
     };
   },
 
   effMain(item) {
-    const mult = 1 + item.enhance * 0.14;
+    if (!item || !item.mainStat) return 0;
+    if (item.slot === 'weapon') {
+      return this.calcWeaponAtk(item);
+    }
+    const mult = 1 + (item.enhance || 0) * 0.14;
     return item.mainStat.sfx === '%'
       ? Math.round(item.mainStat.val * mult * 10) / 10
       : Math.round(item.mainStat.val * mult);
   },
 
   itemStatsMap(item) {
-    const m = { hp: 0, atk: 0, def: 0, crit: 0, critDmg: 0, atkSpd: 0, spd: 0, lifesteal: 0, cdr: 0 };
+    const m = { hp: 0, atk: 0, def: 0, crit: 0, critDmg: 0, atkSpd: 0, skillDmg: 0, spd: 0, lifesteal: 0, cdr: 0 };
     if (!item) return m;
     m[item.mainStat.key] = (m[item.mainStat.key] || 0) + this.effMain(item);
-    for (const s of item.substats) m[s.key] = (m[s.key] || 0) + s.val;
+    for (const s of (item.substats || [])) m[s.key] = (m[s.key] || 0) + s.val;
+    // Apply Layer 2 Core Theme & Layer 3 Catalyst Theme flat/percent stat bonuses
+    for (const tb of [item.themeBonus, item.catalystBonus]) {
+      if (!tb) continue;
+      if (tb.flatHp) m.hp += tb.flatHp;
+      if (tb.atkSpd) m.atkSpd = Math.round((m.atkSpd + tb.atkSpd) * 10) / 10;
+      if (tb.crit) m.crit = Math.round((m.crit + tb.crit) * 10) / 10;
+      if (tb.lifesteal) m.lifesteal = Math.round((m.lifesteal + tb.lifesteal) * 10) / 10;
+      if (tb.cdr) m.cdr = Math.round((m.cdr + tb.cdr) * 10) / 10;
+      if (tb.critDmg) m.critDmg = Math.round((m.critDmg + tb.critDmg) * 10) / 10;
+    }
     if (Array.isArray(item.gems)) {
       for (const gm of item.gems) {
         if (!gm) continue;
@@ -178,8 +645,8 @@ const LootSys = {
   itemCP(item) {
     if (!item) return 0;
     const m = this.itemStatsMap(item);
-    const uniqueBonus = item.uniqueEffect ? 600 : 0;
-    return Math.round(m.atk * 5 + m.hp * 0.6 + m.def * 6 + m.crit * 14 + m.critDmg * 3 + m.atkSpd * 12 + m.spd * 2.5 + m.lifesteal * 18 + m.cdr * 10 + uniqueBonus);
+    const passiveBonus = (item.redPassive || item.uniqueEffect) ? 420 : 0;
+    return Math.round(m.atk * 5 + m.hp * 0.6 + m.def * 6 + m.crit * 14 + m.critDmg * 3 + m.atkSpd * 12 + m.skillDmg * 10 + m.spd * 2.5 + m.lifesteal * 18 + m.cdr * 10 + passiveBonus);
   }
 };
 
@@ -201,6 +668,14 @@ function detectDefaultGraphicsQuality() {
   } catch (e) { return 'high'; }
 }
 
+function createEmptyMaterialsMap() {
+  const out = {};
+  if (typeof BOSS_CRAFT_MATERIALS !== 'undefined') {
+    for (const k of Object.keys(BOSS_CRAFT_MATERIALS)) out[k] = 0;
+  }
+  return out;
+}
+
 const Account = {
   KEY: 'aetheria_save_v3',
   schemaVersion: SAVE_SCHEMA_VERSION,
@@ -218,10 +693,11 @@ const Account = {
   worldTier: 1,
   maxWorldTier: 1,
   bag: [],
+  inventory: { materials: createEmptyMaterialsMap() },
   heroes: {},
   bossMats: { mat_slime: 0, mat_treant: 0, mat_bone: 0, mat_vampire: 0, mat_magma: 0, mat_frost: 0, mat_void: 0 },
   bestiary: {},
-  saveSchemaVersion: 10,
+  saveSchemaVersion: 11,
   storyClaimed: {},
   storyAccepted: { st_ch1: true },
   rescuedLore: {},
@@ -236,6 +712,33 @@ const Account = {
   hasExistingSave: false,
   onboardingDismissed: false,
   settings: { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: detectDefaultGraphicsQuality(), controlMode: 'auto' },
+
+  getMaterialCount(matId) {
+    if (!this.inventory || !this.inventory.materials) return 0;
+    return Math.max(0, Math.floor(this.inventory.materials[matId] || 0));
+  },
+
+  addMaterial(matId, delta = 1) {
+    if (!matId || !BOSS_CRAFT_MATERIALS[matId]) return 0;
+    if (!this.inventory) this.inventory = { materials: createEmptyMaterialsMap() };
+    if (!this.inventory.materials) this.inventory.materials = createEmptyMaterialsMap();
+    const next = Math.max(0, Math.floor((this.inventory.materials[matId] || 0) + delta));
+    this.inventory.materials[matId] = next;
+    return next;
+  },
+
+  getAllEquippedUids() {
+    const s = new Set();
+    for (const h of HEROES) {
+      const hd = this.heroes[h.id];
+      if (!hd || !hd.equip) continue;
+      for (const sl of EQUIP_SLOTS) {
+        const it = hd.equip[sl.key];
+        if (it && it.uid) s.add(it.uid);
+      }
+    }
+    return s;
+  },
 
   getQualityCaps() {
     const q = (this.settings && GRAPHICS_PRESETS[this.settings.quality]) ? this.settings.quality : detectDefaultGraphicsQuality();
@@ -275,11 +778,12 @@ const Account = {
     this.worldTier = 1;
     this.maxWorldTier = 1;
     this.bag = [];
+    this.inventory = { materials: createEmptyMaterialsMap() };
     this.heroes = {};
     this.bossMats = { mat_slime: 0, mat_treant: 0, mat_bone: 0, mat_vampire: 0, mat_magma: 0, mat_frost: 0, mat_void: 0 };
     this.bestiary = {};
     for (const b of BESTIARY_DEFS) this.bestiary[b.id] = 0;
-    this.saveSchemaVersion = 10;
+    this.saveSchemaVersion = 11;
     this.storyClaimed = {};
     this.storyAccepted = { st_ch1: true };
     this.rescuedLore = {};
@@ -305,18 +809,18 @@ const Account = {
       this.heroes[h.id].mp = this.heroes[h.id].stats.maxMp;
     }
 
-    // Starter Shared Bag using STRICTLY the 8 valid weapon types + armor/accessories
+    // Starter Shared Bag using STRICTLY the 8 valid weapon types (all at +0) + starter armor/accessories
     this.bag.push(
-      LootSys.generate(2, 'helmet', 2, 0),
-      LootSys.generate(2, 'boots', 2, 0),
-      LootSys.generate(2, 'ring', 2, 0),
-      LootSys.generate(2, 'amulet', 2, 0),
-      LootSys.generate(3, 'weapon', 2, 0, 'greatsword'),
-      LootSys.generate(3, 'weapon', 2, 0, 'dagger'),
-      LootSys.generate(3, 'weapon', 2, 0, 'staff'),
-      LootSys.generate(3, 'weapon', 2, 0, 'bow'),
-      LootSys.generate(3, 'weapon', 2, 0, 'book'),
-      LootSys.generate(3, 'armor', 2, 0)
+      LootSys.generate(2, 'helmet', 1, 0),
+      LootSys.generate(2, 'boots', 1, 0),
+      LootSys.generate(2, 'ring', 1, 0),
+      LootSys.generate(2, 'amulet', 1, 0),
+      LootSys.createWeapon({ weaponType: 'greatsword', rarity: 0, chapter: 1 }),
+      LootSys.createWeapon({ weaponType: 'dagger',     rarity: 0, chapter: 1 }),
+      LootSys.createWeapon({ weaponType: 'staff',      rarity: 0, chapter: 1 }),
+      LootSys.createWeapon({ weaponType: 'bow',        rarity: 0, chapter: 1 }),
+      LootSys.createWeapon({ weaponType: 'book',       rarity: 0, chapter: 1 }),
+      LootSys.generate(2, 'armor', 1, 0)
     );
   },
 
@@ -429,6 +933,7 @@ const Account = {
     let crit = def.base.crit + (heroId === 'vesper' ? 10 : 0) + best.crit + ach.crit;
     let critDmg = def.base.critDmg + best.critDmg + ach.critDmg;
     let atkSpdPct = (heroId === 'sylvan' ? 12 : 0);
+    let skillDmgPct = 0;
     let spd = def.base.spd + (heroId === 'sylvan' ? 22 : 0) + best.spd + ach.spd;
     let lifesteal = (heroId === 'vlad' ? 1.5 : 0) + best.lifesteal + ach.lifesteal;
     let cdr = (heroId === 'lyra' ? 10 : 0) + (heroId === 'nova' ? 15 : 0);
@@ -447,17 +952,23 @@ const Account = {
     }
 
     let weaponMeta = getWeaponMeta(def.weaponType);
+    let wepThemePoison = 0;
+    let redPassive = null;
 
     for (const sl of EQUIP_SLOTS) {
       const it = hd.equip[sl.key];
       if (!it) continue;
-      if (sl.key === 'weapon' && (it.weaponType || it.subType)) {
-        weaponMeta = getWeaponMeta(it.weaponType || it.subType);
+      if (sl.key === 'weapon') {
+        if (it.weaponType || it.subType) weaponMeta = getWeaponMeta(it.weaponType || it.subType);
+        if (it.themeBonus && it.themeBonus.poisonHitPct) wepThemePoison += it.themeBonus.poisonHitPct;
+        if (it.catalystBonus && it.catalystBonus.poisonHitPct) wepThemePoison += it.catalystBonus.poisonHitPct;
+        if (it.redPassive) redPassive = it.redPassive;
       }
       const m = LootSys.itemStatsMap(it);
       hp += m.hp; atk += m.atk; defVal += m.def;
       crit += m.crit; critDmg += m.critDmg;
-      atkSpdPct += m.atkSpd; spd += m.spd;
+      atkSpdPct += m.atkSpd; skillDmgPct += (m.skillDmg || 0);
+      spd += m.spd;
       lifesteal += m.lifesteal; cdr += m.cdr;
     }
 
@@ -508,6 +1019,9 @@ const Account = {
       crit: Math.min(100, Math.round(crit * 10) / 10),
       critDmg: Math.round(critDmg),
       atkSpd,
+      skillDmg: Math.round(skillDmgPct * 10) / 10,
+      wepThemePoison: Math.round(wepThemePoison * 100) / 100,
+      redPassive,
       spd: Math.min(560, Math.round(spd)),
       lifesteal: Math.min(65, Math.round(lifesteal * 10) / 10),
       cdr: Math.min(70, Math.round(cdr * 10) / 10),
@@ -519,7 +1033,7 @@ const Account = {
       setCounts,
       sets
     };
-    stats.cp = Math.round(stats.atk * 5 + stats.maxHp * 0.55 + stats.def * 6 + stats.crit * 14 + stats.critDmg * 2.5 + stats.atkSpd * 90 + stats.lifesteal * 18 + stats.cdr * 10);
+    stats.cp = Math.round(stats.atk * 5 + stats.maxHp * 0.55 + stats.def * 6 + stats.crit * 14 + stats.critDmg * 2.5 + stats.atkSpd * 90 + stats.skillDmg * 10 + stats.lifesteal * 18 + stats.cdr * 10);
     hd.stats = stats;
     if (hd.hp > stats.maxHp) hd.hp = stats.maxHp;
     if (typeof hd.mp !== 'number' || isNaN(hd.mp)) hd.mp = stats.maxMp;
@@ -576,17 +1090,42 @@ const Account = {
     return true;
   },
 
-  normalizeItem(it) {
+  normalizeItem(it, migrateWeaponReset = false) {
     if (!it) return null;
     if (it.slot === 'weapon') {
       const wt = getWeaponMeta(it.weaponType || it.subType);
       it.weaponType = wt.id;
       it.subType = wt.name;
+      it.rarity = clamp(getRarityId(it.rarity), 0, 5);
+      it.rarityKey = getRarityKey(it.rarity);
+      it.chapter = clamp(Math.floor(it.chapter || it.coreChapter || 1), 1, 7);
+      if (migrateWeaponReset || typeof it.exp !== 'number') {
+        it.enhance = 0;
+        it.level = 0;
+        it.exp = 0;
+        it.totalInvestedExp = 0;
+        const hpBoost = (it.themeBonus && it.themeBonus.hpLinePct ? it.themeBonus.hpLinePct : 0)
+          + (it.catalystBonus && it.catalystBonus.hpLinePct ? it.catalystBonus.hpLinePct : 0);
+        it.substats = LootSys.rollWeaponSubstats(wt.id, it.rarity, it.chapter, hpBoost);
+      } else {
+        it.enhance = clamp(Math.floor(it.enhance || 0), 0, MAX_WEAPON_ENHANCE);
+        it.level = it.enhance;
+        it.exp = Math.max(0, Math.floor(it.exp || 0));
+        it.totalInvestedExp = Math.max(0, Math.floor(it.totalInvestedExp || 0));
+      }
+      if (it.rarity >= 5 && !it.redPassive) {
+        const rpCh = it.coreChapter || it.chapter || 1;
+        const rpDef = getBossForgeProfile(rpCh).redPassive;
+        const rpPow = it.forgeMode === 'pure' ? 1.15 : 1.0;
+        it.redPassive = { id: rpDef.id, chapter: rpCh, name: rpDef.name, icon: rpDef.icon, color: rpDef.color, desc: rpDef.desc, power: rpPow };
+        it.uniqueDesc = `${rpDef.icon} Nội Tại Đỏ [${rpDef.name}${rpPow > 1 ? ' +15% Thuần Khiết' : ''}]: ${rpDef.desc}`;
+      }
+      it.mainStat = { key: 'atk', label: 'Công (ATK)', val: LootSys.calcWeaponAtk(it, 0), sfx: '' };
       if (it.isDefault) it.locked = true;
     }
     if (typeof it.sockets !== 'number') it.sockets = it.rarity >= 5 ? 3 : it.rarity >= 4 ? 2 : it.rarity >= 2 ? 1 : 0;
     if (!Array.isArray(it.gems)) it.gems = [];
-    if (it.rarity >= 3 && !it.setId) it.setId = SET_IDS[it.uid.length % SET_IDS.length];
+    if (it.rarity >= 3 && !it.setId) it.setId = SET_IDS[(it.uid || '').length % SET_IDS.length];
     return it;
   },
 
@@ -704,7 +1243,7 @@ const Account = {
     try {
       const payload = {
         schemaVersion: SAVE_SCHEMA_VERSION,
-        saveSchemaVersion: 10,
+        saveSchemaVersion: 11,
         activeHeroId: this.activeHeroId,
         currentMapId: this.currentMapId,
         unlockedMaps: this.unlockedMaps,
@@ -714,7 +1253,9 @@ const Account = {
         bossRespawnAt: this.bossRespawnAt,
         gold: this.gold, essence: this.essence, potions: this.potions, goldenKeys: this.goldenKeys,
         worldTier: this.worldTier, maxWorldTier: this.maxWorldTier,
-        bag: this.bag, bossMats: this.bossMats, bestiary: this.bestiary,
+        bag: this.bag,
+        inventory: this.inventory || { materials: createEmptyMaterialsMap() },
+        bossMats: this.bossMats, bestiary: this.bestiary,
         storyClaimed: this.storyClaimed, storyAccepted: this.storyAccepted,
         rescuedLore: this.rescuedLore, blessing: this.blessing, devilPact: this.devilPact,
         gems: this.gems, maxRiftFloor: this.maxRiftFloor, achievements: this.achievements,
@@ -758,11 +1299,11 @@ const Account = {
         }
       }
 
-      // STRICT HARD WIPE: if new key missing OR schemaVersion !== SAVE_SCHEMA_VERSION, wipe ALL old storage keys ONCE!
-      if (!d || d.schemaVersion !== SAVE_SCHEMA_VERSION) {
+      const isMigratingFromV3 = !!(d && d.schemaVersion === 'v3_single_weapon_wipe');
+      if (!d || (d.schemaVersion !== SAVE_SCHEMA_VERSION && !isMigratingFromV3)) {
         this.wipeLegacyStorage();
         this.createFresh();
-        this.save(false); // Persist fresh v3_single_weapon_wipe immediately so subsequent F5 reloads keep new progress!
+        this.save(false);
         this.hasExistingSave = false;
         return false;
       }
@@ -796,8 +1337,27 @@ const Account = {
       this.goldenKeys = d.goldenKeys ?? 0;
       this.worldTier = d.worldTier ?? 1;
       this.maxWorldTier = d.maxWorldTier ?? 1;
-      if (Array.isArray(d.bag)) this.bag = d.bag.map(it => this.normalizeItem(it)).filter(Boolean);
-      if (d.bossMats) this.bossMats = { ...this.bossMats, ...d.bossMats };
+      if (Array.isArray(d.bag)) this.bag = d.bag.map(it => this.normalizeItem(it, isMigratingFromV3)).filter(Boolean);
+      this.inventory = { materials: createEmptyMaterialsMap() };
+      if (d.inventory && d.inventory.materials) {
+        for (const k of Object.keys(BOSS_CRAFT_MATERIALS)) {
+          this.inventory.materials[k] = Math.max(0, Math.floor(d.inventory.materials[k] || 0));
+        }
+      }
+      if (d.bossMats) {
+        this.bossMats = { ...this.bossMats, ...d.bossMats };
+        // Safe migration from v3 legacy bossMats into v4 Tier 2 Boss Craft Materials
+        if (isMigratingFromV3) {
+          const legacyMap = {
+            mat_slime: 'boss_mat_t2_ch1', mat_treant: 'boss_mat_t2_ch2', mat_bone: 'boss_mat_t2_ch3',
+            mat_vampire: 'boss_mat_t2_ch4', mat_magma: 'boss_mat_t2_ch5', mat_frost: 'boss_mat_t2_ch6', mat_void: 'boss_mat_t2_ch7'
+          };
+          for (const [oldK, newK] of Object.entries(legacyMap)) {
+            const cnt = Math.max(0, Math.floor(d.bossMats[oldK] || 0));
+            if (cnt > 0) this.inventory.materials[newK] = (this.inventory.materials[newK] || 0) + cnt;
+          }
+        }
+      }
       if (d.bestiary) this.bestiary = { ...this.bestiary, ...d.bestiary };
       if (d.storyClaimed) this.storyClaimed = { ...d.storyClaimed };
       if (d.storyAccepted) this.storyAccepted = { st_ch1: true, ...d.storyAccepted };
@@ -812,7 +1372,7 @@ const Account = {
         this.housing = HousingSys.normalizeHousing(d.housing);
       }
       if (d.progress) this.progress = { ...this.progress, ...d.progress };
-      this.saveSchemaVersion = 10;
+      this.saveSchemaVersion = 11;
 
       const steleBonus = Object.keys(this.steleClaimed || {}).length;
       if (d.heroes) {
@@ -827,7 +1387,7 @@ const Account = {
               : Math.max(0, (merged.level || 1) - 1) + steleBonus;
             for (const sl of EQUIP_SLOTS) {
               if (merged.equip && merged.equip[sl.key]) {
-                merged.equip[sl.key] = this.normalizeItem(merged.equip[sl.key]);
+                merged.equip[sl.key] = this.normalizeItem(merged.equip[sl.key], isMigratingFromV3);
                 // Enforce strict 1-weapon-per-hero on load: if incompatible, move to bag & equip locked default weapon
                 if (sl.key === 'weapon' && !canHeroEquipWeapon(h, merged.equip.weapon)) {
                   if (this.bag.length < MAX_BAG_SIZE) this.bag.push(merged.equip.weapon);
@@ -844,6 +1404,7 @@ const Account = {
           this.computeHeroStats(h.id);
         }
       }
+      if (isMigratingFromV3) this.save(false);
       return true;
     } catch (e) {
       this.wipeLegacyStorage();

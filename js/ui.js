@@ -10,8 +10,14 @@ const UI = {
   inviteRoomCode: '',
   invHeroId: 'kael',
   invFilter: 'all',
+  invBagTab: 'equip', // 'equip' | 'materials'
   invSort: 'cp',
   selectedItemRef: null,
+  selectedFodderUids: [],
+  forgeTier: 2,       // 2 | 3
+  forgeCoreCh: 1,     // 1..7
+  forgeCatCh: 1,      // 1..7
+  lastForgedItem: null,
   typeTimer: null,
   typeFullText: '',
   activeDialogueNpcId: null,
@@ -1128,13 +1134,15 @@ const UI = {
     if (Account.goldenKeys <= 0) return this.toast('Bạn chưa có Chìa Khóa Rương Vàng!', 'text-rose-400');
     if (Account.bag.length >= MAX_BAG_SIZE) return this.toast(`Túi đồ đã đầy (${MAX_BAG_SIZE}/${MAX_BAG_SIZE})!`, 'text-rose-400');
     Account.goldenKeys--;
-    Account.gold += 850;
+    const keyGold = Math.round(850 * GOLD_DROP_MULT);
+    Account.gold += keyGold;
     const lv = Account.heroes[Account.activeHeroId] ? Account.heroes[Account.activeHeroId].level : 1;
-    const it = LootSys.generate(Math.max(lv, Game.currentMap.lvMin || 5), null, 3, 110, null, Account.activeHeroId);
+    const armorSlots = ['armor', 'helmet', 'boots', 'ring', 'amulet'];
+    const it = LootSys.generate(Math.max(lv, Game.currentMap.lvMin || 5), armorSlots[randInt(0, armorSlots.length - 1)], 3, 110, null, Account.activeHeroId);
     Account.bag.push(it);
     SFX.play('lvl');
     Account.save(false);
-    this.toast(`🗝️ Mở Rương Vàng: +850 Vàng & [${RARITIES[it.rarity].name}] ${it.name}!`, 'text-amber-300');
+    this.toast(`🗝️ Mở Rương Vàng: +${fmt(keyGold)} Vàng & [${RARITIES[it.rarity].name}] ${it.name}!`, 'text-amber-300');
   },
 
   /* ==================== MODAL SHELL ==================== */
@@ -1266,6 +1274,7 @@ const UI = {
               <span>👟 TChạy: <b class="text-cyan-300">${st.spd}</b></span>
               <span>🩸 HMáu: <b class="text-red-400">${st.lifesteal}%</b></span>
               <span>⏳ GHChiêu: <b class="text-purple-300">${st.cdr}%</b></span>
+              ${(st.skillDmg || 0) > 0 ? `<span>✨ STKỹ: <b class="text-fuchsia-300">+${st.skillDmg}%</b></span>` : ''}
             </div>
             <div class="mt-2 bg-slate-950/75 p-2 rounded-xl border border-amber-400/35 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px]">
               <div class="flex flex-wrap items-center gap-1.5 font-extrabold">
@@ -1300,64 +1309,212 @@ const UI = {
 
         <div class="lg:col-span-7 flex flex-col gap-3">
           <div class="rpg-card p-3 flex flex-col">
-            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <div class="font-cartoon text-base font-extrabold text-purple-300">🎒 KHO ĐỒ MỞ RỘNG DÙNG CHUNG (${Account.bag.length}/${MAX_BAG_SIZE})</div>
-              <div class="flex flex-wrap items-center gap-1.5">
-                ${Account.goldenKeys > 0 ? `<button onclick="UI.useGoldenKey(); UI.renderInventoryModal();" class="rpg-btn px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-extrabold">🗝️ Mở Rương Vàng (${Account.goldenKeys})</button>` : ''}
-                <button onclick="UI.setInvSort('${this.invSort === 'cp' ? 'rar' : 'cp'}')" class="rpg-btn px-2.5 py-1 rounded-lg bg-slate-700 text-slate-100 text-[11px] font-extrabold">🔃 Xếp: ${this.invSort === 'cp' ? 'Lực Chiến' : 'Độ Hiếm'}</button>
-                <button onclick="UI.salvageBulk(2)" class="rpg-btn px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-extrabold">♻️ Phân Giải (≤ Tinh Anh)</button>
-              </div>
-            </div>
+            ${(() => {
+              const totalBossMats = BOSS_CRAFT_MATERIAL_LIST.reduce((s, m) => s + Account.getMaterialCount(m.id), 0);
+              return `
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <div class="flex items-center gap-1.5">
+                    <button onclick="UI.setInvBagTab('equip')" class="rpg-btn px-3 py-1.5 rounded-xl text-xs font-extrabold ${this.invBagTab === 'equip' ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200'}">
+                      ⚔️ Trang Bị (${Account.bag.length}/${MAX_BAG_SIZE})
+                    </button>
+                    <button onclick="UI.setInvBagTab('materials')" class="rpg-btn px-3 py-1.5 rounded-xl text-xs font-extrabold ${this.invBagTab === 'materials' ? 'bg-purple-400 text-slate-950' : 'bg-slate-800 text-purple-200'}">
+                      🧪 Nguyên Liệu (${totalBossMats})
+                    </button>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    ${Account.goldenKeys > 0 ? `<button onclick="UI.useGoldenKey(); UI.renderInventoryModal();" class="rpg-btn px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-extrabold">🗝️ Mở Rương Vàng (${Account.goldenKeys})</button>` : ''}
+                    ${this.invBagTab === 'equip' ? `
+                      <button onclick="UI.setInvSort('${this.invSort === 'cp' ? 'rar' : 'cp'}')" class="rpg-btn px-2.5 py-1 rounded-lg bg-slate-700 text-slate-100 text-[11px] font-extrabold">🔃 Xếp: ${this.invSort === 'cp' ? 'Lực Chiến' : 'Độ Hiếm'}</button>
+                      <button onclick="UI.salvageBulk(2)" class="rpg-btn px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-extrabold">♻️ Phân Giải (≤ Lam)</button>
+                    ` : `
+                      <button onclick="UI.openForgeModal()" class="rpg-btn px-2.5 py-1 rounded-lg bg-gradient-to-r from-orange-400 to-amber-500 text-slate-950 text-[11px] font-extrabold">🔥 Tới Lò Rèn Borin</button>
+                    `}
+                  </div>
+                </div>`;
+            })()}
 
-            <div class="flex flex-wrap gap-1 mb-2">
-              ${[{ key: 'all', label: 'Tất cả' }, ...EQUIP_SLOTS].map(f => `
-                <button onclick="UI.setInvFilter('${f.key}')"
-                        class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold border ${this.invFilter === f.key ? 'bg-amber-400 text-slate-950 border-[#14101f]' : 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'}">
-                  ${f.icon || ''} ${f.label}
-                </button>`).join('')}
-            </div>
-
-            <div class="inv-bag-grid touch-scroll grid grid-cols-4 sm:grid-cols-5 xl:grid-cols-6 gap-2 max-h-[340px] overflow-y-auto pr-1">
-              ${bagItems.length === 0
-                ? `<div class="col-span-full text-center py-8 text-xs text-slate-400">Không có trang bị nào trong mục này.</div>`
-                : bagItems.map(it => {
-                  const isSel = selItem && this.selectedItemRef.source === 'bag' && this.selectedItemRef.uid === it.uid;
-                  const compat = canHeroEquipWeapon(hDef, it);
-                  const better = compat && LootSys.itemCP(it) > LootSys.itemCP(hd.equip[it.slot]);
-                  const heroWepLabel = getWeaponTypeName(hDef.weaponType);
+            ${this.invBagTab === 'materials' ? `
+              <div class="touch-scroll max-h-[430px] overflow-y-auto pr-1 space-y-2">
+                ${[1, 2, 3, 4, 5, 6, 7].map(ch => {
+                  const prof = getBossForgeProfile(ch);
+                  const m2 = getBossMaterialDef(getBossMaterialId(ch, 2));
+                  const m3 = getBossMaterialDef(getBossMaterialId(ch, 3));
+                  const c2 = Account.getMaterialCount(m2.id);
+                  const c3 = Account.getMaterialCount(m3.id);
                   return `
-                    <div onclick="UI.selectItem('bag','${it.uid}','${it.slot}')"
-                         ondblclick="UI.quickEquipFromBag('${it.uid}')"
-                         title="${!compat ? `🔒 ${hDef.name} chỉ dùng được ${heroWepLabel}!` : 'Nhấp đúp để trang bị nhanh'}"
-                         class="inv-slot-tile bg-slate-950/90 border-2 rar-${it.rarity} rounded-xl p-1.5 cursor-pointer flex flex-col items-center justify-between min-h-[84px] relative transition ${isSel ? 'ring-2 ring-white scale-[1.03]' : 'hover:brightness-110'} ${!compat ? 'opacity-45 grayscale-[35%]' : ''}">
-                      <div class="w-full flex items-center justify-between text-[9px] font-black">
-                        <span>${it.isDefault || it.locked ? '🔒' : 'iLv' + it.level}</span>
-                        <span class="${better ? 'text-emerald-400' : 'text-amber-300'}">${better ? '▲' : ''}${it.enhance > 0 ? '+' + it.enhance : ''}</span>
+                    <div class="bg-slate-950/85 border border-slate-700/80 rounded-xl p-2">
+                      <div class="flex items-center justify-between gap-2 mb-1.5">
+                        <span class="font-cartoon text-xs font-extrabold" style="color:${prof.color}">Ch.${ch} • ${prof.bossName} <span class="text-slate-400 font-sans">(${prof.themeName})</span></span>
+                        <div class="flex gap-1">
+                          <button onclick="UI.openForgeForChapter(2, ${ch})" class="px-2 py-0.5 rounded bg-sky-900/90 border border-sky-500/60 text-[10px] font-extrabold text-sky-200 hover:brightness-110">🔥 Rèn C2</button>
+                          <button onclick="UI.openForgeForChapter(3, ${ch})" class="px-2 py-0.5 rounded bg-amber-900/90 border border-amber-500/60 text-[10px] font-extrabold text-amber-200 hover:brightness-110">👑 Rèn C3</button>
+                        </div>
                       </div>
-                      ${getSlotVisualHTML(it, RARITIES[it.rarity].color, 26)}
-                      <div class="text-[10px] font-extrabold truncate w-full text-center">${it.name}</div>
-                      ${!compat ? `<div class="text-[8px] font-black text-rose-400 truncate w-full text-center">🔒 Chỉ ${heroWepLabel}</div>` : ''}
+                      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        ${[
+                          { def: m2, cnt: c2, badge: 'Cấp 2 (40%)', cls: 'border-sky-500/50 bg-sky-950/25', bCls: 'bg-sky-600 text-white' },
+                          { def: m3, cnt: c3, badge: 'Cấp 3 (10%)', cls: 'border-amber-500/60 bg-amber-950/25', bCls: 'bg-amber-500 text-slate-950' }
+                        ].map(x => `
+                          <div class="flex items-start gap-2 p-2 rounded-lg border ${x.cls} ${x.cnt === 0 ? 'opacity-65' : ''}">
+                            <div class="p-1 rounded-lg bg-slate-950 border border-slate-700 shrink-0">${getBossMaterialVisualHTML(x.def.id, 38)}</div>
+                            <div class="min-w-0 flex-1">
+                              <div class="flex items-center justify-between gap-1">
+                                <span class="text-xs font-extrabold truncate" style="color:${x.def.color}">${x.def.name}</span>
+                                <span class="px-1.5 py-0.5 rounded text-[10px] font-black shrink-0 ${x.cnt > 0 ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-400'}">x${x.cnt}</span>
+                              </div>
+                              <div class="flex items-center gap-1 mt-0.5">
+                                <span class="px-1.5 py-0.2 rounded text-[9px] font-black ${x.bCls}">${x.badge}</span>
+                              </div>
+                              <p class="text-[10px] text-slate-300 mt-1 leading-snug">${x.def.desc}</p>
+                            </div>
+                          </div>
+                        `).join('')}
+                      </div>
                     </div>`;
                 }).join('')}
-            </div>
+              </div>
+            ` : `
+              <div class="flex flex-wrap gap-1 mb-2">
+                ${[{ key: 'all', label: 'Tất cả' }, ...EQUIP_SLOTS].map(f => `
+                  <button onclick="UI.setInvFilter('${f.key}')"
+                          class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold border ${this.invFilter === f.key ? 'bg-amber-400 text-slate-950 border-[#14101f]' : 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'}">
+                    ${f.icon || ''} ${f.label}
+                  </button>`).join('')}
+              </div>
+
+              <div class="inv-bag-grid touch-scroll grid grid-cols-4 sm:grid-cols-5 xl:grid-cols-6 gap-2 max-h-[300px] overflow-y-auto pr-1">
+                ${bagItems.length === 0
+                  ? `<div class="col-span-full text-center py-8 text-xs text-slate-400">Không có trang bị nào trong mục này.</div>`
+                  : bagItems.map(it => {
+                    const isSel = selItem && this.selectedItemRef.source === 'bag' && this.selectedItemRef.uid === it.uid;
+                    const compat = canHeroEquipWeapon(hDef, it);
+                    const better = compat && LootSys.itemCP(it) > LootSys.itemCP(hd.equip[it.slot]);
+                    const heroWepLabel = getWeaponTypeName(hDef.weaponType);
+                    const tagLeft = it.isDefault || it.locked ? '🔒' : (it.slot === 'weapon' ? 'Ch.' + (it.chapter || 1) : 'iLv' + it.level);
+                    return `
+                      <div onclick="UI.selectItem('bag','${it.uid}','${it.slot}')"
+                           ondblclick="UI.quickEquipFromBag('${it.uid}')"
+                           title="${!compat ? `🔒 ${hDef.name} chỉ dùng được ${heroWepLabel}!` : 'Nhấp đúp để trang bị nhanh'}"
+                           class="inv-slot-tile bg-slate-950/90 border-2 rar-${it.rarity} rounded-xl p-1.5 cursor-pointer flex flex-col items-center justify-between min-h-[84px] relative transition ${isSel ? 'ring-2 ring-white scale-[1.03]' : 'hover:brightness-110'} ${!compat ? 'opacity-45 grayscale-[35%]' : ''}">
+                        <div class="w-full flex items-center justify-between text-[9px] font-black">
+                          <span>${tagLeft}</span>
+                          <span class="${better ? 'text-emerald-400' : 'text-amber-300'}">${better ? '▲' : ''}${it.enhance > 0 ? '+' + it.enhance : (it.slot === 'weapon' ? '+0' : '')}</span>
+                        </div>
+                        ${getSlotVisualHTML(it, RARITIES[it.rarity].color, 26)}
+                        <div class="text-[10px] font-extrabold truncate w-full text-center">${it.name}</div>
+                        ${!compat ? `<div class="text-[8px] font-black text-rose-400 truncate w-full text-center">🔒 Chỉ ${heroWepLabel}</div>` : ''}
+                      </div>`;
+                  }).join('')}
+              </div>
+            `}
           </div>
 
           <div id="invInspectorCard" class="rpg-card p-3 flex-1">${this.renderInspectorHTML(selItem, hd)}</div>
         </div>
       </div>
     `;
+    if (typeof hydrateBossMaterialCanvases === 'function') {
+      hydrateBossMaterialCanvases(document.getElementById('modalBody'));
+    }
+  },
+
+  renderWeaponFodderPanel(item) {
+    if (!item || item.slot !== 'weapon') return '';
+    const rKey = getRarityKey(item.rarity);
+    const costMult = RARITY_COST_MULT[rKey] || 1;
+    const curLvl = Math.max(0, Math.floor(item.enhance || 0));
+    const curExp = Math.max(0, Math.floor(item.exp || 0));
+    const needNow = curLvl < MAX_WEAPON_ENHANCE ? expNeeded(curLvl, item.rarity) : 0;
+    const pctNow = needNow > 0 ? clamp(Math.round((curExp / needNow) * 100), 0, 100) : 100;
+    const equippedSet = Account.getAllEquippedUids();
+    const eligibleFodders = Account.bag
+      .filter(f => LootSys.isValidWeaponFodder(f, item.uid, equippedSet))
+      .sort((a, b) => (a.rarity - b.rarity) || ((a.enhance || 0) - (b.enhance || 0)));
+
+    // Keep only still-valid fodder selections
+    const validUidSet = new Set(eligibleFodders.map(f => f.uid));
+    this.selectedFodderUids = (this.selectedFodderUids || []).filter(uid => validUidSet.has(uid));
+    const selSet = new Set(this.selectedFodderUids);
+    const prev = LootSys.previewWeaponFodderEnhance(item, this.selectedFodderUids);
+    const nextMs = WEAPON_ENHANCE_MILESTONES.find(m => m > curLvl) || null;
+
+    if (curLvl >= MAX_WEAPON_ENHANCE) {
+      return `
+        <div class="mt-2.5 p-2.5 rounded-xl bg-amber-950/50 border border-amber-400/70 text-xs text-amber-200 font-extrabold text-center">
+          👑 Vũ khí đã đạt cấp Cường Hóa TỐI ĐA (+20/${MAX_WEAPON_ENHANCE}) • Hệ số hiếm x${costMult}!
+        </div>`;
+    }
+
+    return `
+      <div class="mt-2.5 p-2.5 rounded-xl bg-slate-950/90 border border-amber-500/45 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
+          <span class="font-cartoon text-sm font-extrabold text-amber-300">🔨 CƯỜNG HÓA VŨ KHÍ BẰNG PHÔI (+${curLvl} → +${MAX_WEAPON_ENHANCE})</span>
+          <span class="text-[10px] font-black px-2 py-0.5 rounded bg-slate-800 text-amber-200 border border-amber-500/40">
+            Hệ số bậc hiếm: x${costMult} • Tổng 0→20: ${fmt(totalExpForLevels(0, 20, item.rarity))} EXP
+          </span>
+        </div>
+
+        <div class="flex items-center justify-between text-[11px] font-bold text-slate-300 mb-1">
+          <span>EXP cấp +${curLvl}→+${curLvl + 1}: <b class="text-cyan-300">${fmt(curExp)} / ${fmt(needNow)}</b></span>
+          <span>${nextMs ? `✨ Mốc cường hóa dòng phụ kế: <b class="text-emerald-300">+${nextMs}</b>` : ''}</span>
+        </div>
+        <div class="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden border border-slate-700 mb-2">
+          <div class="h-full bg-gradient-to-r from-amber-400 to-orange-500" style="width:${pctNow}%"></div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5 mb-2">
+          <button onclick="UI.quickSelectWeaponFodder(0)" class="rpg-btn px-2.5 py-1 rounded-lg bg-slate-200 text-slate-950 text-[11px] font-extrabold">⚡ Chọn nhanh Trắng</button>
+          <button onclick="UI.quickSelectWeaponFodder(1)" class="rpg-btn px-2.5 py-1 rounded-lg bg-emerald-400 text-slate-950 text-[11px] font-extrabold">⚡ Chọn nhanh Trắng + Xanh lá</button>
+          ${this.selectedFodderUids.length > 0 ? `<button onclick="UI.clearWeaponFodder()" class="rpg-btn px-2 py-1 rounded-lg bg-slate-700 text-slate-200 text-[11px] font-extrabold">✕ Bỏ chọn (${this.selectedFodderUids.length})</button>` : ''}
+          <span class="text-[10px] text-slate-400 ml-auto">🔒 Khóa cứng: Không ăn đồ đang mặc, đã khóa &amp; mặc định</span>
+        </div>
+
+        <div class="touch-scroll grid grid-cols-3 sm:grid-cols-5 gap-1.5 max-h-[126px] overflow-y-auto pr-1 mb-2">
+          ${eligibleFodders.length === 0
+            ? `<div class="col-span-full text-center py-3 text-[11px] text-slate-400">Chưa có vũ khí phôi rảnh trong túi (đánh quái 10% hoặc hạ Boss Cấp 1 để kiếm phôi).</div>`
+            : eligibleFodders.map(f => {
+              const picked = selSet.has(f.uid);
+              const fExp = getFodderExp(f);
+              const fRar = RARITIES[f.rarity];
+              return `
+                <button onclick="UI.toggleWeaponFodder('${f.uid}')"
+                        class="text-left p-1.5 rounded-lg border-2 rar-${f.rarity} bg-slate-900/95 transition ${picked ? 'ring-2 ring-amber-300 bg-amber-950/45 scale-[1.02]' : 'opacity-80 hover:opacity-100'}">
+                  <div class="flex items-center justify-between text-[9px] font-black">
+                    <span style="color:${fRar.color}">${fRar.shortName}</span>
+                    <span class="text-cyan-300">+${fmt(fExp)}</span>
+                  </div>
+                  <div class="text-[10px] font-extrabold truncate text-slate-100">${f.name}</div>
+                  <div class="text-[9px] text-amber-300 font-bold">+${f.enhance || 0}${picked ? ' ✓' : ''}</div>
+                </button>`;
+            }).join('')}
+        </div>
+
+        ${prev && prev.fodderCount > 0 ? `
+          <div class="p-2 rounded-lg bg-slate-900/95 border border-amber-400/50 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div class="space-y-0.5">
+              <div>Đã chọn <b class="text-amber-300">${prev.fodderCount} phôi</b> (+<b class="text-cyan-300">${fmt(prev.expConsumed)} EXP</b>) → <b class="text-emerald-300">+${prev.fromLvl} ➔ +${prev.toLvl}</b></div>
+              <div>⚔️ ATK: <b class="text-slate-200">${prev.fromAtk}</b> ➔ <b class="text-amber-300">${prev.toAtk}</b> ${prev.milestonesHit.length > 0 ? `• <b class="text-emerald-300">★ Tăng dòng phụ mốc +${prev.milestonesHit.join(', +')}!</b>` : ''}</div>
+            </div>
+            <button onclick="UI.confirmWeaponFodderEnhance()" ${!prev.canEnhance ? 'disabled' : ''}
+                    class="rpg-btn px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 text-xs font-black ${!prev.canEnhance ? 'opacity-50 cursor-not-allowed' : ''}">
+              🔨 Cường Hóa • 🪙 ${fmt(prev.goldCost)}
+            </button>
+          </div>
+        ` : `<div class="text-[11px] text-slate-400">Chọn phôi ở trên (1 EXP = 1 Vàng; phôi đã nâng cấp hoàn trả 80% EXP đã đầu tư).</div>`}
+      </div>`;
   },
 
   renderInspectorHTML(item, hd) {
     if (!item) {
       return `<div class="h-full flex flex-col items-center justify-center py-6 text-slate-400 text-xs text-center">
-        <div class="text-2xl mb-1">🔍</div>Bấm vào bất kỳ trang bị nào để xem lối đánh vũ khí, so sánh chỉ số, cường hóa (+0→+20) hoặc tẩy dòng!</div>`;
+        <div class="text-2xl mb-1">🔍</div>Bấm vào bất kỳ trang bị nào để xem lối đánh vũ khí, so sánh chỉ số, cường hóa phôi (+0→+20) hoặc khảm ngọc!</div>`;
     }
     const rar = RARITIES[item.rarity], hDef = getHeroDef(hd.id);
     const isBag = this.selectedItemRef.source === 'bag';
+    const isWep = item.slot === 'weapon';
     const compat = canHeroEquipWeapon(hDef, item);
     const heroWepLabel = getWeaponTypeName(hDef.weaponType);
-    const wepMeta = item.slot === 'weapon' && (item.weaponType || item.subType) ? getWeaponMeta(item.weaponType || item.subType) : null;
+    const wepMeta = isWep && (item.weaponType || item.subType) ? getWeaponMeta(item.weaponType || item.subType) : null;
     const cp = LootSys.itemCP(item), cpDiff = cp - LootSys.itemCP(hd.equip[item.slot]);
     const enhGold = (item.enhance + 1) * 180, enhEss = (item.enhance + 1) * 15;
 
@@ -1365,7 +1522,7 @@ const UI = {
     if (isBag && compat) {
       const mNew = LootSys.itemStatsMap(item), mCur = LootSys.itemStatsMap(hd.equip[item.slot]);
       const diffs = [];
-      for (const [k, lbl, sfx = ''] of [['atk','Công'],['hp','Máu'],['def','Thủ'],['crit','CM','%'],['critDmg','STCM','%'],['atkSpd','TĐánh','%'],['spd','TChạy'],['lifesteal','HMáu','%'],['cdr','GHC','%']]) {
+      for (const [k, lbl, sfx = ''] of [['atk','Công'],['hp','Máu'],['def','Thủ'],['crit','CM','%'],['critDmg','STCM','%'],['atkSpd','TĐánh','%'],['skillDmg','STKỹ','%'],['spd','TChạy'],['lifesteal','HMáu','%'],['cdr','GHC','%']]) {
         const d = Math.round((mNew[k] - mCur[k]) * 10) / 10;
         if (d !== 0) diffs.push(`<span class="${d > 0 ? 'text-emerald-400' : 'text-rose-400'} font-extrabold">${d > 0 ? '▲ +' : '▼ '}${d}${sfx} ${lbl}</span>`);
       }
@@ -1374,28 +1531,45 @@ const UI = {
         <div class="flex flex-wrap gap-x-3">${diffs.length ? diffs.join('') : '<span class="text-slate-500">Tương đương</span>'}</div></div>`;
     }
 
+    const totalLines = 1 + (item.substats ? item.substats.length : 0);
     return `
       <div class="flex flex-col sm:flex-row gap-3 justify-between">
-        <div class="flex-1">
+        <div class="flex-1 min-w-0">
           <div class="flex items-center gap-2">
             <div class="p-1.5 rounded-xl bg-slate-950 border-2 rar-${item.rarity}">${getSlotVisualHTML(item, rar.color, 32)}</div>
-            <div>
+            <div class="min-w-0">
               <div class="font-cartoon text-lg font-extrabold leading-tight" style="color:${rar.color}">
-                ${item.name} ${item.enhance > 0 ? `+${item.enhance}` : ''} ${item.locked ? '🔒' : ''}
+                ${item.name} +${item.enhance || 0} ${item.locked ? '🔒' : ''}
               </div>
               <div class="text-[11px] font-bold text-slate-300">
-                ${rar.name} • ${EQUIP_SLOTS.find(s => s.key === item.slot).label}${item.subType ? ' (' + item.subType + ')' : ''} • iLv.${item.level} • <b class="text-amber-300">⚔️ ${cp} LC</b>
+                ${rar.name} • ${EQUIP_SLOTS.find(s => s.key === item.slot).label}${item.subType ? ' (' + item.subType + ')' : ''} • ${isWep ? `Ch.${item.chapter || 1} (x${getChapterMult(item.chapter || 1)}) • ${totalLines} dòng` : `iLv.${item.level}`} • <b class="text-amber-300">⚔️ ${cp} LC</b>
               </div>
             </div>
           </div>
 
           ${wepMeta ? `<div class="mt-1.5 text-[11px] font-bold text-cyan-300">🎯 Loại: <b>${wepMeta.name}</b> • ${wepMeta.desc} (Tầm ${wepMeta.range}px • Tốc x${wepMeta.spd})</div>` : ''}
           ${!compat ? `<div class="mt-1.5 px-2.5 py-1 rounded-lg bg-rose-950/90 border border-rose-500 text-xs font-extrabold text-rose-300">🔒 ${hDef.name} chỉ dùng được ${heroWepLabel}! (Hợp với: ${getCompatibleHeroesLabel(item.weaponType || item.subType)})</div>` : ''}
-          ${item.isDefault ? `<div class="mt-1.5 px-2.5 py-1 rounded-lg bg-emerald-950/85 border border-emerald-400/70 text-[11px] font-extrabold text-emerald-300">🔒 Vũ khí mặc định của tướng — được khóa cố định, không thể bán hay phân giải.</div>` : ''}
-          ${item.uniqueDesc ? `<div class="mt-1.5 p-2 rounded-lg bg-orange-950/75 border border-orange-500/60 text-xs font-extrabold text-orange-300">${item.uniqueDesc}</div>` : ''}
+          ${item.isDefault ? `<div class="mt-1.5 px-2.5 py-1 rounded-lg bg-emerald-950/85 border border-emerald-400/70 text-[11px] font-extrabold text-emerald-300">🔒 Vũ khí mặc định của tướng — khóa cố định, không thể làm phôi, bán hay phân giải.</div>` : ''}
+
+          ${item.themeBonus ? `
+            <div class="mt-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-950/80 border border-indigo-400/60 text-[11px] font-extrabold text-indigo-200">
+              ✦ Hệ Phẩm Lõi [${item.themeBonus.themeName}${item.forgeMode === 'pure' ? ' • Thuần Khiết +25%' : ''}]: <span class="text-amber-300">${item.themeBonus.summary}</span>
+            </div>` : ''}
+          ${item.catalystBonus ? `
+            <div class="mt-1 px-2.5 py-1.5 rounded-lg bg-fuchsia-950/75 border border-fuchsia-400/60 text-[11px] font-extrabold text-fuchsia-200">
+              🌀 Xúc Tác Hỗn Nguyên [${item.catalystBonus.themeName} 50%]: <span class="text-cyan-300">${item.catalystBonus.summary}</span>
+            </div>` : ''}
+          ${item.redPassive ? `
+            <div class="mt-1.5 p-2 rounded-lg bg-rose-950/85 border border-rose-500/80 text-xs font-extrabold text-rose-200">
+              ${item.redPassive.icon} Nội Tại Đỏ [${item.redPassive.name}${item.redPassive.power > 1 ? ' • +15% Thuần Khiết' : ''}]: <span class="text-amber-200 font-bold">${item.redPassive.desc}</span>
+            </div>` : (item.uniqueDesc ? `<div class="mt-1.5 p-2 rounded-lg bg-orange-950/75 border border-orange-500/60 text-xs font-extrabold text-orange-300">${item.uniqueDesc}</div>` : '')}
 
           <div class="mt-2 text-sm font-extrabold text-amber-300">★ ${item.mainStat.label}: +${LootSys.effMain(item)}${item.mainStat.sfx}</div>
-          <div class="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs text-slate-200">${item.substats.map(s => `<div>• +${s.val}${s.sfx} ${s.label}</div>`).join('')}</div>
+          <div class="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs text-slate-200">
+            ${(item.substats || []).length === 0
+              ? `<div class="col-span-2 text-slate-400 italic text-[11px]">(Vũ khí Trắng chỉ có 1 dòng ATK cơ bản)</div>`
+              : item.substats.map(s => `<div>• +${s.val}${s.sfx} ${s.label} ${s.upgrades > 0 ? `<span class="text-emerald-400 font-black text-[10px]">(▲×${s.upgrades})</span>` : ''}</div>`).join('')}
+          </div>
           ${item.setId && ITEM_SETS[item.setId] ? `<div class="mt-1.5 text-[11px] font-extrabold" style="color:${ITEM_SETS[item.setId].color}">✦ Thuộc ${ITEM_SETS[item.setId].name} (Mốc 2/4/6 món)</div>` : ''}
           ${(item.sockets || 0) > 0 ? `
             <div class="mt-2 p-2 rounded-lg bg-slate-950/90 border border-slate-800 text-[11px]">
@@ -1430,28 +1604,84 @@ const UI = {
               </button>`
             : `<button onclick="UI.unequipSelected()" class="rpg-btn py-2.5 px-3.5 min-h-[44px] rounded-xl bg-slate-600 text-white text-xs font-extrabold">📤 Tháo Về Túi</button>`
           }
-          <button onclick="UI.enhanceSelected()" ${item.enhance >= 20 ? 'disabled' : ''} class="rpg-btn py-2 px-3.5 min-h-[44px] rounded-xl bg-amber-400 text-slate-950 text-[11px] font-extrabold">
-            🔨 Cường Hóa +${item.enhance + 1}<br><span class="text-[10px]">🪙${fmt(enhGold)} ✨${fmt(enhEss)}</span>
-          </button>
-          <button onclick="UI.rerollSelected()" class="rpg-btn py-2 px-3.5 min-h-[44px] rounded-xl bg-cyan-400 text-slate-950 text-[11px] font-extrabold">🎲 Tẩy Dòng (✨35)</button>
+          ${!isWep ? `
+            <button onclick="UI.enhanceSelected()" ${item.enhance >= 20 ? 'disabled' : ''} class="rpg-btn py-2 px-3.5 min-h-[44px] rounded-xl bg-amber-400 text-slate-950 text-[11px] font-extrabold">
+              🔨 Cường Hóa +${item.enhance + 1}<br><span class="text-[10px]">🪙${fmt(enhGold)} ✨${fmt(enhEss)}</span>
+            </button>` : ''}
+          <button onclick="UI.rerollSelected()" ${(isWep && item.rarity <= 0) ? 'disabled' : ''} class="rpg-btn py-2 px-3.5 min-h-[44px] rounded-xl bg-cyan-400 text-slate-950 text-[11px] font-extrabold ${(isWep && item.rarity <= 0) ? 'opacity-45 cursor-not-allowed' : ''}">🎲 Tẩy Dòng (✨35)</button>
           <div class="flex gap-1.5 flex-1 sm:flex-initial">
             <button onclick="UI.toggleLockSelected()" ${item.isDefault ? 'disabled' : ''} class="rpg-btn flex-1 py-2 px-2.5 min-h-[42px] rounded-xl bg-slate-700 text-slate-100 text-[11px] font-extrabold ${item.isDefault ? 'opacity-60 cursor-not-allowed' : ''}">${item.isDefault ? '🔒 Mặc định' : item.locked ? '🔓 Mở' : '🔒 Khóa'}</button>
             ${isBag ? `<button onclick="UI.salvageSelected()" ${(item.locked || item.isDefault) ? 'disabled' : ''} class="rpg-btn flex-1 py-2 px-2.5 min-h-[42px] rounded-xl bg-rose-600 text-white text-[11px] font-extrabold ${(item.locked || item.isDefault) ? 'opacity-45 cursor-not-allowed' : ''}">♻️ +${rar.salvage}✨</button>` : ''}
           </div>
         </div>
-      </div>`;
+      </div>
+      ${isWep ? this.renderWeaponFodderPanel(item) : ''}`;
   },
 
-  switchInvHero(id) { this.invHeroId = id; this.selectedItemRef = null; SFX.play('equip'); this.renderInventoryModal(); },
+  switchInvHero(id) { this.invHeroId = id; this.selectedItemRef = null; this.selectedFodderUids = []; SFX.play('equip'); this.renderInventoryModal(); },
+  setInvBagTab(tab) { this.invBagTab = tab === 'materials' ? 'materials' : 'equip'; this.renderInventoryModal(); },
   setInvFilter(f) { this.invFilter = f; this.renderInventoryModal(); },
   setInvSort(s) { this.invSort = s; this.renderInventoryModal(); },
   selectItem(source, uid, slot) {
     this.selectedItemRef = { source, uid, slot };
+    this.selectedFodderUids = [];
     this.renderInventoryModal();
     if (typeof MobileControls !== 'undefined' && MobileControls.isCompactScreen()) {
       const card = document.getElementById('invInspectorCard');
       if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
+  },
+
+  toggleWeaponFodder(uid) {
+    this.selectedFodderUids = this.selectedFodderUids || [];
+    const idx = this.selectedFodderUids.indexOf(uid);
+    if (idx >= 0) this.selectedFodderUids.splice(idx, 1);
+    else this.selectedFodderUids.push(uid);
+    this.renderInventoryModal();
+  },
+
+  clearWeaponFodder() {
+    this.selectedFodderUids = [];
+    this.renderInventoryModal();
+  },
+
+  quickSelectWeaponFodder(maxRarity = 0) {
+    const target = this.getSelectedItemObj();
+    if (!target || target.slot !== 'weapon') return;
+    if ((target.enhance || 0) >= MAX_WEAPON_ENHANCE) return this.toast('Vũ khí đã đạt cấp tối đa (+20)!', 'text-amber-300');
+    const equippedSet = Account.getAllEquippedUids();
+    const candidates = Account.bag
+      .filter(f => LootSys.isValidWeaponFodder(f, target.uid, equippedSet) && f.rarity <= maxRarity)
+      .sort((a, b) => (a.rarity - b.rarity) || ((a.enhance || 0) - (b.enhance || 0)));
+    const maxRem = LootSys.getRemainingExpToMax(target);
+    const chosen = [];
+    let accExp = 0;
+    for (const c of candidates) {
+      if (accExp >= maxRem) break;
+      chosen.push(c.uid);
+      accExp += getFodderExp(c);
+    }
+    this.selectedFodderUids = chosen;
+    if (chosen.length === 0) {
+      this.toast(maxRarity === 0 ? 'Không có vũ khí Trắng chưa khóa nào để làm phôi!' : 'Không có vũ khí Trắng/Xanh lá chưa khóa nào để làm phôi!', 'text-slate-300');
+    }
+    this.renderInventoryModal();
+  },
+
+  confirmWeaponFodderEnhance() {
+    const target = this.getSelectedItemObj();
+    if (!target || target.slot !== 'weapon') return;
+    const res = LootSys.enhanceWeaponWithFodder(target, this.selectedFodderUids || []);
+    if (!res.ok) return this.toast(res.msg || 'Không thể cường hóa!', 'text-rose-400');
+    this.selectedFodderUids = [];
+    Account.computeHeroStats(this.invHeroId);
+    if (typeof NetMgr !== 'undefined' && NetMgr.isCoop && NetMgr.isCoop() && NetMgr.syncHeroStats) NetMgr.syncHeroStats();
+    SFX.play('lvl');
+    const msTxt = res.milestoneUpgrades.length > 0
+      ? ' • ★ Mốc tăng: ' + res.milestoneUpgrades.map(u => `+${u.milestone} (${u.label} +${u.delta}${u.sfx})`).join(', ')
+      : '';
+    this.toast(`🔨 Cường hóa ${target.name}: +${res.fromLvl} → +${res.toLvl} (-${res.fodderCount} phôi, -🪙${fmt(res.goldCost)})${msTxt}`, 'text-amber-300');
+    this.renderInventoryModal();
   },
 
   allocStat(k) {
@@ -1525,6 +1755,7 @@ const UI = {
 
   enhanceSelected() {
     const it = this.getSelectedItemObj(); if (!it || it.enhance >= 20) return;
+    if (it.slot === 'weapon') return this.toast('⚔️ Vũ khí phải cường hóa bằng Phôi Vũ Khí + Vàng ở khung bên dưới!', 'text-amber-300');
     const g = (it.enhance + 1) * 180, e = (it.enhance + 1) * 15;
     if (Account.gold < g || Account.essence < e) return this.toast('Không đủ Vàng hoặc Tinh Chất!', 'text-rose-400');
     Account.gold -= g; Account.essence -= e; it.enhance++; Account.progress.enhances++;
@@ -1535,16 +1766,26 @@ const UI = {
 
   rerollSelected() {
     const it = this.getSelectedItemObj(); if (!it) return;
+    if (it.slot === 'weapon' && it.rarity <= 0) return this.toast('Vũ khí Trắng chỉ có 1 dòng ATK cơ bản, không có dòng phụ để tẩy!', 'text-slate-300');
     if (Account.essence < 35) return this.toast('Cần 35 Tinh Chất để tẩy dòng!', 'text-rose-400');
     Account.essence -= 35;
-    const rar = RARITIES[it.rarity], pool = [...SUBSTAT_POOL].sort(() => Math.random() - 0.5);
-    it.substats = [];
-    for (let i = 0; i < rar.subs; i++) {
-      const a = pool[i % pool.length];
-      const v = a.sfx === '%' ? Math.max(1, Math.round(rand(a.min, a.max) * (0.7 + rar.mult * 0.35) * 10) / 10) : Math.max(1, Math.round(rand(a.min, a.max) * rar.mult * 0.55 * (1 + it.level * 0.04)));
-      it.substats.push({ key: a.key, label: a.label, val: v, sfx: a.sfx });
+    if (it.slot === 'weapon') {
+      const hpBoost = (it.themeBonus && it.themeBonus.hpLinePct ? it.themeBonus.hpLinePct : 0)
+        + (it.catalystBonus && it.catalystBonus.hpLinePct ? it.catalystBonus.hpLinePct : 0);
+      it.substats = LootSys.rollWeaponSubstats(it.weaponType || it.subType, it.rarity, it.chapter || 1, hpBoost);
+      const msCount = WEAPON_ENHANCE_MILESTONES.filter(m => (it.enhance || 0) >= m).length;
+      for (let i = 0; i < msCount; i++) LootSys.upgradeRandomSubstat(it);
+    } else {
+      const rar = RARITIES[it.rarity], pool = [...SUBSTAT_POOL].sort(() => Math.random() - 0.5);
+      const subCnt = Math.max(1, rar.subs || 1);
+      it.substats = [];
+      for (let i = 0; i < subCnt; i++) {
+        const a = pool[i % pool.length];
+        const v = a.sfx === '%' ? Math.max(1, Math.round(rand(a.min, a.max) * (0.7 + rar.mult * 0.35) * 10) / 10) : Math.max(1, Math.round(rand(a.min, a.max) * rar.mult * 0.55 * (1 + it.level * 0.04)));
+        it.substats.push({ key: a.key, label: a.label, val: v, sfx: a.sfx });
+      }
     }
-    Account.computeHeroStats(this.invHeroId); SFX.play('skill'); this.renderInventoryModal();
+    Account.computeHeroStats(this.invHeroId); Account.save(false); SFX.play('skill'); this.renderInventoryModal();
   },
 
   toggleLockSelected() {
@@ -1671,54 +1912,258 @@ const UI = {
     }
   },
 
-  /* ==================== BORIN'S FORGE (CRAFT BOSS WEAPONS) ==================== */
-  openForgeModal() {
-    this.openModalShell('forge', `🔥 LÒ RÈN THỢ RÈN BORIN — 🪙${fmt(Account.gold)} | ✨${fmt(Account.essence)}`, 'max-w-5xl');
-    const matSummary = MAPS.filter(m => !m.isRift && m.bossMat).map(m => `${m.bossMat.icon} ${m.bossMat.name}: <b>${Account.bossMats[m.bossMat.id] || 0}</b>`).join(' &nbsp;•&nbsp; ');
-    document.getElementById('modalBody').innerHTML = `
-      <div class="rpg-card p-2.5 mb-3 text-xs text-amber-200 flex flex-wrap items-center justify-between gap-2">
-        <div>📦 Nguyên liệu Boss hiện có: ${matSummary}</div>
-        <button onclick="UI.openInventory(Account.activeHeroId)" class="rpg-btn px-3 py-1 rounded-lg bg-purple-600 text-white font-extrabold">🔨 Cường Hóa / Tẩy Dòng Đồ</button>
-      </div>
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-        ${BOSS_CRAFT_RECIPES.map(r => {
-          const matHave = Account.bossMats[r.matId] || 0;
-          const mapSrc = MAPS.find(m => m.bossMat && m.bossMat.id === r.matId);
-          const canCraft = matHave >= r.matNeed && Account.gold >= r.gold && Account.essence >= r.ess;
-          return `
-            <div class="rpg-card p-3 flex flex-col justify-between gap-2 ${r.unique ? 'rar-5' : 'border-amber-400/50'}">
-              <div class="flex items-center gap-3">
-                <div class="p-1.5 rounded-xl bg-slate-950 border border-amber-400/60 shrink-0">${getSlotVisualHTML({ slot: 'weapon', weaponType: r.weaponType, subType: r.subType, customSprite: r.unique || r.sprite || null, name: r.name }, '#fbbf24', 44)}</div>
-                <div>
-                  <div class="font-cartoon text-lg font-extrabold text-amber-300">${r.name} <span class="text-xs text-cyan-300">(${r.subType})</span></div>
-                  <div class="text-slate-300">${r.desc}</div>
-                  <div class="text-[11px] font-extrabold text-amber-200 mt-1">
-                    Cần: ${mapSrc ? mapSrc.bossMat.icon + ' ' + mapSrc.bossMat.name : ''} (${matHave}/${r.matNeed}) • 🪙${fmt(r.gold)} • ✨${fmt(r.ess)}
-                  </div>
-                </div>
-              </div>
-              <button onclick="UI.craftBossRecipe('${r.id}')" ${!canCraft ? 'disabled' : ''} class="rpg-btn py-2 rounded-xl bg-gradient-to-r from-orange-400 to-amber-500 text-slate-950 font-extrabold">
-                🔥 Rèn ${r.name}
-              </button>
-            </div>`;
-        }).join('')}
-      </div>`;
+  /* ==================== BORIN'S 3-LAYER MIXING FORGE (CORE + CATALYST) ==================== */
+  openForgeForChapter(tier = 2, chapter = 1) {
+    this.forgeTier = tier === 3 ? 3 : 2;
+    this.forgeCoreCh = clamp(Math.floor(chapter || 1), 1, 7);
+    this.forgeCatCh = this.forgeCoreCh;
+    this.openForgeModal();
   },
 
-  craftBossRecipe(rid) {
-    const r = BOSS_CRAFT_RECIPES.find(x => x.id === rid); if (!r) return;
-    if (Account.bag.length >= MAX_BAG_SIZE) return this.toast(`Túi đồ đã đầy (${MAX_BAG_SIZE}/${MAX_BAG_SIZE})!`, 'text-rose-400');
-    if ((Account.bossMats[r.matId] || 0) < r.matNeed || Account.gold < r.gold || Account.essence < r.ess) return this.toast('Chưa đủ nguyên liệu Boss hoặc Vàng/Tinh Chất!', 'text-rose-400');
-    Account.bossMats[r.matId] -= r.matNeed; Account.gold -= r.gold; Account.essence -= r.ess;
-    const lv = Math.max(15, Account.heroes[Account.activeHeroId].level);
-    const it = r.unique ? LootSys.createUnique(r.unique, lv) : LootSys.generate(lv, 'weapon', r.minRar, 120, r.weaponType || r.subType);
-    if (!r.unique) {
-      it.name = r.name;
-      if (r.sprite) it.customSprite = r.sprite;
+  setForgeTier(tier) {
+    this.forgeTier = tier === 3 ? 3 : 2;
+    this.openForgeModal();
+  },
+
+  setForgeCore(ch) {
+    this.forgeCoreCh = clamp(Math.floor(ch || 1), 1, 7);
+    this.openForgeModal();
+  },
+
+  setForgeCatalyst(ch) {
+    this.forgeCatCh = clamp(Math.floor(ch || 1), 1, 7);
+    this.openForgeModal();
+  },
+
+  inspectLastForged() {
+    if (!this.lastForgedItem) return this.openInventory(Account.activeHeroId);
+    const uid = this.lastForgedItem.uid;
+    const inBag = Account.bag.find(it => it.uid === uid);
+    this.invBagTab = 'equip';
+    this.invFilter = 'weapon';
+    this.openInventory(Account.activeHeroId);
+    if (inBag) {
+      this.selectedItemRef = { source: 'bag', uid: inBag.uid, slot: 'weapon' };
+      this.renderInventoryModal();
     }
-    Account.bag.push(it);
-    SFX.play('lvl'); Account.save(false);
-    this.toast(`🔥 Borin đã rèn thành công: ${it.name}! Vào Kho Đồ để trang bị!`, 'text-amber-300');
+  },
+
+  openForgeModal() {
+    this.openModalShell('forge', `🔥 LÒ RÈN BORIN — PHỐI TRỘN 3 TẦNG | 🪙 ${fmt(Account.gold)}`, 'max-w-6xl');
+    const prev = LootSys.getForgePreview(this.forgeTier, this.forgeCoreCh, this.forgeCatCh);
+    const t = prev.tier;
+    const lastIt = this.lastForgedItem;
+    const lastRar = lastIt ? RARITIES[lastIt.rarity] : null;
+
+    document.getElementById('modalBody').innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div class="flex flex-wrap gap-2">
+          <button onclick="UI.setForgeTier(2)" class="rpg-btn px-4 py-2 rounded-xl text-xs font-black ${t === 2 ? 'bg-gradient-to-r from-sky-400 to-blue-500 text-slate-950 ring-2 ring-white' : 'bg-slate-800 text-sky-200'}">
+            🔥 Rèn Cấp 2 (2 Lõi + 1 Xúc Tác • 70% Lam / 29% Tím / 1% Vàng)
+          </button>
+          <button onclick="UI.setForgeTier(3)" class="rpg-btn px-4 py-2 rounded-xl text-xs font-black ${t === 3 ? 'bg-gradient-to-r from-amber-400 to-rose-500 text-slate-950 ring-2 ring-white' : 'bg-slate-800 text-amber-200'}">
+            👑 Rèn Cấp 3 (3 Lõi + 1 Xúc Tác • 80% Tím / 19% Vàng / 1% Đỏ)
+          </button>
+        </div>
+        <button onclick="UI.invBagTab='equip'; UI.invFilter='weapon'; UI.openInventory(Account.activeHeroId)" class="rpg-btn px-3 py-1.5 rounded-xl bg-purple-600 text-white text-xs font-extrabold">
+          🔨 Cường Hóa Phôi / Kho Đồ
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 text-xs">
+        <!-- LEFT: CORE SLOT + CATALYST SLOT SELECTORS -->
+        <div class="lg:col-span-7 flex flex-col gap-3">
+          <!-- KHE LÕI CHÍNH -->
+          <div class="rpg-card p-3 border-amber-400/60">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <div class="font-cartoon text-sm font-extrabold text-amber-300">
+                1️⃣ KHE LÕI CHÍNH (${prev.mode.coreNeed} Mảnh Cấp ${t} cùng 1 Boss)
+              </div>
+              <span class="text-[10px] text-slate-300 font-bold">Quyết định Rổ 3 Vũ Khí, Hệ Phẩm Gốc &amp; Nội Tại Đỏ</span>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              ${[1, 2, 3, 4, 5, 6, 7].map(ch => {
+                const prof = getBossForgeProfile(ch);
+                const mId = getBossMaterialId(ch, t);
+                const mDef = getBossMaterialDef(mId);
+                const have = Account.getMaterialCount(mId);
+                const active = prev.coreChapter === ch;
+                const need = (ch === prev.catalystChapter) ? prev.mode.totalNeed : prev.mode.coreNeed;
+                const enough = have >= need;
+                return `
+                  <button onclick="UI.setForgeCore(${ch})"
+                          class="p-2 rounded-xl border-2 text-left transition flex flex-col gap-1 ${active ? 'bg-amber-950/60 border-amber-400 ring-2 ring-amber-300' : 'bg-slate-950/85 border-slate-700 hover:border-slate-500'}">
+                    <div class="flex items-center justify-between gap-1">
+                      ${getBossMaterialVisualHTML(mId, 30)}
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-black ${enough ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-rose-300'}">${have}/${need}</span>
+                    </div>
+                    <div class="text-[11px] font-extrabold leading-tight truncate" style="color:${prof.color}">Ch.${ch} • ${prof.themeName}</div>
+                    <div class="text-[9px] text-slate-300 truncate">${mDef.name}</div>
+                  </button>`;
+              }).join('')}
+            </div>
+          </div>
+
+          <!-- KHE XÚC TÁC -->
+          <div class="rpg-card p-3 border-fuchsia-400/60">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <div class="font-cartoon text-sm font-extrabold text-fuchsia-300">
+                2️⃣ KHE XÚC TÁC (1 Mảnh Cấp ${t} của BẤT KỲ Boss nào)
+              </div>
+              <span class="text-[10px] text-slate-300 font-bold">Cùng Boss = Thuần Khiết (+25%) • Khác Boss = Hỗn Nguyên (+50% hệ phụ)</span>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              ${[1, 2, 3, 4, 5, 6, 7].map(ch => {
+                const prof = getBossForgeProfile(ch);
+                const mId = getBossMaterialId(ch, t);
+                const mDef = getBossMaterialDef(mId);
+                const have = Account.getMaterialCount(mId);
+                const active = prev.catalystChapter === ch;
+                const isSame = ch === prev.coreChapter;
+                const enough = isSame ? (have >= prev.mode.totalNeed) : (have >= 1);
+                return `
+                  <button onclick="UI.setForgeCatalyst(${ch})"
+                          class="p-2 rounded-xl border-2 text-left transition flex flex-col gap-1 ${active ? 'bg-fuchsia-950/60 border-fuchsia-400 ring-2 ring-fuchsia-300' : 'bg-slate-950/85 border-slate-700 hover:border-slate-500'}">
+                    <div class="flex items-center justify-between gap-1">
+                      ${getBossMaterialVisualHTML(mId, 30)}
+                      <span class="px-1.5 py-0.5 rounded text-[9px] font-black ${isSame ? 'bg-amber-400 text-slate-950' : 'bg-indigo-600 text-white'}">${isSame ? '✨ Thuần' : '🌀 Hỗn'}</span>
+                    </div>
+                    <div class="text-[11px] font-extrabold leading-tight truncate" style="color:${prof.color}">Ch.${ch} • ${prof.themeName}</div>
+                    <div class="flex items-center justify-between text-[9px]">
+                      <span class="text-slate-300 truncate">${mDef.name}</span>
+                      <b class="${enough ? 'text-emerald-400' : 'text-rose-400'}">x${have}</b>
+                    </div>
+                  </button>`;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT: LIVE 3-LAYER RECIPE PREVIEW + FORGE ACTION -->
+        <div class="lg:col-span-5 flex flex-col gap-3">
+          <div class="rpg-card p-3.5 border-2 ${prev.isPure ? 'border-amber-400 bg-amber-950/20' : 'border-fuchsia-400 bg-fuchsia-950/20'} flex flex-col gap-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="font-cartoon text-base font-extrabold text-amber-300">🔮 XEM TRƯỚC CÔNG THỨC RÈN (+0)</div>
+              <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black ${prev.isPure ? 'bg-amber-400 text-slate-950' : 'bg-fuchsia-500 text-white'}">
+                ${prev.isPure ? '✨ THUẦN KHIẾT (+25%)' : '🌀 HỖN NGUYÊN (2 HỆ)'}
+              </span>
+            </div>
+
+            <div class="p-2 rounded-lg bg-slate-950/90 border border-slate-700 text-center">
+              <div class="text-[10px] text-slate-400 font-bold">Tên vũ khí sinh ra</div>
+              <div class="font-cartoon text-sm font-extrabold text-white">${prev.namePattern} <span class="text-amber-300">+0</span></div>
+            </div>
+
+            <!-- (a) Rổ 3 Vũ Khí có thể ra -->
+            <div class="p-2 rounded-lg bg-slate-950/85 border border-slate-800">
+              <div class="text-[11px] font-extrabold text-cyan-300 mb-1.5">🎯 Tầng 1 — Rổ 3 Vũ Khí (${prev.coreProf.bossName}):</div>
+              <div class="grid grid-cols-3 gap-1.5">
+                ${prev.weaponPool.map(w => `
+                  <div class="p-1.5 rounded-lg bg-slate-900 border border-slate-700 flex flex-col items-center text-center">
+                    ${getSlotVisualHTML({ slot: 'weapon', weaponType: w.id, subType: w.name }, prev.coreProf.color, 26)}
+                    <div class="text-[10px] font-extrabold text-slate-100 mt-0.5">${w.name}</div>
+                    <div class="text-[8px] text-slate-400 truncate w-full">${getCompatibleHeroesLabel(w.id)}</div>
+                  </div>`).join('')}
+              </div>
+            </div>
+
+            <!-- (b) Trạng thái Thuần Khiết vs Hỗn Nguyên + Thiên Hướng -->
+            <div class="p-2 rounded-lg bg-slate-950/85 border border-slate-800 space-y-1">
+              <div class="text-[11px] font-extrabold text-amber-300">✦ Tầng 2 &amp; 3 — Hệ Phẩm &amp; Hiệu Ứng Ghép (Mọi độ hiếm):</div>
+              <div class="text-[11px] text-indigo-200 font-bold">
+                • Lõi Chính [<b style="color:${prev.coreProf.color}">${prev.coreProf.themeName}</b>${prev.isPure ? ' • Khuếch đại +25%' : ''}]: <b class="text-amber-300">${prev.coreBonus.summary}</b>
+              </div>
+              ${prev.isPure ? `
+                <div class="text-[11px] text-emerald-300 font-bold">• ✨ Nhãn <b>[Thuần Khiết]</b>: Khuếch đại +25% Thiên Hướng Gốc &amp; +15% hiệu lực Nội Tại Đỏ!</div>
+              ` : `
+                <div class="text-[11px] text-fuchsia-200 font-bold">
+                  • Xúc Tác [<b style="color:${prev.catProf.color}">${prev.catProf.themeName}</b> • 50%]: <b class="text-cyan-300">${prev.catBonus.summary}</b>
+                </div>
+              `}
+            </div>
+
+            <!-- (c) Tỷ lệ độ hiếm chính xác -->
+            <div class="p-2 rounded-lg bg-slate-950/85 border border-slate-800">
+              <div class="text-[11px] font-extrabold text-slate-200 mb-1">🎲 Tỷ Lệ Độ Hiếm (${prev.mode.label} — Luôn ở +0):</div>
+              <div class="flex flex-wrap gap-1.5">
+                ${prev.rates.map(rt => `
+                  <span class="px-2 py-0.5 rounded-lg border rar-${rt.rarity} bg-slate-900 font-extrabold text-[11px]" style="color:${RARITIES[rt.rarity].color}">
+                    ${rt.label}: ${rt.chance}%
+                  </span>`).join('')}
+              </div>
+            </div>
+
+            <!-- (d) Nội Tại Đỏ nếu trúng 1% -->
+            <div class="p-2 rounded-lg ${t === 3 ? 'bg-rose-950/70 border-rose-500/75' : 'bg-slate-950/60 border-slate-700 opacity-70'} border">
+              <div class="text-[11px] font-extrabold text-rose-300">
+                ${prev.redPassive.icon} Nội Tại Đỏ ${t === 3 ? '(Nếu trúng 1% Đỏ)' : '(Chỉ mở ở Rèn Cấp 3 — 1% Đỏ)'}: <span class="text-amber-300">${prev.redPassive.name}</span> ${t === 3 && prev.isPure ? '<span class="text-emerald-300">[+15% Thuần Khiết]</span>' : ''}
+              </div>
+              <div class="text-[10px] text-slate-200 mt-0.5">${prev.redPassive.desc}</div>
+            </div>
+
+            <!-- Cost & Action Button -->
+            <div class="p-2 rounded-lg bg-slate-950/90 border border-amber-500/40 text-[11px] space-y-1">
+              <div class="font-extrabold text-amber-200">📦 Nguyên liệu tiêu hao:</div>
+              ${prev.isPure ? `
+                <div class="flex items-center justify-between">
+                  <span class="flex items-center gap-1.5">${getBossMaterialVisualHTML(prev.coreMatId, 20)} <b>${prev.coreMatDef.name}</b></span>
+                  <span class="font-black ${prev.coreHave >= prev.coreNeed ? 'text-emerald-400' : 'text-rose-400'}">${prev.coreHave} / ${prev.coreNeed}</span>
+                </div>
+              ` : `
+                <div class="flex items-center justify-between">
+                  <span class="flex items-center gap-1.5">${getBossMaterialVisualHTML(prev.coreMatId, 20)} <b>${prev.coreMatDef.name}</b> (Lõi)</span>
+                  <span class="font-black ${prev.coreHave >= prev.coreNeed ? 'text-emerald-400' : 'text-rose-400'}">${prev.coreHave} / ${prev.coreNeed}</span>
+                </div>
+                <div class="flex items-center justify-between">
+                  <span class="flex items-center gap-1.5">${getBossMaterialVisualHTML(prev.catMatId, 20)} <b>${prev.catMatDef.name}</b> (Xúc Tác)</span>
+                  <span class="font-black ${prev.catHave >= prev.catalystNeed ? 'text-emerald-400' : 'text-rose-400'}">${prev.catHave} / ${prev.catalystNeed}</span>
+                </div>
+              `}
+              <div class="flex items-center justify-between pt-1 border-t border-slate-800">
+                <span>🪙 Chi phí Vàng rèn:</span>
+                <span class="font-black ${Account.gold >= prev.goldCost ? 'text-amber-300' : 'text-rose-400'}">${fmt(Account.gold)} / ${fmt(prev.goldCost)}</span>
+              </div>
+            </div>
+
+            <button onclick="UI.executeBorinForge()" ${!prev.canForge ? 'disabled' : ''}
+                    class="rpg-btn py-2.5 rounded-xl bg-gradient-to-r from-orange-400 via-amber-400 to-yellow-400 text-slate-950 font-cartoon text-base font-black ${!prev.canForge ? 'opacity-45 cursor-not-allowed' : ''}">
+              🔥 RÈN VŨ KHÍ (+0) • 🪙 ${fmt(prev.goldCost)}
+            </button>
+          </div>
+
+          ${lastIt ? `
+            <div class="rpg-card p-3 border-2 rar-${lastIt.rarity} bg-slate-950/90">
+              <div class="flex items-center justify-between gap-2 mb-1.5">
+                <span class="text-[11px] font-black text-emerald-300">✨ VỪA RÈN THÀNH CÔNG!</span>
+                <button onclick="UI.inspectLastForged()" class="rpg-btn px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 text-[10px] font-black">🎒 Xem / Mặc Ngay</button>
+              </div>
+              <div class="flex items-center gap-2.5">
+                <div class="p-1.5 rounded-xl bg-slate-900 border-2 rar-${lastIt.rarity}">${getSlotVisualHTML(lastIt, lastRar.color, 34)}</div>
+                <div class="min-w-0 flex-1">
+                  <div class="font-cartoon text-sm font-extrabold truncate" style="color:${lastRar.color}">${lastIt.name} +0</div>
+                  <div class="text-[10px] text-slate-300 font-bold">${lastRar.name} • ATK +${LootSys.effMain(lastIt)} • Ch.${lastIt.chapter}</div>
+                  ${lastIt.redPassive ? `<div class="text-[10px] text-rose-300 font-extrabold mt-0.5">${lastIt.redPassive.icon} ${lastIt.redPassive.name}!</div>` : ''}
+                </div>
+              </div>
+            </div>` : ''}
+        </div>
+      </div>`;
+    if (typeof hydrateBossMaterialCanvases === 'function') {
+      hydrateBossMaterialCanvases(document.getElementById('modalBody'));
+    }
+  },
+
+  executeBorinForge() {
+    const res = LootSys.forgeBossWeapon(this.forgeTier, this.forgeCoreCh, this.forgeCatCh);
+    if (!res.ok) return this.toast(res.msg || 'Không thể rèn vũ khí!', 'text-rose-400');
+    this.lastForgedItem = res.item;
+    SFX.play('loot', res.item.rarity);
+    if (res.item.rarity >= 5) {
+      SFX.play('lvl');
+      this.toast(`🌟 ĐẠI KỲ TÍCH 1% ĐỎ! Borin đã rèn ra [${res.item.name}] (+0) với Nội Tại Đỏ [${res.item.redPassive.name}]!`, 'text-rose-300');
+    } else {
+      this.toast(`🔥 Borin đã rèn thành công: [${RARITIES[res.item.rarity].shortName}] ${res.item.name} (+0)!`, 'text-amber-300');
+    }
     this.openForgeModal();
   },
 
