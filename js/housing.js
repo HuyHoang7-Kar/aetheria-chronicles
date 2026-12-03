@@ -1167,25 +1167,28 @@ const CityHousingRenderer = {
     const bg = this._getCityBg();
     if (bg) ctx.drawImage(bg, 0, 0);
 
-    // Animated Guild Square Fountain water basin (floor portion; central spout is Y-sorted!)
+    // Animated Guild Square Fountain water basin (floor fallback when city_fountain PNG not yet loaded)
     const f = CITY_LAYOUT.fountain;
-    ctx.save();
-    ctx.translate(f.x, f.y);
-    this._ink(ctx, 3);
-    ctx.fillStyle = '#94a3b8';
-    ctx.beginPath(); ctx.ellipse(0, 4, 72, 46, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#0284c7';
-    ctx.beginPath(); ctx.ellipse(0, 0, 60, 36, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#38bdf8';
-    ctx.beginPath(); ctx.ellipse(0, -1, 52, 30, 0, 0, Math.PI * 2); ctx.fill();
-    // Animated concentric ripples
-    for (let i = 0; i < 3; i++) {
-      const prog = ((time * 0.65 + i * 0.33) % 1);
-      ctx.strokeStyle = `rgba(224, 242, 254, ${(1 - prog) * 0.78})`;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.ellipse(0, -2, 12 + prog * 38, 7 + prog * 21, 0, 0, Math.PI * 2); ctx.stroke();
+    const fImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.buildingSprites) ? SpriteMgr.buildingSprites.city_fountain : null;
+    if (!(fImg && fImg.complete && fImg.naturalWidth > 0)) {
+      ctx.save();
+      ctx.translate(f.x, f.y);
+      this._ink(ctx, 3);
+      ctx.fillStyle = '#94a3b8';
+      ctx.beginPath(); ctx.ellipse(0, 4, 72, 46, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#0284c7';
+      ctx.beginPath(); ctx.ellipse(0, 0, 60, 36, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath(); ctx.ellipse(0, -1, 52, 30, 0, 0, Math.PI * 2); ctx.fill();
+      // Animated concentric ripples
+      for (let i = 0; i < 3; i++) {
+        const prog = ((time * 0.65 + i * 0.33) % 1);
+        ctx.strokeStyle = `rgba(224, 242, 254, ${(1 - prog) * 0.78})`;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.ellipse(0, -2, 12 + prog * 38, 7 + prog * 21, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.restore();
     }
-    ctx.restore();
 
     // Door highlight rings on ground for House & Sanctuary gates
     for (const d of CITY_LAYOUT.doors) {
@@ -1264,11 +1267,11 @@ const CityHousingRenderer = {
     // 3. Quest Board & Co-op Board
     if (inView(CITY_LAYOUT.questBoard.x, CITY_LAYOUT.questBoard.y, 120)) {
       const qbNear = game.nearbyInteract && game.nearbyInteract.kind === 'quest_board';
-      renderList.push({ y: CITY_LAYOUT.questBoard.y + 12, fn: () => this._drawNoticeBoard(ctx, CITY_LAYOUT.questBoard.x, CITY_LAYOUT.questBoard.y, 'BẢNG ỦY THÁC', '#f59e0b', qbNear, time) });
+      renderList.push({ y: CITY_LAYOUT.questBoard.y + 12, fn: () => this._drawNoticeBoard(ctx, CITY_LAYOUT.questBoard.x, CITY_LAYOUT.questBoard.y, 'BẢNG ỦY THÁC', '#f59e0b', qbNear, time, 'quest_board') });
     }
     if (inView(CITY_LAYOUT.coopBoard.x, CITY_LAYOUT.coopBoard.y, 120)) {
       const cbNear = game.nearbyInteract && game.nearbyInteract.kind === 'coop_board';
-      renderList.push({ y: CITY_LAYOUT.coopBoard.y + 12, fn: () => this._drawNoticeBoard(ctx, CITY_LAYOUT.coopBoard.x, CITY_LAYOUT.coopBoard.y, 'TỔ ĐỘI CO-OP', '#38bdf8', cbNear, time) });
+      renderList.push({ y: CITY_LAYOUT.coopBoard.y + 12, fn: () => this._drawNoticeBoard(ctx, CITY_LAYOUT.coopBoard.x, CITY_LAYOUT.coopBoard.y, 'TỔ ĐỘI CO-OP', '#38bdf8', cbNear, time, 'coop_board') });
     }
 
     // 4. Mailbox by Player House
@@ -1350,8 +1353,62 @@ const CityHousingRenderer = {
     }
   },
 
-  /* ==================== BUILDING ARTWORK (2.5D CEL-SHADED DARK FANTASY CHIBI) ==================== */
+  /* ==================== BUILDING ARTWORK (2.5D PNG SPRITES + CEL-SHADED FALLBACK) ==================== */
   _drawBuilding(ctx, b, time) {
+    const keyMap = {
+      cathedral: 'cathedral_facade',
+      library: 'eldrin_library',
+      forge: 'borin_forge',
+      furniture_shop: 'furniture_stall',
+      player_house: 'player_house',
+      cottage: 'cottage'
+    };
+    const bKey = keyMap[b.kind];
+    const bImg = (bKey && typeof SpriteMgr !== 'undefined' && SpriteMgr.buildingSprites) ? SpriteMgr.buildingSprites[bKey] : null;
+    if (bImg && bImg.complete && bImg.naturalWidth > 0) {
+      const { x, y, w, h } = b;
+      const cx = x + w / 2;
+      const aspect = bImg.naturalWidth / Math.max(1, bImg.naturalHeight);
+      const drawW = b.kind === 'cathedral' ? Math.round(w * 0.88) : Math.round(w * 1.18);
+      const drawH = Math.round(drawW / aspect);
+      const baseY = b.kind === 'cathedral' ? (y + h + 22) : (y + h + 14);
+      const fastImg = (typeof getFastSprite === 'function') ? getFastSprite(bImg) : bImg;
+
+      ctx.save();
+      // Soft ambient ground shadow underneath building footprint
+      ctx.fillStyle = 'rgba(15, 10, 28, 0.30)';
+      ctx.beginPath();
+      ctx.ellipse(cx, y + h - 2, drawW * 0.44, b.kind === 'cathedral' ? 30 : 22, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.drawImage(fastImg, cx - drawW / 2, baseY - drawH, drawW, drawH);
+
+      // Subtle living city accents on PNG buildings (no shadowBlur!)
+      if (b.kind === 'cathedral') {
+        // Gentle golden light shimmer on cathedral entrance archway
+        ctx.fillStyle = `rgba(254, 240, 138, ${0.24 + Math.sin(time * 3.2) * 0.1})`;
+        ctx.beginPath(); ctx.ellipse(cx, y + h - 38, 42, 22, 0, 0, Math.PI * 2); ctx.fill();
+      } else if (b.kind === 'forge') {
+        // Rising ember sparks above Borin's furnace
+        for (let e = 0; e < 4; e++) {
+          const ep = (time * 1.25 + e * 0.25) % 1;
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath();
+          ctx.arc(cx - 28 + Math.sin(time * 7 + e * 3) * 12, baseY - drawH * 0.45 - ep * 34, 2.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        this._drawBuildingSign(ctx, cx, baseY - drawH + 14, '⚒️ LÒ RÈN BORIN', '#fdba74');
+      } else if (b.kind === 'library') {
+        this._drawBuildingSign(ctx, cx, baseY - drawH + 14, '📖 THƯ VIỆN ELDRIN', '#93c5fd');
+      } else if (b.kind === 'furniture_shop') {
+        this._drawBuildingSign(ctx, cx, baseY - drawH + 14, '🛋️ TIỆM NỘI THẤT', '#fde047');
+      } else if (b.kind === 'player_house') {
+        this._drawBuildingSign(ctx, cx, baseY - drawH + 14, '🏠 PHÒNG RIÊNG', '#fde047');
+      }
+      ctx.restore();
+      return;
+    }
+
     ctx.save();
     this._ink(ctx, 3);
 
@@ -1590,6 +1647,27 @@ const CityHousingRenderer = {
 
   /* ==================== CITY PROPS & SANCTUARY OBJECTS ==================== */
   _drawFountainSpire(ctx, x, y, time) {
+    const fImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.buildingSprites) ? SpriteMgr.buildingSprites.city_fountain : null;
+    if (fImg && fImg.complete && fImg.naturalWidth > 0) {
+      const fastImg = (typeof getFastSprite === 'function') ? getFastSprite(fImg) : fImg;
+      const drawW = 192;
+      const drawH = Math.round(drawW / (fImg.naturalWidth / Math.max(1, fImg.naturalHeight)));
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.fillStyle = 'rgba(15, 10, 28, 0.30)';
+      ctx.beginPath(); ctx.ellipse(0, 28, 86, 36, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.drawImage(fastImg, -drawW / 2, -drawH + 54, drawW, drawH);
+      // Subtle animated water sparkle shimmer on basin surface
+      for (let i = 0; i < 3; i++) {
+        const prog = ((time * 0.65 + i * 0.33) % 1);
+        ctx.strokeStyle = `rgba(224, 242, 254, ${(1 - prog) * 0.45})`;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.ellipse(0, 6, 18 + prog * 44, 9 + prog * 18, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+
     ctx.save();
     ctx.translate(x, y);
     this._ink(ctx, 2.6);
@@ -1612,14 +1690,31 @@ const CityHousingRenderer = {
     ctx.restore();
   },
 
-  _drawNoticeBoard(ctx, x, y, title, accent, inRange, time) {
+  _drawNoticeBoard(ctx, x, y, title, accent, inRange, time, propKey = null) {
     ctx.save();
     ctx.translate(x, y);
-    this._ink(ctx, 2.6);
     if (inRange) {
-      ctx.fillStyle = 'rgba(253, 224, 71, 0.22)';
-      ctx.beginPath(); ctx.ellipse(0, 14, 48, 18, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.24)';
+      ctx.beginPath(); ctx.ellipse(0, 14, 52, 19, 0, 0, Math.PI * 2); ctx.fill();
     }
+    const pImg = (propKey && typeof SpriteMgr !== 'undefined' && SpriteMgr.propSprites) ? SpriteMgr.propSprites[propKey] : null;
+    if (pImg && pImg.complete && pImg.naturalWidth > 0) {
+      const fastImg = (typeof getFastSprite === 'function') ? getFastSprite(pImg) : pImg;
+      const drawH = 104;
+      const drawW = Math.round(drawH * (pImg.naturalWidth / Math.max(1, pImg.naturalHeight)));
+      ctx.fillStyle = 'rgba(15, 10, 28, 0.32)';
+      ctx.beginPath(); ctx.ellipse(0, 14, drawW * 0.42, 12, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.drawImage(fastImg, -drawW / 2, -drawH + 18, drawW, drawH);
+      ctx.font = '900 11px "Baloo 2", sans-serif'; ctx.textAlign = 'center';
+      ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
+      ctx.strokeText(title, 0, -drawH + 10 + Math.sin(time * 3) * 2);
+      ctx.fillStyle = accent;
+      ctx.fillText(title, 0, -drawH + 10 + Math.sin(time * 3) * 2);
+      ctx.restore();
+      return;
+    }
+
+    this._ink(ctx, 2.6);
     // Wooden posts
     ctx.fillStyle = '#5c361c';
     ctx.fillRect(-34, -26, 10, 42); ctx.strokeRect(-34, -26, 10, 42);
@@ -1723,6 +1818,24 @@ const CityHousingRenderer = {
   },
 
   _drawOracleStatue(ctx, x, y, time) {
+    const sImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.buildingSprites) ? SpriteMgr.buildingSprites.oracle_statue : null;
+    if (sImg && sImg.complete && sImg.naturalWidth > 0) {
+      const fastImg = (typeof getFastSprite === 'function') ? getFastSprite(sImg) : sImg;
+      const drawH = 228;
+      const drawW = Math.round(drawH * (sImg.naturalWidth / Math.max(1, sImg.naturalHeight)));
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.fillStyle = 'rgba(15, 10, 28, 0.28)';
+      ctx.beginPath(); ctx.ellipse(0, 20, 56, 20, 0, 0, Math.PI * 2); ctx.fill();
+      // Soft breathing golden radiance around the statue's raised sun orb (NO shadowBlur!)
+      const pulse = 1 + Math.sin(time * 3.2) * 0.1;
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.22)';
+      ctx.beginPath(); ctx.arc(0, -drawH + 62, 34 * pulse, 0, Math.PI * 2); ctx.fill();
+      ctx.drawImage(fastImg, -drawW / 2, -drawH + 30, drawW, drawH);
+      ctx.restore();
+      return;
+    }
+
     ctx.save(); ctx.translate(x, y); this._ink(ctx, 2.8);
     // Pedestal base
     ctx.fillStyle = '#d6ccb2'; ctx.beginPath(); ctx.roundRect(-46, -12, 92, 36, 8); ctx.fill(); ctx.stroke();

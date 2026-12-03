@@ -765,10 +765,10 @@ function drawWeaponProp(ctx, type, rarityId, angle, customSprite = null, time = 
         ctx.drawImage(getFastSprite(img), -28, -56, 58, 58);
       } else {
         const aspect = img.naturalWidth / Math.max(1, img.naturalHeight);
-        const targetMax = wKey === 'grimoire' ? 32 : wKey === 'daggers' ? 38 : wKey === 'longbow' ? 48 : 54;
+        const targetMax = wKey === 'grimoire' ? 32 : wKey === 'gauntlets' ? 36 : wKey === 'daggers' ? 38 : wKey === 'revolver' ? 40 : wKey === 'void_twin_daggers' ? 42 : wKey === 'longbow' ? 48 : 54;
         const drawH = aspect >= 1 ? targetMax / aspect : targetMax;
         const drawW = aspect >= 1 ? targetMax : targetMax * aspect;
-        const anchorY = (wKey === 'grimoire' || wKey === 'longbow') ? -drawH * 0.62 : -drawH * 0.88;
+        const anchorY = (wKey === 'grimoire' || wKey === 'longbow' || wKey === 'gauntlets') ? -drawH * 0.62 : -drawH * 0.88;
         ctx.drawImage(getFastSprite(img), -drawW / 2, anchorY, drawW, drawH);
       }
       ctx.restore();

@@ -16,7 +16,8 @@ const SpriteMgr = {
   weaponSprites: {}, // weaponKey -> HTMLImageElement
   itemSprites: {},   // itemKey -> HTMLImageElement
   tileSprites: {},   // mapId -> HTMLImageElement
-  wallSprites: {},   // mapId (1..6) -> optional HTMLImageElement from assets/walls/wall_chX.png
+  wallSprites: {},   // mapId (1..7) -> HTMLImageElement from assets/walls/wall_chX.png
+  buildingSprites: {}, // buildingKey -> HTMLImageElement from assets/buildings/<key>.png
   targetHeroId: null,
 
   // Only list PNG files present in assets/ to prevent 404 console spam on static hosting.
@@ -32,9 +33,10 @@ const SpriteMgr = {
       'slime_ice', 'ice_mage', 'ice_golem', 'ice_troll'
     ],
     npcs:    ['eldrin', 'borin', 'seraphina', 'shade', 'knight', 'carpenter', 'villager'],
-    props:   ['waypoint_hub', 'portal_locked', 'portal_open', 'cursed_monolith', 'blood_altar', 'devil_shrine'],
-    weapons: ['inferno_blade', 'greatsword', 'daggers', 'staff', 'longbow', 'grimoire', 'battle_axe'],
-    items:   ['gem_ruby', 'gem_emerald', 'boots', 'ring', 'relic'],
+    props:   ['waypoint_hub', 'portal_locked', 'portal_open', 'cursed_monolith', 'blood_altar', 'devil_shrine', 'quest_board', 'coop_board'],
+    weapons: ['inferno_blade', 'greatsword', 'daggers', 'staff', 'longbow', 'grimoire', 'battle_axe', 'revolver', 'gauntlets', 'void_twin_daggers'],
+    items:   ['gem_ruby', 'gem_emerald', 'armor', 'helmet', 'boots', 'ring', 'relic'],
+    buildings: ['cathedral_facade', 'eldrin_library', 'borin_forge', 'furniture_stall', 'player_house', 'cottage', 'city_fountain', 'oracle_statue'],
     tiles:   {
       0: 'assets/tiles/tile_hub.png',
       1: 'assets/tiles/tile_ch1_meadow.png',
@@ -90,6 +92,12 @@ const SpriteMgr = {
     });
     this.ASSET_MANIFEST.items.forEach(k => {
       this.preloadImage(`assets/items/${k}.png`, img => { img._scaled = this.prescaleImage(img, 72); this.itemSprites[k] = img; });
+    });
+    (this.ASSET_MANIFEST.buildings || []).forEach(k => {
+      this.preloadImage(`assets/buildings/${k}.png`, img => {
+        img._scaled = this.prescaleImage(img, k === 'cathedral_facade' ? 760 : 448);
+        this.buildingSprites[k] = img;
+      });
     });
     Object.entries(this.ASSET_MANIFEST.tiles).forEach(([mapIdStr, src]) => {
       const mapId = Number(mapIdStr);
