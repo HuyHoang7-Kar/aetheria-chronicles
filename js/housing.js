@@ -2610,7 +2610,7 @@ const CityHousingRenderer = {
         // Hanging chandelier: warm breathing candlelight aura + gentle sway (NO shadowBlur!)
         const sway = Math.sin(time * 1.4 + cx * 0.01) * 0.024;
         const pulse = 1 + Math.sin(time * 3.8) * 0.06;
-        ctx.fillStyle = 'rgba(253, 224, 71, 0.18)';
+        ctx.fillStyle = id === 'drop_vampire_chandelier' ? 'rgba(168, 85, 247, 0.22)' : 'rgba(253, 224, 71, 0.18)';
         ctx.beginPath(); ctx.ellipse(0, 6, 56 * pulse, 34 * pulse, 0, 0, Math.PI * 2); ctx.fill();
         const drawH = Math.min(96, Math.max(76, h * 1.85));
         const drawW = drawH * aspect;
@@ -2635,10 +2635,14 @@ const CityHousingRenderer = {
         ctx.ellipse(0, h / 2 - 2, w * 0.44, Math.min(18, h * 0.24), 0, 0, Math.PI * 2);
         ctx.fill();
 
-        if (id === 'warm_fireplace') {
+        if (id === 'warm_fireplace' || id === 'drop_mini_lava_hearth') {
           const fl = 1 + Math.sin(time * 10) * 0.07;
-          ctx.fillStyle = 'rgba(251, 146, 60, 0.20)';
+          ctx.fillStyle = id === 'drop_mini_lava_hearth' ? 'rgba(239, 68, 68, 0.22)' : 'rgba(251, 146, 60, 0.20)';
           ctx.beginPath(); ctx.ellipse(0, h / 2 + 6, 48 * fl, 20 * fl, 0, 0, Math.PI * 2); ctx.fill();
+        } else if (id === 'drop_glow_mushroom_lamp' || id === 'drop_floating_galaxy_orb') {
+          const fl = 1 + Math.sin(time * 4.2) * 0.08;
+          ctx.fillStyle = id === 'drop_glow_mushroom_lamp' ? 'rgba(134, 239, 172, 0.22)' : 'rgba(192, 132, 252, 0.22)';
+          ctx.beginPath(); ctx.arc(0, -6, 26 * fl, 0, Math.PI * 2); ctx.fill();
         }
 
         let drawW, drawH;

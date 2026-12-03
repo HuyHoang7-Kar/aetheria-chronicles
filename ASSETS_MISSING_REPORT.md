@@ -1,7 +1,7 @@
 # BÁO CÁO DANH SÁCH ẢNH CÒN THIẾU TRONG `assets/` — AETHERIA CHRONICLES
 
 > **Mục đích:** Liệt kê toàn bộ hình ảnh còn thiếu đang phải vẽ bằng code Canvas/JS để bạn có thể tự vẽ hoặc tạo thêm ảnh PNG (nền trong suốt), giúp game sinh động và đồng bộ đồ họa hơn.  
-> **Thống kê hiện tại (đã cập nhật sau đợt 9 — tích hợp thêm 9 món Nội thất Phòng Riêng PNG đầu tiên):** Đang có **141 ảnh PNG** trong `assets/`. **10/11 HẠNG MỤC + TOÀN BỘ PHẦN A & PHẦN B ĐÃ ĐẠT 100%!** Toàn bộ game hiện chỉ còn duy nhất **16 món đồ nội thất Phòng Riêng** (`assets/furniture/`).
+> **Thống kê hiện tại (HOÀN TẤT 100% TOÀN BỘ ĐỒ HỌA GAME!):** Đang có **157/157 ảnh PNG** trong `assets/`. **11/11 HẠNG MỤC ĐỀU ĐẠT 100% — CÒN THIẾU 0 ẢNH!** Toàn bộ Anh Hùng, Boss, Quái 7 Chương, NPC & 6 Cư dân Thành Phố, 15 Công trình Thành Phố, 7 Tường 2.5D, 9 Nền đất, 18 Vật thể, 11 Vũ khí, 10 Trang bị/Ngọc và 28 món Nội thất & Sàn Phòng Riêng đều đã có ảnh PNG thật và nối trực tiếp vào game!
 
 ---
 
@@ -19,7 +19,7 @@
 | 8. Trang bị & Ngọc khảm | `assets/items/` | **10** | **0** | ✅ Đã đủ 100% (5/5 ô đồ + 5/5 viên Ngọc!) |
 | 9. Vật thể môi trường & Bảng | `assets/props/` | **18** | **0** | ✅ Đã đủ 100% (toàn bộ Thành Phố & 7 Chương!) |
 | 10. Nền đất (Map Tiles) | `assets/tiles/` | **9** | **0** | ✅ Đã đủ 100% (Thành Phố + 7 Chương + Vết Nứt!) |
-| 11. Nội thất & Sàn Phòng Riêng | `assets/furniture/` | **12** | **16** | 🔧 Đã nối 12/28 PNG vào Phòng Riêng & Kho/Tiệm Nội Thất |
+| 11. Nội thất & Sàn Phòng Riêng | `assets/furniture/` | **28** | **0** | ✅ Đã đủ 100% (nối Phòng Riêng, Kho & Tiệm Nội Thất!) |
 
 ---
 
@@ -107,9 +107,9 @@
 
 ---
 
-## PHẦN C — CHỈ CÒN DUY NHẤT 16 MÓN ĐỒ NỘI THẤT PHÒNG RIÊNG!
+## PHẦN C — NÂNG CẤP HOÀN THIỆN TOÀN DIỆN — ✅ ĐÃ HOÀN THÀNH 100%!
 
-### 8. Nội thất & Sàn Phòng Riêng (`assets/furniture/`) — Đã có 12/28, CHỈ CÒN 16 MÓN!
+### 8. Nội thất & Sàn Phòng Riêng (`assets/furniture/`) — ✅ ĐÃ ĐỦ 28/28 (100%) — ĐÃ NỐI VÀO GAME!
 *Kích thước khuyến nghị: `128x128` (đồ 1×1 ô), `256x128` (đồ 2×1 ô), `256x256` (đồ 2×2 ô hoặc thảm lớn), PNG nền trong suốt, góc nhìn Top-Down 3/4.*
 
 **4 món khởi đầu miễn phí — ✅ ĐÃ ĐỦ 4/4 (100%):**
@@ -118,35 +118,35 @@
 - [x] `assets/furniture/rug_red.png` — **Thảm Đỏ Đơn Giản** (`3×2`) *(Đã có PNG)*
 - [x] `assets/furniture/weapon_rack.png` — **Giá Treo Vũ Khí rỗng** (`2×1`, vẽ làm nền để vũ khí treo đè lên trên!) *(Đã có PNG)*
 
-**10 món Tiệm Nội Thất (mua bằng Vàng) — Đã có 5/10:**
+**10 món Tiệm Nội Thất (mua bằng Vàng) — ✅ ĐÃ ĐỦ 10/10 (100%):**
 - [x] `assets/furniture/bookshelf.png` — **Kệ Sách Cổ Điển** (`2×1`) *(Đã có PNG)*
 - [x] `assets/furniture/tea_table.png` — **Bàn Trà Ấm Áp** (`2×1`) *(Đã có PNG)*
 - [x] `assets/furniture/velvet_chair.png` — **Ghế Nhung Quý Tộc** (`1×1`) *(Đã có PNG)*
 - [x] `assets/furniture/warm_fireplace.png` — **Lò Sưởi Ấm** (`2×1`) *(Đã có PNG)*
 - [x] `assets/furniture/golden_chandelier.png` — **Đèn Chùm Vàng** (`2×1`, treo trần) *(Đã có PNG)*
-- [ ] `assets/furniture/flower_pot.png` — Chậu Hoa Nở Rộ (`1×1`)
-- [ ] `assets/furniture/potted_tree.png` — Cây Cảnh Mini (`1×1`)
-- [ ] `assets/furniture/wall_painting.png` — Tranh Treo Tường (`2×1`, treo tường)
-- [ ] `assets/furniture/window_curtains.png` — Rèm Cửa Nhung Đỏ (`2×1`, treo tường)
-- [ ] `assets/furniture/royal_carpet.png` — Thảm Hoàng Gia (`4×2`)
+- [x] `assets/furniture/flower_pot.png` — **Chậu Hoa Nở Rộ** (`1×1`) *(Đã có PNG)*
+- [x] `assets/furniture/potted_tree.png` — **Cây Cảnh Mini** (`1×1`) *(Đã có PNG)*
+- [x] `assets/furniture/wall_painting.png` — **Tranh Treo Tường** (`2×1`, treo tường) *(Đã có PNG)*
+- [x] `assets/furniture/window_curtains.png` — **Rèm Cửa Nhung Đỏ** (`2×1`, treo tường) *(Đã có PNG)*
+- [x] `assets/furniture/royal_carpet.png` — **Thảm Hoàng Gia** (`4×2`) *(Đã có PNG)*
 
 **3 chất liệu sàn Phòng Riêng (`256x256`) — ✅ ĐÃ ĐỦ 3/3 (100% — ĐÃ NỐI VÀO `housing.js`):**
 - [x] `assets/furniture/floor_wood.png` — **Sàn Gỗ Ấm** *(Đã có PNG)*
 - [x] `assets/furniture/floor_marble.png` — **Sàn Đá Cẩm Thạch Sáng** *(Đã có PNG)*
 - [x] `assets/furniture/floor_carpet.png` — **Sàn Thảm Trải Tối Sang Trọng** *(Đã có PNG)*
 
-**11 Kỷ Vật Trang Trí hiếm rớt từ Boss 7 Chương:**
-- [ ] `assets/furniture/drop_flower_swing.png` — Xích Đu Hoa (Ch.I, `2×2`)
-- [ ] `assets/furniture/drop_slime_crown_cabinet.png` — Tủ Vương Miện Vua Slime (Ch.I, `2×1`)
-- [ ] `assets/furniture/drop_glow_mushroom_lamp.png` — Đèn Nấm Phát Quang (Ch.II, `1×1`)
-- [ ] `assets/furniture/drop_ancient_bonsai.png` — Bonsai Cổ Thụ (Ch.II, `2×2`)
-- [ ] `assets/furniture/drop_pharaoh_cat.png` — Tượng Mèo Pharaoh (Ch.III, `1×1`)
-- [ ] `assets/furniture/drop_bone_dragon_head.png` — Đầu Rồng Xương Treo Tường (Ch.III, `2×1`, treo tường)
-- [ ] `assets/furniture/drop_vampire_chandelier.png` — Đèn Chùm Ma Cà Rồng (Ch.IV, `2×1`, treo trần)
-- [ ] `assets/furniture/drop_mini_coffin.png` — Quan Tài Mini Trưng Bày (Ch.IV, `2×1`)
-- [ ] `assets/furniture/drop_mini_lava_hearth.png` — Lò Dung Nham Mini (Ch.V, `2×1`)
-- [ ] `assets/furniture/drop_frost_crystal_statue.png` — Tượng Pha Lê Băng (Ch.VI, `1×2`)
-- [ ] `assets/furniture/drop_floating_galaxy_orb.png` — Quả Cầu Ngân Hà Lơ Lửng (Ch.VII, `1×1`)
+**11 Kỷ Vật Trang Trí hiếm rớt từ Boss 7 Chương — ✅ ĐÃ ĐỦ 11/11 (100%):**
+- [x] `assets/furniture/drop_flower_swing.png` — **Xích Đu Hoa** (Ch.I, `2×2`) *(Đã có PNG)*
+- [x] `assets/furniture/drop_slime_crown_cabinet.png` — **Tủ Vương Miện Vua Slime** (Ch.I, `2×1`) *(Đã có PNG)*
+- [x] `assets/furniture/drop_glow_mushroom_lamp.png` — **Đèn Nấm Phát Quang** (Ch.II, `1×1`) *(Đã có PNG)*
+- [x] `assets/furniture/drop_ancient_bonsai.png` — **Bonsai Cổ Thụ** (Ch.II, `2×2`) *(Đã có PNG)*
+- [x] `assets/furniture/drop_pharaoh_cat.png` — **Tượng Mèo Pharaoh** (Ch.III, `1×1`) *(Đã có PNG)*
+- [x] `assets/furniture/drop_bone_dragon_head.png` — **Đầu Rồng Xương Treo Tường** (Ch.III, `2×1`, treo tường) *(Đã có PNG)*
+- [x] `assets/furniture/drop_vampire_chandelier.png` — **Đèn Chùm Ma Cà Rồng** (Ch.IV, `2×1`, treo trần) *(Đã có PNG)*
+- [x] `assets/furniture/drop_mini_coffin.png` — **Quan Tài Mini Trưng Bày** (Ch.IV, `2×1`) *(Đã có PNG)*
+- [x] `assets/furniture/drop_mini_lava_hearth.png` — **Lò Dung Nham Mini** (Ch.V, `2×1`) *(Đã có PNG)*
+- [x] `assets/furniture/drop_frost_crystal_statue.png` — **Tượng Pha Lê Băng** (Ch.VI, `1×2`) *(Đã có PNG)*
+- [x] `assets/furniture/drop_floating_galaxy_orb.png` — **Quả Cầu Ngân Hà Lơ Lửng** (Ch.VII, `1×1`) *(Đã có PNG)*
 
 ---
 
@@ -191,9 +191,9 @@
 
 ---
 
-## GỢI Ý LỘ TRÌNH HOÀN TẤT 100% TOÀN GAME (CHỈ CÒN 16 MÓN ĐỒ NỘI THẤT!)
+## 🎉 TRẠNG THÁI HOÀN THIỆN: 100% (157/157 ẢNH PNG!)
 
-1. **Đợt cuối (Phòng Riêng — 16 món còn lại):** 5 món Tiệm Nội Thất (`flower_pot`, `potted_tree`, `wall_painting`, `window_curtains`, `royal_carpet`) + 11 Kỷ Vật Boss trong `assets/furniture/`. Loader PNG đã nối sẵn tự động — chỉ cần tách file vào `assets/furniture/` và thêm tên vào `ASSET_MANIFEST.furniture` là lên hình ngay!
+Toàn bộ 11 hạng mục đồ họa trong `assets/` đã được hoàn thiện 100% bằng ảnh PNG sắc nét (đã nối đầy đủ vào `ASSET_MANIFEST` và toàn bộ các màn hình Thành Phố, Thánh Địa, Phòng Riêng, Kho Đồ & 7 Chương Chiến Đấu + Hầm Ngục Vô Tận).
 
 ### Lưu ý kỹ thuật để ảnh vào game đẹp nhất
 - **Phong cách đồng nhất:** `2D Dark Fantasy Anime Chibi`, góc nhìn **Top-Down 2.5D (3/4)**, viền mực đậm `#14101f`, tô mảng sáng tối Cel-shading.

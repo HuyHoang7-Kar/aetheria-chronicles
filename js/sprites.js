@@ -45,7 +45,12 @@ const SpriteMgr = {
     furniture: [
       'floor_wood', 'floor_marble', 'floor_carpet',
       'bed_adventurer', 'table_candle', 'rug_red', 'weapon_rack',
-      'bookshelf', 'tea_table', 'velvet_chair', 'warm_fireplace', 'golden_chandelier'
+      'bookshelf', 'tea_table', 'velvet_chair', 'warm_fireplace', 'golden_chandelier',
+      'flower_pot', 'potted_tree', 'wall_painting', 'window_curtains', 'royal_carpet',
+      'drop_flower_swing', 'drop_slime_crown_cabinet', 'drop_glow_mushroom_lamp',
+      'drop_ancient_bonsai', 'drop_pharaoh_cat', 'drop_bone_dragon_head',
+      'drop_vampire_chandelier', 'drop_mini_coffin', 'drop_mini_lava_hearth',
+      'drop_frost_crystal_statue', 'drop_floating_galaxy_orb'
     ],
     tiles:   {
       0: 'assets/tiles/tile_hub.png',
