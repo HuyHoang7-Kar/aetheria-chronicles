@@ -760,9 +760,17 @@ function drawWeaponProp(ctx, type, rarityId, angle, customSprite = null, time = 
       if (wKey === 'inferno_blade' || rarityId >= 3) {
         drawGlowSprite(ctx, 0, -24, 30, wKey === 'inferno_blade' ? '#f97316' : col, 0.42);
       }
-      ctx.rotate(-Math.PI * 0.25);
-      const sz = wKey === 'inferno_blade' ? 58 : 46;
-      ctx.drawImage(getFastSprite(img), -sz * 0.48, -sz * 0.96, sz, sz);
+      if (wKey === 'inferno_blade') {
+        ctx.rotate(-Math.PI * 0.25);
+        ctx.drawImage(getFastSprite(img), -28, -56, 58, 58);
+      } else {
+        const aspect = img.naturalWidth / Math.max(1, img.naturalHeight);
+        const targetMax = wKey === 'grimoire' ? 32 : wKey === 'daggers' ? 38 : wKey === 'longbow' ? 48 : 54;
+        const drawH = aspect >= 1 ? targetMax / aspect : targetMax;
+        const drawW = aspect >= 1 ? targetMax : targetMax * aspect;
+        const anchorY = (wKey === 'grimoire' || wKey === 'longbow') ? -drawH * 0.62 : -drawH * 0.88;
+        ctx.drawImage(getFastSprite(img), -drawW / 2, anchorY, drawW, drawH);
+      }
       ctx.restore();
       return;
     }

@@ -1,7 +1,7 @@
 # BÁO CÁO DANH SÁCH ẢNH CÒN THIẾU TRONG `assets/` — AETHERIA CHRONICLES
 
 > **Mục đích:** Liệt kê toàn bộ hình ảnh còn thiếu đang phải vẽ bằng code Canvas/JS để bạn có thể tự vẽ hoặc tạo thêm ảnh PNG (nền trong suốt), giúp game sinh động và đồng bộ đồ họa hơn.  
-> **Thống kê hiện tại (đã cập nhật sau đợt 2 — thêm 5 quái cuối, 2 NPC & 3 tường Ch.I–III):** Đang có **68 ảnh PNG** trong `assets/`. Toàn bộ **12/12 Tướng**, **9/9 Boss**, **26/26 Quái 7 Chương** và **7/7 NPC** đã **ĐỦ 100% PNG**! Còn thiếu **29 ảnh cốt lõi** (4 tường Ch.IV–VII, vũ khí, trang bị/ngọc, nền map) và **48 ảnh mở rộng** (Phòng Riêng, công trình Thành Phố, vật thể môi trường).
+> **Thống kê hiện tại (đã cập nhật sau đợt 3 — hoàn tất 7/7 tường Ch.I–VII, thêm 6 vũ khí & 4 trang bị/ngọc):** Đang có **82 ảnh PNG** trong `assets/`. **TOÀN BỘ PHẦN A ĐÃ ĐẠT 100%!** (12/12 Tướng, 9/9 Boss, 26/26 Quái, 7/7 NPC, 7/7 Tường Mê Cung 2.5D). Phần B chỉ còn **15 ảnh cốt lõi** (4 vũ khí, 5 trang bị/ngọc, 6 nền đất) và Phần C có **48 ảnh mở rộng** (Phòng Riêng, Công trình Thành Phố, Props).
 
 ---
 
@@ -13,25 +13,19 @@
 | 2. Boss Chương & Sự kiện | `assets/bosses/` | **9** | **0** | ✅ Đã đủ 100% |
 | 3. Quái thường 7 Chương | `assets/mobs/` | **26** | **0** | ✅ Đã đủ 100% |
 | 4. NPC & Dân làng | `assets/npcs/` | **7** | **0** | ✅ Đã đủ 100% |
-| 5. Vũ khí (8 hệ + Boss Craft) | `assets/weapons/` | **1** | **10** | 🔧 Thả file + thêm tên vào `ASSET_MANIFEST.weapons` |
-| 6. Trang bị & Ngọc khảm | `assets/items/` | **1** | **9** | 🔧 Thả file + thêm tên vào `ASSET_MANIFEST.items` |
-| 7. Nền đất (Map Tiles) | `assets/tiles/` | **3** | **6** | 🔧 Thả file + thêm đường dẫn vào `ASSET_MANIFEST.tiles` |
-| 8. Tường 2.5D Mê Cung | `assets/walls/` | **3** | **4** | ⚡ Tự nạp ngay khi thả file vào (`wall_ch4..7.png`) |
+| 5. Tường 2.5D Mê Cung | `assets/walls/` | **7** | **0** | ✅ Đã đủ 100% (Ch.I → Ch.VII) |
+| 6. Vũ khí (8 hệ + Boss Craft) | `assets/weapons/` | **7** | **4** | 🔧 Thả file + thêm tên vào `ASSET_MANIFEST.weapons` |
+| 7. Trang bị & Ngọc khảm | `assets/items/` | **5** | **5** | 🔧 Thả file + thêm tên vào `ASSET_MANIFEST.items` |
+| 8. Nền đất (Map Tiles) | `assets/tiles/` | **3** | **6** | 🔧 Thả file + thêm đường dẫn vào `ASSET_MANIFEST.tiles` |
 | 9. Nội thất & Sàn Phòng Riêng | `assets/furniture/` | **0** | **28** | 🧩 Cần nối loader PNG vào `housing.js` sau khi có ảnh |
 | 10. Công trình Thành Phố & Props | `assets/buildings/`, `assets/props/` | **6** | **20** | 🧩 Cần nối loader PNG vào `housing.js` / `renderer.js` |
 
 ---
 
-## PHẦN A — ƯU TIÊN CAO (THẢ ẢNH VÀO LÀ GAME TỰ NHẬN NGAY — CHỈ CÒN 4 ẢNH!)
-
-Những file dưới đây đã được lập trình sẵn cơ chế tự nạp trong `js/sprites.js`. Bạn chỉ cần đặt **đúng đường dẫn & tên file** là game sẽ lập tức thay bản vẽ Canvas bằng ảnh PNG của bạn!
+## PHẦN A — ƯU TIÊN CAO — ✅ ĐÃ HOÀN THÀNH 100%!
 
 ### 1. Boss (`assets/bosses/`) — ✅ ĐÃ ĐỦ 9/9 (100%)
-- [x] `assets/bosses/vampire_lord.png` — **Bá Tước Huyết Ảnh** (Boss Chương IV — ĐÃ TÍCH HỢP PNG!).
-
-*(9 Boss đã có sẵn PNG: `slime_king.png`, `treant.png`, `bone_dragon.png`, `vampire_lord.png`, `magma.png`, `frost_dragon.png`, `void_lord.png`, `bloodwolf.png`, `mimic_king.png`.)*
-
----
+- [x] `slime_king`, `treant`, `bone_dragon`, `vampire_lord`, `magma`, `frost_dragon`, `void_lord`, `bloodwolf`, `mimic_king`
 
 ### 2. Quái thường 7 Chương (`assets/mobs/`) — ✅ ĐÃ ĐỦ 26/26 (100%)
 - [x] **Ch.I:** `slime_grass.png`, `goblin_club.png`, `goblin_archer.png`
@@ -42,70 +36,58 @@ Những file dưới đây đã được lập trình sẵn cơ chế tự nạp
 - [x] **Ch.VI:** `slime_ice.png`, `ice_mage.png`, `ice_golem.png`, `ice_troll.png`
 - [x] **Ch.VII & Khác:** `golem.png`, `slime.png`, `goblin.png`, `goblin_caravan.png`, `skeleton_ally.png`, `turret.png`
 
----
-
 ### 3. NPC & Dân làng Thành Phố (`assets/npcs/`) — ✅ ĐÃ ĐỦ 7/7 (100%)
-- [x] `assets/npcs/carpenter.png` — **Thợ Mộc Cedric** *(Đã có PNG)*
-- [x] `assets/npcs/villager.png` — **Dân Làng Aetheria** *(Đã có PNG)*
-- *(5 NPC đã có sẵn trước đó: `eldrin.png`, `borin.png`, `seraphina.png`, `shade.png`, `knight.png`.)*
+- [x] `eldrin`, `borin`, `seraphina`, `shade`, `knight`, `carpenter`, `villager`
 
----
-
-### 4. Tường Mê Cung 2.5D 7 Chương (`assets/walls/`) — Đã có 3/7, CHỈ CÒN 4 ẢNH!
-*Kích thước khuyến nghị: `256x256` PNG liền mạch ngang (33% trên là mái tường + 67% dưới là mặt dựng gạch 2.5D).*
-
+### 4. Tường Mê Cung 2.5D 7 Chương (`assets/walls/`) — ✅ ĐÃ ĐỦ 7/7 (100%)
 - [x] `assets/walls/wall_ch1.png` — Tường đá rêu xanh **Chương I** *(Đã có PNG)*
 - [x] `assets/walls/wall_ch2.png` — Tường rễ cây & nấm phát sáng **Chương II** *(Đã có PNG)*
 - [x] `assets/walls/wall_ch3.png` — Tường sa thạch chữ tượng hình **Chương III** *(Đã có PNG)*
-- [ ] `assets/walls/wall_ch4.png` — Tường đá gothic lâu đài đêm **Chương IV (Đảo Ma Cà Rồng)**.
-- [ ] `assets/walls/wall_ch5.png` — Tường đá núi lửa hắc diện thạch **Chương V (Vùng Núi Hỏa)**.
-- [ ] `assets/walls/wall_ch6.png` — Tường băng tuyết pha lê **Chương VI (Đỉnh Tuyết Vĩnh Cửu)**.
-- [ ] `assets/walls/wall_ch7.png` — Tường tinh thể Hư Không tím đen **Chương VII (Vực Thẳm Hư Không)**.
+- [x] `assets/walls/wall_ch4.png` — Tường đá gothic vòm dơi **Chương IV** *(Đã có PNG)*
+- [x] `assets/walls/wall_ch5.png` — Tường đá núi lửa dung nham **Chương V** *(Đã có PNG)*
+- [x] `assets/walls/wall_ch6.png` — Tường tuyết & pha lê băng **Chương VI** *(Đã có PNG)*
+- [x] `assets/walls/wall_ch7.png` — Tường cổ ngữ tím Hư Không **Chương VII** *(Đã có PNG)*
 
 ---
 
-## PHẦN B — ƯU TIÊN TRUNG BÌNH (CODE ĐÃ SẴN, CHỈ CẦN THÊM KEY VÀO `ASSET_MANIFEST` — 25 ẢNH)
+## PHẦN B — CỐT LÕI CÒN LẠI (CHỈ CÒN 15 ẢNH!)
 
-Khi bạn tạo xong các ảnh dưới đây và đặt vào đúng thư mục, chỉ cần thêm tên file vào `SpriteMgr.ASSET_MANIFEST` trong `js/sprites.js` (hoặc bảo mình cập nhật) là ảnh sẽ hiển thị ngay trên tay Tướng, trên Giá Treo Vũ Khí, trong Kho Đồ và trên sàn bản đồ!
-
-### 5. Vũ khí (`assets/weapons/`) — 10 ảnh
-*Kích thước khuyến nghị: `128x128` PNG nền trong suốt, mũi vũ khí hướng thẳng lên trên (góc 12h) để khớp góc xoay khi Tướng vung vũ khí và treo trên Giá Vũ Khí.*
+### 5. Vũ khí (`assets/weapons/`) — Đã có 7/11, CHỈ CÒN 4 ẢNH!
+*Kích thước khuyến nghị: `128x128`–`256x256` PNG nền trong suốt, mũi vũ khí hướng thẳng lên trên (góc 12h).*
 
 **8 loại vũ khí chuẩn của 12 Tướng:**
-- [ ] `assets/weapons/greatsword.png` — **Đại Kiếm** (Kael).
-- [ ] `assets/weapons/daggers.png` — **Dao Găm** (Vesper).
-- [ ] `assets/weapons/staff.png` — **Trượng** (Lyra, Freya).
-- [ ] `assets/weapons/longbow.png` — **Cung** (Sylvan).
-- [ ] `assets/weapons/grimoire.png` — **Sách Phép** (Morwen, Vlad, Nyx).
-- [ ] `assets/weapons/battle_axe.png` — **Rìu Chiến** (Ragnar).
+- [x] `assets/weapons/greatsword.png` — **Đại Kiếm** *(Đã có PNG)*
+- [x] `assets/weapons/daggers.png` — **Dao Găm** *(Đã có PNG)*
+- [x] `assets/weapons/staff.png` — **Trượng** *(Đã có PNG)*
+- [x] `assets/weapons/longbow.png` — **Cung** *(Đã có PNG)*
+- [x] `assets/weapons/grimoire.png` — **Sách Phép** *(Đã có PNG)*
+- [x] `assets/weapons/battle_axe.png` — **Rìu Chiến** *(Đã có PNG)*
 - [ ] `assets/weapons/revolver.png` — **Súng Lục / Súng Khoa Kỹ** (Nova, Vance).
 - [ ] `assets/weapons/gauntlets.png` — **Găng Tay Đấm Bốc** (Ryujin).
 
-**2 vũ khí Boss chế tạo có skin riêng:**
+**Vũ khí Boss chế tạo có skin riêng:**
+- [x] `assets/weapons/inferno_blade.png` — **Hỏa Ngục Đại Kiếm** *(Đã có PNG)*
 - [ ] `assets/weapons/treant_longbow.png` — **Cung Cổ Thụ** (rèn từ Boss Ch.II).
 - [ ] `assets/weapons/void_twin_daggers.png` — **Dao Găm Huyết Ảnh** (rèn từ Boss Ch.IV).
 
-*(Đã có sẵn 1 vũ khí PNG: `inferno_blade.png` — Hỏa Ngục Đại Kiếm.)*
-
 ---
 
-### 6. Biểu tượng Trang bị & Ngọc khảm (`assets/items/`) — 9 ảnh
-*Kích thước khuyến nghị: `128x128` PNG nền trong suốt.*
+### 6. Biểu tượng Trang bị & Ngọc khảm (`assets/items/`) — Đã có 5/10, CHỈ CÒN 5 ẢNH!
+*Kích thước khuyến nghị: `128x128`–`256x256` PNG nền trong suốt.*
 
 **5 ô trang bị Kho Đồ:**
 - [ ] `assets/items/armor.png` — **Áo Giáp**.
 - [ ] `assets/items/helmet.png` — **Mũ / Nón Giáp**.
-- [ ] `assets/items/boots.png` — **Giày Chiến Hài**.
-- [ ] `assets/items/ring.png` — **Nhẫn**.
-- [ ] `assets/items/relic.png` — **Cổ Vật** (slot `amulet`).
+- [x] `assets/items/boots.png` — **Giày Chiến Hài** *(Đã có PNG)*
+- [x] `assets/items/ring.png` — **Nhẫn** *(Đã có PNG)*
+- [x] `assets/items/relic.png` — **Cổ Vật** (slot `amulet`) *(Đã có PNG)*
 
-**4 loại Ngọc Khảm còn thiếu:**
-- [ ] `assets/items/gem_emerald.png` — **Lục Ngọc** (xanh lá — HP/Tốc đánh).
+**5 loại Ngọc Khảm:**
+- [x] `assets/items/gem_ruby.png` — **Hồng Ngọc** *(Đã có PNG)*
+- [x] `assets/items/gem_emerald.png` — **Lục Ngọc** *(Đã có PNG)*
 - [ ] `assets/items/gem_sapphire.png` — **Lam Ngọc** (xanh dương — Giảm hồi chiêu/MP).
 - [ ] `assets/items/gem_topaz.png` — **Hoàng Ngọc** (vàng — Chí mạng).
 - [ ] `assets/items/gem_amethyst.png` — **Tử Ngọc** (tím — ST Chí mạng/Hút máu).
-
-*(Đã có sẵn 1 item PNG: `gem_ruby.png` — Hồng Ngọc.)*
 
 ---
 

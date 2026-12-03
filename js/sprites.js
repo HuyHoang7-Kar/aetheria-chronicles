@@ -33,8 +33,8 @@ const SpriteMgr = {
     ],
     npcs:    ['eldrin', 'borin', 'seraphina', 'shade', 'knight', 'carpenter', 'villager'],
     props:   ['waypoint_hub', 'portal_locked', 'portal_open', 'cursed_monolith', 'blood_altar', 'devil_shrine'],
-    weapons: ['inferno_blade'],
-    items:   ['gem_ruby'],
+    weapons: ['inferno_blade', 'greatsword', 'daggers', 'staff', 'longbow', 'grimoire', 'battle_axe'],
+    items:   ['gem_ruby', 'gem_emerald', 'boots', 'ring', 'relic'],
     tiles:   {
       0: 'assets/tiles/tile_hub.png',
       1: 'assets/tiles/tile_ch1_meadow.png',
@@ -43,7 +43,11 @@ const SpriteMgr = {
     walls:   {
       1: 'assets/walls/wall_ch1.png',
       2: 'assets/walls/wall_ch2.png',
-      3: 'assets/walls/wall_ch3.png'
+      3: 'assets/walls/wall_ch3.png',
+      4: 'assets/walls/wall_ch4.png',
+      5: 'assets/walls/wall_ch5.png',
+      6: 'assets/walls/wall_ch6.png',
+      7: 'assets/walls/wall_ch7.png'
     }
   },
 
