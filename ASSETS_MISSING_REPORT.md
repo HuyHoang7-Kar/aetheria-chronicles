@@ -1,7 +1,7 @@
 # BÁO CÁO DANH SÁCH ẢNH CÒN THIẾU TRONG `assets/` — AETHERIA CHRONICLES
 
 > **Mục đích:** Liệt kê toàn bộ hình ảnh còn thiếu đang phải vẽ bằng code Canvas/JS để bạn có thể tự vẽ hoặc tạo thêm ảnh PNG (nền trong suốt), giúp game sinh động và đồng bộ đồ họa hơn.  
-> **Thống kê hiện tại (đã cập nhật sau đợt 10 ảnh Boss/Quái mới):** Đang có **58 ảnh PNG** trong `assets/`. Toàn bộ **12/12 Tướng** và **9/9 Boss** đã ĐỦ 100%! Còn thiếu **39 ảnh cốt lõi** (5 quái Ch.V–VI, 2 NPC, vũ khí, trang bị, nền/tường map) và **48 ảnh mở rộng** (Phòng Riêng, công trình Thành Phố, vật thể môi trường).
+> **Thống kê hiện tại (đã cập nhật sau đợt 2 — thêm 5 quái cuối, 2 NPC & 3 tường Ch.I–III):** Đang có **68 ảnh PNG** trong `assets/`. Toàn bộ **12/12 Tướng**, **9/9 Boss**, **26/26 Quái 7 Chương** và **7/7 NPC** đã **ĐỦ 100% PNG**! Còn thiếu **29 ảnh cốt lõi** (4 tường Ch.IV–VII, vũ khí, trang bị/ngọc, nền map) và **48 ảnh mở rộng** (Phòng Riêng, công trình Thành Phố, vật thể môi trường).
 
 ---
 
@@ -10,19 +10,19 @@
 | Hạng mục | Thư mục | Đã có | Còn thiếu | Cơ chế nạp ảnh hiện tại |
 | :--- | :--- | :---: | :---: | :--- |
 | 1. Anh Hùng (Heroes) | `assets/heroes/` | **12** | **0** | ✅ Đã đủ 100% |
-| 2. Boss Chương & Sự kiện | `assets/bosses/` | **9** | **0** | ✅ Đã đủ 100% (vừa thêm `vampire_lord.png`!) |
-| 3. Quái thường 7 Chương | `assets/mobs/` | **21** | **5** | ⚡ Tự nạp ngay khi thả file vào |
-| 4. NPC & Dân làng | `assets/npcs/` | **5** | **2** | ⚡ Tự nạp ngay khi thả file vào |
+| 2. Boss Chương & Sự kiện | `assets/bosses/` | **9** | **0** | ✅ Đã đủ 100% |
+| 3. Quái thường 7 Chương | `assets/mobs/` | **26** | **0** | ✅ Đã đủ 100% |
+| 4. NPC & Dân làng | `assets/npcs/` | **7** | **0** | ✅ Đã đủ 100% |
 | 5. Vũ khí (8 hệ + Boss Craft) | `assets/weapons/` | **1** | **10** | 🔧 Thả file + thêm tên vào `ASSET_MANIFEST.weapons` |
 | 6. Trang bị & Ngọc khảm | `assets/items/` | **1** | **9** | 🔧 Thả file + thêm tên vào `ASSET_MANIFEST.items` |
 | 7. Nền đất (Map Tiles) | `assets/tiles/` | **3** | **6** | 🔧 Thả file + thêm đường dẫn vào `ASSET_MANIFEST.tiles` |
-| 8. Tường 2.5D Mê Cung | `assets/walls/` | **0** | **7** | ⚡ Tự nạp ngay khi thả file vào |
+| 8. Tường 2.5D Mê Cung | `assets/walls/` | **3** | **4** | ⚡ Tự nạp ngay khi thả file vào (`wall_ch4..7.png`) |
 | 9. Nội thất & Sàn Phòng Riêng | `assets/furniture/` | **0** | **28** | 🧩 Cần nối loader PNG vào `housing.js` sau khi có ảnh |
 | 10. Công trình Thành Phố & Props | `assets/buildings/`, `assets/props/` | **6** | **20** | 🧩 Cần nối loader PNG vào `housing.js` / `renderer.js` |
 
 ---
 
-## PHẦN A — ƯU TIÊN CAO (THẢ ẢNH VÀO LÀ GAME TỰ NHẬN NGAY — CÒN 14 ẢNH)
+## PHẦN A — ƯU TIÊN CAO (THẢ ẢNH VÀO LÀ GAME TỰ NHẬN NGAY — CHỈ CÒN 4 ẢNH!)
 
 Những file dưới đây đã được lập trình sẵn cơ chế tự nạp trong `js/sprites.js`. Bạn chỉ cần đặt **đúng đường dẫn & tên file** là game sẽ lập tức thay bản vẽ Canvas bằng ảnh PNG của bạn!
 
@@ -33,56 +33,30 @@ Những file dưới đây đã được lập trình sẵn cơ chế tự nạp
 
 ---
 
-### 2. Quái thường 7 Chương (`assets/mobs/`) — Đã có 21/26, CHỈ CÒN 5 ẢNH!
-*Kích thước khuyến nghị: `128x128` hoặc `256x256` PNG nền trong suốt, mặt hướng về bên phải hoặc chính diện.*
-
-**Chương I — Thảo Nguyên Cổ Đại (✅ ĐỦ 100%):**
-- [x] `assets/mobs/slime_grass.png` — **Slime Cỏ** *(Đã có PNG)*
-- [x] `assets/mobs/goblin_club.png` — **Goblin Cầm Gậy** *(Đã có PNG)*
-- [x] `assets/mobs/goblin_archer.png` — **Goblin Cầm Cung** *(Đã có PNG)*
-
-**Chương II — Đầm Lầy Độc (✅ ĐỦ 100%):**
-- [x] `assets/mobs/slime_toxic.png` — **Slime Độc** *(Đã có PNG)*
-- [x] `assets/mobs/swamp_crab.png` — **Cua Đầm Lầy** *(Đã có PNG)*
-- [x] `assets/mobs/lizardman.png` — **Người Thằn Lằn** *(Đã có PNG)*
-
-**Chương III — Sa Mạc Pharaoh (✅ ĐỦ 100%):**
-- [x] `assets/mobs/scorpion.png` — **Bọ Cạp Sa Mạc** *(Đã có PNG)*
-- [x] `assets/mobs/desert_assassin.png` — **Sát Thủ Sa Mạc** *(Đã có PNG)*
-- [x] `assets/mobs/desert_mage.png` — **Pháp Sư Sa Mạc** *(Đã có PNG)*
-- [x] `assets/mobs/scarab.png` — **Quái Vật Bọ Hung** *(Đã có PNG)*
-
-**Chương V — Vùng Núi Hỏa (còn 1 ảnh):**
-- [x] `assets/mobs/fire_golem.png` — **Golem Hỏa** *(Đã có PNG)*
-- [x] `assets/mobs/fire_lizard.png` — **Thằn Lằn Lửa** *(Đã có PNG)*
-- [ ] `assets/mobs/slime_fire.png` — **Slime Hỏa** (slime dung nham cam vàng có đốm lửa).
-
-**Chương VI — Đỉnh Tuyết Vĩnh Cửu (còn 4 ảnh):**
-- [ ] `assets/mobs/slime_ice.png` — **Slime Băng** (slime pha lê xanh băng trong suốt, gai băng nhỏ).
-- [ ] `assets/mobs/ice_mage.png` — **Pháp Sư Băng** (áo choàng trắng-lam mũ chóp tuyết cầm trượng băng).
-- [ ] `assets/mobs/ice_golem.png` — **Golem Băng** (khối băng pha lê khổng lồ vai góc cạnh).
-- [ ] `assets/mobs/ice_troll.png` — **Troll Băng** (quái thú lông trắng xám cầm chùy băng lớn).
-
-*(21 quái đã có sẵn PNG: `slime`, `slime_grass`, `goblin`, `goblin_club`, `goblin_archer`, `goblin_caravan`, `slime_toxic`, `swamp_crab`, `lizardman`, `scorpion`, `desert_assassin`, `desert_mage`, `scarab`, `bat`, `skeleton`, `skeleton_ally`, `fire_golem`, `fire_lizard`, `golem`, `voidknight`, `turret`.)*
+### 2. Quái thường 7 Chương (`assets/mobs/`) — ✅ ĐÃ ĐỦ 26/26 (100%)
+- [x] **Ch.I:** `slime_grass.png`, `goblin_club.png`, `goblin_archer.png`
+- [x] **Ch.II:** `slime_toxic.png`, `swamp_crab.png`, `lizardman.png`
+- [x] **Ch.III:** `scorpion.png`, `desert_assassin.png`, `desert_mage.png`, `scarab.png`, `skeleton.png`
+- [x] **Ch.IV:** `bat.png`, `voidknight.png`
+- [x] **Ch.V:** `fire_golem.png`, `fire_lizard.png`, `slime_fire.png`
+- [x] **Ch.VI:** `slime_ice.png`, `ice_mage.png`, `ice_golem.png`, `ice_troll.png`
+- [x] **Ch.VII & Khác:** `golem.png`, `slime.png`, `goblin.png`, `goblin_caravan.png`, `skeleton_ally.png`, `turret.png`
 
 ---
 
-### 3. NPC & Dân làng Thành Phố (`assets/npcs/`) — 2 ảnh
-*Kích thước khuyến nghị: `256x256` PNG nền trong suốt.*
-
-- [ ] `assets/npcs/carpenter.png` — **Thợ Mộc Cedric** (Chủ Tiệm Nội Thất Phố Đông — tạp dề da nâu, mũ thợ, cầm búa gỗ).
-- [ ] `assets/npcs/villager.png` — **Dân Làng Aetheria** (người dân đi dạo quanh quảng trường; nếu muốn làm 6 dân làng khác nhau thì tạo `villager_1.png`..`villager_6.png` rồi báo nối code).
-
-*(5 NPC đã có sẵn PNG: `eldrin.png`, `borin.png`, `seraphina.png`, `shade.png`, `knight.png`.)*
+### 3. NPC & Dân làng Thành Phố (`assets/npcs/`) — ✅ ĐÃ ĐỦ 7/7 (100%)
+- [x] `assets/npcs/carpenter.png` — **Thợ Mộc Cedric** *(Đã có PNG)*
+- [x] `assets/npcs/villager.png` — **Dân Làng Aetheria** *(Đã có PNG)*
+- *(5 NPC đã có sẵn trước đó: `eldrin.png`, `borin.png`, `seraphina.png`, `shade.png`, `knight.png`.)*
 
 ---
 
-### 4. Tường Mê Cung 2.5D 7 Chương (`assets/walls/`) — 7 ảnh
-*Kích thước khuyến nghị: `128x128` hoặc `256x256` PNG liền mạch (tileable), góc nhìn 2.5D có phần mái tường + mặt dựng đá.*
+### 4. Tường Mê Cung 2.5D 7 Chương (`assets/walls/`) — Đã có 3/7, CHỈ CÒN 4 ẢNH!
+*Kích thước khuyến nghị: `256x256` PNG liền mạch ngang (33% trên là mái tường + 67% dưới là mặt dựng gạch 2.5D).*
 
-- [ ] `assets/walls/wall_ch1.png` — Tường đá rêu xanh **Chương I (Thảo Nguyên Cổ Đại)**.
-- [ ] `assets/walls/wall_ch2.png` — Tường rễ cây & gạch đầm lầy **Chương II (Đầm Lầy Độc)**.
-- [ ] `assets/walls/wall_ch3.png` — Tường sa thạch kim tự tháp **Chương III (Sa Mạc Pharaoh)**.
+- [x] `assets/walls/wall_ch1.png` — Tường đá rêu xanh **Chương I** *(Đã có PNG)*
+- [x] `assets/walls/wall_ch2.png` — Tường rễ cây & nấm phát sáng **Chương II** *(Đã có PNG)*
+- [x] `assets/walls/wall_ch3.png` — Tường sa thạch chữ tượng hình **Chương III** *(Đã có PNG)*
 - [ ] `assets/walls/wall_ch4.png` — Tường đá gothic lâu đài đêm **Chương IV (Đảo Ma Cà Rồng)**.
 - [ ] `assets/walls/wall_ch5.png` — Tường đá núi lửa hắc diện thạch **Chương V (Vùng Núi Hỏa)**.
 - [ ] `assets/walls/wall_ch6.png` — Tường băng tuyết pha lê **Chương VI (Đỉnh Tuyết Vĩnh Cửu)**.

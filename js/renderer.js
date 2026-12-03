@@ -1943,18 +1943,35 @@ const DUNGEON_BIOME_PALETTES = {
 };
 
 const _wallPatternCache = {};
+function invalidateWallCache(mapId) {
+  if (mapId !== undefined) delete _wallPatternCache[mapId];
+  else for (const k of Object.keys(_wallPatternCache)) delete _wallPatternCache[k];
+  if (typeof WallRowCache !== 'undefined' && WallRowCache.clear) WallRowCache.clear();
+  if (typeof MapChunkCache !== 'undefined' && MapChunkCache.clear) MapChunkCache.clear();
+}
+
 function getOptionalWallPattern(ctx, mapId) {
   if (_wallPatternCache[mapId] === false) return null;
   if (_wallPatternCache[mapId]) return _wallPatternCache[mapId];
   const img = (typeof SpriteMgr !== 'undefined' && SpriteMgr.wallSprites) ? SpriteMgr.wallSprites[mapId] : null;
   if (!img || !img.complete || !img.naturalWidth) return null;
   try {
-    const c = document.createElement('canvas');
-    c.width = 64; c.height = 64;
-    const g = c.getContext('2d');
-    g.drawImage(img, 0, 0, 64, 64);
-    const pat = ctx.createPattern(c, 'repeat');
-    if (pat) { _wallPatternCache[mapId] = pat; return pat; }
+    const iw = img.naturalWidth, ih = img.naturalHeight;
+    const splitY = Math.round(ih * 0.33); // Top 33% = 2.5D Roof Cap, Bottom 67% = Vertical Brick Front Face!
+    const topC = document.createElement('canvas');
+    topC.width = 64; topC.height = 46;
+    topC.getContext('2d').drawImage(img, 0, 0, iw, splitY, 0, 0, 64, 46);
+    const topPat = ctx.createPattern(topC, 'repeat');
+
+    const faceC = document.createElement('canvas');
+    faceC.width = 64; faceC.height = 34;
+    faceC.getContext('2d').drawImage(img, 0, splitY, iw, ih - splitY, 0, 0, 64, 34);
+
+    if (topPat) {
+      const pack = { topPat, faceImg: faceC };
+      _wallPatternCache[mapId] = pack;
+      return pack;
+    }
   } catch (e) { _wallPatternCache[mapId] = false; }
   return null;
 }
@@ -2212,11 +2229,11 @@ function drawDungeonWallRow25D(ctx, row, mapId, time, wallTex) {
     ctx.fillStyle = pal.top;
     ctx.fillRect(tr.x, topY, tr.w, capH);
 
-    // Optional PNG texture overlay on Top Cap
+    // Optional PNG texture overlay on Top Cap (2.5D upper stone/moss/sand cap!)
     if (wallTex) {
       ctx.save();
-      ctx.globalAlpha = 0.28;
-      ctx.fillStyle = wallTex;
+      ctx.globalAlpha = wallTex.topPat ? 0.94 : 0.28;
+      ctx.fillStyle = wallTex.topPat || wallTex;
       ctx.fillRect(tr.x, topY, tr.w, capH);
       ctx.restore();
     } else {
@@ -2261,7 +2278,20 @@ function drawDungeonWallRow25D(ctx, row, mapId, time, wallTex) {
     ctx.fillStyle = INK;
     ctx.fillRect(sf.x, fy, sf.w, 2.5);
 
-    // Front Face Body
+    // Front Face Body (crisp horizontally tiled 2.5D brick face when PNG loaded!)
+    if (wallTex && wallTex.faceImg) {
+      const fImg = wallTex.faceImg, fw = fImg.width || 64;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(sf.x, fy + 2, sf.w, FACE_H - 2);
+      ctx.clip();
+      const startX = Math.floor(sf.x / fw) * fw;
+      for (let dx = startX; dx < sf.x + sf.w; dx += fw) {
+        ctx.drawImage(fImg, dx, fy + 2, fw, FACE_H - 2);
+      }
+      ctx.restore();
+      continue;
+    }
     ctx.fillStyle = wallTex || pal.face;
     ctx.fillRect(sf.x, fy + 2, sf.w, FACE_H - 2);
 

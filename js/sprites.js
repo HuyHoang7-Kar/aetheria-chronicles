@@ -28,9 +28,10 @@ const SpriteMgr = {
       'slime_grass', 'goblin_club', 'goblin_archer',
       'slime_toxic', 'swamp_crab', 'lizardman',
       'scorpion', 'desert_assassin', 'desert_mage', 'scarab',
-      'fire_golem', 'fire_lizard'
+      'fire_golem', 'fire_lizard', 'slime_fire',
+      'slime_ice', 'ice_mage', 'ice_golem', 'ice_troll'
     ],
-    npcs:    ['eldrin', 'borin', 'seraphina', 'shade', 'knight'],
+    npcs:    ['eldrin', 'borin', 'seraphina', 'shade', 'knight', 'carpenter', 'villager'],
     props:   ['waypoint_hub', 'portal_locked', 'portal_open', 'cursed_monolith', 'blood_altar', 'devil_shrine'],
     weapons: ['inferno_blade'],
     items:   ['gem_ruby'],
@@ -38,6 +39,11 @@ const SpriteMgr = {
       0: 'assets/tiles/tile_hub.png',
       1: 'assets/tiles/tile_ch1_meadow.png',
       2: 'assets/tiles/tile_ch2_swamp.png'
+    },
+    walls:   {
+      1: 'assets/walls/wall_ch1.png',
+      2: 'assets/walls/wall_ch2.png',
+      3: 'assets/walls/wall_ch3.png'
     }
   },
 
@@ -89,32 +95,19 @@ const SpriteMgr = {
       });
     });
 
-    // Optional custom/future PNG auto-loader for the remaining 5 Ch.5..6 mobs.
-    // Dropping any matching PNG into assets/mobs/<id>.png automatically overrides the Canvas fallback!
-    const optionalMobs = ['slime_fire', 'slime_ice', 'ice_mage', 'ice_golem', 'ice_troll'];
-    optionalMobs.forEach(k => {
-      if (this.ASSET_MANIFEST.mobs.includes(k)) return;
-      this.preloadImage(`assets/mobs/${k}.png`, img => {
-        img._scaled = this.prescaleImage(img, 114);
-        this.mobSprites[k] = img;
-        if (!this.ASSET_MANIFEST.mobs.includes(k)) this.ASSET_MANIFEST.mobs.push(k);
+    // Preload 2.5D Wall textures declared in manifest + optional auto-loader for remaining Ch.4..7 walls
+    Object.entries(this.ASSET_MANIFEST.walls || {}).forEach(([chStr, src]) => {
+      const ch = Number(chStr);
+      this.preloadImage(src, img => {
+        this.wallSprites[ch] = img;
+        if (typeof invalidateWallCache === 'function') invalidateWallCache(ch);
       });
     });
-
-    // Optional future NPC PNGs (villager / carpenter) — cleanly fall back to Cel-Shaded Chibi 2D if absent
-    ['villager', 'carpenter'].forEach(k => {
-      if (this.ASSET_MANIFEST.npcs.includes(k)) return;
-      this.preloadImage(`assets/npcs/${k}.png`, img => {
-        img._scaled = this.prescaleImage(img, 132);
-        this.npcSprites[k] = img;
-        if (!this.ASSET_MANIFEST.npcs.includes(k)) this.ASSET_MANIFEST.npcs.push(k);
-      });
-    });
-
-    // Automatically attempt loading optional 2.5D wall PNG textures (assets/walls/wall_ch1.png .. wall_ch7.png)
     for (let ch = 1; ch <= 7; ch++) {
+      if (this.ASSET_MANIFEST.walls && this.ASSET_MANIFEST.walls[ch]) continue;
       this.preloadImage(`assets/walls/wall_ch${ch}.png`, img => {
         this.wallSprites[ch] = img;
+        if (typeof invalidateWallCache === 'function') invalidateWallCache(ch);
       });
     }
 
