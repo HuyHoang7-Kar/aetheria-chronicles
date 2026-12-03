@@ -54,7 +54,10 @@ const SyncProtocol = (() => {
     { mType: 'ice_mage',        bossSprite: '' },             // 29 (Ch.VI)
     { mType: 'ice_golem',       bossSprite: '' },             // 30 (Ch.VI)
     { mType: 'ice_troll',       bossSprite: '' },             // 31 (Ch.VI)
-    { mType: 'goblin_warlord',  bossSprite: 'goblin_warlord' } // 32 (Ch.I Mini-Boss)
+    { mType: 'goblin_warlord',  bossSprite: 'goblin_warlord' }, // 32 (Ch.I Mini-Boss)
+    { mType: 'swamp_hydra',     bossSprite: 'swamp_hydra' },    // 33 (Ch.II Mini-Boss 1)
+    { mType: 'swamp_scorpion_boss', bossSprite: 'swamp_scorpion_boss' }, // 34 (Ch.II Mini-Boss 2)
+    { mType: 'toxic_flower_turret', bossSprite: '' }          // 35 (Ch.II Treant Turret)
   ];
 
   const PROJ_STYLES = [
@@ -236,10 +239,13 @@ const SyncProtocol = (() => {
     const lv = Math.min(511, Math.max(1, Math.round(e.level || 1)));
     const shellBit = (e.shellTimer || 0) > 0 ? (1 << 23) : 0;
     const scarabBit = (e.mType === 'scarab' && (e.chargeTimer || 0) > 0) ? (1 << 24) : 0;
-    const rushBit = e.shieldRushing ? (1 << 25) : 0;
+    const rushBit = (e.shieldRushing || e.dashTrailVfx) ? (1 << 25) : 0;
     const airBit = e.airborne ? (1 << 26) : 0;
     const crownBit = e.crownGlow ? (1 << 27) : 0;
-    return f | (phase << 4) | (st << 6) | (lv << 14) | shellBit | scarabBit | rushBit | airBit | crownBit;
+    const burrowBit = e.burrowed ? (1 << 28) : 0;
+    const coilBit = e.coiling ? (1 << 29) : 0;
+    const tetherBit = e.tetherPos ? (1 << 30) : 0;
+    return f | (phase << 4) | (st << 6) | (lv << 14) | shellBit | scarabBit | rushBit | airBit | crownBit | burrowBit | coilBit | tetherBit;
   }
 
   function unpackEnemyFlags(f, target) {
@@ -253,8 +259,12 @@ const SyncProtocol = (() => {
     target.shellTimer = (f & (1 << 23)) ? 1 : 0;
     target.chargeTimer = (f & (1 << 24)) ? 0.5 : 0;
     target.shieldRushing = !!(f & (1 << 25));
+    target.dashTrailVfx = target.shieldRushing;
     target.airborne = !!(f & (1 << 26));
     target.crownGlow = !!(f & (1 << 27));
+    target.burrowed = !!(f & (1 << 28));
+    target.coiling = !!(f & (1 << 29));
+    target._hasTether = !!(f & (1 << 30));
   }
 
   /**
@@ -342,7 +352,8 @@ const SyncProtocol = (() => {
       dragon_mother_lane: 7, quake_wave: 8, mega_laser: 9,
       blizzard: 10, vortex: 11, rain: 12, deathfield: 13,
       holy_sanctuary: 14, toxic_puddle: 15, frost_field: 16,
-      goblin_fire_patch: 17, slime_puddle: 18, slime_shockwave: 19, slime_vortex: 20
+      goblin_fire_patch: 17, slime_puddle: 18, slime_shockwave: 19, slime_vortex: 20,
+      acid_puddle: 21, hydra_beam: 22, treant_spore_mine: 23
     };
 
     const summons = (state.summons || []).map(s => {
@@ -390,18 +401,18 @@ const SyncProtocol = (() => {
     if (Array.isArray(state.zones) && state.zones.length > 0) {
       out.zn = state.zones.slice(0, 18).map(z => {
         const tc = ZONE_TYPE_CODES[z.type] ?? 0;
-        const p5 = z.type === 'meteor'
-          ? Math.round(Math.min(1, (z.t || 0) / (z.delay || 1)) * 100)
-          : (z.type === 'dragon_breath' || z.type === 'dragon_mother_lane' || z.type === 'mega_laser')
+        const p5 = z.type === 'meteor' || z.type === 'treant_spore_mine'
+          ? Math.round(Math.min(1, (z.t || 0) / (z.delay || z.maxLife || 1)) * 100)
+          : (z.type === 'dragon_breath' || z.type === 'dragon_mother_lane' || z.type === 'mega_laser' || z.type === 'hydra_beam')
             ? Math.round((z.angle || 0) * 100)
             : Math.round(Math.min(1, (z.life || 1) / (z.maxLife || z.life || 1)) * 100);
-        const p6 = z.type === 'dragon_mother_lane' || z.type === 'mega_laser'
-          ? Math.round(z.len || 720)
+        const p6 = z.type === 'dragon_mother_lane' || z.type === 'mega_laser' || z.type === 'hydra_beam'
+          ? Math.round(z.len || (z.type === 'hydra_beam' ? 420 : 720))
           : (z.type === 'dragon_breath' ? Math.round((z.halfAngle || 0.57) * 100) : Math.round(z.w || 0));
-        const p7 = z.type === 'dragon_mother_lane' || z.type === 'mega_laser'
+        const p7 = z.type === 'dragon_mother_lane' || z.type === 'mega_laser' || z.type === 'hydra_beam'
           ? Math.round(((z.t || 0) / (z.totalDur || z.chargeDur || 1)) * 100)
           : (z.w ? Math.round(z.w) : 0);
-        const p8 = z.type === 'dragon_mother_lane' ? Math.round(z.w || 220) : (z.type === 'mega_laser' ? Math.round(z.w || 36) : 0);
+        const p8 = z.type === 'dragon_mother_lane' ? Math.round(z.w || 220) : (z.type === 'mega_laser' ? Math.round(z.w || 36) : (z.type === 'hydra_beam' ? Math.round(z.w || 38) : 0));
         return [
           Math.round(z.x),
           Math.round(z.y),
@@ -416,6 +427,10 @@ const SyncProtocol = (() => {
     if (bc > 0) out.bc = bc;
     const mbc = Math.ceil(state.miniBossCooldown || 0);
     if (mbc > 0) out.mbc = mbc;
+    const hc = Math.ceil(state.hydraCooldown || 0);
+    if (hc > 0) out.hc = hc;
+    const sc = Math.ceil(state.scorpionCooldown || 0);
+    if (sc > 0) out.sc = sc;
 
     if (state.monolith && state.monolith.active) {
       out.ev = ['ml', Math.round(state.monolith.x), Math.round(state.monolith.y), Math.ceil(state.monolith.timer), state.monolith.wave, Math.round(state.monolith.laserAngle * 100)];

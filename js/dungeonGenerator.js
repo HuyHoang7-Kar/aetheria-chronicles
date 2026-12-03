@@ -23,10 +23,12 @@ const DungeonGen = (() => {
     hazard:    { icon: '⚠️', label: 'Phòng Cạm Bẫy',       color: '#fb923c' },
     campfire:  { icon: '🔥', label: 'Phòng Lửa Trại',      color: '#4ade80' },
     secret:    { icon: '💎', label: 'Phòng Bí Mật',        color: '#e879f9' },
-    vestibule:   { icon: '🚪', label: 'Tiền Sảnh Điện Boss', color: '#f43f5e' },
-    boss:        { icon: '☠️', label: 'Điện Boss Chương',    color: '#ef4444' },
-    goblin_camp: { icon: '💀', label: 'Doanh Trại Goblin',   color: '#fb923c' },
-    combat:      { icon: '⚔️', label: 'Hành Lang Quái Vật',  color: '#94a3b8' }
+    vestibule:    { icon: '🚪', label: 'Tiền Sảnh Điện Boss', color: '#f43f5e' },
+    boss:         { icon: '☠️', label: 'Điện Boss Chương',    color: '#ef4444' },
+    goblin_camp:  { icon: '💀', label: 'Doanh Trại Goblin',   color: '#fb923c' },
+    hydra_den:    { icon: '🐍', label: 'Hang Mãng Xà',        color: '#a855f7' },
+    scorpion_den: { icon: '🦂', label: 'Hố Bọ Cạp Độc',      color: '#4ade80' },
+    combat:       { icon: '⚔️', label: 'Hành Lang Quái Vật',  color: '#94a3b8' }
   };
 
   function mulberry32(seed) {
@@ -210,6 +212,32 @@ const DungeonGen = (() => {
       if (goblinCampKey) typeMap.set(goblinCampKey, 'goblin_camp');
     }
 
+    // Chapter II (Đầm Lầy Độc): Reserve 2 symmetric West & East side branches (Hang Mãng Xà & Hố Bọ Cạp Độc)
+    if (mapId === 2 && remaining.length >= 2) {
+      const parseCR = (k) => { const p = k.split(','); return mapMacro(Number(p[0]), Number(p[1])); };
+      // West Branch: smallest macro-X (mc), tiebreak lowest degree
+      let westIdx = 0, bestWestScore = 999;
+      for (let i = 0; i < remaining.length; i++) {
+        const { mc } = parseCR(remaining[i]);
+        const deg = adj.get(remaining[i]) ? adj.get(remaining[i]).size : 2;
+        const score = mc * 10 + deg;
+        if (score < bestWestScore) { bestWestScore = score; westIdx = i; }
+      }
+      const hydraKey = remaining.splice(westIdx, 1)[0];
+      if (hydraKey) typeMap.set(hydraKey, 'hydra_den');
+
+      // East Branch: largest macro-X (mc), tiebreak lowest degree
+      let eastIdx = 0, bestEastScore = -999;
+      for (let i = 0; i < remaining.length; i++) {
+        const { mc } = parseCR(remaining[i]);
+        const deg = adj.get(remaining[i]) ? adj.get(remaining[i]).size : 2;
+        const score = mc * 10 - deg;
+        if (score > bestEastScore) { bestEastScore = score; eastIdx = i; }
+      }
+      const scorpKey = remaining.splice(eastIdx, 1)[0];
+      if (scorpKey) typeMap.set(scorpKey, 'scorpion_den');
+    }
+
     // Pick 1-2 Lockdown Rooms
     const lockdownCount = remaining.length >= 4 ? rInt(1, 2) : 1;
     const lockdownKeys = [];
@@ -260,8 +288,8 @@ const DungeonGen = (() => {
       } else if (rType === 'entrance' || rType === 'vestibule') {
         gw = 15; gh = 15; // 600 x 600px
         ox = baseGX + 5; oy = baseGY + 5;
-      } else if (rType === 'goblin_camp') {
-        gw = 18; gh = 18; // 720 x 720px Mini-Boss Camp Arena
+      } else if (rType === 'goblin_camp' || rType === 'hydra_den' || rType === 'scorpion_den') {
+        gw = 18; gh = 18; // 720 x 720px Mini-Boss Arena
         ox = baseGX + 4; oy = baseGY + 4;
       } else if (rType === 'secret') {
         gw = 12; gh = 12; // 480 x 480px
@@ -300,6 +328,10 @@ const DungeonGen = (() => {
     const lockdownGates = []; // { roomId, x, y, w, h, dir }
     const campGates = [];     // Wooden palisade gates sealing Ch.I Goblin Camp during Mini-Boss fight
     const campCorridors = []; // Corridors leading into Ch.I Goblin Camp (for breadcrumb props)
+    const hydraGates = [];    // Bramble venom gates sealing Ch.II Hang Mãng Xà during Hydra fight
+    const hydraCorridors = [];
+    const scorpionGates = []; // Bramble venom gates sealing Ch.II Hố Bọ Cạp during Scorpion fight
+    const scorpionCorridors = [];
     let shortcutGate = null;
     let shortcutLever = null;
     let bossDoor = null;
@@ -390,9 +422,10 @@ const DungeonGen = (() => {
         };
       }
 
-      // If either side is a Lockdown room or Ch.I Goblin Camp, register entrance gate at that room's mouth!
+      // If either side is a Lockdown room or Ch.I/II Mini-Boss Den, register entrance gate at that room's mouth!
       for (const lrm of [rmA, rmB]) {
-        if (lrm.type !== 'lockdown' && lrm.type !== 'goblin_camp') continue;
+        const isDen = lrm.type === 'goblin_camp' || lrm.type === 'hydra_den' || lrm.type === 'scorpion_den';
+        if (lrm.type !== 'lockdown' && !isDen) continue;
         const other = lrm === rmA ? rmB : rmA;
         let gx, gy, gw, gh;
         if (rect.axis === 'x') {
@@ -403,10 +436,16 @@ const DungeonGen = (() => {
           gy = lrm.mr > other.mr ? lrm.y - 36 : lrm.y + lrm.h;
           gw = rect.w; gh = 36;
         }
-        const gObj = { roomId: lrm.id, x: gx, y: gy, w: gw, h: gh, axis: rect.axis, isGoblinPalisade: lrm.type === 'goblin_camp' };
+        const gObj = { roomId: lrm.id, x: gx, y: gy, w: gw, h: gh, axis: rect.axis, isGoblinPalisade: lrm.type === 'goblin_camp', isVenomBarrier: lrm.type === 'hydra_den' || lrm.type === 'scorpion_den' };
         if (lrm.type === 'goblin_camp') {
           campGates.push(gObj);
           campCorridors.push({ rect, campRoom: lrm, fromRoom: other });
+        } else if (lrm.type === 'hydra_den') {
+          hydraGates.push(gObj);
+          hydraCorridors.push({ rect, denRoom: lrm, fromRoom: other });
+        } else if (lrm.type === 'scorpion_den') {
+          scorpionGates.push(gObj);
+          scorpionCorridors.push({ rect, denRoom: lrm, fromRoom: other });
         } else {
           lockdownGates.push(gObj);
         }
@@ -640,6 +679,8 @@ const DungeonGen = (() => {
       arenaPillars,
       iceCrystals: [],
       goblinCamp: null,
+      hydraDen: null,
+      scorpionDen: null,
       bossPos: { x: bossRoom.cx, y: bossRoom.cy }
     };
 
@@ -776,6 +817,62 @@ const DungeonGen = (() => {
       };
     }
 
+    // Build Ch.II Dual-Seal Mini-Boss Dens (Hang Mãng Xà West + Hố Bọ Cạp Độc East)
+    const buildCh2Den = (denRoom, corList, gates, guardTypes, isHydra) => {
+      if (!denRoom) return null;
+      const nestPos = safePlace(denRoom.cx, denRoom.cy - 12, 28, denRoom);
+      const guardOffsets = [
+        [-135, -55, guardTypes[0]],
+        [135, -55, guardTypes[1]],
+        [-125, 118, guardTypes[2]],
+        [125, 118, guardTypes[0]]
+      ];
+      const guardSpawns = guardOffsets.map(([ox0, oy0, mType]) => {
+        const gp = safePlace(denRoom.cx + ox0, denRoom.cy + oy0, 18, denRoom);
+        return { x: gp.x, y: gp.y, mType };
+      });
+      const trailProps = [];
+      for (const cc of corList) {
+        const rct = cc.rect;
+        for (let si = 0; si < 3; si++) {
+          const frac = (si + 0.5) / 3;
+          if (rct.axis === 'x') {
+            const px = Math.round(rct.x + rct.w * frac);
+            trailProps.push({ kind: si % 2 === 0 ? 'mud_pool' : 'purple_vine', x: px, y: rct.y + 24 });
+            trailProps.push({ kind: si % 2 === 0 ? 'purple_vine' : 'mud_pool', x: px, y: rct.y + rct.h - 24 });
+          } else {
+            const py = Math.round(rct.y + rct.h * frac);
+            trailProps.push({ kind: si % 2 === 0 ? 'mud_pool' : 'purple_vine', x: rct.x + 24, y: py });
+            trailProps.push({ kind: si % 2 === 0 ? 'purple_vine' : 'mud_pool', x: rct.x + rct.w - 24, y: py });
+          }
+        }
+        const fr = cc.fromRoom;
+        const dx = Math.sign(denRoom.cx - fr.cx), dy = Math.sign(denRoom.cy - fr.cy);
+        trailProps.push({ kind: 'purple_vine', x: Math.round(fr.cx + dx * (fr.w * 0.36)), y: Math.round(fr.cy + dy * (fr.h * 0.36)) });
+        trailProps.push({ kind: 'mud_pool', x: Math.round(fr.cx + dx * (fr.w * 0.28) + (dy !== 0 ? 36 : 0)), y: Math.round(fr.cy + dy * (fr.h * 0.28) + (dx !== 0 ? 36 : 0)) });
+      }
+      trailProps.push(
+        { kind: 'purple_vine', x: denRoom.x + 56, y: denRoom.y + 56 },
+        { kind: 'purple_vine', x: denRoom.x + denRoom.w - 56, y: denRoom.y + 56 },
+        { kind: 'mud_pool', x: denRoom.x + 68, y: denRoom.y + denRoom.h - 68 },
+        { kind: 'mud_pool', x: denRoom.x + denRoom.w - 68, y: denRoom.y + denRoom.h - 68 }
+      );
+      return {
+        roomId: denRoom.id,
+        room: { x: denRoom.x, y: denRoom.y, w: denRoom.w, h: denRoom.h, cx: denRoom.cx, cy: denRoom.cy },
+        nestPos,
+        spawnPos: { x: nestPos.x, y: nestPos.y - 34 },
+        sealKey: isHydra ? 'hydra' : 'scorpion',
+        guardSpawns,
+        gates,
+        trailProps
+      };
+    };
+    if (mapId === 2) {
+      dgBase.hydraDen = buildCh2Den(rooms.find(r => r.type === 'hydra_den'), hydraCorridors, hydraGates, ['slime_toxic', 'lizardman', 'swamp_crab'], true);
+      dgBase.scorpionDen = buildCh2Den(rooms.find(r => r.type === 'scorpion_den'), scorpionCorridors, scorpionGates, ['swamp_crab', 'lizardman', 'slime_toxic'], false);
+    }
+
     const dirFromDoorX = Math.sign(bossRoom.cx - bossDoor.cx);
     const dirFromDoorY = Math.sign(bossRoom.cy - bossDoor.cy);
     dgBase.nextPortalPos = safePlace(
@@ -848,6 +945,12 @@ const DungeonGen = (() => {
     }
     if (dungeon.goblinCamp && state && state.goblinCampState === 'active' && dungeon.goblinCamp.gates) {
       for (const g of dungeon.goblinCamp.gates) out.push(g);
+    }
+    if (dungeon.hydraDen && state && state.hydraDenState === 'active' && dungeon.hydraDen.gates) {
+      for (const g of dungeon.hydraDen.gates) out.push(g);
+    }
+    if (dungeon.scorpionDen && state && state.scorpionDenState === 'active' && dungeon.scorpionDen.gates) {
+      for (const g of dungeon.scorpionDen.gates) out.push(g);
     }
     return out;
   }

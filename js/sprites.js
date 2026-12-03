@@ -25,11 +25,11 @@ const SpriteMgr = {
   // Only list PNG files present in assets/ to prevent 404 console spam on static hosting.
   // Adding any future PNG to assets/ and listing its key here enables it automatically!
   ASSET_MANIFEST: {
-    bosses:  ['slime_king', 'goblin_warlord', 'treant', 'bone_dragon', 'vampire_lord', 'magma', 'frost_dragon', 'void_lord', 'bloodwolf', 'mimic_king'],
+    bosses:  ['slime_king', 'goblin_warlord', 'swamp_hydra', 'swamp_scorpion_boss', 'treant', 'bone_dragon', 'vampire_lord', 'magma', 'frost_dragon', 'void_lord', 'bloodwolf', 'mimic_king'],
     mobs:    [
       'slime', 'goblin', 'goblin_caravan', 'bat', 'skeleton', 'skeleton_ally', 'golem', 'voidknight', 'turret',
       'slime_grass', 'goblin_club', 'goblin_archer',
-      'slime_toxic', 'swamp_crab', 'lizardman',
+      'slime_toxic', 'swamp_crab', 'lizardman', 'toxic_flower_turret',
       'scorpion', 'desert_assassin', 'desert_mage', 'scarab',
       'fire_golem', 'fire_lizard', 'slime_fire',
       'slime_ice', 'ice_mage', 'ice_golem', 'ice_troll'
@@ -41,13 +41,14 @@ const SpriteMgr = {
       'crystal', 'rock', 'treasure_chest', 'campfire', 'ancient_stele',
       'boss_ritual_ch1', 'boss_ritual_ch2', 'boss_ritual_ch3', 'boss_ritual_ch4',
       'boss_ritual_ch5', 'boss_ritual_ch6', 'boss_ritual_ch7',
-      'arena_ice_crystal', 'arena_pillar', 'nova_drone', 'goblin_war_drum'
+      'arena_ice_crystal', 'arena_pillar', 'nova_drone', 'goblin_war_drum', 'hydra_nest', 'scorpion_nest'
     ],
     weapons: ['inferno_blade', 'greatsword', 'daggers', 'staff', 'longbow', 'grimoire', 'battle_axe', 'revolver', 'gauntlets', 'treant_longbow', 'void_twin_daggers'],
     items:   [
       'gem_ruby', 'gem_emerald', 'gem_sapphire', 'gem_topaz', 'gem_amethyst', 'armor', 'helmet', 'boots', 'ring', 'relic',
       'potion_hp', 'potion_mp', 'potion_patk', 'potion_matk', 'potion_aspd',
-      'miniboss_mat_1', 'goblin_greed_charm', 'boss_reset_token'
+      'miniboss_mat_1', 'miniboss_mat_2', 'goblin_greed_charm', 'boss_reset_token',
+      'hydra_venom_sac', 'scorpion_carapace_charm'
     ],
     buildings: [
       'cathedral_facade', 'eldrin_library', 'borin_forge', 'furniture_stall',
@@ -133,11 +134,12 @@ const SpriteMgr = {
 
     // Preload & pre-scale all built-in PNG sprites at 1.5x display resolution (eliminates runtime GPU downsampling)
     this.ASSET_MANIFEST.bosses.forEach(k => {
-      const maxPx = (k === 'slime_king' || k === 'goblin_warlord') ? 320 : 246;
+      const maxPx = (k === 'slime_king' || k === 'goblin_warlord' || k === 'swamp_hydra' || k === 'swamp_scorpion_boss') ? 320 : 246;
       this.preloadImage(`assets/bosses/${k}.png`, img => { img._scaled = this.prescaleImage(img, maxPx); this.bossSprites[k] = img; });
     });
     this.ASSET_MANIFEST.mobs.forEach(k => {
-      this.preloadImage(`assets/mobs/${k}.png`, img => { img._scaled = this.prescaleImage(img, 114); this.mobSprites[k] = img; });
+      const maxPx = k === 'toxic_flower_turret' ? 192 : 114;
+      this.preloadImage(`assets/mobs/${k}.png`, img => { img._scaled = this.prescaleImage(img, maxPx); this.mobSprites[k] = img; });
     });
     const villagerAliasMap = {
       villager_flower: 'villager_2',
@@ -156,14 +158,14 @@ const SpriteMgr = {
       });
     });
     this.ASSET_MANIFEST.props.forEach(k => {
-      const maxPx = (k.startsWith('boss_ritual_') || k === 'arena_pillar' || k === 'goblin_war_drum') ? 256 : (k === 'arena_ice_crystal' ? 192 : 186);
+      const maxPx = (k.startsWith('boss_ritual_') || k === 'arena_pillar' || k === 'goblin_war_drum' || k === 'hydra_nest' || k === 'scorpion_nest') ? 256 : (k === 'arena_ice_crystal' ? 192 : 186);
       this.preloadImage(`assets/props/${k}.png`, img => { img._scaled = this.prescaleImage(img, maxPx); this.propSprites[k] = img; });
     });
     this.ASSET_MANIFEST.weapons.forEach(k => {
       this.preloadImage(`assets/weapons/${k}.png`, img => { img._scaled = this.prescaleImage(img, 96); this.weaponSprites[k] = img; });
     });
     this.ASSET_MANIFEST.items.forEach(k => {
-      const maxPx = (k.startsWith('potion_') || k === 'miniboss_mat_1' || k === 'goblin_greed_charm' || k === 'boss_reset_token') ? 96 : 72;
+      const maxPx = (k.startsWith('potion_') || k.startsWith('miniboss_mat_') || k === 'goblin_greed_charm' || k === 'boss_reset_token' || k === 'hydra_venom_sac' || k === 'scorpion_carapace_charm') ? 96 : 72;
       this.preloadImage(`assets/items/${k}.png`, img => { img._scaled = this.prescaleImage(img, maxPx); this.itemSprites[k] = img; });
     });
     (this.ASSET_MANIFEST.buildings || []).forEach(k => {

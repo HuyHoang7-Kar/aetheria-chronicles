@@ -106,8 +106,12 @@ const NetInterpolator = (() => {
           cur.name = mobMeta.bossSprite === 'mimic_king' ? 'Vua Rương Quái Vật'
             : mobMeta.bossSprite === 'bloodwolf' ? 'Huyết Lang Ma Vương'
             : mobMeta.bossSprite === 'vampire_lord' ? 'Bá Tước Huyết Ảnh'
+            : mobMeta.bossSprite === 'goblin_warlord' ? 'Thủ Lĩnh Goblin Bạo Chúa'
+            : mobMeta.bossSprite === 'swamp_hydra' ? 'Mãng Xà 5 Đầu'
+            : mobMeta.bossSprite === 'swamp_scorpion_boss' ? 'Bọ Cạp Chúa Đầm Lầy'
             : (mapDef && mapDef.bossName) ? mapDef.bossName : 'BOSS';
         }
+        cur.tetherPos = (cur._hasTether && typeof Game !== 'undefined' && Game.p) ? { x: Game.p.x, y: Game.p.y } : null;
         remoteEnemies.set(netId, cur);
       } else {
         cur.mType = mobMeta.mType;
@@ -115,6 +119,7 @@ const NetInterpolator = (() => {
         cur.tx = x; cur.ty = y; cur.vx = vx; cur.vy = vy; cur.extrapAge = 0;
         cur.hp = hp; cur.maxHp = maxHp;
         SyncProtocol.unpackEnemyFlags(flags, cur);
+        cur.tetherPos = (cur._hasTether && typeof Game !== 'undefined' && Game.p) ? { x: Game.p.x, y: Game.p.y } : null;
         cur.r = cur.isBoss ? 52 : cur.isElite ? 22 : 16;
         if (Math.hypot(cur.tx - cur.x, cur.ty - cur.y) > 300) { cur.x = cur.tx; cur.y = cur.ty; }
       }
@@ -210,20 +215,21 @@ const NetInterpolator = (() => {
       'dragon_mother_lane', 'quake_wave', 'mega_laser',
       'blizzard', 'vortex', 'rain', 'deathfield',
       'holy_sanctuary', 'toxic_puddle', 'frost_field',
-      'goblin_fire_patch', 'slime_puddle', 'slime_shockwave', 'slime_vortex'
+      'goblin_fire_patch', 'slime_puddle', 'slime_shockwave', 'slime_vortex',
+      'acid_puddle', 'hydra_beam', 'treant_spore_mine'
     ];
     zonesCache = (snap.zn || []).map(row => {
       const st = SyncProtocol.styleIdxToProj(row[3]);
       const type = ZONE_BY_CODE[row[4]] || 'field';
-      const isAngled = type === 'dragon_breath' || type === 'dragon_mother_lane' || type === 'mega_laser';
+      const isAngled = type === 'dragon_breath' || type === 'dragon_mother_lane' || type === 'mega_laser' || type === 'hydra_beam';
       return {
-        x: row[0], y: row[1], r: row[2], maxR: type === 'slime_shockwave' ? 280 : row[2], color: st.c, type,
+        x: row[0], y: row[1], r: row[2], maxR: type === 'slime_shockwave' ? 280 : (type === 'treant_spore_mine' ? 1.8 : row[2]), expR: 105, color: st.c, type,
         t: isAngled ? (row[7] ?? 50) : (row[5] ?? 100),
-        delay: 100, totalDur: 100, chargeDur: type === 'mega_laser' ? 20 : 41,
+        delay: 100, totalDur: 100, chargeDur: type === 'mega_laser' ? 20 : (type === 'hydra_beam' ? 33 : 41),
         angle: isAngled ? ((row[5] || 0) / 100) : 0,
         halfAngle: type === 'dragon_breath' ? ((row[6] || 57) / 100) : 0.57,
-        len: (type === 'dragon_mother_lane' || type === 'mega_laser') ? (row[6] || 720) : 0,
-        w: (type === 'dragon_mother_lane' || type === 'mega_laser') ? (row[8] || (type === 'dragon_mother_lane' ? 220 : 36)) : (row[6] || 0),
+        len: (type === 'dragon_mother_lane' || type === 'mega_laser' || type === 'hydra_beam') ? (row[6] || (type === 'hydra_beam' ? 420 : 720)) : 0,
+        w: (type === 'dragon_mother_lane' || type === 'mega_laser' || type === 'hydra_beam') ? (row[8] || (type === 'dragon_mother_lane' ? 220 : type === 'hydra_beam' ? 38 : 36)) : (row[6] || 0),
         life: isAngled ? 1 : ((row[5] ?? 100) / 100),
         maxLife: 1
       };

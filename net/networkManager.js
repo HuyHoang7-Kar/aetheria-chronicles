@@ -1261,6 +1261,11 @@ const NetMgr = (() => {
         }
         SFX.play('loot', 3);
       }
+      if (d.isCh2MiniBoss && typeof Account !== 'undefined' && Account.breakCh2Seal) {
+        const sr = Account.breakCh2Seal(d.mType === 'swamp_hydra' ? 'hydra' : 'scorpion');
+        if (sr.newlyUnlocked && typeof Game !== 'undefined') Game.ch2GuideTimer = 22;
+        Account.save(false);
+      }
       if (d.alchMatId && Account.addMaterial) {
         Account.addMaterial(d.alchMatId, 1);
         const aDef = (typeof ALCHEMY_MATERIALS !== 'undefined') ? ALCHEMY_MATERIALS[d.alchMatId] : null;
@@ -1596,6 +1601,8 @@ const NetMgr = (() => {
           seed: game.mapSeed || 1,
           bossCooldown: game.getBossCooldownSec ? game.getBossCooldownSec(game.currentMap.id) : 0,
           miniBossCooldown: game.getMiniBossCooldownSec ? game.getMiniBossCooldownSec('goblin_warlord') : 0,
+          hydraCooldown: game.getMiniBossCooldownSec ? game.getMiniBossCooldownSec('swamp_hydra') : 0,
+          scorpionCooldown: game.getMiniBossCooldownSec ? game.getMiniBossCooldownSec('swamp_scorpion_boss') : 0,
           riftState: game.riftState,
           players: playersList,
           enemies: game.enemies,

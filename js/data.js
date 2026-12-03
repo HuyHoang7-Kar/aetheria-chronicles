@@ -23,9 +23,34 @@ const MINIBOSS_DEFS = {
     matId: 'miniboss_mat_1',
     respawnMs: MINIBOSS_RESPAWN_MS,
     drumLabel: 'Trống Chiến Goblin'
+  },
+  swamp_hydra: {
+    id: 'swamp_hydra',
+    chapter: 2,
+    sealKey: 'hydra',
+    name: 'Mãng Xà 5 Đầu',
+    title: 'Boss Phụ Tây Chương II — Hang Mãng Xà',
+    mType: 'swamp_hydra',
+    bossSprite: 'swamp_hydra',
+    matId: 'miniboss_mat_2',
+    respawnMs: MINIBOSS_RESPAWN_MS,
+    nestLabel: 'Miếu Độc Xà'
+  },
+  swamp_scorpion_boss: {
+    id: 'swamp_scorpion_boss',
+    chapter: 2,
+    sealKey: 'scorpion',
+    name: 'Bọ Cạp Chúa Đầm Lầy',
+    title: 'Boss Phụ Đông Chương II — Hố Bọ Cạp Độc',
+    mType: 'swamp_scorpion_boss',
+    bossSprite: 'swamp_scorpion_boss',
+    matId: 'miniboss_mat_2',
+    respawnMs: MINIBOSS_RESPAWN_MS,
+    nestLabel: 'Ổ Bọ Cạp Độc'
   }
 };
 const getMiniBossDefForChapter = (chapter) => Object.values(MINIBOSS_DEFS).find(mb => mb.chapter === Number(chapter)) || null;
+const getMiniBossDefsForChapter = (chapter) => Object.values(MINIBOSS_DEFS).filter(mb => mb.chapter === Number(chapter));
 
 /* ==================== 9 INSTANCED MAPS (1 HUB + 7 CHAPTERS + 1 ENDLESS RIFT) ==================== */
 const MAPS = [
@@ -1303,13 +1328,13 @@ const MINIBOSS_MATERIALS = {
   },
   miniboss_mat_2: {
     id: 'miniboss_mat_2', tier: 2, milestoneLv: 10, reqCount: 3,
-    chapters: [3],
-    name: 'Hạch Tinh Mini-Boss Bậc II (Đầm Lầy – Sa Mạc)',
-    shortName: 'Hạch Tinh Bậc II',
-    icon: '🔵', color: '#60a5fa', accent: '#bae6fd',
+    chapters: [2, 3],
+    name: 'Hạch Tinh Song Độc',
+    shortName: 'Hạch Song Độc',
+    icon: '💚', color: '#4ade80', accent: '#c084fc',
     asset: 'assets/items/miniboss_mat_2.png',
-    source: 'Mini-Boss Đầm Lầy – Sa Mạc (Tạm rơi 15% từ Quái Tinh Anh Ch.III)',
-    desc: 'Hạch tinh xanh lam rực sáng lưu giữ nguyên khí Đầm Lầy & Sa Mạc. Bắt buộc cho đột phá Kỹ Năng mốc Lv.10 (cần 3x).'
+    source: '100% rơi 1–2x từ Mãng Xà 5 Đầu & Bọ Cạp Chúa Đầm Lầy (Chương II) • 15% Quái Tinh Anh Ch.III',
+    desc: 'Tinh thể song độc kết tinh từ Mãng Xà 5 Đầu và Bọ Cạp Chúa Đầm Lầy. Bắt buộc cho đột phá Kỹ Năng mốc Lv.10 (cần 3x).'
   },
   miniboss_mat_3: {
     id: 'miniboss_mat_3', tier: 3, milestoneLv: 13, reqCount: 4,
@@ -1404,8 +1429,24 @@ const SPECIAL_ITEMS = {
     id: 'boss_reset_token', name: 'Lệnh Bài Tái Chiến', shortName: 'Lệnh Bài Tái Chiến',
     icon: '⏳', color: '#f43f5e', accent: '#fecdd3', rarity: 5,
     asset: 'assets/items/boss_reset_token.png',
-    source: '4% rơi từ Thủ Lĩnh Goblin Bạo Chúa (Boss Phụ Ch.I)',
-    desc: 'Dùng [T] ngay cạnh Bàn Thờ Boss (20p) hoặc Trống Chiến Mini-Boss (10p) đang đếm ngược để xóa sạch thời gian chờ và tái chiến lập tức!'
+    source: '4% rơi từ Thủ Lĩnh Goblin / Mãng Xà 5 Đầu / Bọ Cạp Chúa',
+    desc: 'Dùng [T] ngay cạnh Bàn Thờ Boss (20p) hoặc Trống Chiến / Miếu / Ổ Mini-Boss (10p) đang đếm ngược để xóa sạch thời gian chờ và tái chiến lập tức!'
+  },
+  hydra_venom_sac: {
+    id: 'hydra_venom_sac', name: 'Túi Mật Ngũ Xà', shortName: 'Túi Mật Ngũ Xà',
+    icon: '🐍', color: '#4ade80', accent: '#c084fc', rarity: 4,
+    asset: 'assets/items/hydra_venom_sac.png',
+    durSec: 15 * 60, // 15 phút
+    source: '5% rơi từ Mãng Xà 5 Đầu (Boss Phụ Tây Chương II)',
+    desc: 'Tiêu hao kích hoạt Buff 15 phút: Mọi đòn đánh thêm hiệu ứng Trúng Độc + Kháng 50% sát thương Độc môi trường!'
+  },
+  scorpion_carapace_charm: {
+    id: 'scorpion_carapace_charm', name: 'Giáp Vảy Độc Cạp', shortName: 'Giáp Vảy Cạp',
+    icon: '🦂', color: '#a855f7', accent: '#4ade80', rarity: 4,
+    asset: 'assets/items/scorpion_carapace_charm.png',
+    durSec: 15 * 60, // 15 phút
+    source: '5% rơi từ Bọ Cạp Chúa Đầm Lầy (Boss Phụ Đông Chương II)',
+    desc: 'Tiêu hao kích hoạt Buff 15 phút: +25% Phòng Thủ & tự động phản lại sát thương Độc khi bị kẻ địch đánh trúng!'
   }
 };
 const SPECIAL_ITEM_LIST = Object.values(SPECIAL_ITEMS);

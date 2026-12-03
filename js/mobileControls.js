@@ -562,6 +562,8 @@ const MobileControls = {
       caravan_chest: '🎁',
       boss_ritual: '☠️',
       goblin_war_drum: '🥁',
+      hydra_nest: '🐍',
+      scorpion_nest: '🦂',
       use_boss_reset_token: '⏳',
       monolith: '⛓️',
       devil: '😈',
@@ -577,6 +579,8 @@ const MobileControls = {
     else if (it.kind === 'weapon_rack') label = 'Giá Vũ Khí';
     else if (it.kind === 'campfire') label = 'Lửa trại';
     else if (it.kind === 'goblin_war_drum') label = 'Đánh Trống Chiến';
+    else if (it.kind === 'hydra_nest') label = 'Đánh Thức Mãng Xà';
+    else if (it.kind === 'scorpion_nest') label = 'Khiêu Chiến Bọ Cạp';
     else if (it.kind === 'use_boss_reset_token') label = 'Dùng Lệnh Bài Tái Chiến';
     else if (it.kind === 'portal') label = it.unlocked === false ? 'Cổng khóa' : 'Vào Cổng';
     else if (it.kind === 'rift_next') label = `Vào Cổng T.${Game.riftState ? Game.riftState.floor + 1 : ''}`;

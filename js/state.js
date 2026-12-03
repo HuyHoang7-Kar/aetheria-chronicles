@@ -933,7 +933,7 @@ function createDefaultPotionBag() {
 }
 
 function createEmptyAlchemyBuffs() {
-  return { patk: 0, matk: 0, aspd: 0, greed: 0 };
+  return { patk: 0, matk: 0, aspd: 0, greed: 0, hydraVenom: 0, scorpionCarapace: 0 };
 }
 
 const Account = {
@@ -947,6 +947,8 @@ const Account = {
   maxUnlockedChapter: 1,
   bossRespawnAt: {}, // legacy mapId -> Unix ms mirror
   bossRespawns: {},  // { [bossKey]: respawnTimestampMs } (20p Boss Map / 10p Mini-Boss)
+  ch2SealsBroken: { hydra: false, scorpion: false }, // Song Độc Phong Ấn Ch.II
+  ch2TreantUnlocked: false,                           // Mở khóa vĩnh viễn Bàn Thờ Cổ Thụ sau lần đầu phá đủ 2/2 ấn
   gold: 900,
   essence: 180,
   potions: 6,
@@ -1190,14 +1192,57 @@ const Account = {
   },
 
   useGoblinGreedCharm() {
-    if (this.getMaterialCount('goblin_greed_charm') <= 0) {
-      return { ok: false, reason: 'Bạn chưa có Bùa Tham Lam Goblin!' };
+    return this.useSpecialCharm('goblin_greed_charm');
+  },
+
+  useSpecialCharm(itemId) {
+    const def = (typeof SPECIAL_ITEMS !== 'undefined') ? SPECIAL_ITEMS[itemId] : null;
+    if (!def) return { ok: false, reason: 'Vật phẩm không tồn tại!' };
+    if (this.getMaterialCount(itemId) <= 0) {
+      return { ok: false, reason: `Bạn chưa có ${def.name}!` };
     }
-    this.addMaterial('goblin_greed_charm', -1);
+    this.addMaterial(itemId, -1);
     if (!this.alchemyBuffs) this.alchemyBuffs = createEmptyAlchemyBuffs();
-    this.alchemyBuffs.greed = (SPECIAL_ITEMS && SPECIAL_ITEMS.goblin_greed_charm ? SPECIAL_ITEMS.goblin_greed_charm.durSec : 900);
+    const dur = def.durSec || 900;
+    if (itemId === 'goblin_greed_charm') this.alchemyBuffs.greed = dur;
+    else if (itemId === 'hydra_venom_sac') this.alchemyBuffs.hydraVenom = dur;
+    else if (itemId === 'scorpion_carapace_charm') {
+      this.alchemyBuffs.scorpionCarapace = dur;
+      if (this.activeHeroId) this.computeHeroStats(this.activeHeroId);
+    }
     this.save(false);
-    return { ok: true, durSec: this.alchemyBuffs.greed };
+    return { ok: true, durSec: dur, itemId, def };
+  },
+
+  /* ==================== CH.II DUAL-SEAL PROGRESSION (SONG ĐỘC PHONG ẤN) ==================== */
+  getCh2SealCount() {
+    const s = this.ch2SealsBroken || {};
+    return (s.hydra ? 1 : 0) + (s.scorpion ? 1 : 0);
+  },
+
+  isCh2TreantUnlocked() {
+    if (this.ch2TreantUnlocked) return true;
+    const s = this.ch2SealsBroken || {};
+    if (s.hydra && s.scorpion) return true;
+    if (this.defeatedBossMaps && this.defeatedBossMaps[2]) return true;
+    return false;
+  },
+
+  breakCh2Seal(sealKey) {
+    if (sealKey !== 'hydra' && sealKey !== 'scorpion') return { brokenNow: false, count: this.getCh2SealCount(), newlyUnlocked: false };
+    if (!this.ch2SealsBroken) this.ch2SealsBroken = { hydra: false, scorpion: false };
+    const wasUnlocked = this.isCh2TreantUnlocked();
+    const prevVal = !!this.ch2SealsBroken[sealKey];
+    this.ch2SealsBroken[sealKey] = true;
+    const count = this.getCh2SealCount();
+    const nowUnlocked = !!(this.ch2SealsBroken.hydra && this.ch2SealsBroken.scorpion);
+    if (nowUnlocked) this.ch2TreantUnlocked = true;
+    this.save(false);
+    return {
+      brokenNow: !prevVal,
+      count,
+      newlyUnlocked: !wasUnlocked && nowUnlocked
+    };
   },
 
   getGreedGoldMult() {
@@ -1252,6 +1297,8 @@ const Account = {
     this.maxUnlockedChapter = 1;
     this.bossRespawnAt = {};
     this.bossRespawns = {};
+    this.ch2SealsBroken = { hydra: false, scorpion: false };
+    this.ch2TreantUnlocked = false;
     this.gold = 900;
     this.essence = 180;
     this.potions = 6;
@@ -1629,12 +1676,15 @@ const Account = {
       else if (this.devilPact.id === 'berserk_pact') { atk *= 1.65; cdr += 25; }
     }
 
-    // 5-Potion Alchemy Buff Modifiers (stackable simultaneously: P-ATK / M-ATK / ASPD +20% for 180s)
+    // 5-Potion Alchemy Buff Modifiers (stackable simultaneously: P-ATK / M-ATK / ASPD +20% for 180s + Scorpion Carapace +25% DEF)
     const ab = this.alchemyBuffs || createEmptyAlchemyBuffs();
     const potionPatkMult = ab.patk > 0 ? 1.20 : 1.0;
     const potionMatkMult = ab.matk > 0 ? 1.20 : 1.0;
     const potionAspdMult = ab.aspd > 0 ? 1.20 : 1.0;
     if (ab.aspd > 0) atkSpdPct += 20;
+    if (ab.scorpionCarapace > 0) defVal *= 1.25;
+    const hasHydraVenom = ab.hydraVenom > 0;
+    const hasScorpionCarapace = ab.scorpionCarapace > 0;
 
     const baseMp = def.roleKey === 'mage' ? 155 : def.roleKey === 'summoner' ? 140 : def.roleKey === 'fighter' ? 110 : 120;
     const baseMpRegen = def.roleKey === 'mage' ? 9.2 : def.roleKey === 'summoner' ? 7.8 : 6.8;
@@ -1655,6 +1705,8 @@ const Account = {
       potionPatkMult,
       potionMatkMult,
       potionAspdMult,
+      hasHydraVenom,
+      hasScorpionCarapace,
       wepThemePoison: Math.round(wepThemePoison * 100) / 100,
       redPassive,
       spd: Math.min(560, Math.round(spd)),
@@ -1999,6 +2051,8 @@ const Account = {
         maxUnlockedChapter: this.maxUnlockedChapter,
         bossRespawnAt: this.bossRespawnAt,
         bossRespawns: this.bossRespawns || {},
+        ch2SealsBroken: this.ch2SealsBroken || { hydra: false, scorpion: false },
+        ch2TreantUnlocked: !!this.ch2TreantUnlocked,
         gold: this.gold, essence: this.essence, potions: this.getPotionCount('potion_hp'),
         potionBag: this.potionBag || createDefaultPotionBag(),
         alchemyBuffs: this.alchemyBuffs || createEmptyAlchemyBuffs(),
@@ -2097,6 +2151,15 @@ const Account = {
           const bk = this.normalizeBossKey(Number(midStr));
           if (typeof ts === 'number' && ts > (this.bossRespawns[bk] || 0)) this.bossRespawns[bk] = ts;
         }
+      }
+      this.ch2SealsBroken = {
+        hydra: !!(d.ch2SealsBroken && d.ch2SealsBroken.hydra),
+        scorpion: !!(d.ch2SealsBroken && d.ch2SealsBroken.scorpion)
+      };
+      this.ch2TreantUnlocked = !!(d.ch2TreantUnlocked || (this.ch2SealsBroken.hydra && this.ch2SealsBroken.scorpion) || (this.defeatedBossMaps && this.defeatedBossMaps[2]));
+      if (this.ch2TreantUnlocked) {
+        this.ch2SealsBroken.hydra = true;
+        this.ch2SealsBroken.scorpion = true;
       }
       this.gold = d.gold ?? 900;
       this.essence = d.essence ?? 180;

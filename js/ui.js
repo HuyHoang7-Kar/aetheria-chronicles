@@ -527,7 +527,15 @@ const UI = {
       const seals = ds.brokenSeals ? ds.brokenSeals.filter(Boolean).length : 0;
       const doorMsg = ds.bossRitualState === 'defeated' ? '🏆 Boss Đã Hạ' : ds.bossRitualState === 'active' ? '⚔️ Đang Chiến Boss' : seals >= 3 ? '🗝️ Cửa Boss Đã Mở!' : '🔒 Cửa Boss Khóa';
       const cfMsg = ds.campfireLit ? '🔥 Lửa Trại: Đã Lưu' : '🔥 Lửa Trại: Chưa thắp';
-      this._setHtml('hudDungeonTracker', `<span class="${seals >= 3 ? 'text-emerald-300' : 'text-amber-300'}">🔮 Phong Ấn: ${seals}/3</span><span>•</span><span>${doorMsg}</span><span>•</span><span>${cfMsg}</span>`);
+      let ch2Str = '';
+      if (m.id === 2) {
+        const ch2Cnt = NetMgr.isClient() && ds.ch2Seals
+          ? ((ds.ch2Seals.h ? 1 : 0) + (ds.ch2Seals.s ? 1 : 0))
+          : (Account.getCh2SealCount ? Account.getCh2SealCount() : 0);
+        const ch2Unl = NetMgr.isClient() && ds.ch2Seals ? !!ds.ch2Seals.u : (Account.isCh2TreantUnlocked ? Account.isCh2TreantUnlocked() : false);
+        ch2Str = `<span>•</span><span class="${ch2Unl ? 'text-lime-300 font-black' : 'text-purple-300 font-extrabold'}">🌿 Phong Ấn Cổ Thụ: ${ch2Cnt}/2</span>`;
+      }
+      this._setHtml('hudDungeonTracker', `<span class="${seals >= 3 ? 'text-emerald-300' : 'text-amber-300'}">🔮 Phong Ấn: ${seals}/3</span>${ch2Str}<span>•</span><span>${doorMsg}</span><span>•</span><span>${cfMsg}</span>`);
       this._setHidden('hudDungeonTracker', false);
     } else {
       this._setHidden('hudDungeonTracker', true);
@@ -646,6 +654,12 @@ const UI = {
       const ss = String(mbCd % 60).padStart(2, '0');
       buffs.push(`🥁 Goblin Warlord: ${mm}:${ss}`);
     }
+    if (m.id === 2 && !m.isDomain) {
+      const hyCd = NetMgr.isClient() ? (cSnap && cSnap.hc ? cSnap.hc : 0) : (Game.getMiniBossCooldownSec ? Math.ceil(Game.getMiniBossCooldownSec('swamp_hydra')) : 0);
+      const scCd = NetMgr.isClient() ? (cSnap && cSnap.sc ? cSnap.sc : 0) : (Game.getMiniBossCooldownSec ? Math.ceil(Game.getMiniBossCooldownSec('swamp_scorpion_boss')) : 0);
+      if (hyCd > 0) buffs.push(`🐍 Mãng Xà: ${String(Math.floor(hyCd / 60)).padStart(2, '0')}:${String(hyCd % 60).padStart(2, '0')}`);
+      if (scCd > 0) buffs.push(`🦂 Bọ Cạp: ${String(Math.floor(scCd / 60)).padStart(2, '0')}:${String(scCd % 60).padStart(2, '0')}`);
+    }
     if (Account.alchemyBuffs) {
       const fmtDur = sec => {
         const s = Math.ceil(sec);
@@ -655,6 +669,8 @@ const UI = {
       if (Account.alchemyBuffs.matk > 0) buffs.push(`🔮 +20% ST Kỹ Năng (${fmtDur(Account.alchemyBuffs.matk)})`);
       if (Account.alchemyBuffs.aspd > 0) buffs.push(`⚡ +20% Tốc Đánh (${fmtDur(Account.alchemyBuffs.aspd)})`);
       if (Account.alchemyBuffs.greed > 0) buffs.push(`🪙 Tham Lam +40%🪙/+25%Rơi (${fmtDur(Account.alchemyBuffs.greed)})`);
+      if (Account.alchemyBuffs.hydraVenom > 0) buffs.push(`🐍 Túi Nọc Mãng Xà (${fmtDur(Account.alchemyBuffs.hydraVenom)})`);
+      if (Account.alchemyBuffs.scorpionCarapace > 0) buffs.push(`🛡️ Giáp Bọ Cạp +25% Thủ (${fmtDur(Account.alchemyBuffs.scorpionCarapace)})`);
     }
     if (p.combo >= 25) buffs.push('🔥 FEVER');
     if (p.id === 'ryujin' && p.qiStacks > 0) buffs.push(`🐉 Long Khí x${p.qiStacks}`);
@@ -664,10 +680,12 @@ const UI = {
     if (p.buffs.bloodThirst > 0) buffs.push(`🩸 Khát Máu +${(p.buffs.bloodThirstLs || 8).toFixed(1)}% HM (${Math.ceil(p.buffs.bloodThirst)}s)`);
     if (p.buffs.dragonSoul > 0) buffs.push(`🔥 Long Hồn +${Math.round(((p.buffs.dragonSoulMult || 1.35) - 1) * 100)}% ST (${Math.ceil(p.buffs.dragonSoul)}s)`);
     if (p.buffs.sylvanFieldSpd > 0) buffs.push('🌸 Rừng Rậm (+35% TChạy)');
-    if ((p.rooted || 0) > 0) buffs.push(`🏜️ Trói Chân (${p.rooted.toFixed(1)}s)`);
+    if ((p.rooted || 0) > 0) buffs.push(`🌿 Trói Chân (${p.rooted.toFixed(1)}s)`);
     if ((p.slowed || 0) > 0) buffs.push(`❄️ Chậm (${p.slowed.toFixed(1)}s)`);
     if ((p.fireSlow || 0) > 0) buffs.push(`🔥 Đất Cháy -25% TChạy`);
     if ((p.slimeSlow || 0) > 0) buffs.push(`🟡 Nhớt Hoàng Kim -40% TChạy`);
+    if ((p.acidSlow || 0) > 0) buffs.push(`🧪 Bùn Độc -${Math.round((p.acidSlowAmt || 0.30) * 100)}% TChạy`);
+    if ((p.poisoned || 0) > 0) buffs.push(`☠️ Trúng Độc x${p.poisonStacks || 1}/5 (${p.poisoned.toFixed(1)}s)`);
     this._setHtml('hudBuffs', buffs.map(t => `<span class="px-2 py-0.5 rounded-lg bg-slate-900/90 border border-amber-400/50 text-[10px] font-extrabold text-amber-200">${t}</span>`).join(''));
 
     // Event Banner (Portal Ready Vote / Endless Rift Full-Clear + Surprise / Monolith / Random Event)
@@ -1423,16 +1441,17 @@ const UI = {
               </div>
             ` : this.invBagTab === 'materials' ? `
               <div class="touch-scroll max-h-[430px] overflow-y-auto pr-1 space-y-2">
-                <!-- 2 Goblin Special Rare Consumable Items -->
+                <!-- Special Mini-Boss Charms & Consumables -->
                 ${typeof SPECIAL_ITEM_LIST !== 'undefined' ? `
                   <div class="bg-slate-950/90 border border-amber-400/65 rounded-xl p-2">
                     <div class="flex items-center justify-between gap-2 mb-1.5">
                       <span class="font-cartoon text-xs font-extrabold text-amber-300">🌟 VẬT PHẨM ĐẶC BIỆT MINI-BOSS</span>
-                      <span class="text-[10px] font-bold text-amber-200/80">Thủ Lĩnh Goblin Bạo Chúa</span>
+                      <span class="text-[10px] font-bold text-amber-200/80">Chương I &amp; Chương II</span>
                     </div>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                       ${SPECIAL_ITEM_LIST.map(sp => {
                         const cnt = Account.getMaterialCount(sp.id);
+                        const canActivate = sp.id !== 'boss_reset_token' && cnt > 0;
                         return `
                           <div class="flex items-start gap-2 p-2 rounded-lg border ${sp.id === 'boss_reset_token' ? 'border-rose-500/50 bg-rose-950/25' : 'border-amber-400/50 bg-amber-950/25'} ${cnt === 0 ? 'opacity-70' : ''}">
                             <div class="p-1 rounded-lg bg-slate-950 border border-slate-700 shrink-0">${getAlchemyVisualHTML(sp.id, 38)}</div>
@@ -1442,8 +1461,8 @@ const UI = {
                                 <span class="px-1.5 py-0.5 rounded text-[10px] font-black shrink-0 ${cnt > 0 ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-400'}">x${cnt}</span>
                               </div>
                               <p class="text-[9.5px] text-slate-300 mt-0.5 leading-snug">${sp.desc}</p>
-                              ${sp.id === 'goblin_greed_charm' && cnt > 0 ? `
-                                <button onclick="UI.useGreedCharmBtn('inv')" class="rpg-btn mt-1.5 px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[10px] font-black">🪙 Kích Hoạt Buff 15 Phút</button>
+                              ${canActivate ? `
+                                <button onclick="UI.useSpecialCharmBtn('${sp.id}', 'inv')" class="rpg-btn mt-1.5 px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[10px] font-black">${sp.icon} Kích Hoạt Buff 15 Phút</button>
                               ` : ''}
                             </div>
                           </div>`;
@@ -2002,10 +2021,20 @@ const UI = {
   },
 
   useGreedCharmBtn(source = 'modal') {
-    const res = Account.useGoblinGreedCharm();
+    return this.useSpecialCharmBtn('goblin_greed_charm', source);
+  },
+
+  useSpecialCharmBtn(itemId, source = 'modal') {
+    const res = Account.useSpecialCharm ? Account.useSpecialCharm(itemId) : Account.useGoblinGreedCharm();
     if (!res.ok) return this.toast(`❌ ${res.reason}`, 'text-rose-400');
     SFX.play('lvl');
-    this.toast('🪙 ĐÃ KÍCH HOẠT BÙA THAM LAM GOBLIN (15 PHÚT): +40% Vàng & +25% Tỷ lệ rơi vũ khí/nguyên liệu!', 'text-amber-300');
+    const msg = itemId === 'hydra_venom_sac'
+      ? '🐍 ĐÃ KÍCH HOẠT TÚI NỌC MÃNG XÀ (15 PHÚT): Đòn đánh tẩm độc + 50% Kháng Độc Môi Trường!'
+      : itemId === 'scorpion_carapace_charm'
+        ? '🛡️ ĐÃ KÍCH HOẠT GIÁP XÁC BỌ CẠP (15 PHÚT): +25% Giáp & Phản Độc khi trúng đòn!'
+        : '🪙 ĐÃ KÍCH HOẠT BÙA THAM LAM GOBLIN (15 PHÚT): +40% Vàng & +25% Tỷ lệ rơi vũ khí/nguyên liệu!';
+    this.toast(msg, 'text-amber-300');
+    if (NetMgr && NetMgr.isClient && NetMgr.isClient() && NetMgr.syncMyProfile) NetMgr.syncMyProfile();
     if (source === 'inv') this.renderInventoryModal();
     else this.openAlchemyModal();
   },
@@ -2847,9 +2876,14 @@ const UI = {
             const bCd = (!m.isHub && !m.isRift && typeof Game.getBossCooldownSec === 'function') ? Math.ceil(Game.getBossCooldownSec(m.id)) : 0;
             const bCdStr = bCd > 0 ? ` • ⏳ Boss ${String(Math.floor(bCd / 60)).padStart(2, '0')}:${String(bCd % 60).padStart(2, '0')}` : '';
             const mbCd = (m.id === 1 && typeof Game.getMiniBossCooldownSec === 'function') ? Math.ceil(Game.getMiniBossCooldownSec('goblin_warlord')) : 0;
+            const hyCd = (m.id === 2 && typeof Game.getMiniBossCooldownSec === 'function') ? Math.ceil(Game.getMiniBossCooldownSec('swamp_hydra')) : 0;
+            const scCd = (m.id === 2 && typeof Game.getMiniBossCooldownSec === 'function') ? Math.ceil(Game.getMiniBossCooldownSec('swamp_scorpion_boss')) : 0;
+            const fmtT = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
             const mbStr = m.id === 1
-              ? (mbCd > 0 ? ` • 💀 Mini-Boss ${String(Math.floor(mbCd / 60)).padStart(2, '0')}:${String(mbCd % 60).padStart(2, '0')}` : ' • 💀 Boss Phụ (10p): Goblin Bạo Chúa')
-              : '';
+              ? (mbCd > 0 ? ` • 💀 Mini-Boss ${fmtT(mbCd)}` : ' • 💀 Boss Phụ (10p): Goblin Bạo Chúa')
+              : m.id === 2
+                ? ` • 🐍 ${hyCd > 0 ? fmtT(hyCd) : 'Sẵn sàng'} / 🦂 ${scCd > 0 ? fmtT(scCd) : 'Sẵn sàng'}`
+                : '';
             return `
               <div class="flex items-center justify-between p-2.5 rounded-xl border ${cur ? 'border-amber-400 bg-slate-950/90' : !unl ? 'border-slate-900 bg-slate-950/45 opacity-55 grayscale-[40%]' : 'border-slate-800 bg-slate-950/85'} gap-2">
                 <div class="flex items-center gap-2.5 min-w-0">
