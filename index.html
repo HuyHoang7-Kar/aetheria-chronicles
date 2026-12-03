@@ -7,7 +7,7 @@
   <title>AETHERIA CHRONICLES: BIÊN NIÊN SỬ 7 CHƯƠNG (v9.0)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=9.3">
+  <link rel="stylesheet" href="css/style.css?v=9.9">
 </head>
 <body>
 
@@ -256,6 +256,12 @@
       </div>
     </div>
 
+    <!-- Live Network Diagnostics (Ping/FPS/Status Dot — anchored Top-Left under Hero HP/MP card, clear of right skill pad!) -->
+    <div id="netDiagBadge" class="hidden self-start rpg-card px-2 py-0.5 text-[10px] font-extrabold flex items-center gap-1.5 border-slate-700/80">
+      <span id="netDiagDot" class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span>
+      <span id="netDiagText" class="text-slate-100">60 FPS</span>
+    </div>
+
     <!-- Active Buffs, Blessings & Devil Pacts Strip -->
     <div id="hudBuffs" class="flex flex-wrap gap-1 max-w-[315px]"></div>
 
@@ -377,12 +383,6 @@
     <div id="hudCombo" class="hidden rpg-panel px-3 py-1.5 text-right border-amber-400 bg-gradient-to-br from-amber-950/90 to-slate-950/95">
       <div class="font-cartoon text-2xl font-extrabold leading-none text-amber-300"><span id="hudComboNum">0</span>x</div>
       <div id="hudComboLabel" class="text-[10px] font-extrabold text-orange-300 uppercase tracking-wider">LIÊN KÍCH!</div>
-    </div>
-
-    <!-- Live Network Diagnostics (Ping/FPS/Status Dot) -->
-    <div id="netDiagBadge" class="hidden rpg-card px-2.5 py-1 text-[10px] font-extrabold flex items-center gap-1.5 border-slate-700/80">
-      <span id="netDiagDot" class="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block"></span>
-      <span id="netDiagText" class="text-slate-100">60 FPS</span>
     </div>
 
     <!-- First-Time Sanctuary Onboarding Guide (3 Steps, auto-hides after Chapter I!) -->
@@ -637,21 +637,21 @@
 
 <!-- ==================== MODULAR GAME SCRIPTS (CACHE-BUSTED v9.3) ==================== -->
 <script src="js/security.js?v=9.3"></script>
-<script src="js/data.js?v=9.3"></script>
+<script src="js/data.js?v=9.9"></script>
 <script src="js/skillTrees.js?v=9.3"></script>
 <script src="js/dungeonGenerator.js?v=9.3"></script>
 <script src="js/audio.js?v=9.3"></script>
 <script src="js/pool.js?v=9.3"></script>
-<script src="js/sprites.js?v=9.8"></script>
+<script src="js/sprites.js?v=9.9"></script>
 <script src="js/mobSprites.js?v=9.3"></script>
-<script src="js/housing.js?v=9.8"></script>
+<script src="js/housing.js?v=9.9"></script>
 <script src="js/state.js?v=9.3"></script>
 <script src="net/syncProtocol.js?v=9.3"></script>
 <script src="net/interpolator.js?v=9.3"></script>
 <script src="net/networkManager.js?v=9.3"></script>
-<script src="js/renderer.js?v=9.8"></script>
-<script src="js/engine.js?v=9.3"></script>
-<script src="js/mobileControls.js?v=9.3"></script>
+<script src="js/renderer.js?v=9.9"></script>
+<script src="js/engine.js?v=9.9"></script>
+<script src="js/mobileControls.js?v=9.9"></script>
 <script src="js/ui.js?v=9.3"></script>
 </body>
 </html>

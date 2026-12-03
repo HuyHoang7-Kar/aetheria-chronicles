@@ -390,8 +390,9 @@ const Game = {
     this.bossForeshadow = null;
     this.bossCutscene = null;
     this.bossUlt = null;
-    this.camZoom = 1.0;
-    this.targetCamZoom = 1.0;
+    const initZoom = m.isHub ? this.getDesiredHubZoom('city') : 1.0;
+    this.camZoom = initZoom;
+    this.targetCamZoom = initZoom;
     this._minimapLastTime = -1;
     if (typeof MapChunkCache !== 'undefined') MapChunkCache.clear();
     if (typeof WallRowCache !== 'undefined') WallRowCache.clear();
@@ -604,6 +605,16 @@ const Game = {
     }
   },
 
+  getDesiredHubZoom(zoneOverride = null) {
+    const zone = zoneOverride || this.hubSubZone || 'city';
+    if (zone !== 'city') return 1.0;
+    if (typeof window === 'undefined') return 0.90;
+    const isLandscape = window.innerWidth > window.innerHeight;
+    const isCompact = (typeof MobileControls !== 'undefined' && MobileControls.isCompactScreen && MobileControls.isCompactScreen())
+      || window.innerWidth <= 960 || window.innerHeight <= 540;
+    return (isLandscape && isCompact) ? 0.82 : 0.90;
+  },
+
   enterHubSubZone(targetZone, opts = {}) {
     if (!this.currentMap || !this.currentMap.isHub) return false;
     const valid = ['city', 'house', 'sanctuary'];
@@ -654,6 +665,9 @@ const Game = {
       }
 
       this._minimapLastTime = -1;
+      const desiredZoom = this.getDesiredHubZoom(nextZone);
+      this.targetCamZoom = desiredZoom;
+      this.camZoom = desiredZoom;
       if (typeof UI !== 'undefined') {
         if (UI.updateHousingHUD) UI.updateHousingHUD();
         if (UI.updateHUD) UI.updateHUD();
@@ -4746,6 +4760,7 @@ const Game = {
     const p = this.p, hd = Account.heroes[p.id], st = hd.stats, m = this.currentMap;
     this.saveTimer += dt;
     if (this.saveTimer >= 15) { this.saveTimer = 0; this.syncBackToAccount(); }
+    if (m && m.isHub) this.targetCamZoom = this.getDesiredHubZoom();
     this.camZoom = lerp(this.camZoom || 1, this.targetCamZoom || 1, Math.min(1, dt * 6));
 
     if (this.bossForeshadow) {

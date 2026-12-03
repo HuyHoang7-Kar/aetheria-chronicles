@@ -45,6 +45,12 @@ const MobileControls = {
     window.addEventListener('orientationchange', () => {
       setTimeout(() => this.applyModeClass(), 80);
     });
+    if (typeof window !== 'undefined' && window.visualViewport) {
+      window.visualViewport.addEventListener('resize', () => this.applyModeClass());
+    }
+    if (typeof screen !== 'undefined' && screen.orientation && screen.orientation.addEventListener) {
+      screen.orientation.addEventListener('change', () => setTimeout(() => this.applyModeClass(), 80));
+    }
     window.addEventListener('blur', () => this.resetInputs());
 
     this._bindJoystickZone();
@@ -95,11 +101,32 @@ const MobileControls = {
     this.syncOrientationOverlay();
   },
 
+  isTrulyPortrait() {
+    if (typeof window === 'undefined') return false;
+    const vw = (window.visualViewport && window.visualViewport.width) || window.innerWidth;
+    const vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+    return vh > vw;
+  },
+
+  clearRotateToasts() {
+    if (typeof document === 'undefined') return;
+    const box = document.getElementById('toastBox');
+    if (!box || !box.children) return;
+    for (const child of Array.from(box.children)) {
+      if (child.textContent && child.textContent.includes('xoay ngang')) child.remove();
+    }
+  },
+
   syncOrientationOverlay() {
     if (typeof document === 'undefined' || typeof window === 'undefined') return;
     const ov = document.getElementById('orientationOverlay');
+    const isPortrait = this.isTrulyPortrait();
+    if (!isPortrait) {
+      if (ov) ov.classList.add('hidden');
+      this.clearRotateToasts();
+      return;
+    }
     if (!ov) return;
-    const isPortrait = window.innerHeight > window.innerWidth;
     const shouldWarn = (this.isActive() || this.isTouchCapable())
       && this.getControlMode() !== 'off'
       && isPortrait
@@ -125,10 +152,12 @@ const MobileControls = {
     } catch (e) {
       // Orientation lock or fullscreen can fail silently on unsupported iOS browsers
     }
-    if (typeof UI !== 'undefined' && UI.toast && window.innerHeight > window.innerWidth) {
-      UI.toast('📱 Hãy xoay ngang điện thoại để tối ưu góc nhìn!', 'text-amber-300');
-    }
-    this.syncOrientationOverlay();
+    setTimeout(() => {
+      this.syncOrientationOverlay();
+      if (typeof UI !== 'undefined' && UI.toast && this.isTrulyPortrait()) {
+        UI.toast('📱 Hãy xoay ngang điện thoại để tối ưu góc nhìn!', 'text-amber-300');
+      }
+    }, 160);
   },
 
   async toggleFullscreen() {

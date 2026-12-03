@@ -13,13 +13,13 @@ const RIFT_MAP_ID = 8;          // Hầm Ngục Vô Tận (Endless Rift)
 const MAPS = [
   {
     id: 0, isHub: true, chapter: 'THÀNH PHỐ', name: 'Thành Phố Aetheria', icon: '🏛️',
-    w: 2600, h: 2200, border: 112, borderType: 'sanctuary',
+    w: 4200, h: 3400, border: 120, borderType: 'sanctuary',
     ground: '#4e7c44', accent: '#fde047', tint: 'rgba(251, 191, 36, 0.04)',
     weather: 'goldmotes', lvMin: 0, lvMax: 0, unlockLv: 1,
-    spawn: { x: 1300, y: 1295 },
-    waystone: { x: 1300, y: 1455 },
-    nextPortal: { x: 1300, y: 1975, targetMapId: 1, label: 'Cổng Nam → Chương I: Thảo Nguyên Cổ Đại' },
-    lore: 'Thành phố Aetheria sầm uất bao quanh Quảng Trường Mạo Hiểm Giả, Phố Đông chế tác, Khu Nhà Ở phía Tây và Đại Thánh Đường uy nghiêm ở phương Bắc.',
+    spawn: { x: 2100, y: 1875 },
+    waystone: { x: 2100, y: 2025 },
+    nextPortal: { x: 2100, y: 3165, targetMapId: 1, label: 'Cổng Nam → Chương I: Thảo Nguyên Cổ Đại' },
+    lore: 'Thành phố Aetheria rộng lớn với 6 phân khu: Quảng Trường Trung Tâm, Đại Lộ Thánh Đường, Phố Thương Mại Đông, Khu Dân Cư Tây, Hội Quán Mạo Hiểm Giả & Công Viên Hồ Nước.',
     mobTypes: []
   },
   {
@@ -439,22 +439,22 @@ const SUBSTAT_POOL = [
 const NPCS = {
   eldrin: {
     id: 'eldrin', name: 'Học Giả Eldrin', role: 'Lưu Trữ Sư Thư Viện', color: '#60a5fa',
-    x: 1980, y: 965,
+    x: 2742, y: 1575,
     greeting: 'Chào vị đấu sĩ! Chào mừng tới Thư Viện Phố Đông. Bảy vùng đất của Aetheria từng là một thể thống nhất, cho đến khi Vết Nứt Hư Không tách rời chúng. Hãy xem Sổ Tay Quái Vật hoặc nhận Nhiệm Vụ Chính Tuyến từ ta!'
   },
   borin: {
     id: 'borin', name: 'Thợ Rèn Borin', role: 'Bậc Thầy Lò Rèn', color: '#fb923c',
-    x: 2160, y: 1360,
+    x: 2745, y: 2265,
     greeting: 'Haha! Nghe tiếng búa đập chưa? Đem Vàng, Tinh Chất hoặc Nguyên Liệu từ các Boss chương tới Lò Rèn Phố Đông, ta sẽ rèn cho ngươi những món Vũ Khí sắc bén đúng chuẩn từng lớp tướng!'
   },
   seraphina: {
     id: 'seraphina', name: 'Nữ Tu Sĩ Seraphina', role: 'Người Giữ Ánh Sáng', color: '#f472b6',
-    x: 1160, y: 615,
+    x: 1935, y: 885,
     greeting: 'Ánh sáng từ Đại Thánh Đường luôn che chở cho ngươi. Hãy nghỉ ngơi hồi phục hoàn toàn sinh lực, nhận một Phước Lành Chuyến Đi kéo dài 10 phút, hoặc thanh tẩy lại điểm Kỹ Năng nếu muốn đổi lối đánh.'
   },
   carpenter: {
     id: 'carpenter', name: 'Thợ Mộc Cedric', role: 'Chủ Tiệm Nội Thất', color: '#fbbf24',
-    x: 1970, y: 1700,
+    x: 3242, y: 1575,
     greeting: 'Hoan nghênh ghé Tiệm Nội Thất Aetheria! Nhà riêng của bạn ở Khu Tây đã sẵn sàng rồi đấy — mua thêm bàn ghế, đèn chùm, lò sưởi, thảm hoàng gia hoặc lát sàn mới rồi về Phòng Riêng bấm [🔨 Trang Trí] nhé!'
   },
   shade: {

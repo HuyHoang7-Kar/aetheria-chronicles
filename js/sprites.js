@@ -36,7 +36,11 @@ const SpriteMgr = {
     props:   ['waypoint_hub', 'portal_locked', 'portal_open', 'cursed_monolith', 'blood_altar', 'devil_shrine', 'quest_board', 'coop_board', 'tree', 'pinetree', 'rock', 'treasure_chest', 'campfire'],
     weapons: ['inferno_blade', 'greatsword', 'daggers', 'staff', 'longbow', 'grimoire', 'battle_axe', 'revolver', 'gauntlets', 'treant_longbow', 'void_twin_daggers'],
     items:   ['gem_ruby', 'gem_emerald', 'armor', 'helmet', 'boots', 'ring', 'relic'],
-    buildings: ['cathedral_facade', 'eldrin_library', 'borin_forge', 'furniture_stall', 'player_house', 'cottage', 'city_fountain', 'oracle_statue'],
+    buildings: [
+      'cathedral_facade', 'eldrin_library', 'borin_forge', 'furniture_stall',
+      'player_house', 'cottage', 'city_fountain', 'oracle_statue',
+      'guild_hall', 'tavern', 'bakery', 'townhouse_blue', 'townhouse_stone', 'manor_green', 'watchtower'
+    ],
     tiles:   {
       0: 'assets/tiles/tile_hub.png',
       1: 'assets/tiles/tile_ch1_meadow.png',
@@ -81,8 +85,21 @@ const SpriteMgr = {
     this.ASSET_MANIFEST.mobs.forEach(k => {
       this.preloadImage(`assets/mobs/${k}.png`, img => { img._scaled = this.prescaleImage(img, 114); this.mobSprites[k] = img; });
     });
+    const villagerAliasMap = {
+      villager_flower: 'villager_2',
+      villager_baker: 'villager_3',
+      villager_merchant: 'villager_4',
+      villager_elder: 'villager_5',
+      villager_market: 'villager_6'
+    };
     this.ASSET_MANIFEST.npcs.forEach(k => {
-      this.preloadImage(`assets/npcs/${k}.png`, img => { img._scaled = this.prescaleImage(img, 132); this.npcSprites[k] = img; });
+      this.preloadImage(`assets/npcs/${k}.png`, img => {
+        img._scaled = this.prescaleImage(img, 132);
+        this.npcSprites[k] = img;
+        if (villagerAliasMap[k] && !this.npcSprites[villagerAliasMap[k]]) {
+          this.npcSprites[villagerAliasMap[k]] = img;
+        }
+      });
     });
     this.ASSET_MANIFEST.props.forEach(k => {
       this.preloadImage(`assets/props/${k}.png`, img => { img._scaled = this.prescaleImage(img, 186); this.propSprites[k] = img; });
@@ -95,7 +112,8 @@ const SpriteMgr = {
     });
     (this.ASSET_MANIFEST.buildings || []).forEach(k => {
       this.preloadImage(`assets/buildings/${k}.png`, img => {
-        img._scaled = this.prescaleImage(img, k === 'cathedral_facade' ? 760 : 448);
+        const maxPx = k === 'cathedral_facade' ? 760 : (k === 'guild_hall' || k === 'tavern') ? 448 : 384;
+        img._scaled = this.prescaleImage(img, maxPx);
         this.buildingSprites[k] = img;
       });
     });

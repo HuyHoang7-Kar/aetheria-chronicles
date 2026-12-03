@@ -1,7 +1,7 @@
 # BÁO CÁO DANH SÁCH ẢNH CÒN THIẾU TRONG `assets/` — AETHERIA CHRONICLES
 
 > **Mục đích:** Liệt kê toàn bộ hình ảnh còn thiếu đang phải vẽ bằng code Canvas/JS để bạn có thể tự vẽ hoặc tạo thêm ảnh PNG (nền trong suốt), giúp game sinh động và đồng bộ đồ họa hơn.  
-> **Thống kê hiện tại (đã cập nhật sau đợt 5 — hoàn tất 11/11 Vũ khí 100%, 6/6 Cư dân Thành Phố có tạo hình riêng, thêm 5 vật thể bản đồ):** Đang có **108 ảnh PNG** trong `assets/`. **7/11 hạng mục đã đạt 100%!** Phần B chỉ còn đúng **9 ảnh cốt lõi** (3 viên ngọc khảm + 6 nền đất Chương III–VIII) và Phần C còn **33 ảnh mở rộng** (5 vật thể bản đồ + 28 Nội thất Phòng Riêng).
+> **Thống kê hiện tại (đã cập nhật sau đợt 6 — mở rộng Thành Phố Aetheria 4200x3400 với 15/15 Công trình PNG & 6 phân khu hoàn chỉnh):** Đang có **115 ảnh PNG** trong `assets/`. **7/11 hạng mục đã đạt 100%!** Phần B chỉ còn đúng **9 ảnh cốt lõi** (3 viên ngọc khảm + 6 nền đất Chương III–VIII) và Phần C còn **33 ảnh mở rộng** (5 vật thể bản đồ + 28 Nội thất Phòng Riêng).
 
 ---
 
@@ -14,7 +14,7 @@
 | 3. Quái thường 7 Chương | `assets/mobs/` | **26** | **0** | ✅ Đã đủ 100% |
 | 4. NPC & 6 Cư dân Thành Phố | `assets/npcs/` | **12** | **0** | ✅ Đã đủ 100% (6/6 cư dân có skin riêng!) |
 | 5. Tường 2.5D Mê Cung | `assets/walls/` | **7** | **0** | ✅ Đã đủ 100% (Ch.I → Ch.VII) |
-| 6. Công trình Thành Phố & Thánh Địa | `assets/buildings/` | **8** | **0** | ✅ Đã đủ 100% (đã nối vào `housing.js`) |
+| 6. Công trình Thành Phố & Thánh Địa | `assets/buildings/` | **15** | **0** | ✅ Đã đủ 100% (15 công trình 6 phân khu!) |
 | 7. Vũ khí (8 hệ + Boss Craft) | `assets/weapons/` | **11** | **0** | ✅ Đã đủ 100%! |
 | 8. Trang bị & Ngọc khảm | `assets/items/` | **7** | **3** | 🔧 Đủ 5/5 ô trang bị — chỉ còn 3 viên Ngọc |
 | 9. Nền đất (Map Tiles) | `assets/tiles/` | **3** | **6** | 🔧 Thả file + thêm đường dẫn vào `ASSET_MANIFEST.tiles` |
@@ -152,7 +152,7 @@ Các nhóm dưới đây hiện đang vẽ bằng Canvas 2.5D rất mượt. N�
 
 ---
 
-### 9. Công trình Thành Phố Aetheria & Thánh Địa (`assets/buildings/`) — ✅ ĐÃ ĐỦ 8/8 (100%) — ĐÃ NỐI VÀO GAME!
+### 9. Công trình Thành Phố Aetheria & Thánh Địa (`assets/buildings/`) — ✅ ĐÃ ĐỦ 15/15 (100%) — ĐÃ NỐI VÀO GAME!
 *Kích thước khuyến nghị: `512x512` (nhà thường) đến `1024x512` (Đại Thánh Đường), PNG nền trong suốt, góc nhìn Top-Down 2.5D.*
 
 - [x] `assets/buildings/cathedral_facade.png` — **Đại Thánh Đường Aetheria** *(Đã có PNG & nối vào `housing.js`)*
@@ -163,6 +163,13 @@ Các nhóm dưới đây hiện đang vẽ bằng Canvas 2.5D rất mượt. N�
 - [x] `assets/buildings/cottage.png` — **Nhà Hàng Xóm** *(Đã có PNG & nối vào `housing.js`)*
 - [x] `assets/buildings/city_fountain.png` — **Đài Phun Nước Quảng Trường** *(Đã có PNG & nối vào `housing.js`)*
 - [x] `assets/buildings/oracle_statue.png` — **Tượng / Đài Thần Khải** ở Nội Điện Thánh Địa *(Đã có PNG & nối vào `housing.js`)*
+- [x] `assets/buildings/guild_hall.png` — **Hội Mạo Hiểm Giả** *(Đã có PNG & nối vào `housing.js`)*
+- [x] `assets/buildings/tavern.png` — **Quán Trọ Mạo Hiểm Giả** *(Đã có PNG & nối vào `housing.js`)*
+- [x] `assets/buildings/bakery.png` — **Tiệm Bánh Mì** *(Đã có PNG & nối vào `housing.js`)*
+- [x] `assets/buildings/townhouse_blue.png` — **Nhà Phố 2 Tầng Mái Xanh** *(Đã có PNG & nối vào `housing.js`)*
+- [x] `assets/buildings/townhouse_stone.png` — **Nhà Đá Mái Xám** *(Đã có PNG & nối vào `housing.js`)*
+- [x] `assets/buildings/manor_green.png` — **Nhà Vườn Mái Xanh Lục** *(Đã có PNG & nối vào `housing.js`)*
+- [x] `assets/buildings/watchtower.png` — **Tháp Canh Cổng Thành** *(Đã có PNG & nối vào `housing.js`)*
 
 ---
 

@@ -739,6 +739,13 @@ body.mobile-touch-active #mobileHudQuickBtns {
   }
 }
 
+/* Strict Landscape Guard: NEVER show portrait rotate overlay when viewport is landscape */
+@media (orientation: landscape) {
+  #orientationOverlay {
+    display: none !important;
+  }
+}
+
 /* Portrait Phone Safeguards (e.g. 390x844) */
 @media (max-width: 600px) and (orientation: portrait) {
   #hudTopCenter {
