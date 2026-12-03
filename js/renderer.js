@@ -901,7 +901,7 @@ function drawHeroVisual(ctx, heroId, opts) {
     x, y, time = 0, moving = false, facing = 1,
     swingProgress = 0, weaponType = null, weaponRarity = 0, weaponSprite = null,
     scale = 1, iFrame = 0, hitFlash = 0, showWeapon = true, fever = false, mist = false,
-    ragnarShield = false, bloodThirst = false, dragonSoul = false, necroEmpowered = false,
+    ragnarShield = false, holyShield = false, bloodThirst = false, dragonSoul = false, necroEmpowered = false,
     rooted = false, slowed = false
   } = opts;
   const hDef = getHeroDef(heroId);
@@ -975,13 +975,30 @@ function drawHeroVisual(ctx, heroId, opts) {
   const drawHeroOverlays = () => {
     if (ragnarShield) {
       const sp = 1 + Math.sin(time * 9) * 0.04;
-      ctx.save();
-      ctx.fillStyle = 'rgba(249, 115, 22, 0.16)';
-      ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 3.2;
-      ctx.beginPath(); ctx.arc(0, -12, 34 * sp, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 1.8; ctx.setLineDash([8, 6]);
-      ctx.beginPath(); ctx.arc(0, -12, 38 * sp, time * 2, time * 2 + Math.PI * 2); ctx.stroke();
-      ctx.setLineDash([]); ctx.restore();
+      const shA = 0.78 + Math.sin(time * 10) * 0.14;
+      const drewRag = typeof SpriteMgr !== 'undefined' && SpriteMgr.drawVfx &&
+        SpriteMgr.drawVfx(ctx, 'fx_shield_ragnar', 0, -10, 92 * sp, 92 * sp, time * 2.1, shA, true, 1);
+      if (!drewRag) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(249, 115, 22, 0.16)';
+        ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 3.2;
+        ctx.beginPath(); ctx.arc(0, -12, 34 * sp, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 1.8; ctx.setLineDash([8, 6]);
+        ctx.beginPath(); ctx.arc(0, -12, 38 * sp, time * 2, time * 2 + Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]); ctx.restore();
+      }
+    } else if (holyShield) {
+      const sp = 1 + Math.sin(time * 6) * 0.035;
+      const shA = 0.70 + Math.sin(time * 7.5) * 0.14;
+      const drewHoly = typeof SpriteMgr !== 'undefined' && SpriteMgr.drawVfx &&
+        SpriteMgr.drawVfx(ctx, 'fx_shield_holy', 0, -10, 88 * sp, 88 * sp, time * 0.65, shA, true, 1);
+      if (!drewHoly) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(96, 165, 250, 0.15)';
+        ctx.strokeStyle = '#7dd3fc'; ctx.lineWidth = 2.8;
+        ctx.beginPath(); ctx.arc(0, -12, 33 * sp, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.restore();
+      }
     }
     if (rooted) {
       ctx.save(); ctx.strokeStyle = '#eab308'; ctx.lineWidth = 3.5;
@@ -1538,6 +1555,32 @@ function drawMonster(ctx, e, time) {
 }
 
 function drawStatusOverlays(ctx, e, time, s) {
+  // Swamp Crab Co Mai defensive shell guard (shellTimer > 0)
+  if ((e.shellTimer || 0) > 0) {
+    const sp = 1 + Math.sin(time * 10) * 0.05;
+    const drewCrab = typeof SpriteMgr !== 'undefined' && SpriteMgr.drawVfx &&
+      SpriteMgr.drawVfx(ctx, 'mob_crab_shell', e.x, e.y - 6 * s, 84 * s * sp, 84 * s * sp, time * 1.4, 0.88, true, 1);
+    if (!drewCrab) {
+      ctx.save();
+      ctx.strokeStyle = '#2dd4bf'; ctx.lineWidth = 3.2;
+      ctx.fillStyle = 'rgba(45, 212, 191, 0.18)';
+      ctx.beginPath(); ctx.arc(e.x, e.y - 4 * s, 26 * s * sp, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
+  }
+  // Scarab active cannonball roll charge (mob_scarab_dash wrapped ahead along velocity direction)
+  if (e.mType === 'scarab' && (e.chargeTimer || 0) > 0) {
+    const scAng = Math.atan2(e.chargeVy || e.vy || 0, e.chargeVx || e.vx || e.facing || 1);
+    const dx = Math.cos(scAng) * 18 * s, dy = Math.sin(scAng) * 14 * s;
+    const drewSc = typeof SpriteMgr !== 'undefined' && SpriteMgr.drawVfx &&
+      SpriteMgr.drawVfx(ctx, 'mob_scarab_dash', e.x + dx, e.y - 6 * s + dy, 96 * s, 74 * s, scAng, 0.92, true, 1);
+    if (!drewSc) {
+      ctx.save(); ctx.translate(e.x + dx, e.y - 4 * s + dy); ctx.rotate(scAng);
+      ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(0, 0, 24 * s, -1.1, 1.1); ctx.stroke();
+      ctx.restore();
+    }
+  }
   // Goblin Archer visible red aim sightline (0.4s warning before arrow fires!)
   if (e.aimTimer > 0) {
     ctx.save();
@@ -1549,27 +1592,34 @@ function drawStatusOverlays(ctx, e, time, s) {
   }
   // Sylvan E Root: curling vibrant green vines & blooming flowers wrapped around mob feet!
   if (e.root > 0 || e.rootedTimer > 0) {
-    ctx.save();
-    ctx.translate(e.x, e.y + 12 * s);
-    ctx.strokeStyle = '#15803d'; ctx.lineWidth = 4.5 * Math.min(1.5, s);
-    ctx.beginPath(); ctx.ellipse(0, 0, 19 * s, 7.5 * s, 0, 0, Math.PI * 2); ctx.stroke();
-    ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 2.5 * Math.min(1.5, s);
-    ctx.beginPath(); ctx.ellipse(0, -5 * s, 16 * s, 6 * s, 0.18, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(0, -10 * s, 13 * s, 5 * s, -0.18, 0, Math.PI * 2); ctx.stroke();
-    // Little pink & gold blossom buds along the vines
-    const buds = [[-14, -4, '#f472b6'], [13, -7, '#fde047'], [0, 3, '#fb7185']];
-    for (const [bx, by, bc] of buds) {
-      ctx.fillStyle = bc; ctx.beginPath(); ctx.arc(bx * s, by * s, 3.2 * Math.min(1.4, s), 0, Math.PI * 2); ctx.fill();
+    const drewRoot = typeof SpriteMgr !== 'undefined' && SpriteMgr.drawVfx &&
+      SpriteMgr.drawVfx(ctx, 'fx_root_vines', e.x, e.y + 10 * s, 56 * s, 56 * s, 0, 0.96, false, 0.65);
+    if (!drewRoot) {
+      ctx.save();
+      ctx.translate(e.x, e.y + 12 * s);
+      ctx.strokeStyle = '#15803d'; ctx.lineWidth = 4.5 * Math.min(1.5, s);
+      ctx.beginPath(); ctx.ellipse(0, 0, 19 * s, 7.5 * s, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 2.5 * Math.min(1.5, s);
+      ctx.beginPath(); ctx.ellipse(0, -5 * s, 16 * s, 6 * s, 0.18, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(0, -10 * s, 13 * s, 5 * s, -0.18, 0, Math.PI * 2); ctx.stroke();
+      const buds = [[-14, -4, '#f472b6'], [13, -7, '#fde047'], [0, 3, '#fb7185']];
+      for (const [bx, by, bc] of buds) {
+        ctx.fillStyle = bc; ctx.beginPath(); ctx.arc(bx * s, by * s, 3.2 * Math.min(1.4, s), 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
     }
-    ctx.restore();
   } else if (e.heavySlow > 0) {
     ctx.save(); ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.5; ctx.setLineDash([5, 4]);
     ctx.beginPath(); ctx.ellipse(e.x, e.y + 14 * s, 21 * s, 8 * s, 0, 0, Math.PI * 2); ctx.stroke();
     ctx.setLineDash([]); ctx.restore();
   }
   if (e.freeze > 0) {
-    ctx.save(); ctx.fillStyle = 'rgba(56, 189, 248, 0.36)'; ctx.strokeStyle = '#bae6fd'; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.roundRect(e.x - 19 * s, e.y - 22 * s, 38 * s, 38 * s, 8); ctx.fill(); ctx.stroke(); ctx.restore();
+    const drewFrz = typeof SpriteMgr !== 'undefined' && SpriteMgr.drawVfx &&
+      SpriteMgr.drawVfx(ctx, 'fx_freeze_block', e.x, e.y - 6 * s, 52 * s, 52 * s, 0, 0.88, false, 1);
+    if (!drewFrz) {
+      ctx.save(); ctx.fillStyle = 'rgba(56, 189, 248, 0.36)'; ctx.strokeStyle = '#bae6fd'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.roundRect(e.x - 19 * s, e.y - 22 * s, 38 * s, 38 * s, 8); ctx.fill(); ctx.stroke(); ctx.restore();
+    }
   }
   if (e.stun > 0) {
     ctx.save();
@@ -2970,11 +3020,18 @@ function drawDungeonForeground(ctx, game, time) {
     const bu = game.bossUlt;
     const prog = clamp(bu.t / bu.chargeDur, 0, 1);
     ctx.save();
-    ctx.strokeStyle = 'rgba(239, 68, 68, 0.75)'; ctx.lineWidth = 5;
-    ctx.fillStyle = 'rgba(239, 68, 68, 0.12)';
-    ctx.beginPath(); ctx.arc(bu.bx, bu.by, 560, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.arc(bu.bx, bu.by, 560 * prog, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(239, 68, 68, 0.25)'; ctx.fill();
+    const drewUltRing = typeof SpriteMgr !== 'undefined' && SpriteMgr.drawVfx &&
+      SpriteMgr.drawVfx(ctx, 'boss_telegraph_ring', bu.bx, bu.by, 1200, 1200, time * (1.8 + prog * 4.5), 0.72 + prog * 0.25, true, 0.72);
+    if (drewUltRing) {
+      ctx.beginPath(); ctx.ellipse(bu.bx, bu.by, 560 * prog, 560 * prog * 0.72, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.22)'; ctx.fill();
+    } else {
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.75)'; ctx.lineWidth = 5;
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.12)';
+      ctx.beginPath(); ctx.arc(bu.bx, bu.by, 560, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(bu.bx, bu.by, 560 * prog, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.25)'; ctx.fill();
+    }
 
     if (dg.arenaPillars) {
       for (let i = 0; i < dg.arenaPillars.length; i++) {
@@ -3073,10 +3130,24 @@ function drawDungeonMinimap(mc, game) {
   mc.fillStyle = '#fde047'; mc.beginPath(); mc.arc(game.p.x * sx, game.p.y * sy, 3.5, 0, Math.PI * 2); mc.fill();
 }
 
-/* ==================== 60 FPS COMBAT VFX & SKILL RENDERERS ==================== */
+/* ==================== 60 FPS COMBAT VFX & SKILL RENDERERS (54 CUSTOM SPRITES, ZERO shadowBlur) ==================== */
+const GROUND_ZONE_VFX_MAP = {
+  vortex:            { key: 'zone_vortex',         additive: true,  spin: -3.2, alpha: 0.92 },
+  void_slow:         { key: 'zone_vortex',         additive: true,  spin: -2.4, alpha: 0.88 },
+  blackhole:         { key: 'zone_blackhole',      additive: false, spin:  2.4, alpha: 0.98 },
+  flower_bind:       { key: 'zone_flower_bind',    additive: true,  spin:  0.55, alpha: 0.92 },
+  blizzard:          { key: 'zone_blizzard',       additive: true,  spin:  2.6, alpha: 0.92 },
+  blood_bats_domain: { key: 'zone_blood_domain',   additive: true,  spin: -0.75, alpha: 0.92 },
+  holy_sanctuary:    { key: 'zone_holy_sanctuary', additive: true,  spin:  0.65, alpha: 0.92 },
+  holy_smite:        { key: 'zone_holy_sanctuary', additive: true,  spin:  1.1, alpha: 0.90 },
+  toxic_puddle:      { key: 'mob_toxic_puddle',    additive: false, spin:  0.15, alpha: 0.92 },
+  frost_field:       { key: 'mob_ice_ring',        additive: false, spin:  0.55, alpha: 0.90 }
+};
+
 function drawZoneVfx(ctx, z, time) {
   const col = z.color || '#a855f7';
   const r = z.r || 100;
+  const hasVfx = typeof SpriteMgr !== 'undefined' && typeof SpriteMgr.drawVfx === 'function';
   ctx.save();
   ctx.translate(z.x, z.y);
 
@@ -3088,7 +3159,6 @@ function drawZoneVfx(ctx, z, time) {
     ctx.rotate(z.angle || 0);
     if ((z.t || 0) < ch) {
       const p = clamp((z.t || 0) / ch, 0, 1);
-      // Charging cyan energy orb + dashed laser lock line
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)'; ctx.lineWidth = 3; ctx.setLineDash([12, 8]);
       ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(len, 0); ctx.stroke(); ctx.setLineDash([]);
       drawGlowSprite(ctx, 0, 0, 26 + p * 22, '#22d3ee', 0.55);
@@ -3096,22 +3166,24 @@ function drawZoneVfx(ctx, z, time) {
       ctx.beginPath(); ctx.arc(0, 0, 8 + p * 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     } else {
       const pulse = 1 + Math.sin(time * 36) * 0.12;
-      const hw = bw * 0.5 * pulse;
-      // Outer cyan-blue mega plasma sheath
-      ctx.fillStyle = 'rgba(6, 182, 212, 0.34)';
-      ctx.beginPath(); ctx.roundRect(-8, -hw * 1.45, len + 16, hw * 2.9, hw); ctx.fill();
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.72)';
-      ctx.beginPath(); ctx.roundRect(-4, -hw * 0.9, len + 8, hw * 1.8, hw * 0.6); ctx.fill();
-      // Blinding white-cyan laser core
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath(); ctx.roundRect(0, -hw * 0.4, len, hw * 0.8, hw * 0.3); ctx.fill();
-      // Crackling energy rings pulsing down the barrel
-      ctx.strokeStyle = '#e0f2fe'; ctx.lineWidth = 2.5;
-      for (let k = 0; k < 5; k++) {
-        const bx = ((time * 680 + k * (len / 5)) % len);
-        ctx.beginPath(); ctx.ellipse(bx, 0, 8, hw * 1.15, 0, 0, Math.PI * 2); ctx.stroke();
+      const drewLaser = hasVfx && SpriteMgr.drawVfx(ctx, 'beam_mega_laser', len * 0.5, 0, len + 20, bw * 2.55 * pulse, 0, 0.96, true, 1);
+      if (drewLaser) {
+        drawGlowSprite(ctx, 0, 0, bw * 1.15 * pulse, '#22d3ee', 0.65);
+      } else {
+        const hw = bw * 0.5 * pulse;
+        ctx.fillStyle = 'rgba(6, 182, 212, 0.34)';
+        ctx.beginPath(); ctx.roundRect(-8, -hw * 1.45, len + 16, hw * 2.9, hw); ctx.fill();
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.72)';
+        ctx.beginPath(); ctx.roundRect(-4, -hw * 0.9, len + 8, hw * 1.8, hw * 0.6); ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.roundRect(0, -hw * 0.4, len, hw * 0.8, hw * 0.3); ctx.fill();
+        ctx.strokeStyle = '#e0f2fe'; ctx.lineWidth = 2.5;
+        for (let k = 0; k < 5; k++) {
+          const bx = ((time * 680 + k * (len / 5)) % len);
+          ctx.beginPath(); ctx.ellipse(bx, 0, 8, hw * 1.15, 0, 0, Math.PI * 2); ctx.stroke();
+        }
+        drawGlowSprite(ctx, 0, 0, hw * 1.8, '#22d3ee', 0.65);
       }
-      drawGlowSprite(ctx, 0, 0, hw * 1.8, '#22d3ee', 0.65);
     }
     ctx.restore();
     return;
@@ -3121,21 +3193,23 @@ function drawZoneVfx(ctx, z, time) {
     const ha = z.halfAngle || 0.57;
     const isBlue = col === '#38bdf8';
     ctx.rotate(z.angle || 0);
-    // Outer wide roaring fire cone
-    ctx.fillStyle = isBlue ? 'rgba(56, 189, 248, 0.34)' : 'rgba(234, 88, 12, 0.38)';
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r, -ha, ha); ctx.closePath(); ctx.fill();
-    // Middle flame cone
-    ctx.fillStyle = isBlue ? 'rgba(186, 230, 253, 0.45)' : 'rgba(251, 146, 60, 0.52)';
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r * 0.78, -ha * 0.82, ha * 0.82); ctx.closePath(); ctx.fill();
-    // Inner hot yellow-white flame tongues
-    ctx.fillStyle = isBlue ? '#e0f2fe' : '#fde047';
-    for (let f = 0; f < 5; f++) {
-      const fa = lerp(-ha * 0.75, ha * 0.75, f / 4) + Math.sin(time * 24 + f * 2) * 0.06;
-      const flen = r * (0.52 + ((Math.sin(time * 28 + f * 3.1) + 1) * 0.22));
-      ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(Math.cos(fa) * flen, Math.sin(fa) * flen); ctx.lineTo(Math.cos(fa + 0.14) * flen * 0.55, Math.sin(fa + 0.14) * flen * 0.55); ctx.closePath(); ctx.fill();
+    const fl = 1 + Math.sin(time * 26) * 0.08;
+    const coneH = Math.max(96, r * Math.sin(ha) * 2.25);
+    const drewBreath = hasVfx && SpriteMgr.drawVfx(ctx, 'zone_dragon_breath', r * 0.52, 0, r * 1.14 * fl, coneH * fl, 0, 0.95, true, 1);
+    if (!drewBreath) {
+      ctx.fillStyle = isBlue ? 'rgba(56, 189, 248, 0.34)' : 'rgba(234, 88, 12, 0.38)';
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r, -ha, ha); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = isBlue ? 'rgba(186, 230, 253, 0.45)' : 'rgba(251, 146, 60, 0.52)';
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r * 0.78, -ha * 0.82, ha * 0.82); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = isBlue ? '#e0f2fe' : '#fde047';
+      for (let f = 0; f < 5; f++) {
+        const fa = lerp(-ha * 0.75, ha * 0.75, f / 4) + Math.sin(time * 24 + f * 2) * 0.06;
+        const flen = r * (0.52 + ((Math.sin(time * 28 + f * 3.1) + 1) * 0.22));
+        ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(Math.cos(fa) * flen, Math.sin(fa) * flen); ctx.lineTo(Math.cos(fa + 0.14) * flen * 0.55, Math.sin(fa + 0.14) * flen * 0.55); ctx.closePath(); ctx.fill();
+      }
+      ctx.strokeStyle = isBlue ? '#7dd3fc' : '#f97316'; ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r, -ha, ha); ctx.closePath(); ctx.stroke();
     }
-    ctx.strokeStyle = isBlue ? '#7dd3fc' : '#f97316'; ctx.lineWidth = 2.6;
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r, -ha, ha); ctx.closePath(); ctx.stroke();
     ctx.restore();
     return;
   }
@@ -3161,7 +3235,6 @@ function drawZoneVfx(ctx, z, time) {
     ctx.setLineDash([]);
 
     if ((z.t || 0) < ch) {
-      // Directional warning chevrons pulsing along runway during 0.45s telegraph
       const p = clamp((z.t || 0) / ch, 0, 1);
       ctx.strokeStyle = '#fde047'; ctx.lineWidth = 4; ctx.globalAlpha = 0.55 + p * 0.4;
       for (let c = 0; c < 5; c++) {
@@ -3172,37 +3245,35 @@ function drawZoneVfx(ctx, z, time) {
       // 2. Giant Fire Dragon Mother Sweeping + Raging Sea of Fire!
       const prog = clamp(((z.t || 0) - ch) / Math.max(0.1, tot - ch), 0, 1);
       const headX = prog * len;
-      // Blazing fire sea behind dragon
       const grad = ctx.createLinearGradient(Math.max(0, headX - 380), 0, headX, 0);
       grad.addColorStop(0, 'rgba(234, 88, 12, 0.05)');
       grad.addColorStop(0.55, 'rgba(249, 115, 22, 0.56)');
       grad.addColorStop(1, 'rgba(254, 240, 138, 0.88)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, -hw * 0.94, headX, w * 0.94);
-      // Scorching golden sweetspot core stripe
       ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
       ctx.fillRect(Math.max(0, headX - 240), -coreW * 0.72, Math.min(headX, 240), coreW * 1.44);
 
-      // Colossal Shadowed Fire Dragon Silhouette soaring at headX!
-      ctx.save(); ctx.translate(headX, 0);
-      const wing = Math.sin(time * 18) * 14;
-      drawGlowSprite(ctx, 0, 0, hw * 1.15, '#fb923c', 0.65);
-      // Giant dragon wings + body silhouette
-      ctx.fillStyle = '#7c2d12'; ctx.strokeStyle = '#fde047'; ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.moveTo(64, 0); // Snout tip
-      ctx.lineTo(28, -22); ctx.lineTo(8, -26);
-      ctx.lineTo(-22, -hw * 0.92 + wing); ctx.lineTo(-76, -hw * 0.62 + wing * 0.6); ctx.lineTo(-36, -18);
-      ctx.lineTo(-115, -14); ctx.lineTo(-148, 0); ctx.lineTo(-115, 14);
-      ctx.lineTo(-36, 18); ctx.lineTo(-76, hw * 0.62 - wing * 0.6); ctx.lineTo(-22, hw * 0.92 - wing);
-      ctx.lineTo(8, 26); ctx.lineTo(28, 22); ctx.closePath();
-      ctx.fill(); ctx.stroke();
-      // Glowing dragon spine & blazing eyes
-      ctx.fillStyle = '#fef08a';
-      ctx.beginPath(); ctx.moveTo(54, 0); ctx.lineTo(-95, -6); ctx.lineTo(-125, 0); ctx.lineTo(-95, 6); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath(); ctx.arc(38, -8, 4.5, 0, Math.PI * 2); ctx.arc(38, 8, 4.5, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
+      const wingSc = 1 + Math.sin(time * 18) * 0.06;
+      const drewDragon = hasVfx && SpriteMgr.drawVfx(ctx, 'zone_dragon_mother', headX - 36, 0, w * 1.72 * wingSc, w * 1.32 * wingSc, 0, 0.98, true, 1);
+      if (!drewDragon) {
+        ctx.save(); ctx.translate(headX, 0);
+        const wing = Math.sin(time * 18) * 14;
+        drawGlowSprite(ctx, 0, 0, hw * 1.15, '#fb923c', 0.65);
+        ctx.fillStyle = '#7c2d12'; ctx.strokeStyle = '#fde047'; ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(64, 0); ctx.lineTo(28, -22); ctx.lineTo(8, -26);
+        ctx.lineTo(-22, -hw * 0.92 + wing); ctx.lineTo(-76, -hw * 0.62 + wing * 0.6); ctx.lineTo(-36, -18);
+        ctx.lineTo(-115, -14); ctx.lineTo(-148, 0); ctx.lineTo(-115, 14);
+        ctx.lineTo(-36, 18); ctx.lineTo(-76, hw * 0.62 - wing * 0.6); ctx.lineTo(-22, hw * 0.92 - wing);
+        ctx.lineTo(8, 26); ctx.lineTo(28, 22); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath(); ctx.moveTo(54, 0); ctx.lineTo(-95, -6); ctx.lineTo(-125, 0); ctx.lineTo(-95, 6); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(38, -8, 4.5, 0, Math.PI * 2); ctx.arc(38, 8, 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
     }
     ctx.restore();
     return;
@@ -3211,37 +3282,87 @@ function drawZoneVfx(ctx, z, time) {
   if (z.type === 'quake_wave') {
     const p = clamp((z.t || 0) / Math.max(0.1, (z.delay || 0) + 0.35), 0, 1);
     const curR = z.detonated ? r : r * (0.28 + p * 0.72);
-    ctx.strokeStyle = '#ea580c'; ctx.lineWidth = z.detonated ? 7 : 3;
-    ctx.globalAlpha = z.detonated ? clamp((z.life || 0.2) * 2.4, 0.2, 0.95) : 0.45;
-    ctx.beginPath(); ctx.arc(0, 0, curR, 0, Math.PI * 2); ctx.stroke();
-    // Radiating dark ground fissure cracks
-    ctx.strokeStyle = '#78350f'; ctx.lineWidth = 3.2;
-    for (let c = 0; c < 8; c++) {
-      const ca = (Math.PI * 2 / 8) * c + (z.waveIdx || 0) * 0.35;
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(ca) * curR * 0.35, Math.sin(ca) * curR * 0.35);
-      ctx.lineTo(Math.cos(ca + 0.08) * curR * 0.68, Math.sin(ca + 0.08) * curR * 0.68);
-      ctx.lineTo(Math.cos(ca - 0.04) * curR * 0.96, Math.sin(ca - 0.04) * curR * 0.96);
-      ctx.stroke();
+    const qAlpha = z.detonated ? clamp((z.life || 0.2) * 2.4, 0.18, 0.95) : 0.45;
+    const drewQuake = hasVfx && SpriteMgr.drawVfx(ctx, 'zone_quake_crack', 0, 0, curR * 2.25, curR * 2.25, (z.waveIdx || 0) * 0.65, qAlpha, false, 0.72);
+    if (!drewQuake) {
+      ctx.strokeStyle = '#ea580c'; ctx.lineWidth = z.detonated ? 7 : 3;
+      ctx.globalAlpha = qAlpha;
+      ctx.beginPath(); ctx.arc(0, 0, curR, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#78350f'; ctx.lineWidth = 3.2;
+      for (let c = 0; c < 8; c++) {
+        const ca = (Math.PI * 2 / 8) * c + (z.waveIdx || 0) * 0.35;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ca) * curR * 0.35, Math.sin(ca) * curR * 0.35);
+        ctx.lineTo(Math.cos(ca + 0.08) * curR * 0.68, Math.sin(ca + 0.08) * curR * 0.68);
+        ctx.lineTo(Math.cos(ca - 0.04) * curR * 0.96, Math.sin(ca - 0.04) * curR * 0.96);
+        ctx.stroke();
+      }
     }
     ctx.restore();
     return;
   }
 
-  // Ground field base for circular zones
+  // Ground 2.5D Top-Down Perspective Magic Circles & Hazard Fields (scaleY = 0.72)
+  const gzSpec = GROUND_ZONE_VFX_MAP[z.type];
+  if (gzSpec && hasVfx) {
+    const fade = (z.life !== undefined && z.life < 0.3) ? clamp(z.life / 0.3, 0, 1) : 1;
+    const d = r * 2.24;
+    const drewGround = SpriteMgr.drawVfx(ctx, gzSpec.key, 0, 0, d, d, time * gzSpec.spin, gzSpec.alpha * fade, gzSpec.additive, 0.72);
+    if (drewGround) {
+      ctx.restore();
+      return;
+    }
+  }
+
+  // Sky-fall Meteors & Kael Holy Sword (custom target ring + descending sprite)
+  if (z.type === 'meteor') {
+    const prog = clamp((z.t || 0) / (z.delay || 1), 0, 1);
+    ctx.beginPath(); ctx.ellipse(0, 0, r, r * 0.72, 0, 0, Math.PI * 2);
+    ctx.fillStyle = col + '20'; ctx.fill();
+    ctx.strokeStyle = col; ctx.lineWidth = 2.4; ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(0, 0, r * prog, r * prog * 0.72, 0, 0, Math.PI * 2);
+    ctx.fillStyle = col + '44'; ctx.fill();
+    const fallY = -280 * (1 - prog);
+    const fallX = (1 - prog) * 45;
+    if (z.isHolySword || z.color === '#fde047') {
+      const swW = Math.max(82, r * 1.05);
+      const swH = swW * (256 / 165);
+      const drewSw = hasVfx && SpriteMgr.drawVfx(ctx, 'zone_holy_sword', 0, fallY - swH * 0.25, swW, swH, 0, 0.98, false, 1);
+      if (!drewSw) {
+        ctx.save(); ctx.translate(0, fallY);
+        ctx.fillStyle = '#fef08a'; ctx.strokeStyle = INK; ctx.lineWidth = 2.6;
+        ctx.beginPath(); ctx.moveTo(-11, -78); ctx.lineTo(11, -78); ctx.lineTo(9, 10); ctx.lineTo(0, 32); ctx.lineTo(-9, 10); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#f59e0b'; ctx.fillRect(-24, -84, 48, 8); ctx.strokeRect(-24, -84, 48, 8);
+        ctx.restore();
+      }
+    } else {
+      const mDim = Math.max(92, r * 1.28);
+      const drewMet = hasVfx && SpriteMgr.drawVfx(ctx, 'zone_meteor', fallX, fallY, mDim, mDim, 0, 0.98, false, 1);
+      if (!drewMet) {
+        ctx.strokeStyle = col; ctx.lineWidth = 6; ctx.globalAlpha = 0.45;
+        ctx.beginPath(); ctx.moveTo(fallX + 26, fallY - 56); ctx.lineTo(fallX, fallY); ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = col; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(fallX, fallY, Math.max(12, r * 0.2), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(fallX - 3, fallY - 3, Math.max(5, r * 0.08), 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.restore();
+    return;
+  }
+
+  // Ground field base for remaining circular zones / unloaded sprite fallbacks
   ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.fillStyle = col + '26'; ctx.fill();
   ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.stroke();
 
   if (z.type === 'flower_bind') {
-    // Sylvan E: Blooming Meadow of Vibrant Flowers, Floating Petals & Twisting Green Vines!
     ctx.fillStyle = 'rgba(34, 197, 94, 0.22)';
     ctx.beginPath(); ctx.arc(0, 0, r * 0.94, 0, Math.PI * 2); ctx.fill();
     ctx.save(); ctx.rotate(time * 0.55);
     ctx.strokeStyle = '#15803d'; ctx.lineWidth = 3.5; ctx.setLineDash([14, 8]);
     ctx.beginPath(); ctx.arc(0, 0, r * 0.82, 0, Math.PI * 2); ctx.stroke();
     ctx.setLineDash([]);
-    // 7 colorful blooming chibi flowers around the meadow
     const flowerCols = ['#f472b6', '#fde047', '#fb7185', '#c084fc', '#f472b6', '#fef08a', '#38bdf8'];
     for (let f = 0; f < 7; f++) {
       const fa = (Math.PI * 2 / 7) * f;
@@ -3256,81 +3377,20 @@ function drawZoneVfx(ctx, z, time) {
       ctx.beginPath(); ctx.arc(fx, fy, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
     ctx.restore();
-    // Drifting floating flower petals
-    for (let p2 = 0; p2 < 8; p2++) {
-      const a = time * 1.4 + p2 * 0.8;
-      const pr2 = r * (0.25 + ((p2 * 37) % 65) / 100);
-      const px = Math.cos(a) * pr2, py = Math.sin(a) * pr2 - Math.abs(Math.sin(time * 3 + p2)) * 18;
-      ctx.fillStyle = p2 % 2 === 0 ? '#fbcfe8' : '#fef08a';
-      ctx.beginPath(); ctx.ellipse(px, py, 4.5, 2.5, a, 0, Math.PI * 2); ctx.fill();
-    }
   } else if (z.type === 'blood_bats_domain') {
-    // Vlad R: Deep Crimson Magic Circle + 10 Animated Swooping Crimson Bats!
     ctx.fillStyle = 'rgba(136, 19, 55, 0.28)';
     ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
     ctx.save(); ctx.rotate(-time * 1.2);
     ctx.strokeStyle = '#f43f5e'; ctx.lineWidth = 2.6; ctx.setLineDash([12, 8]);
     ctx.beginPath(); ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2); ctx.stroke();
     ctx.setLineDash([]);
-    // Crimson 5-point gothic star sigil
-    ctx.strokeStyle = 'rgba(251, 113, 133, 0.55)'; ctx.lineWidth = 2;
-    ctx.beginPath();
-    for (let s = 0; s <= 5; s++) {
-      const sa = (Math.PI * 4 / 5) * s;
-      const sx = Math.cos(sa) * r * 0.72, sy = Math.sin(sa) * r * 0.72;
-      if (s === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
-    }
-    ctx.stroke();
     ctx.restore();
-    // 10 swooping crimson bats orbiting and diving inside circle!
-    for (let b = 0; b < 10; b++) {
-      const ba = time * (2.6 + (b % 3) * 0.45) + b * 0.63;
-      const br2 = r * (0.28 + (b % 4) * 0.19);
-      const bx = Math.cos(ba) * br2, by = Math.sin(ba) * br2;
-      const flap = Math.sin(time * 22 + b * 1.7) * 5;
-      ctx.save(); ctx.translate(bx, by); ctx.rotate(ba + Math.PI * 0.5);
-      ctx.fillStyle = b % 2 === 0 ? '#f43f5e' : '#881337'; ctx.strokeStyle = INK; ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.moveTo(6, 0); ctx.quadraticCurveTo(-2, -11 - flap, -9, -4); ctx.lineTo(-3, 0); ctx.lineTo(-9, 4); ctx.quadraticCurveTo(-2, 11 + flap, 6, 0); ctx.closePath();
-      ctx.fill(); ctx.stroke();
-      ctx.restore();
-    }
   } else if (z.type === 'toxic_puddle') {
     ctx.fillStyle = 'rgba(132, 204, 22, 0.34)';
     ctx.beginPath(); ctx.arc(0, 0, r * 0.85, 0, Math.PI * 2); ctx.fill();
-    for (let b = 0; b < 4; b++) {
-      const phase = (time * 2.4 + b * 0.25) % 1;
-      const bx = Math.cos(b * 1.9) * r * 0.45, by = Math.sin(b * 2.1) * r * 0.45;
-      ctx.strokeStyle = '#bef264'; ctx.lineWidth = 1.8;
-      ctx.beginPath(); ctx.arc(bx, by, 3 + phase * 9, 0, Math.PI * 2); ctx.stroke();
-    }
   } else if (z.type === 'frost_field') {
     ctx.fillStyle = 'rgba(56, 189, 248, 0.26)';
     ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#e0f2fe'; ctx.lineWidth = 2;
-    for (let k = 0; k < 6; k++) {
-      const ka = (Math.PI / 3) * k + time * 0.5;
-      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(ka) * r * 0.78, Math.sin(ka) * r * 0.78); ctx.stroke();
-    }
-  } else if (z.type === 'meteor') {
-    const prog = clamp((z.t || 0) / (z.delay || 1), 0, 1);
-    ctx.beginPath(); ctx.arc(0, 0, r * prog, 0, Math.PI * 2);
-    ctx.fillStyle = col + '44'; ctx.fill();
-    const fallY = -280 * (1 - prog);
-    const fallX = (1 - prog) * 45;
-    if (z.isHolySword || z.color === '#fde047') {
-      ctx.save(); ctx.translate(0, fallY);
-      ctx.fillStyle = '#fef08a'; ctx.strokeStyle = INK; ctx.lineWidth = 2.6;
-      ctx.beginPath(); ctx.moveTo(-11, -78); ctx.lineTo(11, -78); ctx.lineTo(9, 10); ctx.lineTo(0, 32); ctx.lineTo(-9, 10); ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#f59e0b'; ctx.fillRect(-24, -84, 48, 8); ctx.strokeRect(-24, -84, 48, 8);
-      ctx.restore();
-    } else {
-      ctx.strokeStyle = col; ctx.lineWidth = 6; ctx.globalAlpha = 0.45;
-      ctx.beginPath(); ctx.moveTo(fallX + 26, fallY - 56); ctx.lineTo(fallX, fallY); ctx.stroke();
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = col; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.arc(fallX, fallY, Math.max(12, r * 0.2), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(fallX - 3, fallY - 3, Math.max(5, r * 0.08), 0, Math.PI * 2); ctx.fill();
-    }
   } else if (z.type === 'orbital') {
     ctx.save(); ctx.rotate(time * 2.4);
     ctx.strokeStyle = col; ctx.lineWidth = 2.4; ctx.setLineDash([12, 8]);
@@ -3348,9 +3408,7 @@ function drawZoneVfx(ctx, z, time) {
       ctx.rotate((Math.PI * 2) / 3);
       ctx.strokeStyle = arm % 2 === 0 ? '#e879f9' : '#a855f7';
       ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(r * 0.22, 0, r * 0.56, 0.2, Math.PI * 1.15);
-      ctx.stroke();
+      ctx.beginPath(); ctx.arc(r * 0.22, 0, r * 0.56, 0.2, Math.PI * 1.15); ctx.stroke();
     }
     ctx.restore();
     const coreR = 32 + Math.sin(time * 12) * 5;
@@ -3400,9 +3458,24 @@ function drawZoneVfx(ctx, z, time) {
 
 function drawTelegraphVfx(ctx, tg, time) {
   const prog = clamp((tg.t || 0) / (tg.dur || 1), 0, 1);
+  const fillProg = tg.rootSand ? 'rgba(250,204,21,0.34)' : tg.iceRing ? 'rgba(125,211,252,0.34)' : tg.friendlyFire ? 'rgba(232,121,249,0.34)' : 'rgba(239,68,68,0.30)';
+  const hasVfx = typeof SpriteMgr !== 'undefined' && typeof SpriteMgr.drawVfx === 'function';
+  if (hasVfx) {
+    const tKey = tg.rootSand ? 'mob_sand_vortex' : tg.iceRing ? 'mob_ice_ring' : 'boss_telegraph_ring';
+    const tAdd = !(tg.rootSand || tg.iceRing);
+    const tSpin = tg.rootSand ? time * 5.2 : tg.iceRing ? time * 2.2 : time * (2.2 + prog * 4.8);
+    const tDim = tg.r * (tAdd ? 2.34 : 2.24);
+    if (SpriteMgr.drawVfx(ctx, tKey, tg.x, tg.y, tDim, tDim, tSpin, 0.72 + prog * 0.26, tAdd, 0.72)) {
+      ctx.save();
+      ctx.translate(tg.x, tg.y);
+      ctx.fillStyle = fillProg;
+      ctx.beginPath(); ctx.ellipse(0, 0, tg.r * prog, tg.r * prog * 0.72, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      return;
+    }
+  }
   const edgeCol = tg.rootSand ? '#eab308' : tg.iceRing ? '#38bdf8' : tg.friendlyFire ? '#e879f9' : '#ef4444';
   const fillBg = tg.rootSand ? 'rgba(234,179,8,0.22)' : tg.iceRing ? 'rgba(56,189,248,0.22)' : tg.friendlyFire ? 'rgba(232,121,249,0.2)' : 'rgba(239,68,68,0.16)';
-  const fillProg = tg.rootSand ? 'rgba(250,204,21,0.45)' : tg.iceRing ? 'rgba(125,211,252,0.42)' : tg.friendlyFire ? 'rgba(239,68,68,0.44)' : 'rgba(239,68,68,0.38)';
   ctx.save(); ctx.translate(tg.x, tg.y);
   ctx.fillStyle = fillBg;
   ctx.beginPath(); ctx.arc(0, 0, tg.r, 0, Math.PI * 2); ctx.fill();
@@ -3413,7 +3486,6 @@ function drawTelegraphVfx(ctx, tg, time) {
   ctx.beginPath(); ctx.arc(0, 0, Math.max(8, tg.r - 6), 0, Math.PI * 2); ctx.stroke();
   ctx.setLineDash([]);
   if (tg.rootSand) {
-    // Desert Mage swirling sand vortex arms
     ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2.4;
     for (let s = 0; s < 3; s++) {
       ctx.rotate((Math.PI * 2) / 3);
@@ -3428,11 +3500,24 @@ function drawTelegraphVfx(ctx, tg, time) {
 
 function drawBeamVfx(ctx, bm) {
   const alpha = clamp((bm.life || 0.1) / (bm.maxLife || 0.2), 0, 1);
+  const dx = bm.x2 - bm.x1, dy = bm.y2 - bm.y1;
+  const len = Math.hypot(dx, dy);
+  if (len > 4 && typeof SpriteMgr !== 'undefined' && typeof SpriteMgr.drawVfx === 'function') {
+    const ang = Math.atan2(dy, dx);
+    const mx = (bm.x1 + bm.x2) * 0.5, my = (bm.y1 + bm.y2) * 0.5;
+    if (bm.jagged) {
+      const flipY = ((Math.floor(Date.now() / 45) + ((bm.x1 | 0) & 7)) % 2 === 0) ? 1 : -1;
+      const lh = clamp(len * 0.26, 36, 78);
+      if (SpriteMgr.drawVfx(ctx, 'fx_lightning_arc', mx, my, Math.max(28, len), lh, ang, alpha, true, flipY)) return;
+    } else {
+      const bh = clamp(42 * (0.65 + alpha * 0.45), 24, 58);
+      if (SpriteMgr.drawVfx(ctx, 'beam_mega_laser', mx, my, Math.max(28, len), bh, ang, alpha, true, 1)) return;
+    }
+  }
   const col = bm.color || '#38bdf8';
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.lineCap = 'round';
-  // Outer colored beam halo
   ctx.strokeStyle = col; ctx.lineWidth = 10 * alpha + 2;
   ctx.beginPath();
   if (bm.jagged) {
@@ -3448,7 +3533,6 @@ function drawBeamVfx(ctx, bm) {
     ctx.moveTo(bm.x1, bm.y1); ctx.lineTo(bm.x2, bm.y2);
   }
   ctx.stroke();
-  // Crisp inner white core
   ctx.strokeStyle = '#ffffff'; ctx.lineWidth = Math.max(2, 4 * alpha);
   ctx.beginPath(); ctx.moveTo(bm.x1, bm.y1); ctx.lineTo(bm.x2, bm.y2); ctx.stroke();
   ctx.restore();
@@ -3456,6 +3540,28 @@ function drawBeamVfx(ctx, bm) {
 
 function drawSlashVfx(ctx, sa) {
   const alpha = clamp((sa.life || 0.1) / (sa.maxLife || 0.2), 0, 1);
+  const t = 1 - alpha;
+  const hasVfx = typeof SpriteMgr !== 'undefined' && typeof SpriteMgr.drawVfx === 'function';
+
+  // Full-arena Boss Ult Shockwave detonation!
+  if (sa.vfxKey === 'boss_ult_shockwave' && hasVfx) {
+    const curR = sa.r * (0.22 + t * 0.96);
+    const dim = curR * 2.15;
+    if (SpriteMgr.drawVfx(ctx, 'boss_ult_shockwave', sa.x, sa.y, dim, dim, t * 0.5, alpha, true, 0.72)) return;
+  }
+
+  // Directional Melee Slash Sprites (Kael Holy, Vesper Shadow-X, Ragnar/Ryujin Fire Axe)
+  if (!sa.full && hasVfx) {
+    const sKey = sa.vfxKey || (sa.xSlash ? 'slash_shadow_x'
+      : (sa.color === '#f97316' || sa.color === '#fb923c' || sa.color === '#ea580c') ? 'slash_fire_axe'
+      : 'slash_holy');
+    const sc = 0.74 + t * 0.46;
+    const dim = (sa.r || 100) * 1.82 * sc;
+    const ox = sa.x + Math.cos(sa.angle || 0) * (sa.r || 100) * 0.26;
+    const oy = sa.y + Math.sin(sa.angle || 0) * (sa.r || 100) * 0.26;
+    if (SpriteMgr.drawVfx(ctx, sKey, ox, oy, dim, dim, sa.angle || 0, alpha, true, 1)) return;
+  }
+
   const col = sa.color || '#fde047';
   const sp = sa.span || 1.15;
   ctx.save();
@@ -3481,11 +3587,48 @@ function drawSlashVfx(ctx, sa) {
   ctx.restore();
 }
 
+const HERO_PROJ_VFX_MAP = {
+  holy_wave:    { key: 'wave_holy',        additive: true,  scale: 4.4, spin: 0 },
+  dragon_wave:  { key: 'wave_dragon',      additive: true,  scale: 4.5, spin: 0 },
+  inferno_wave: { key: 'wave_dragon',      additive: true,  scale: 4.8, spin: 0 },
+  wave:         { key: 'wave_dragon',      additive: true,  scale: 4.4, spin: 0 },
+  shuriken:     { key: 'proj_shuriken',    additive: true,  scale: 4.6, spin: 18 },
+  arrow:        { key: 'proj_arrow',       additive: true,  scale: 4.8, spin: 0 },
+  frost_lance:  { key: 'proj_frost_lance', additive: true,  scale: 5.2, spin: 0 },
+  bullet:       { key: 'proj_bullet_gold', additive: true,  scale: 4.8, spin: 0 },
+  vance4th:     { key: 'proj_bullet_gold', additive: true,  scale: 4.8 * 1.45, spin: 0, boosted: true },
+  star_orb:     { key: 'proj_star_orb',    additive: true,  scale: 4.4, spin: 0 },
+  skull:        { key: 'proj_skull',       additive: false, scale: 4.4, spin: 0 },
+  bat:          { key: 'proj_bat',         additive: false, scale: 4.6, spin: 0 },
+  rocket:       { key: 'proj_rocket',      additive: false, scale: 4.8, spin: 0 },
+  galaxy_orb:   { key: 'proj_galaxy_orb',  additive: true,  scale: 4.6, spin: 5.5 },
+  void_crystal: { key: 'proj_void_crystal',additive: true,  scale: 4.6, spin: 0 }
+};
+
 function drawProjectileVfx(ctx, pr, time) {
   const col = pr.color || pr.c || '#fff';
   const r = pr.r || 8;
   const vfx = pr.vfx || (r >= 18 ? 'wave' : null);
   const ang = (pr.vx || pr.vy) ? Math.atan2(pr.vy, pr.vx) : (time * 4);
+
+  const spec = vfx ? HERO_PROJ_VFX_MAP[vfx] : null;
+  if (spec && typeof SpriteMgr !== 'undefined' && SpriteMgr.getVfx) {
+    const img = SpriteMgr.getVfx(spec.key);
+    if (img) {
+      const natRatio = img.naturalWidth / Math.max(1, img.naturalHeight);
+      const maxDim = Math.max(26, r * spec.scale);
+      const drawW = natRatio >= 1 ? maxDim : maxDim * natRatio;
+      const drawH = natRatio >= 1 ? maxDim / natRatio : maxDim;
+      const drawAng = spec.spin ? (time * spec.spin) : ang;
+      SpriteMgr.drawVfx(ctx, spec.key, pr.x, pr.y, drawW, drawH, drawAng, 1, spec.additive, 1);
+      if (spec.boosted) {
+        // Vance 4th Shot blazing golden double-glow pass (ZERO shadowBlur!)
+        SpriteMgr.drawVfx(ctx, spec.key, pr.x, pr.y, drawW * 1.18, drawH * 1.24, drawAng, 0.55, true, 1);
+      }
+      return;
+    }
+  }
+
   ctx.save();
   ctx.translate(pr.x, pr.y);
   ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.lineJoin = 'round';
@@ -3547,7 +3690,6 @@ function drawProjectileVfx(ctx, pr, time) {
     ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(r * 0.8, 0, r * 0.4, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(-r - 4, 0, 4, 0, Math.PI * 2); ctx.fill();
   } else {
-    // Star Orb / Galaxy Orb / General Glowing Spell Sphere
     ctx.fillStyle = col;
     ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#ffffff'; ctx.globalAlpha = 0.75;
@@ -3559,4 +3701,81 @@ function drawProjectileVfx(ctx, pr, time) {
     }
   }
   ctx.restore();
+}
+
+const ENEMY_PROJ_VFX_META = {
+  mob_goblin_arrow:  { additive: false, scale: 5.8 },
+  mob_vampire_bolt:  { additive: true,  scale: 4.8 },
+  mob_fireball:      { additive: true,  scale: 4.8 },
+  mob_ice_shard:     { additive: false, scale: 5.4 },
+  boss_proj_slime:   { additive: true,  scale: 4.8 },
+  boss_proj_treant:  { additive: false, scale: 4.8 },
+  boss_proj_bone:    { additive: false, scale: 4.8 },
+  boss_proj_vampire: { additive: true,  scale: 5.0 },
+  boss_proj_magma:   { additive: false, scale: 4.8 },
+  boss_proj_frost:   { additive: true,  scale: 4.8 },
+  boss_proj_void:    { additive: false, scale: 5.0 }
+};
+
+function inferEnemyProjVfxKey(ep) {
+  if (ep.vfxKey) return ep.vfxKey;
+  const lc = String(ep.color || ep.c || '').toLowerCase();
+  const r = ep.r || 8;
+  if (lc === '#fbbf24') return 'mob_goblin_arrow';
+  if (lc === '#f97316') return 'mob_fireball';
+  if (lc === '#38bdf8') return r >= 8 ? 'boss_proj_frost' : 'mob_ice_shard';
+  if (lc === '#facc15') return 'boss_proj_slime';
+  if (lc === '#4ade80') return 'boss_proj_treant';
+  if (lc === '#eab308') return 'boss_proj_bone';
+  if (lc === '#fb923c') return 'boss_proj_magma';
+  if (lc === '#c084fc') return 'boss_proj_void';
+  if (lc === '#be123c' || (lc === '#f43f5e' && r >= 8)) return 'boss_proj_vampire';
+  if (lc === '#f43f5e') return 'mob_vampire_bolt';
+  return 'boss_proj_magma';
+}
+
+function drawEnemyProjectileVfx(ctx, ep, time) {
+  const key = inferEnemyProjVfxKey(ep);
+  const meta = ENEMY_PROJ_VFX_META[key] || { additive: false, scale: 4.8 };
+  const img = (typeof SpriteMgr !== 'undefined' && SpriteMgr.getVfx) ? SpriteMgr.getVfx(key) : null;
+  if (img) {
+    const r = ep.r || 8;
+    const natRatio = img.naturalWidth / Math.max(1, img.naturalHeight);
+    const maxDim = Math.max(26, r * meta.scale);
+    const drawW = natRatio >= 1 ? maxDim : maxDim * natRatio;
+    const drawH = natRatio >= 1 ? maxDim / natRatio : maxDim;
+    const ang = (ep.vx || ep.vy) ? Math.atan2(ep.vy, ep.vx) : (time * 4);
+    SpriteMgr.drawVfx(ctx, key, ep.x, ep.y, drawW, drawH, ang, 1, meta.additive, 1);
+    return;
+  }
+  ctx.fillStyle = ep.color || ep.c || '#f43f5e';
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(ep.x, ep.y, ep.r || 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+}
+
+function drawHitVfxList(ctx, list, viewRect = null) {
+  if (!list || list.length === 0) return;
+  const hasVfx = typeof SpriteMgr !== 'undefined' && typeof SpriteMgr.drawVfx === 'function';
+  for (let i = 0; i < list.length; i++) {
+    const v = list[i];
+    if (!v || v.life <= 0) continue;
+    const pad = (v.size || 64) * 1.4;
+    if (viewRect && (v.x < viewRect.left - pad || v.x > viewRect.right + pad || v.y < viewRect.top - pad || v.y > viewRect.bottom + pad)) {
+      continue;
+    }
+    const t = 1 - clamp(v.life / Math.max(0.01, v.maxLife || 0.16), 0, 1);
+    const sc = lerp(v.scaleFrom ?? 0.75, v.scaleTo ?? 1.15, t);
+    const alpha = clamp(1 - t * t, 0, 1);
+    const dim = (v.size || 56) * sc;
+    const drew = hasVfx && SpriteMgr.drawVfx(ctx, v.key, v.x, v.y, dim, dim, v.angle || 0, alpha, !!v.additive, v.scaleY || 1);
+    if (!drew) {
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.7;
+      ctx.strokeStyle = v.color || '#fde047';
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(v.x, v.y, dim * 0.35, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+  }
 }

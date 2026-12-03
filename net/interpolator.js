@@ -122,22 +122,32 @@ const NetInterpolator = (() => {
     // Strictly purge any enemy whose netId is no longer in the latest snapshot!
     for (const id of remoteEnemies.keys()) if (!seenE.has(id)) remoteEnemies.delete(id);
 
-    // 3. Projectiles: [netId, ownerType, x, y, vx, vy, styleIdx]
+    // 3. Projectiles: [netId, ownerType, x, y, vx, vy, styleIdx, vfxIdx?]
     const seenPr = new Set();
     for (const row of (snap.pr || [])) {
       if (!Array.isArray(row) || row.length < 7) continue;
       const netId = row[0], ownerType = row[1];
       const x = row[2], y = row[3], vx = row[4], vy = row[5];
       const style = SyncProtocol.styleIdxToProj(row[6]);
+      const vfxName = (row.length >= 8 && SyncProtocol.idxToProjVfx) ? SyncProtocol.idxToProjVfx(row[7]) : '';
       seenPr.add(netId);
 
       let cur = remoteProjs.get(netId);
       if (!cur) {
-        cur = { netId, ownerType, x, y, tx: x, ty: y, vx, vy, r: style.r, color: style.c, extrapAge: 0 };
+        cur = {
+          netId, ownerType, x, y, tx: x, ty: y, vx, vy, r: style.r, color: style.c,
+          vfx: ownerType === 0 ? (vfxName || null) : null,
+          vfxKey: ownerType === 1 ? (vfxName || null) : null,
+          extrapAge: 0
+        };
         remoteProjs.set(netId, cur);
       } else {
         cur.tx = x; cur.ty = y; cur.vx = vx; cur.vy = vy; cur.extrapAge = 0;
         cur.r = style.r; cur.color = style.c; cur.ownerType = ownerType;
+        if (vfxName) {
+          if (ownerType === 0) cur.vfx = vfxName;
+          else cur.vfxKey = vfxName;
+        }
         if (Math.hypot(cur.tx - cur.x, cur.ty - cur.y) > 260) { cur.x = cur.tx; cur.y = cur.ty; }
       }
     }

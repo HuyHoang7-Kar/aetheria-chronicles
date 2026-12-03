@@ -81,6 +81,24 @@ const SyncProtocol = (() => {
 
   const PROJ_COLOR_INDEX = new Map(PROJ_STYLES.map((s, i) => [s.c.toLowerCase(), i]));
 
+  const PROJ_VFX_KEYS = [
+    '', 'holy_wave', 'dragon_wave', 'inferno_wave', 'shuriken', 'arrow',
+    'frost_lance', 'bullet', 'vance4th', 'star_orb', 'skull', 'bat',
+    'rocket', 'galaxy_orb', 'void_crystal', 'wave',
+    'mob_goblin_arrow', 'mob_vampire_bolt', 'mob_fireball', 'mob_ice_shard',
+    'boss_proj_slime', 'boss_proj_treant', 'boss_proj_bone',
+    'boss_proj_vampire', 'boss_proj_magma', 'boss_proj_frost', 'boss_proj_void'
+  ];
+  const PROJ_VFX_INDEX = new Map(PROJ_VFX_KEYS.map((k, i) => [k, i]));
+
+  function projVfxToIdx(key) {
+    return key && PROJ_VFX_INDEX.has(key) ? PROJ_VFX_INDEX.get(key) : 0;
+  }
+
+  function idxToProjVfx(idx) {
+    return PROJ_VFX_KEYS[idx] || '';
+  }
+
   function heroIdToIdx(heroId) {
     const idx = HERO_IDS.indexOf(heroId);
     return idx >= 0 ? idx : 0;
@@ -215,7 +233,9 @@ const SyncProtocol = (() => {
     const phase = Math.min(3, Math.max(1, e.phase || 1)) & 3;
     const st = packStatus(e) & 255;
     const lv = Math.min(511, Math.max(1, Math.round(e.level || 1)));
-    return f | (phase << 4) | (st << 6) | (lv << 14);
+    const shellBit = (e.shellTimer || 0) > 0 ? (1 << 23) : 0;
+    const scarabBit = (e.mType === 'scarab' && (e.chargeTimer || 0) > 0) ? (1 << 24) : 0;
+    return f | (phase << 4) | (st << 6) | (lv << 14) | shellBit | scarabBit;
   }
 
   function unpackEnemyFlags(f, target) {
@@ -226,6 +246,8 @@ const SyncProtocol = (() => {
     target.phase = ((f >> 4) & 3) || 1;
     unpackStatus((f >> 6) & 255, target);
     target.level = ((f >> 14) & 511) || 1;
+    target.shellTimer = (f & (1 << 23)) ? 1 : 0;
+    target.chargeTimer = (f & (1 << 24)) ? 0.5 : 0;
   }
 
   /**
@@ -299,7 +321,8 @@ const SyncProtocol = (() => {
           Math.round(pr.y),
           Math.round(pr.vx || 0),
           Math.round(pr.vy || 0),
-          projToStyleIdx(pr.color, pr.r)
+          projToStyleIdx(pr.color, pr.r),
+          projVfxToIdx(ownerType === 1 ? pr.vfxKey : pr.vfx)
         ]);
       }
     };
@@ -469,6 +492,8 @@ const SyncProtocol = (() => {
     typeIdxToMob,
     projToStyleIdx,
     styleIdxToProj,
+    projVfxToIdx,
+    idxToProjVfx,
     generateRoomCode,
     roomCodeToPeerId,
     getScaling,

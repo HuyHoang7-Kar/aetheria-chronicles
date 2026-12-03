@@ -2051,7 +2051,10 @@ const Game = {
     if (actor === this.p) SFX.play('swing');
     const arcSpan = shape === 'wide_arc' ? 1.55 : shape === 'heavy_arc' ? 1.35 : 1.18;
     const hitsCount = shape === 'double_arc' ? 2 : 1;
-    this.slashArcs.push({ x: actor.x, y: actor.y, angle: aim, r: effRange, span: arcSpan, life: 0.16, maxLife: 0.16, color: hasInferno ? '#fb923c' : col, xSlash: heroId === 'vesper' || shape === 'double_arc' });
+    const slashVfxKey = (heroId === 'vesper' || shape === 'double_arc') ? 'slash_shadow_x'
+      : (shape === 'heavy_arc' || heroId === 'ragnar' || heroId === 'ryujin' || hasInferno) ? 'slash_fire_axe'
+      : 'slash_holy';
+    this.slashArcs.push({ x: actor.x, y: actor.y, angle: aim, r: effRange, span: arcSpan, life: 0.18, maxLife: 0.18, color: hasInferno ? '#fb923c' : col, xSlash: heroId === 'vesper' || shape === 'double_arc', vfxKey: slashVfxKey });
     if (visualOnly) return true;
 
     const knock = (shape === 'heavy_arc' || heroId === 'ragnar' || (heroId === 'ryujin' && basicMod.branch === 'B' && actor.atkCount % 3 === 0)) ? 75 : 0;
@@ -2562,7 +2565,7 @@ const Game = {
         const rcR = 190 * rngScale;
         const cands = (typeof SpatialGrid !== 'undefined' && SpatialGrid._used.length > 0) ? SpatialGrid.query(actor.x, actor.y, rcR, _gridBufAoe) : this.enemies;
         for (let s = 0; s < swings; s++) {
-          this.slashArcs.push({ x: actor.x, y: actor.y, angle: aim + (s * 0.45 - 0.22), r: rcR, span: 1.4, life: 0.22, maxLife: 0.22, color: '#f97316' });
+          this.slashArcs.push({ x: actor.x, y: actor.y, angle: aim + (s * 0.45 - 0.22), r: rcR, span: 1.4, life: 0.22, maxLife: 0.22, color: '#f97316', vfxKey: 'slash_fire_axe' });
           for (let ei = 0; ei < cands.length; ei++) {
             const e = cands[ei];
             if (e && e.hp > 0 && dist(actor.x, actor.y, e.x, e.y) <= rcR + e.r) this.hitEnemy(e, (swings === 2 ? 1.6 : 2.75) * dmgScale, 'bleed', st.atk, false, 1.0, actor);
@@ -2847,9 +2850,11 @@ const Game = {
       } else if (k === 'E') {
         const ox = actor.x, oy = actor.y;
         this.aoe(actor.x, actor.y, 155 * rngScale, 2.5 * dmgScale, '#a855f7', null, 0, true, st.atk, actor);
+        Pools.spawnHitVfx('fx_explosion_void', ox, oy, 155 * rngScale * 1.7, 0.28, { angle: rand(0, 6.28), additive: true, scaleFrom: 0.55, scaleTo: 1.2, color: '#a855f7' });
         this.moveActorClamped(actor, actor.x + Math.cos(aim) * 240, actor.y + Math.sin(aim) * 240);
         actor.iFrame = 0.55;
         this.aoe(actor.x, actor.y, 155 * rngScale, 2.5 * dmgScale, '#e879f9', null, 0, true, st.atk, actor);
+        Pools.spawnHitVfx('fx_explosion_void', actor.x, actor.y, 155 * rngScale * 1.7, 0.28, { angle: rand(0, 6.28), additive: true, scaleFrom: 0.55, scaleTo: 1.2, color: '#e879f9' });
         if (mod.branch === 'A') {
           this.beams.push({ x1: ox, y1: oy - 6, x2: actor.x, y2: actor.y - 6, life: 0.25, maxLife: 0.25, color: '#e879f9', jagged: true });
           this.hitLine(ox, oy, actor.x, actor.y, 38, 2.4 * dmgScale, 'stun', actor);
@@ -2899,7 +2904,8 @@ const Game = {
     const fxX = k === 'E' ? actor.x : tx || (actor.x + Math.cos(aim) * (k === 'R' ? 110 : 75));
     const fxY = k === 'E' ? actor.y : ty || (actor.y + Math.sin(aim) * (k === 'R' ? 110 : 75));
     const isX = heroId === 'vesper' && k !== 'E';
-    this.slashArcs.push({ x: fxX, y: fxY, angle: aim, r: castR, span: 1.4, life: 0.26, maxLife: 0.26, color: skCol, full: k !== 'Q', xSlash: isX });
+    const svKey = isX ? 'slash_shadow_x' : (heroId === 'ragnar' || heroId === 'ryujin') ? 'slash_fire_axe' : 'slash_holy';
+    this.slashArcs.push({ x: fxX, y: fxY, angle: aim, r: castR, span: 1.4, life: 0.26, maxLife: 0.26, color: skCol, full: k !== 'Q', xSlash: isX, vfxKey: k === 'Q' ? svKey : null });
 
     // Per-hero signature flourish particles & secondary beam/ring accents (Solo + Co-op synced)
     const pCount = k === 'R' ? 22 : 12;
@@ -3041,6 +3047,18 @@ const Game = {
     return drop;
   },
 
+  getBossProjVfxKey(e) {
+    const bk = (e && (e.bossSprite || e.mType)) || '';
+    if (bk === 'slime_king' || bk === 'mimic_king' || bk === 'slime' || bk === 'mimic') return 'boss_proj_slime';
+    if (bk === 'treant') return 'boss_proj_treant';
+    if (bk === 'bone_dragon' || bk === 'skeleton') return 'boss_proj_bone';
+    if (bk === 'vampire_lord' || bk === 'bloodwolf') return 'boss_proj_vampire';
+    if (bk === 'magma') return 'boss_proj_magma';
+    if (bk === 'frost_dragon' || bk === 'frostgolem') return 'boss_proj_frost';
+    if (bk === 'void_lord' || bk === 'voidknight') return 'boss_proj_void';
+    return 'boss_proj_magma';
+  },
+
   aoe(x, y, r, mult, color, status = null, knockback = 0, isSkill = true, flatAtk = null, actor = this.p) {
     this.slashArcs.push({ x, y, angle: 0, r, life: 0.28, maxLife: 0.28, color, full: true });
     if (NetMgr.isHost()) NetMgr.emitVfxAoe(x, y, r, color);
@@ -3180,6 +3198,7 @@ const Game = {
         a.artVoidCritCd = 1.8;
         const vR = 140;
         this.slashArcs.push({ x: e.x, y: e.y, angle: 0, r: vR, life: 0.28, maxLife: 0.28, color: '#c084fc', full: true });
+        Pools.spawnHitVfx('fx_explosion_void', e.x, e.y, vR * 1.75, 0.28, { angle: rand(0, 6.28), additive: true, scaleFrom: 0.55, scaleTo: 1.2, color: '#c084fc' });
         if (NetMgr.isHost()) NetMgr.emitVfxAoe(e.x, e.y, vR, '#c084fc');
         Pools.spawnFloat(e.x, e.y - 44, '💥 NỔ HƯ KHÔNG!', '#e879f9', 15, 0.85, true);
         const vCands = (typeof SpatialGrid !== 'undefined' && SpatialGrid._used.length > 0) ? SpatialGrid.query(e.x, e.y, vR + 24, _gridBufAoe) : this.enemies;
@@ -3264,6 +3283,7 @@ const Game = {
           a.redLavaCd = 0.6;
           const lR = 108;
           this.slashArcs.push({ x: e.x, y: e.y, angle: 0, r: lR, life: 0.25, maxLife: 0.25, color: '#f97316', full: true });
+          Pools.spawnHitVfx('fx_explosion_fire', e.x, e.y, lR * 1.7, 0.28, { angle: rand(0, 6.28), additive: false, scaleFrom: 0.55, scaleTo: 1.15, color: '#f97316' });
           if (NetMgr.isHost()) NetMgr.emitVfxAoe(e.x, e.y, lR, '#f97316');
           for (let lk = 0; lk < 8; lk++) {
             const la = (Math.PI * 2 / 8) * lk;
@@ -3316,6 +3336,11 @@ const Game = {
     if (NetMgr.isHost()) NetMgr.emitDmgPopup(e.x, e.y, dmg, isCrit, floatCol, ownerId);
 
     const pCol = isCrit ? '#fde047' : status === 'freeze' ? '#7dd3fc' : status === 'burn' ? '#fb923c' : '#e2e8f0';
+    if (isCrit) {
+      Pools.spawnHitVfx('fx_hit_crit', e.x, e.y - 10, Math.max(66, (e.r || 18) * 3.1), 0.20, { angle: rand(0, 6.28), additive: true, scaleFrom: 0.6, scaleTo: 1.3, color: '#fde047' });
+    } else {
+      Pools.spawnHitVfx('fx_hit_slash', e.x + rand(-8, 8), e.y - 8 + rand(-6, 6), Math.max(46, (e.r || 18) * 2.4), 0.14, { angle: rand(0, 6.28), additive: true, scaleFrom: 0.78, scaleTo: 1.14, color: pCol });
+    }
     for (let k = 0; k < (isCrit ? 6 : 3); k++) {
       const pa = rand(0, 6.28), ps = rand(40, 140);
       Pools.spawnParticle(e.x, e.y - 8, Math.cos(pa) * ps, Math.sin(pa) * ps, 0.25, pCol, isCrit ? 4.5 : 3);
@@ -3632,6 +3657,7 @@ const Game = {
       });
     } else if (e.mType === 'slime_fire') {
       this.slashArcs.push({ x: e.x, y: e.y, angle: 0, r: 84, life: 0.26, maxLife: 0.26, color: '#f97316', full: true });
+      Pools.spawnHitVfx('fx_explosion_fire', e.x, e.y, 168, 0.28, { angle: rand(0, 6.28), additive: false, scaleFrom: 0.55, scaleTo: 1.18, color: '#f97316' });
       for (let k2 = 0; k2 < 10; k2++) {
         const pa = (Math.PI * 2 / 10) * k2;
         Pools.spawnParticle(e.x, e.y, Math.cos(pa) * rand(90, 180), Math.sin(pa) * rand(90, 180), 0.36, k2 % 2 === 0 ? '#f97316' : '#fde047', rand(3.5, 6));
@@ -4361,7 +4387,8 @@ const Game = {
         this.performAttack(targetActor, aim, true);
       } else {
         const col = getHeroDef(d.heroId || 'kael').accent;
-        this.slashArcs.push({ x: d.x, y: d.y, angle: aim, r: 95, span: 1.18, life: 0.16, maxLife: 0.16, color: col });
+        const nKey = d.heroId === 'vesper' ? 'slash_shadow_x' : (d.heroId === 'ragnar' || d.heroId === 'ryujin') ? 'slash_fire_axe' : 'slash_holy';
+        this.slashArcs.push({ x: d.x, y: d.y, angle: aim, r: 95, span: 1.18, life: 0.16, maxLife: 0.16, color: col, vfxKey: nKey });
       }
     } else if (d.action === 'SKILL') {
       if (isSelf) return; // Client already predicted own skill VFX on keypress
@@ -5367,7 +5394,7 @@ const Game = {
           }
           if (NetMgr.isHost()) NetMgr.emitDungeonState(this.getSerializableDungeonState());
         }
-        this.slashArcs.push({ x: boss.x, y: boss.y, angle: 0, r: 520, life: 0.35, maxLife: 0.35, color: '#ef4444', full: true });
+        this.slashArcs.push({ x: boss.x, y: boss.y, angle: 0, r: 560, life: 0.48, maxLife: 0.48, color: '#ef4444', full: true, vfxKey: 'boss_ult_shockwave' });
         this.shake = Math.max(this.shake, 14);
         this.bossUlt = null;
         if (warnEl) warnEl.classList.add('hidden');
@@ -5903,7 +5930,7 @@ const Game = {
         if (sm.electricLink && !sm.isDrone) {
           for (const other of this.summons) {
             if (other !== sm && other.electricLink && other.id > sm.id && dist(sm.x, sm.y, other.x, other.y) < 320 && Math.floor(this.time * 5) !== Math.floor((this.time - dt) * 5)) {
-              this.beams.push({ x1: sm.x, y1: sm.y - 8, x2: other.x, y2: other.y - 8, life: 0.2, maxLife: 0.2, color: '#38bdf8' });
+              this.beams.push({ x1: sm.x, y1: sm.y - 8, x2: other.x, y2: other.y - 8, life: 0.2, maxLife: 0.2, color: '#38bdf8', jagged: true });
               this.hitLine(sm.x, sm.y, other.x, other.y, 26, 0.75, 'stun', owner);
             }
           }
@@ -5971,6 +5998,9 @@ const Game = {
         z.t += dt;
         if (z.t >= z.delay) {
           this.aoe(z.x, z.y, z.r, z.mult, z.color, z.status || 'stun', 0, true, z.flatAtk ?? zSt.atk, zOwner);
+          if (!z.isHolySword && z.color !== '#fde047' && z.color !== '#bae6fd') {
+            Pools.spawnHitVfx('fx_explosion_fire', z.x, z.y, Math.max(120, z.r * 1.9), 0.28, { angle: rand(0, 6.28), additive: false, scaleFrom: 0.55, scaleTo: 1.15, color: z.color || '#f97316' });
+          }
           this.shake = Math.max(this.shake, 7);
           Pools.swapPop(this.zones, i);
           if (z.leaveBurn) {
@@ -6095,7 +6125,9 @@ const Game = {
         }
         if (z.life <= 0) {
           if (z.tipExplode) {
-            this.aoe(z.x + Math.cos(z.angle) * z.r * 0.72, z.y + Math.sin(z.angle) * z.r * 0.72, 128, 1.85, '#fb923c', 'burn', 65, true, z.flatAtk ?? zSt.atk, zOwner);
+            const txp = z.x + Math.cos(z.angle) * z.r * 0.72, typ = z.y + Math.sin(z.angle) * z.r * 0.72;
+            this.aoe(txp, typ, 128, 1.85, '#fb923c', 'burn', 65, true, z.flatAtk ?? zSt.atk, zOwner);
+            Pools.spawnHitVfx('fx_explosion_fire', txp, typ, 220, 0.28, { angle: rand(0, 6.28), additive: false, scaleFrom: 0.55, scaleTo: 1.15, color: '#fb923c' });
           }
           Pools.swapPop(this.zones, i);
         }
@@ -6352,6 +6384,7 @@ const Game = {
           if (!z.isHazard && (z.type === 'blackhole' || z.explodeOnEnd)) {
             const endMult = z.novaEnd ? 7.2 : 3.8;
             this.aoe(z.x, z.y, z.r * 1.15, endMult, z.color || '#e879f9', 'stun', 0, true, z.flatAtk ?? zSt.atk, zOwner);
+            Pools.spawnHitVfx('fx_explosion_void', z.x, z.y, Math.max(150, z.r * 2.1), 0.30, { angle: rand(0, 6.28), additive: true, scaleFrom: 0.55, scaleTo: 1.25, color: z.color || '#e879f9' });
             this.shake = Math.max(this.shake, 11);
           } else if (z.awakened && z.type === 'rain') {
             this.aoe(z.x, z.y, z.r, 2.2, '#4ade80', 'stun', 0, true, z.flatAtk ?? zSt.atk, zOwner);
@@ -6418,6 +6451,11 @@ const Game = {
             const prevPKind = prOwner._activeHitKind;
             if (pr.hitKind) prOwner._activeHitKind = pr.hitKind;
             this.aoe(pr.x, pr.y, pr.explodeR, pr.mult, pr.color, pr.status || null, pr.knockback || 0, pr.hitKind !== 'basic', pr.flatAtk ?? prSt.atk, prOwner);
+            if (pr.vfx === 'star_orb' || pr.vfx === 'galaxy_orb' || pr.vfx === 'void_crystal') {
+              Pools.spawnHitVfx('fx_explosion_void', pr.x, pr.y, Math.max(100, pr.explodeR * 1.75), 0.28, { angle: rand(0, 6.28), additive: true, scaleFrom: 0.55, scaleTo: 1.2, color: pr.color || '#c084fc' });
+            } else if (pr.vfx === 'rocket' || pr.vfx === 'bullet' || pr.vfx === 'vance4th' || pr.vfx === 'inferno_wave' || pr.vfx === 'dragon_wave' || pr.status === 'burn') {
+              Pools.spawnHitVfx('fx_explosion_fire', pr.x, pr.y, Math.max(96, pr.explodeR * 1.65), 0.28, { angle: rand(0, 6.28), additive: false, scaleFrom: 0.55, scaleTo: 1.15, color: pr.color || '#f97316' });
+            }
             prOwner._activeHitKind = prevPKind;
           } else {
             const extraMult = (pr.longRangeBonus && pr.originX !== undefined && dist(pr.originX, pr.originY, e.x, e.y) > 220) ? 1.55 : 1.0;
@@ -6444,7 +6482,7 @@ const Game = {
             for (let ci = 0; ci < chCands.length && chained < pr.chainWind; ci++) {
               const ne = chCands[ci];
               if (ne && ne !== e && ne.hp > 0 && dist(e.x, e.y, ne.x, ne.y) < 260) {
-                chained++; this.beams.push({ x1: e.x, y1: e.y, x2: ne.x, y2: ne.y, life: 0.16, maxLife: 0.16, color: '#4ade80' });
+                chained++; this.beams.push({ x1: e.x, y1: e.y, x2: ne.x, y2: ne.y, life: 0.16, maxLife: 0.16, color: '#4ade80', jagged: true });
                 this.hitEnemy(ne, pr.mult * 0.55, null, pr.flatAtk ?? prSt.atk, false, 1.0, prOwner);
               }
             }
@@ -6520,6 +6558,7 @@ const Game = {
         }
         if (tg.friendlyFire) {
           this.slashArcs.push({ x: tg.x, y: tg.y, angle: 0, r: tg.r, life: 0.25, maxLife: 0.25, color: '#e879f9', full: true });
+          Pools.spawnHitVfx('fx_explosion_void', tg.x, tg.y, Math.max(110, tg.r * 1.9), 0.28, { angle: rand(0, 6.28), additive: true, scaleFrom: 0.55, scaleTo: 1.2, color: '#e879f9' });
           this.shake = Math.max(this.shake, 5);
           const ffCands = SpatialGrid.query(tg.x, tg.y, tg.r, _gridBufAoe);
           for (let ei = 0; ei < ffCands.length; ei++) {
@@ -6612,7 +6651,7 @@ const Game = {
         e.aimTimer -= dt;
         e.aimAngle = a;
         if (e.aimTimer <= 0) {
-          this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(e.aimAngle) * 420, Math.sin(e.aimAngle) * 420, 6.5, 1.8, e.atk * 1.15, '#fbbf24'));
+          this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(e.aimAngle) * 420, Math.sin(e.aimAngle) * 420, 6.5, 1.8, e.atk * 1.15, '#fbbf24', 'mob_goblin_arrow'));
           e.atkCd = 2.0;
         }
       }
@@ -6639,7 +6678,7 @@ const Game = {
         this.clampMobToOwnerRoom(e);
         if (e.mType === 'vampire_lord' && Math.random() < dt * 16) {
           const ba = Math.atan2(-(e.chargeVy || 0), -(e.chargeVx || 1)) + rand(-0.6, 0.6);
-          this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(ba) * 230, Math.sin(ba) * 230, 7.5, 1.8, e.atk * 0.9, '#f43f5e'));
+          this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(ba) * 230, Math.sin(ba) * 230, 7.5, 1.8, e.atk * 0.9, '#f43f5e', 'boss_proj_vampire'));
         }
         didMoveCustom = true;
       }
@@ -6729,7 +6768,7 @@ const Game = {
               const cnt = e.phase === 3 ? 18 : e.phase === 2 ? 14 : 10;
               for (let k = 0; k < cnt; k++) {
                 const ba = (Math.PI * 2 / cnt) * k + this.time;
-                this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(ba) * 265, Math.sin(ba) * 265, 9, 2.8, e.atk * 1.05, '#f43f5e'));
+                this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(ba) * 265, Math.sin(ba) * 265, 9, 2.8, e.atk * 1.05, '#f43f5e', 'boss_proj_vampire'));
               }
               this.telegraphs.push({ x: e.x, y: e.y, r: 125, t: 0, dur: 0.8, dmg: e.atk * 1.45 });
             } else if (e.pat === 2) {
@@ -6747,16 +6786,17 @@ const Game = {
                 }
               }
               for (let k = -3; k <= 3; k++) {
-                this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.16) * 330, Math.sin(a + k * 0.16) * 330, 8.5, 2.4, e.atk, '#be123c'));
+                this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.16) * 330, Math.sin(a + k * 0.16) * 330, 8.5, 2.4, e.atk, '#be123c', 'boss_proj_vampire'));
               }
             }
           } else {
             e.atkCd = e.phase === 3 ? 0.98 : e.phase === 2 ? 1.28 : 1.75;
             e.pat = (e.pat + 1) % (e.phase === 3 ? 4 : 3);
+            const bossProjKey = this.getBossProjVfxKey(e);
             if (e.pat === 0) {
               const cnt = e.phase === 3 ? 18 : e.phase === 2 ? 14 : 9;
               const bCol = (typeof BOSS_AURA_COLORS !== 'undefined' && BOSS_AURA_COLORS[e.bossSprite]) || (e.mType === 'frostgolem' ? '#38bdf8' : '#fb923c');
-              for (let k = 0; k < cnt; k++) { const ba = (Math.PI * 2 / cnt) * k + this.time; this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(ba) * 240, Math.sin(ba) * 240, 8.5, 3, e.atk, bCol)); }
+              for (let k = 0; k < cnt; k++) { const ba = (Math.PI * 2 / cnt) * k + this.time; this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(ba) * 240, Math.sin(ba) * 240, 8.5, 3, e.atk, bCol, bossProjKey)); }
             } else if (e.pat === 1) {
               for (let k = 0; k < e.phase + 2; k++) this.telegraphs.push({ x: tp.x + rand(-120, 120), y: tp.y + rand(-120, 120), r: 74, t: 0, dur: 1.05, dmg: e.atk * 1.5 });
             } else if (e.pat === 3) {
@@ -6765,7 +6805,7 @@ const Game = {
                 this.telegraphs.push({ x: e.x + Math.cos(ra) * 165, y: e.y + Math.sin(ra) * 165, r: 72, t: 0, dur: 1.1, dmg: e.atk * 1.65 });
               }
             } else {
-              for (let k = -2; k <= 2; k++) this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.18) * 315, Math.sin(a + k * 0.18) * 315, 8, 2.4, e.atk, '#f43f5e'));
+              for (let k = -2; k <= 2; k++) this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.18) * 315, Math.sin(a + k * 0.18) * 315, 8, 2.4, e.atk, '#f43f5e', bossProjKey));
             }
           }
         } else if (e.mType === 'goblin_archer' && d <= 420 && (e.aimTimer || 0) <= 0) {
@@ -6786,19 +6826,19 @@ const Game = {
           Pools.spawnFloat(e.x, e.y - 26, '🪲 LẤY ĐÀ HÚC!', '#facc15', 12, 0.55, false);
         } else if (e.mType === 'bat' && d <= 380) {
           e.atkCd = 2.2;
-          this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a) * 290, Math.sin(a) * 290, 6.5, 2.2, e.atk, '#f43f5e'));
+          this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a) * 290, Math.sin(a) * 290, 6.5, 2.2, e.atk, '#f43f5e', 'mob_vampire_bolt'));
         } else if (e.mType === 'fire_golem' && e.specCd <= 0 && d < 165) {
           e.specCd = 4.2; e.atkCd = 1.8;
           this.telegraphs.push({ x: e.x, y: e.y, r: 105, t: 0, dur: 0.72, dmg: e.atk * 1.45 });
         } else if (e.mType === 'fire_lizard' && d <= 390) {
           e.atkCd = 2.2;
-          this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a) * 340, Math.sin(a) * 340, 8, 2.0, e.atk * 1.1, '#f97316'));
+          this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a) * 340, Math.sin(a) * 340, 8, 2.0, e.atk * 1.1, '#f97316', 'mob_fireball'));
         } else if (e.mType === 'ice_mage' && d <= 430) {
           e.atkCd = 2.7;
           e._iceAlt = !e._iceAlt;
           if (e._iceAlt) {
             for (let k = -1; k <= 1; k++) {
-              this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.2) * 305, Math.sin(a + k * 0.2) * 305, 7, 2.0, e.atk * 0.9, '#38bdf8'));
+              this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.2) * 305, Math.sin(a + k * 0.2) * 305, 7, 2.0, e.atk * 0.9, '#38bdf8', 'mob_ice_shard'));
             }
           } else {
             this.zones.push({ type: 'frost_field', isHazard: true, x: tp.x, y: tp.y, r: 95, life: 3.5, maxLife: 3.5, tick: 0.3, dmg: Math.round(e.atk * 0.5), color: '#38bdf8' });
@@ -7068,7 +7108,9 @@ const Game = {
               x: tm.x, y: tm.y, time: this.time, moving: tm.moving, facing: tm.facing,
               swingProgress: tm.swing > 0 ? 1 - tm.swing : 0,
               weaponType: tm.weaponType, weaponRarity: tm.weaponRarity, weaponSprite: tm.weaponSprite,
-              iFrame: tm.downed ? 0.2 : tm.iFrame, showWeapon: !tm.downed
+              iFrame: tm.downed ? 0.2 : tm.iFrame, showWeapon: !tm.downed,
+              ragnarShield: (tm.shield || 0) > 0 && tm.heroId === 'ragnar',
+              holyShield: (tm.shield || 0) > 0 && tm.heroId !== 'ragnar'
             });
           }
           drawCoopHeroOverlay(ctx, tm.x, tm.y, tm.name, tm.hp, tm.maxHp, tm.downed, tm.downedTimer, tm.reviveProg, bubble, this.time);
@@ -7094,6 +7136,7 @@ const Game = {
           iFrame: p.downed ? 0.2 : p.iFrame, hitFlash: p.hitFlash, showWeapon: !p.downed,
           fever: p.combo >= 25, mist: p.buffs.mist > 0,
           ragnarShield: p.buffs.ragnarShield > 0 && p.shield > 0,
+          holyShield: (p.shield || 0) > 0 && !(p.buffs.ragnarShield > 0),
           bloodThirst: p.buffs.bloodThirst > 0,
           dragonSoul: p.buffs.dragonSoul > 0,
           necroEmpowered: p.buffs.necroEmpowered > 0,
@@ -7186,11 +7229,18 @@ const Game = {
       }
     }
 
-    for (const pr of projsToDraw) if (inView(pr.x, pr.y, (pr.r || 12) + 20)) drawProjectileVfx(ctx, pr, this.time);
+    for (const pr of projsToDraw) if (inView(pr.x, pr.y, (pr.r || 12) + 28)) drawProjectileVfx(ctx, pr, this.time);
     for (const ep of eProjsToDraw) {
-      if (!inView(ep.x, ep.y, (ep.r || 10) + 16)) continue;
-      ctx.fillStyle = ep.color || ep.c || '#f43f5e'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(ep.x, ep.y, ep.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      if (!inView(ep.x, ep.y, (ep.r || 10) + 28)) continue;
+      if (typeof drawEnemyProjectileVfx === 'function') {
+        drawEnemyProjectileVfx(ctx, ep, this.time);
+      } else {
+        ctx.fillStyle = ep.color || ep.c || '#f43f5e'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(ep.x, ep.y, ep.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+    }
+    if (typeof drawHitVfxList === 'function' && Pools.hitVfxList.length > 0) {
+      drawHitVfxList(ctx, Pools.hitVfxList, viewRect);
     }
     for (const pt of Pools.particles) {
       if (!inView(pt.x, pt.y, pt.size + 6)) continue;

@@ -1116,6 +1116,13 @@ const NetMgr = (() => {
         const lbl = (typeof fmt === 'function' ? fmt(d.dmg) : String(d.dmg)) + (d.cr ? '!' : '');
         const col = d.c || (d.cr ? '#fde047' : isOwn ? '#fef08a' : '#ffffff');
         Pools.spawnFloat(d.x, d.y - 26, lbl, col, d.cr ? 20 : (isOwn ? 16 : 13), 0.78, !!d.cr);
+        if (Pools.spawnHitVfx) {
+          if (d.cr) {
+            Pools.spawnHitVfx('fx_hit_crit', d.x, d.y - 10, 74, 0.20, { angle: Math.random() * 6.28, additive: true, scaleFrom: 0.6, scaleTo: 1.3, color: '#fde047' });
+          } else {
+            Pools.spawnHitVfx('fx_hit_slash', d.x + (Math.random() - 0.5) * 14, d.y - 8 + (Math.random() - 0.5) * 12, 48, 0.14, { angle: Math.random() * 6.28, additive: true, scaleFrom: 0.78, scaleTo: 1.15, color: col });
+          }
+        }
         const spCnt = d.cr ? 5 : 2;
         for (let k = 0; k < spCnt; k++) {
           const pa = Math.random() * 6.28, ps = 45 + Math.random() * 110;
@@ -1180,6 +1187,14 @@ const NetMgr = (() => {
       if (typeof Game !== 'undefined') {
         Game.slashArcs.push({ x: d.x, y: d.y, angle: 0, r: d.r || 120, life: 0.26, maxLife: 0.26, color: d.c || '#fbbf24', full: true });
         if (typeof Pools !== 'undefined') {
+          if (Pools.spawnHitVfx) {
+            const lc = String(d.c || '').toLowerCase();
+            if (lc === '#c084fc' || lc === '#e879f9' || lc === '#a855f7' || lc === '#9333ea') {
+              Pools.spawnHitVfx('fx_explosion_void', d.x, d.y, Math.max(110, (d.r || 120) * 1.7), 0.28, { angle: Math.random() * 6.28, additive: true, scaleFrom: 0.55, scaleTo: 1.2, color: d.c });
+            } else if (lc === '#f97316' || lc === '#ea580c' || lc === '#ef4444' || lc === '#fb923c' || lc === '#f59e0b') {
+              Pools.spawnHitVfx('fx_explosion_fire', d.x, d.y, Math.max(110, (d.r || 120) * 1.7), 0.28, { angle: Math.random() * 6.28, additive: false, scaleFrom: 0.55, scaleTo: 1.15, color: d.c });
+            }
+          }
           for (let i = 0; i < 12; i++) {
             const pa = Math.random() * 6.28, ps = 70 + Math.random() * (d.r || 120) * 1.6;
             Pools.spawnParticle(d.x, d.y, Math.cos(pa) * ps, Math.sin(pa) * ps, 0.32, d.c || '#fbbf24', 5);

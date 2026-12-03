@@ -19,6 +19,7 @@ const SpriteMgr = {
   wallSprites: {},   // mapId (1..7) -> HTMLImageElement from assets/walls/wall_chX.png
   buildingSprites: {}, // buildingKey -> HTMLImageElement from assets/buildings/<key>.png
   furnitureSprites: {}, // furnitureKey -> HTMLImageElement from assets/furniture/<key>.png
+  vfxSprites: {},    // vfxKey (54 combat VFX PNGs) -> HTMLImageElement from assets/vfx/<subGroup>/<key>.png
   targetHeroId: null,
 
   // Only list PNG files present in assets/ to prevent 404 console spam on static hosting.
@@ -71,7 +72,31 @@ const SpriteMgr = {
       5: 'assets/walls/wall_ch5.png',
       6: 'assets/walls/wall_ch6.png',
       7: 'assets/walls/wall_ch7.png'
-    }
+    },
+    vfx_slashes: [
+      'slash_holy', 'slash_shadow_x', 'slash_fire_axe', 'wave_holy', 'wave_dragon'
+    ],
+    vfx_projectiles: [
+      'proj_shuriken', 'proj_arrow', 'proj_frost_lance', 'proj_bullet_gold',
+      'proj_star_orb', 'proj_skull', 'proj_bat', 'proj_rocket', 'proj_galaxy_orb', 'proj_void_crystal'
+    ],
+    vfx_zones: [
+      'zone_holy_sword', 'zone_meteor', 'zone_dragon_mother', 'zone_vortex',
+      'zone_blackhole', 'zone_flower_bind', 'zone_blizzard', 'zone_blood_domain',
+      'zone_quake_crack', 'zone_holy_sanctuary', 'zone_dragon_breath', 'beam_mega_laser'
+    ],
+    vfx_mobs: [
+      'mob_goblin_arrow', 'mob_toxic_puddle', 'mob_crab_shell', 'mob_sand_vortex',
+      'mob_scarab_dash', 'mob_vampire_bolt', 'mob_fireball', 'mob_ice_shard', 'mob_ice_ring'
+    ],
+    vfx_bosses: [
+      'boss_proj_slime', 'boss_proj_treant', 'boss_proj_bone', 'boss_proj_vampire',
+      'boss_proj_magma', 'boss_proj_frost', 'boss_proj_void', 'boss_telegraph_ring', 'boss_ult_shockwave'
+    ],
+    vfx_status: [
+      'fx_hit_slash', 'fx_hit_crit', 'fx_explosion_fire', 'fx_explosion_void',
+      'fx_shield_holy', 'fx_shield_ragnar', 'fx_freeze_block', 'fx_root_vines', 'fx_lightning_arc'
+    ]
   },
 
   hasAsset(category, key) {
@@ -167,6 +192,23 @@ const SpriteMgr = {
       });
     }
 
+    // Preload all 54 Combat VFX sprites (slashes, projectiles, zones, mobs, bosses, status)
+    const vfxSubDirs = [
+      ['vfx_slashes', 'slashes'],
+      ['vfx_projectiles', 'projectiles'],
+      ['vfx_zones', 'zones'],
+      ['vfx_mobs', 'mobs'],
+      ['vfx_bosses', 'bosses'],
+      ['vfx_status', 'status']
+    ];
+    vfxSubDirs.forEach(([manifestKey, folder]) => {
+      (this.ASSET_MANIFEST[manifestKey] || []).forEach(k => {
+        this.preloadImage(`assets/vfx/${folder}/${k}.png`, img => {
+          this.vfxSprites[k] = img;
+        });
+      });
+    });
+
     // Load all 12 Heroes (Custom skin from IndexedDB takes priority, else built-in transparent PNG)
     const loaders = HEROES.map(async h => {
       const savedDataUrl = await this.getDB(h.id);
@@ -207,6 +249,41 @@ const SpriteMgr = {
     img.onload = () => onOk(img);
     img.onerror = () => {};
     img.src = src;
+  },
+
+  /** Return loaded VFX HTMLImageElement if ready, else null (enables safe Canvas fallback). */
+  getVfx(key) {
+    if (!key) return null;
+    const img = this.vfxSprites[key];
+    return (img && img.complete && img.naturalWidth > 0) ? img : null;
+  },
+
+  /**
+   * High-performance 60 FPS Combat VFX renderer (ZERO shadowBlur!).
+   * - Positive scaleY != 1 (e.g. 0.72) applies 2.5D top-down ground foreshortening BEFORE rotation
+   *   so spinning floor circles stay flat in perspective.
+   * - Negative scaleY (e.g. -1 for flickering lightning) mirrors vertically AFTER rotation
+   *   so endpoint direction stays exact.
+   * Returns true if sprite was drawn (or fully transparent), false if not yet loaded (caller draws fallback).
+   */
+  drawVfx(ctx, key, x, y, w, h, angle = 0, alpha = 1, additive = false, scaleY = 1) {
+    const img = this.getVfx(key);
+    if (!img) return false;
+    if (alpha <= 0.004 || w <= 0 || h <= 0) return true;
+    const prevAlpha = ctx.globalAlpha;
+    const prevComp = ctx.globalCompositeOperation;
+    ctx.save();
+    ctx.translate(x, y);
+    if (scaleY > 0 && scaleY !== 1) ctx.scale(1, scaleY);
+    if (angle) ctx.rotate(angle);
+    if (scaleY < 0) ctx.scale(1, scaleY);
+    ctx.globalAlpha = prevAlpha * (alpha < 0 ? 0 : alpha > 1 ? 1 : alpha);
+    if (additive) ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
+    ctx.restore();
+    ctx.globalAlpha = prevAlpha;
+    ctx.globalCompositeOperation = prevComp;
+    return true;
   },
 
   getDB(key) {

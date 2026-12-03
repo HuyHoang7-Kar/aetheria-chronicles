@@ -8,13 +8,17 @@ const Pools = {
   particleFree: [],
   floats: [],
   floatFree: [],
+  hitVfxList: [],
+  hitVfxFree: [],
   projFree: [],
   eProjFree: [],
   ghostFree: [],
   MAX_PARTICLES: 280,
   MAX_FLOATS: 35,
+  MAX_HIT_VFX: 24,
   _ptWriteIdx: 0,
   _flWriteIdx: 0,
+  _hvWriteIdx: 0,
 
   applyQuality(caps) {
     if (!caps) return;
@@ -61,6 +65,31 @@ const Pools = {
     f.size = size; f.life = life; f.maxLife = life;
     f.isCrit = isCrit;
     return f;
+  },
+
+  spawnHitVfx(key, x, y, size = 56, life = 0.16, opts = null) {
+    if (!key || this.MAX_HIT_VFX <= 0) return null;
+    let v = null;
+    if (this.hitVfxList.length >= this.MAX_HIT_VFX) {
+      this._hvWriteIdx = this._hvWriteIdx % this.hitVfxList.length;
+      v = this.hitVfxList[this._hvWriteIdx++];
+    } else {
+      v = this.hitVfxFree.pop() || {};
+      this.hitVfxList.push(v);
+    }
+    v.key = key;
+    v.x = x;
+    v.y = y;
+    v.size = size;
+    v.life = life;
+    v.maxLife = life;
+    v.angle = opts && opts.angle !== undefined ? opts.angle : 0;
+    v.additive = opts && opts.additive !== undefined ? !!opts.additive : true;
+    v.scaleFrom = opts && opts.scaleFrom !== undefined ? opts.scaleFrom : 0.75;
+    v.scaleTo = opts && opts.scaleTo !== undefined ? opts.scaleTo : 1.15;
+    v.scaleY = opts && opts.scaleY !== undefined ? opts.scaleY : 1;
+    v.color = (opts && opts.color) || '#fde047';
+    return v;
   },
 
   allocProj(opts) {
@@ -117,16 +146,20 @@ const Pools = {
     if (this.projFree.length < 256) this.projFree.push(pr);
   },
 
-  allocEProj(x, y, vx, vy, r, life, dmg, color) {
+  allocEProj(x, y, vx, vy, r, life, dmg, color, vfxKey = null) {
     const ep = this.eProjFree.pop() || {};
     ep.x = x; ep.y = y; ep.vx = vx; ep.vy = vy;
     ep.r = r; ep.life = life; ep.dmg = dmg; ep.color = color;
+    ep.vfxKey = vfxKey || null;
     ep.netId = 0;
+    ep._slowed = false;
     return ep;
   },
 
   freeEProj(ep) {
-    if (ep && this.eProjFree.length < 256) this.eProjFree.push(ep);
+    if (!ep) return;
+    ep.vfxKey = null;
+    if (this.eProjFree.length < 256) this.eProjFree.push(ep);
   },
 
   spawnGhost(ghosts, x, y, facing, life = 0.22) {
@@ -185,13 +218,24 @@ const Pools = {
         if (this.floatFree.length < 64) this.floatFree.push(f);
       }
     }
+    for (let i = this.hitVfxList.length - 1; i >= 0; i--) {
+      const v = this.hitVfxList[i];
+      v.life -= dt;
+      if (v.life <= 0) {
+        const last = this.hitVfxList.pop();
+        if (i < this.hitVfxList.length) this.hitVfxList[i] = last;
+        if (this.hitVfxFree.length < 32) this.hitVfxFree.push(v);
+      }
+    }
   },
 
   clear() {
     while (this.particles.length) this.particleFree.push(this.particles.pop());
     while (this.floats.length) this.floatFree.push(this.floats.pop());
+    while (this.hitVfxList.length) this.hitVfxFree.push(this.hitVfxList.pop());
     this._ptWriteIdx = 0;
     this._flWriteIdx = 0;
+    this._hvWriteIdx = 0;
   }
 };
 
