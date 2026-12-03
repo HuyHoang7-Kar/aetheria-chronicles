@@ -757,18 +757,18 @@ function drawWeaponProp(ctx, type, rarityId, angle, customSprite = null, time = 
   if (wKey && SpriteMgr.weaponSprites[wKey]) {
     const img = SpriteMgr.weaponSprites[wKey];
     if (img.complete && img.naturalWidth > 0) {
-      if (wKey === 'inferno_blade' || rarityId >= 3) {
-        drawGlowSprite(ctx, 0, -24, 30, wKey === 'inferno_blade' ? '#f97316' : col, 0.42);
+      if (wKey === 'inferno_blade' || wKey === 'treant_longbow' || rarityId >= 3) {
+        drawGlowSprite(ctx, 0, -24, 30, wKey === 'inferno_blade' ? '#f97316' : wKey === 'treant_longbow' ? '#4ade80' : col, 0.42);
       }
       if (wKey === 'inferno_blade') {
         ctx.rotate(-Math.PI * 0.25);
         ctx.drawImage(getFastSprite(img), -28, -56, 58, 58);
       } else {
         const aspect = img.naturalWidth / Math.max(1, img.naturalHeight);
-        const targetMax = wKey === 'grimoire' ? 32 : wKey === 'gauntlets' ? 36 : wKey === 'daggers' ? 38 : wKey === 'revolver' ? 40 : wKey === 'void_twin_daggers' ? 42 : wKey === 'longbow' ? 48 : 54;
+        const targetMax = wKey === 'grimoire' ? 32 : wKey === 'gauntlets' ? 36 : wKey === 'daggers' ? 38 : wKey === 'revolver' ? 40 : wKey === 'void_twin_daggers' ? 42 : wKey === 'longbow' ? 48 : wKey === 'treant_longbow' ? 52 : 54;
         const drawH = aspect >= 1 ? targetMax / aspect : targetMax;
         const drawW = aspect >= 1 ? targetMax : targetMax * aspect;
-        const anchorY = (wKey === 'grimoire' || wKey === 'longbow' || wKey === 'gauntlets') ? -drawH * 0.62 : -drawH * 0.88;
+        const anchorY = (wKey === 'grimoire' || wKey === 'longbow' || wKey === 'treant_longbow' || wKey === 'gauntlets') ? -drawH * 0.62 : -drawH * 0.88;
         ctx.drawImage(getFastSprite(img), -drawW / 2, anchorY, drawW, drawH);
       }
       ctx.restore();
@@ -1613,26 +1613,34 @@ function drawProp(ctx, pr, time) {
     ctx.fillStyle = 'rgba(224,242,254,0.85)';
     ctx.beginPath(); ctx.arc(-10, -18 - splash * 0.6, 3, 0, Math.PI * 2); ctx.arc(11, -17 + splash * 0.5, 2.5, 0, Math.PI * 2); ctx.fill();
   } else if (pr.type === 'tree') {
-    ArtCache.draw(ctx, 'prop_tree_chibi', 72, 84, 36, 72, g => {
-      g.strokeStyle = INK; g.lineWidth = 2.6; g.lineJoin = 'round';
-      g.fillStyle = '#78350f'; g.beginPath(); g.roundRect(-8, -24, 16, 30, 4); g.fill(); g.stroke();
-      g.fillStyle = '#92400e'; g.fillRect(-5, -22, 5, 24);
-      g.fillStyle = '#15803d'; g.beginPath(); g.arc(0, -34, 26, 0, Math.PI * 2); g.fill(); g.stroke();
-      g.fillStyle = '#22c55e'; g.beginPath(); g.arc(-3, -38, 20, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#4ade80'; g.beginPath(); g.arc(-8, -44, 11, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#fde047'; g.beginPath(); g.arc(10, -32, 3, 0, Math.PI * 2); g.arc(-12, -26, 2.5, 0, Math.PI * 2); g.fill();
-    });
+    ctx.save();
+    ctx.rotate(Math.sin(time * 1.6 + pr.x * 0.01) * 0.022);
+    const drew = drawPropSpriteIfReady(ctx, 'tree', 94, 18);
+    ctx.restore();
+    if (!drew) {
+      ArtCache.draw(ctx, 'prop_tree_chibi', 72, 84, 36, 72, g => {
+        g.strokeStyle = INK; g.lineWidth = 2.6; g.lineJoin = 'round';
+        g.fillStyle = '#78350f'; g.beginPath(); g.roundRect(-8, -24, 16, 30, 4); g.fill(); g.stroke();
+        g.fillStyle = '#92400e'; g.fillRect(-5, -22, 5, 24);
+        g.fillStyle = '#15803d'; g.beginPath(); g.arc(0, -34, 26, 0, Math.PI * 2); g.fill(); g.stroke();
+        g.fillStyle = '#22c55e'; g.beginPath(); g.arc(-3, -38, 20, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#4ade80'; g.beginPath(); g.arc(-8, -44, 11, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#fde047'; g.beginPath(); g.arc(10, -32, 3, 0, Math.PI * 2); g.arc(-12, -26, 2.5, 0, Math.PI * 2); g.fill();
+      });
+    }
   } else if (pr.type === 'pinetree') {
-    ArtCache.draw(ctx, 'prop_pinetree_chibi', 64, 80, 32, 68, g => {
-      g.strokeStyle = INK; g.lineWidth = 2.6; g.lineJoin = 'round';
-      g.fillStyle = '#78350f'; g.beginPath(); g.roundRect(-6, -15, 12, 21, 3); g.fill(); g.stroke();
-      g.fillStyle = '#0f766e';
-      g.beginPath(); g.moveTo(0, -40); g.lineTo(22, -10); g.lineTo(-22, -10); g.closePath(); g.fill(); g.stroke();
-      g.fillStyle = '#14b8a6';
-      g.beginPath(); g.moveTo(0, -56); g.lineTo(17, -26); g.lineTo(-17, -26); g.closePath(); g.fill(); g.stroke();
-      g.fillStyle = '#e0f2fe';
-      g.beginPath(); g.moveTo(0, -58); g.lineTo(10, -40); g.lineTo(0, -44); g.lineTo(-9, -40); g.closePath(); g.fill(); g.stroke();
-    });
+    if (!drawPropSpriteIfReady(ctx, 'pinetree', 94, 16)) {
+      ArtCache.draw(ctx, 'prop_pinetree_chibi', 64, 80, 32, 68, g => {
+        g.strokeStyle = INK; g.lineWidth = 2.6; g.lineJoin = 'round';
+        g.fillStyle = '#78350f'; g.beginPath(); g.roundRect(-6, -15, 12, 21, 3); g.fill(); g.stroke();
+        g.fillStyle = '#0f766e';
+        g.beginPath(); g.moveTo(0, -40); g.lineTo(22, -10); g.lineTo(-22, -10); g.closePath(); g.fill(); g.stroke();
+        g.fillStyle = '#14b8a6';
+        g.beginPath(); g.moveTo(0, -56); g.lineTo(17, -26); g.lineTo(-17, -26); g.closePath(); g.fill(); g.stroke();
+        g.fillStyle = '#e0f2fe';
+        g.beginPath(); g.moveTo(0, -58); g.lineTo(10, -40); g.lineTo(0, -44); g.lineTo(-9, -40); g.closePath(); g.fill(); g.stroke();
+      });
+    }
   } else if (pr.type === 'mushroom') {
     ArtCache.draw(ctx, 'prop_mushroom_chibi', 58, 60, 29, 48, g => {
       g.strokeStyle = INK; g.lineWidth = 2.6; g.lineJoin = 'round';
@@ -1676,13 +1684,15 @@ function drawProp(ctx, pr, time) {
       g.fillStyle = '#f5d0fe'; g.beginPath(); g.moveTo(0, -36); g.lineTo(3, -18); g.lineTo(-3, -16); g.closePath(); g.fill();
     });
   } else {
-    ArtCache.draw(ctx, 'prop_rock_chibi', 56, 38, 28, 28, g => {
-      g.strokeStyle = INK; g.lineWidth = 2.6; g.lineJoin = 'round';
-      g.fillStyle = '#475569';
-      g.beginPath(); g.moveTo(-22, 6); g.lineTo(-15, -14); g.lineTo(4, -19); g.lineTo(22, -6); g.lineTo(19, 6); g.closePath(); g.fill(); g.stroke();
-      g.fillStyle = '#94a3b8';
-      g.beginPath(); g.moveTo(-14, -13); g.lineTo(4, -18); g.lineTo(14, -7); g.lineTo(-4, -3); g.closePath(); g.fill();
-    });
+    if (!drawPropSpriteIfReady(ctx, 'rock', 56, 16)) {
+      ArtCache.draw(ctx, 'prop_rock_chibi', 56, 38, 28, 28, g => {
+        g.strokeStyle = INK; g.lineWidth = 2.6; g.lineJoin = 'round';
+        g.fillStyle = '#475569';
+        g.beginPath(); g.moveTo(-22, 6); g.lineTo(-15, -14); g.lineTo(4, -19); g.lineTo(22, -6); g.lineTo(19, 6); g.closePath(); g.fill(); g.stroke();
+        g.fillStyle = '#94a3b8';
+        g.beginPath(); g.moveTo(-14, -13); g.lineTo(4, -18); g.lineTo(14, -7); g.lineTo(-4, -3); g.closePath(); g.fill();
+      });
+    }
   }
   ctx.restore();
 }
@@ -2621,7 +2631,7 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
     }
   }
 
-  // 7. Campfire Checkpoint (cel-shaded stone & crossed logs + multi-layer flame & smoke)
+  // 7. Campfire Checkpoint (PNG sprite + warm flicker & smoke, with cel-shaded fallback)
   if (dg.campfire) {
     const cf = dg.campfire;
     renderList.push({
@@ -2631,31 +2641,51 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
         if (cf.lit) {
           ctx.fillStyle = 'rgba(251, 146, 60, 0.16)'; ctx.beginPath(); ctx.arc(0, 0, 125, 0, Math.PI * 2); ctx.fill();
         }
-        ArtCache.draw(ctx, 'dungeon_campfire_base', 52, 42, 26, 26, g => {
-          g.strokeStyle = INK; g.lineWidth = 2.2; g.lineJoin = 'round';
-          // Crossed charred logs
-          g.fillStyle = '#78350f';
-          g.save(); g.rotate(0.45); g.beginPath(); g.roundRect(-14, -4, 28, 8, 3); g.fill(); g.stroke(); g.restore();
-          g.save(); g.rotate(-0.45); g.beginPath(); g.roundRect(-14, -4, 28, 8, 3); g.fill(); g.stroke(); g.restore();
-          // Stone ring
-          g.fillStyle = '#57534e';
-          for (let k = 0; k < 6; k++) {
-            const a = (Math.PI * 2 / 6) * k;
-            g.beginPath(); g.arc(Math.cos(a) * 15, Math.sin(a) * 9 + 4, 5.5, 0, Math.PI * 2); g.fill(); g.stroke();
+        const cfImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.propSprites) ? SpriteMgr.propSprites.campfire : null;
+        if (cfImg && cfImg.complete && cfImg.naturalWidth > 0) {
+          ctx.save();
+          if (cf.lit) {
+            for (let s = 0; s < 2; s++) {
+              const p = (time * 0.9 + s * 0.5) % 1;
+              ctx.fillStyle = `rgba(203, 213, 225, ${(1 - p) * 0.35})`;
+              ctx.beginPath(); ctx.arc(Math.sin(time * 3 + s) * 4, -28 - p * 28, 4 + p * 6, 0, Math.PI * 2); ctx.fill();
+            }
+            const pulse = 1 + Math.sin(time * 12) * 0.035;
+            ctx.scale(1, pulse);
+            drawPropSpriteIfReady(ctx, 'campfire', 66, 20, '#fb923c');
+          } else {
+            ctx.globalAlpha = 0.72;
+            ctx.scale(0.88, 0.85);
+            drawPropSpriteIfReady(ctx, 'campfire', 66, 20);
           }
-        });
-        if (cf.lit) {
-          const fl = Math.sin(time * 14) * 3;
-          // Rising smoke puffs
-          for (let s = 0; s < 2; s++) {
-            const p = (time * 0.9 + s * 0.5) % 1;
-            ctx.fillStyle = `rgba(203, 213, 225, ${(1 - p) * 0.35})`;
-            ctx.beginPath(); ctx.arc(Math.sin(time * 3 + s) * 4, -18 - p * 26, 4 + p * 6, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        } else {
+          ArtCache.draw(ctx, 'dungeon_campfire_base', 52, 42, 26, 26, g => {
+            g.strokeStyle = INK; g.lineWidth = 2.2; g.lineJoin = 'round';
+            // Crossed charred logs
+            g.fillStyle = '#78350f';
+            g.save(); g.rotate(0.45); g.beginPath(); g.roundRect(-14, -4, 28, 8, 3); g.fill(); g.stroke(); g.restore();
+            g.save(); g.rotate(-0.45); g.beginPath(); g.roundRect(-14, -4, 28, 8, 3); g.fill(); g.stroke(); g.restore();
+            // Stone ring
+            g.fillStyle = '#57534e';
+            for (let k = 0; k < 6; k++) {
+              const a = (Math.PI * 2 / 6) * k;
+              g.beginPath(); g.arc(Math.cos(a) * 15, Math.sin(a) * 9 + 4, 5.5, 0, Math.PI * 2); g.fill(); g.stroke();
+            }
+          });
+          if (cf.lit) {
+            const fl = Math.sin(time * 14) * 3;
+            // Rising smoke puffs
+            for (let s = 0; s < 2; s++) {
+              const p = (time * 0.9 + s * 0.5) % 1;
+              ctx.fillStyle = `rgba(203, 213, 225, ${(1 - p) * 0.35})`;
+              ctx.beginPath(); ctx.arc(Math.sin(time * 3 + s) * 4, -18 - p * 26, 4 + p * 6, 0, Math.PI * 2); ctx.fill();
+            }
+            ctx.fillStyle = '#ea580c'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(-11, 2); ctx.quadraticCurveTo(-8, -18, 0, -24 + fl); ctx.quadraticCurveTo(9, -17, 11, 2); ctx.closePath(); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = '#fde047';
+            ctx.beginPath(); ctx.moveTo(-6, 1); ctx.quadraticCurveTo(0, -16 + fl * 0.7, 6, 1); ctx.closePath(); ctx.fill();
           }
-          ctx.fillStyle = '#ea580c'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.moveTo(-11, 2); ctx.quadraticCurveTo(-8, -18, 0, -24 + fl); ctx.quadraticCurveTo(9, -17, 11, 2); ctx.closePath(); ctx.fill(); ctx.stroke();
-          ctx.fillStyle = '#fde047';
-          ctx.beginPath(); ctx.moveTo(-6, 1); ctx.quadraticCurveTo(0, -16 + fl * 0.7, 6, 1); ctx.closePath(); ctx.fill();
         }
         ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.2;
         const cTxt = cf.lit ? '🔥 Lửa Trại (Điểm Lưu)' : '🔥 Lửa Trại [F]';
@@ -2698,17 +2728,30 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
         fn: () => {
           ctx.save(); ctx.translate(ch.x, ch.y);
           ctx.fillStyle = 'rgba(10,7,20,0.32)'; ctx.beginPath(); ctx.ellipse(0, 11, 20, 7, 0, 0, Math.PI * 2); ctx.fill();
-          ArtCache.draw(ctx, `dungeon_chest_${ch.opened ? 'open' : 'shut'}`, 44, 38, 22, 24, g => {
-            g.strokeStyle = INK; g.lineWidth = 2.5; g.lineJoin = 'round';
-            g.fillStyle = ch.opened ? '#475569' : '#b45309';
-            g.beginPath(); g.roundRect(-17, -10, 34, 22, 5); g.fill(); g.stroke();
-            if (!ch.opened) {
-              g.fillStyle = '#f59e0b'; g.beginPath(); g.roundRect(-17, -14, 34, 11, 4); g.fill(); g.stroke();
-              g.fillStyle = '#fef08a'; g.fillRect(-4, -8, 8, 9); g.strokeRect(-4, -8, 8, 9);
+          const chImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.propSprites) ? SpriteMgr.propSprites.treasure_chest : null;
+          if (chImg && chImg.complete && chImg.naturalWidth > 0) {
+            ctx.save();
+            if (ch.opened) {
+              ctx.globalAlpha = 0.45;
+              ctx.scale(0.95, 0.9);
+              drawPropSpriteIfReady(ctx, 'treasure_chest', 48, 16);
             } else {
-              g.fillStyle = '#0f172a'; g.fillRect(-13, -8, 26, 10);
+              drawPropSpriteIfReady(ctx, 'treasure_chest', 50, 16, '#fde047');
             }
-          });
+            ctx.restore();
+          } else {
+            ArtCache.draw(ctx, `dungeon_chest_${ch.opened ? 'open' : 'shut'}`, 44, 38, 22, 24, g => {
+              g.strokeStyle = INK; g.lineWidth = 2.5; g.lineJoin = 'round';
+              g.fillStyle = ch.opened ? '#475569' : '#b45309';
+              g.beginPath(); g.roundRect(-17, -10, 34, 22, 5); g.fill(); g.stroke();
+              if (!ch.opened) {
+                g.fillStyle = '#f59e0b'; g.beginPath(); g.roundRect(-17, -14, 34, 11, 4); g.fill(); g.stroke();
+                g.fillStyle = '#fef08a'; g.fillRect(-4, -8, 8, 9); g.strokeRect(-4, -8, 8, 9);
+              } else {
+                g.fillStyle = '#0f172a'; g.fillRect(-13, -8, 26, 10);
+              }
+            });
+          }
           ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.2;
           if (!ch.opened) { ctx.strokeText('🧰 Rương [F]', 0, 26); ctx.fillStyle = '#fde047'; ctx.fillText('🧰 Rương [F]', 0, 26); }
           ctx.restore();

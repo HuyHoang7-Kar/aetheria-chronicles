@@ -292,35 +292,35 @@ const CITY_LAYOUT = {
     { x: 1445, y: 1365, lines: ['→ Lò Rèn & Nội Thất', '↓ Ra Chiến Trường'] }
   ],
 
-  // 6 Roaming Villagers with looping patrol routes & everyday Vietnamese chatter (NO collision hitbox!)
+  // 6 Roaming Villagers with looping patrol routes, unique sprites & everyday Vietnamese chatter (NO collision hitbox!)
   villagerSpecs: [
     {
-      id: 'v1', name: 'Cô Hoa', hair: '#b45309', tunic: '#ec4899', apron: '#fef3c7', speed: 48,
+      id: 'v1', name: 'Cô Hoa', spriteKey: 'villager_flower', hair: '#b45309', tunic: '#ec4899', apron: '#fef3c7', speed: 48,
       path: [{ x: 1165, y: 1040 }, { x: 1440, y: 1040 }, { x: 1440, y: 1260 }, { x: 1165, y: 1260 }],
       lines: ['Hoa ngoài vườn khu Tây nở rộ đẹp quá!', 'Đài phun nước quảng trường mát rượi luôn!', 'Chào vị Mạo Hiểm Giả nhé!']
     },
     {
-      id: 'v2', name: 'Bác Thợ Bánh', hair: '#94a3b8', tunic: '#d97706', apron: '#f8fafc', speed: 44,
+      id: 'v2', name: 'Bác Thợ Bánh', spriteKey: 'villager_baker', hair: '#94a3b8', tunic: '#d97706', apron: '#f8fafc', speed: 44,
       path: [{ x: 1520, y: 1160 }, { x: 1760, y: 1160 }, { x: 1760, y: 1380 }, { x: 1520, y: 1380 }],
       lines: ['Bánh mì mới ra lò thơm nức phố Đông!', 'Tiếng búa nhà ông Borin vang tận đây rồi.', 'Hôm nay trời quang đãng thật đấy!']
     },
     {
-      id: 'v3', name: 'Học Đồ Thư Viện', hair: '#1e293b', tunic: '#3b82f6', apron: '#fde047', speed: 52,
+      id: 'v3', name: 'Học Đồ Thư Viện', spriteKey: 'villager', hair: '#1e293b', tunic: '#3b82f6', apron: '#fde047', speed: 52,
       path: [{ x: 1760, y: 985 }, { x: 1940, y: 985 }, { x: 1940, y: 1150 }, { x: 1620, y: 1150 }, { x: 1620, y: 985 }],
       lines: ['Sư phụ Eldrin lại vừa chép thêm trang Sổ Quái Vật!', 'Đừng quên xem Bảng Ủy Thác ở quảng trường nhé.', 'Không khí thành phố hôm nay yên bình quá...']
     },
     {
-      id: 'v4', name: 'Thương Khách', hair: '#78350f', tunic: '#10b981', apron: '#fef08a', speed: 46,
+      id: 'v4', name: 'Thương Khách', spriteKey: 'villager_merchant', hair: '#78350f', tunic: '#10b981', apron: '#fef08a', speed: 46,
       path: [{ x: 1770, y: 1660 }, { x: 1770, y: 1420 }, { x: 1580, y: 1420 }, { x: 1580, y: 1660 }],
       lines: ['Tiệm Nội Thất mới về nhiều đèn chùm đẹp lắm!', 'Nghe nói đánh Boss còn rớt kỷ vật trang trí nhà!', 'Một căn phòng ấm cúng giúp tinh thần khoan khoái hẳn.']
     },
     {
-      id: 'v5', name: 'Vệ Binh Thành Phố', hair: '#475569', tunic: '#64748b', apron: '#fbbf24', speed: 50,
+      id: 'v5', name: 'Bô Lão Thành Phố', spriteKey: 'villager_elder', hair: '#475569', tunic: '#64748b', apron: '#fbbf24', speed: 40,
       path: [{ x: 1210, y: 780 }, { x: 1390, y: 780 }, { x: 1390, y: 950 }, { x: 1210, y: 950 }],
-      lines: ['Đại Thánh Đường mở cửa tự do cho mọi Mạo Hiểm Giả.', 'Ánh sáng từ ô kính màu hôm nay thật rực rỡ!', 'Giữ gìn trật tự Quảng Trường Aetheria!']
+      lines: ['Đại Thánh Đường mở cửa tự do cho mọi Mạo Hiểm Giả.', 'Ánh sáng từ ô kính màu hôm nay thật rực rỡ!', 'Thành phố Aetheria thật yên bình dưới ánh nắng sớm!']
     },
     {
-      id: 'v6', name: 'Cư Dân Khu Tây', hair: '#7c3aed', tunic: '#8b5cf6', apron: '#f1f5f9', speed: 45,
+      id: 'v6', name: 'Cư Dân Khu Tây', spriteKey: 'villager_market', hair: '#7c3aed', tunic: '#8b5cf6', apron: '#f1f5f9', speed: 45,
       path: [{ x: 860, y: 1160 }, { x: 1080, y: 1160 }, { x: 1080, y: 1350 }, { x: 750, y: 1350 }, { x: 750, y: 1160 }],
       lines: ['Căn nhà mới của bạn ở khu Tây trông khang trang quá!', 'Tối đến đèn đường khu này sáng vàng ấm áp lắm.', 'Ghé qua Phòng Riêng trang trí thêm đi nhé!']
     }
@@ -1756,10 +1756,23 @@ const CityHousingRenderer = {
   },
 
   _drawCityTree(ctx, x, y, s = 1, time = 0) {
-    ctx.save(); ctx.translate(x, y); ctx.scale(s, s); this._ink(ctx, 2.6);
-    const sway = Math.sin(time * 1.8 + x * 0.01) * 2.2;
+    ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
     ctx.fillStyle = 'rgba(15, 10, 28, 0.28)';
-    ctx.beginPath(); ctx.ellipse(0, 12, 28, 11, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, 12, 30, 11, 0, 0, Math.PI * 2); ctx.fill();
+
+    const tImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.propSprites) ? SpriteMgr.propSprites.tree : null;
+    if (tImg && tImg.complete && tImg.naturalWidth > 0) {
+      const fastImg = (typeof getFastSprite === 'function') ? getFastSprite(tImg) : tImg;
+      const drawH = 108;
+      const drawW = Math.round(drawH * (tImg.naturalWidth / Math.max(1, tImg.naturalHeight)));
+      ctx.rotate(Math.sin(time * 1.6 + x * 0.01) * 0.024);
+      ctx.drawImage(fastImg, -drawW / 2, -drawH + 22, drawW, drawH);
+      ctx.restore();
+      return;
+    }
+
+    this._ink(ctx, 2.6);
+    const sway = Math.sin(time * 1.8 + x * 0.01) * 2.2;
     // Trunk
     ctx.fillStyle = '#78350f'; ctx.fillRect(-8, -22, 16, 34); ctx.strokeRect(-8, -22, 16, 34);
     // 3-layer Cel-shaded foliage canopy
@@ -1867,13 +1880,17 @@ const CityHousingRenderer = {
     ctx.fillStyle = 'rgba(15, 10, 28, 0.34)';
     ctx.beginPath(); ctx.ellipse(0, 14, 13, 5, 0, 0, Math.PI * 2); ctx.fill();
 
-    const vImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.npcSprites) ? SpriteMgr.npcSprites.villager : null;
+    const sKey = v.spriteKey || 'villager';
+    const vImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.npcSprites)
+      ? (SpriteMgr.npcSprites[sKey] || SpriteMgr.npcSprites.villager)
+      : null;
     if (vImg && vImg.complete && vImg.naturalWidth > 0) {
+      const fastImg = (typeof getFastSprite === 'function') ? getFastSprite(vImg) : vImg;
       ctx.save();
       ctx.translate(0, -bob);
       ctx.scale(v.facing || 1, 1);
-      const th = 56, tw = th * (vImg.naturalWidth / vImg.naturalHeight);
-      ctx.drawImage(vImg, -tw / 2, -th + 16, tw, th);
+      const th = 56, tw = th * (vImg.naturalWidth / Math.max(1, vImg.naturalHeight));
+      ctx.drawImage(fastImg, -tw / 2, -th + 16, tw, th);
       ctx.restore();
     } else {
       ctx.save();

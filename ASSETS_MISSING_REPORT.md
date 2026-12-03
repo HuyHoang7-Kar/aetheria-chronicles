@@ -1,7 +1,7 @@
 # BÁO CÁO DANH SÁCH ẢNH CÒN THIẾU TRONG `assets/` — AETHERIA CHRONICLES
 
 > **Mục đích:** Liệt kê toàn bộ hình ảnh còn thiếu đang phải vẽ bằng code Canvas/JS để bạn có thể tự vẽ hoặc tạo thêm ảnh PNG (nền trong suốt), giúp game sinh động và đồng bộ đồ họa hơn.  
-> **Thống kê hiện tại (đã cập nhật sau đợt 4 — hoàn tất 8/8 Công trình Thành Phố & Thánh Địa, 8/8 vũ khí chuẩn, 5/5 ô trang bị & 2 bảng Quảng Trường):** Đang có **97 ảnh PNG** trong `assets/`. **TOÀN BỘ PHẦN A (100%) + 8/8 CÔNG TRÌNH THÀNH PHỐ (100%) ĐÃ HOÀN TẤT!** Phần B chỉ còn đúng **10 ảnh cốt lõi** (1 cung Boss, 3 ngọc khảm, 6 nền đất) và Phần C còn **38 ảnh mở rộng** (28 Nội thất Phòng Riêng + 10 Vật thể môi trường).
+> **Thống kê hiện tại (đã cập nhật sau đợt 5 — hoàn tất 11/11 Vũ khí 100%, 6/6 Cư dân Thành Phố có tạo hình riêng, thêm 5 vật thể bản đồ):** Đang có **108 ảnh PNG** trong `assets/`. **7/11 hạng mục đã đạt 100%!** Phần B chỉ còn đúng **9 ảnh cốt lõi** (3 viên ngọc khảm + 6 nền đất Chương III–VIII) và Phần C còn **33 ảnh mở rộng** (5 vật thể bản đồ + 28 Nội thất Phòng Riêng).
 
 ---
 
@@ -12,13 +12,13 @@
 | 1. Anh Hùng (Heroes) | `assets/heroes/` | **12** | **0** | ✅ Đã đủ 100% |
 | 2. Boss Chương & Sự kiện | `assets/bosses/` | **9** | **0** | ✅ Đã đủ 100% |
 | 3. Quái thường 7 Chương | `assets/mobs/` | **26** | **0** | ✅ Đã đủ 100% |
-| 4. NPC & Dân làng | `assets/npcs/` | **7** | **0** | ✅ Đã đủ 100% |
+| 4. NPC & 6 Cư dân Thành Phố | `assets/npcs/` | **12** | **0** | ✅ Đã đủ 100% (6/6 cư dân có skin riêng!) |
 | 5. Tường 2.5D Mê Cung | `assets/walls/` | **7** | **0** | ✅ Đã đủ 100% (Ch.I → Ch.VII) |
 | 6. Công trình Thành Phố & Thánh Địa | `assets/buildings/` | **8** | **0** | ✅ Đã đủ 100% (đã nối vào `housing.js`) |
-| 7. Vũ khí (8 hệ + Boss Craft) | `assets/weapons/` | **10** | **1** | 🔧 Đủ 8/8 hệ chính — chỉ còn `treant_longbow.png` |
+| 7. Vũ khí (8 hệ + Boss Craft) | `assets/weapons/` | **11** | **0** | ✅ Đã đủ 100%! |
 | 8. Trang bị & Ngọc khảm | `assets/items/` | **7** | **3** | 🔧 Đủ 5/5 ô trang bị — chỉ còn 3 viên Ngọc |
 | 9. Nền đất (Map Tiles) | `assets/tiles/` | **3** | **6** | 🔧 Thả file + thêm đường dẫn vào `ASSET_MANIFEST.tiles` |
-| 10. Vật thể môi trường & Bảng | `assets/props/` | **8** | **10** | 🔧 Đã nối 2 bảng Quảng Trường; còn 10 prop mê cung |
+| 10. Vật thể môi trường & Bảng | `assets/props/` | **13** | **5** | 🔧 Đã nối 13/18; chỉ còn 5 prop mê cung |
 | 11. Nội thất & Sàn Phòng Riêng | `assets/furniture/` | **0** | **28** | 🧩 Sẵn sàng nối loader PNG vào `housing.js` khi có ảnh |
 
 ---
@@ -37,8 +37,9 @@
 - [x] **Ch.VI:** `slime_ice.png`, `ice_mage.png`, `ice_golem.png`, `ice_troll.png`
 - [x] **Ch.VII & Khác:** `golem.png`, `slime.png`, `goblin.png`, `goblin_caravan.png`, `skeleton_ally.png`, `turret.png`
 
-### 3. NPC & Dân làng Thành Phố (`assets/npcs/`) — ✅ ĐÃ ĐỦ 7/7 (100%)
-- [x] `eldrin`, `borin`, `seraphina`, `shade`, `knight`, `carpenter`, `villager`
+### 3. NPC & 6 Cư dân Thành Phố (`assets/npcs/`) — ✅ ĐÃ ĐỦ 12/12 (100% — 6/6 cư dân có tạo hình riêng!)
+- [x] **NPC chính:** `eldrin`, `borin`, `seraphina`, `shade`, `knight`, `carpenter`
+- [x] **6 Cư dân đi dạo Thành Phố:** `villager` (Học Đồ), `villager_flower` (Cô Hoa), `villager_baker` (Bác Thợ Bánh), `villager_merchant` (Thương Khách), `villager_elder` (Bô Lão), `villager_market` (Cư Dân Khu Tây)
 
 ### 4. Tường Mê Cung 2.5D 7 Chương (`assets/walls/`) — ✅ ĐÃ ĐỦ 7/7 (100%)
 - [x] `assets/walls/wall_ch1.png` — Tường đá rêu xanh **Chương I** *(Đã có PNG)*
@@ -51,9 +52,9 @@
 
 ---
 
-## PHẦN B — CỐT LÕI CÒN LẠI (CHỈ CÒN 10 ẢNH!)
+## PHẦN B — CỐT LÕI CÒN LẠI (CHỈ CÒN 9 ẢNH!)
 
-### 5. Vũ khí (`assets/weapons/`) — Đã có 10/11, CHỈ CÒN 1 ẢNH!
+### 5. Vũ khí (`assets/weapons/`) — ✅ ĐÃ ĐỦ 11/11 (100%)!
 *Kích thước khuyến nghị: `128x128`–`256x256` PNG nền trong suốt, mũi vũ khí hướng thẳng lên trên (góc 12h).*
 
 **8 loại vũ khí chuẩn của 12 Tướng — ✅ ĐÃ ĐỦ 8/8 (100%):**
@@ -66,9 +67,9 @@
 - [x] `assets/weapons/revolver.png` — **Súng Lục / Súng Khoa Kỹ** (Nova, Vance) *(Đã có PNG)*
 - [x] `assets/weapons/gauntlets.png` — **Găng Tay Đấm Bốc** (Ryujin) *(Đã có PNG)*
 
-**Vũ khí Boss chế tạo có skin riêng:**
+**Vũ khí Boss chế tạo có skin riêng — ✅ ĐÃ ĐỦ 3/3 (100%):**
 - [x] `assets/weapons/inferno_blade.png` — **Hỏa Ngục Đại Kiếm** *(Đã có PNG)*
-- [ ] `assets/weapons/treant_longbow.png` — **Cung Cổ Thụ** (rèn từ Boss Ch.II).
+- [x] `assets/weapons/treant_longbow.png` — **Cung Cổ Thụ** (rèn từ Boss Ch.II) *(Đã có PNG)*
 - [x] `assets/weapons/void_twin_daggers.png` — **Dao Găm Huyết Ảnh** (rèn từ Boss Ch.IV) *(Đã có PNG)*
 
 ---
@@ -106,7 +107,7 @@
 
 ---
 
-## PHẦN C — NÂNG CẤP HOÀN THIỆN TOÀN DIỆN (THAY THẾ CANVAS JS — CÒN 38 ẢNH)
+## PHẦN C — NÂNG CẤP HOÀN THIỆN TOÀN DIỆN (THAY THẾ CANVAS JS — CÒN 33 ẢNH)
 
 Các nhóm dưới đây hiện đang vẽ bằng Canvas 2.5D rất mượt. Nếu bạn làm ảnh PNG theo đúng danh sách tên file bên dưới rồi báo mình, mình sẽ nối loader PNG (tự giữ fallback Canvas cho món nào chưa có ảnh) cực nhanh!
 
@@ -165,31 +166,30 @@ Các nhóm dưới đây hiện đang vẽ bằng Canvas 2.5D rất mượt. N�
 
 ---
 
-### 10. Vật thể môi trường bản đồ & Thành Phố (`assets/props/`) — Đã có 8/18, CÒN 10 ẢNH!
+### 10. Vật thể môi trường bản đồ & Thành Phố (`assets/props/`) — Đã có 13/18, CHỈ CÒN 5 ẢNH!
 *Kích thước khuyến nghị: `128x128` hoặc `256x256` PNG nền trong suốt.*
 
-- [ ] `assets/props/tree.png` — Cây xanh tán rộng (Thành Phố & Ch.I).
-- [ ] `assets/props/pinetree.png` — Cây thông phủ tuyết (Ch.VI).
+- [x] `assets/props/tree.png` — **Cây xanh tán rộng** (Thành Phố & Ch.I) *(Đã có PNG & nối vào `housing.js` / `renderer.js`)*
+- [x] `assets/props/pinetree.png` — **Cây thông phủ tuyết** (Ch.VI) *(Đã có PNG & nối vào `renderer.js`)*
 - [ ] `assets/props/mushroom.png` — Nấm khổng lồ phát sáng (Ch.II).
 - [ ] `assets/props/cactus.png` — Xương rồng sa mạc (Ch.III).
 - [ ] `assets/props/sea_brazier.png` — Đuốc đá cổ / chậu lửa gothic (Ch.IV).
 - [ ] `assets/props/crystal.png` — Tinh thể tím Hư Không (Ch.VII & Vết Nứt Vô Cực).
-- [ ] `assets/props/rock.png` — Đá tảng rải rác trong mê cung.
-- [ ] `assets/props/campfire.png` — Lửa Trại hồi sinh trong mê cung.
-- [ ] `assets/props/treasure_chest.png` — Rương Kho Báu trong mê cung.
+- [x] `assets/props/rock.png` — **Đá tảng rải rác trong mê cung** *(Đã có PNG & nối vào `renderer.js`)*
+- [x] `assets/props/campfire.png` — **Lửa Trại hồi sinh trong mê cung** *(Đã có PNG & nối vào `renderer.js`)*
+- [x] `assets/props/treasure_chest.png` — **Rương Kho Báu trong mê cung** *(Đã có PNG & nối vào `renderer.js`)*
 - [ ] `assets/props/ancient_stele.png` — Bia Đá Cổ (+1 Điểm Kỹ Năng).
 - [x] `assets/props/quest_board.png` — **Bảng Ủy Thác Mạo Hiểm Giả** ở Quảng Trường *(Đã có PNG & nối vào `housing.js`)*
 - [x] `assets/props/coop_board.png` — **Bảng Tổ Đội Co-op** ở Quảng Trường *(Đã có PNG & nối vào `housing.js`)*
 
-*(8 Props đã có sẵn PNG: `waypoint_hub.png`, `portal_locked.png`, `portal_open.png`, `cursed_monolith.png`, `blood_altar.png`, `devil_shrine.png`, `quest_board.png`, `coop_board.png`.)*
+*(13 Props đã có sẵn PNG: `waypoint_hub.png`, `portal_locked.png`, `portal_open.png`, `cursed_monolith.png`, `blood_altar.png`, `devil_shrine.png`, `quest_board.png`, `coop_board.png`, `tree.png`, `pinetree.png`, `rock.png`, `campfire.png`, `treasure_chest.png`.)*
 
 ---
 
-## GỢI Ý LỘ TRÌNH LÀM ẢNH TIẾP THEO (CHỈ CÒN 48 ẢNH ĐỂ ĐẠT 100% TOÀN GAME!)
+## GỢI Ý LỘ TRÌNH LÀM ẢNH TIẾP THEO (CHỈ CÒN 42 ẢNH ĐỂ ĐẠT 100% TOÀN GAME!)
 
-1. **Đợt 5 (Hoàn tất 100% Phần B — chỉ còn 10 ảnh!):** `treant_longbow.png` (1) + 3 viên Ngọc (`gem_sapphire`, `gem_topaz`, `gem_amethyst`) + 6 nền đất Chương III–VII & Vết Nứt (`assets/tiles/tile_ch3..ch8_*.png`).
-2. **Đợt 6 (Môi trường bản đồ — 10 ảnh):** 10 vật thể trong `assets/props/` (`tree`, `pinetree`, `mushroom`, `cactus`, `sea_brazier`, `crystal`, `rock`, `campfire`, `treasure_chest`, `ancient_stele`).
-3. **Đợt 7 (Phòng Riêng — 28 ảnh):** 4 món khởi đầu + 10 món Tiệm Nội Thất + 3 sàn phòng + 11 Kỷ Vật Boss trong `assets/furniture/` (gửi ảnh xong mình nối loader PNG vào `housing.js` ngay).
+1. **Đợt 6 (Hoàn tất 100% Phần B + 100% Props — chỉ còn 14 ảnh!):** 3 viên Ngọc (`gem_sapphire`, `gem_topaz`, `gem_amethyst`) + 5 vật thể môi trường còn lại (`mushroom`, `cactus`, `sea_brazier`, `crystal`, `ancient_stele`) + 6 nền đất Chương III–VIII (`assets/tiles/tile_ch3..ch8_*.png`).
+2. **Đợt 7 (Phòng Riêng — 28 ảnh):** 4 món khởi đầu + 10 món Tiệm Nội Thất + 3 sàn phòng + 11 Kỷ Vật Boss trong `assets/furniture/` (gửi ảnh xong mình nối loader PNG vào `housing.js` ngay).
 
 ### Lưu ý kỹ thuật để ảnh vào game đẹp nhất
 - **Phong cách đồng nhất:** `2D Dark Fantasy Anime Chibi`, góc nhìn **Top-Down 2.5D (3/4)**, viền mực đậm `#14101f`, tô mảng sáng tối Cel-shading.
