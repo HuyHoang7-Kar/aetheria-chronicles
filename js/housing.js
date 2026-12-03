@@ -1313,6 +1313,10 @@ const CityHousingRenderer = {
   },
 
   /* ---------- 3. STATIC CACHED PLAYER HOUSE INTERIOR (1024 x 720, BY FLOOR STYLE) ---------- */
+  invalidateHouseCache() {
+    this._houseBgCache = {};
+  },
+
   _getHouseBg(floorStyle) {
     const key = floorStyle || 'wood_warm';
     if (this._houseBgCache[key]) return this._houseBgCache[key];
@@ -1364,8 +1368,25 @@ const CityHousingRenderer = {
       c.stroke();
     }
 
-    // ---- FLOOR MATERIAL ----
-    if (key === 'marble_bright') {
+    // ---- FLOOR MATERIAL (Seamless 256x256 PNG Tiles + Procedural Canvas Fallback) ----
+    const floorKeyMap = { wood_warm: 'floor_wood', marble_bright: 'floor_marble', carpet_dark: 'floor_carpet' };
+    const fKey = floorKeyMap[key] || 'floor_wood';
+    const fImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.furnitureSprites) ? SpriteMgr.furnitureSprites[fKey] : null;
+    if (fImg && fImg.complete && fImg.naturalWidth > 0) {
+      c.save();
+      c.beginPath(); c.rect(ox, oy, fw, fh); c.clip();
+      const tileDraw = 192; // Exact 4x4 grid cells (48px * 4) for crisp interior scale
+      for (let py = oy; py < oy + fh; py += tileDraw) {
+        for (let px = ox; px < ox + fw; px += tileDraw) {
+          c.drawImage(fImg, px, py, tileDraw, tileDraw);
+        }
+      }
+      if (key === 'carpet_dark') {
+        c.strokeStyle = '#ca8a04'; c.lineWidth = 3;
+        c.strokeRect(ox + 8, oy + 8, fw - 16, fh - 16);
+      }
+      c.restore();
+    } else if (key === 'marble_bright') {
       c.fillStyle = '#e7e0d0';
       c.fillRect(ox, oy, fw, fh);
       for (let r = 0; r < HOUSE_LAYOUT.rows; r++) {

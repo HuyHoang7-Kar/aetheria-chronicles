@@ -1,7 +1,7 @@
 # BÁO CÁO DANH SÁCH ẢNH CÒN THIẾU TRONG `assets/` — AETHERIA CHRONICLES
 
 > **Mục đích:** Liệt kê toàn bộ hình ảnh còn thiếu đang phải vẽ bằng code Canvas/JS để bạn có thể tự vẽ hoặc tạo thêm ảnh PNG (nền trong suốt), giúp game sinh động và đồng bộ đồ họa hơn.  
-> **Thống kê hiện tại (đã cập nhật sau đợt 7 — hoàn tất 100% Trang bị & Ngọc khảm 10/10 và 100% Vật thể môi trường 18/18):** Đang có **123 ảnh PNG** trong `assets/`. **9/11 hạng mục đã đạt 100%!** Phần B chỉ còn đúng **6 nền đất Chương III–VIII** và Phần C chỉ còn **28 món Nội thất & Sàn Phòng Riêng** (tổng cộng chỉ còn **34 ảnh** cho 100% toàn game!).
+> **Thống kê hiện tại (đã cập nhật sau đợt 8 — hoàn tất 100% 9/9 Nền đất bản đồ & 3/3 Sàn Phòng Riêng):** Đang có **132 ảnh PNG** trong `assets/`. **10/11 HẠNG MỤC + TOÀN BỘ PHẦN A & PHẦN B ĐÃ ĐẠT 100%!** Toàn bộ game hiện chỉ còn duy nhất **25 món đồ nội thất Phòng Riêng** (`assets/furniture/`).
 
 ---
 
@@ -18,8 +18,8 @@
 | 7. Vũ khí (8 hệ + Boss Craft) | `assets/weapons/` | **11** | **0** | ✅ Đã đủ 100%! |
 | 8. Trang bị & Ngọc khảm | `assets/items/` | **10** | **0** | ✅ Đã đủ 100% (5/5 ô đồ + 5/5 viên Ngọc!) |
 | 9. Vật thể môi trường & Bảng | `assets/props/` | **18** | **0** | ✅ Đã đủ 100% (toàn bộ Thành Phố & 7 Chương!) |
-| 10. Nền đất (Map Tiles) | `assets/tiles/` | **3** | **6** | 🔧 Thả file + thêm đường dẫn vào `ASSET_MANIFEST.tiles` |
-| 11. Nội thất & Sàn Phòng Riêng | `assets/furniture/` | **0** | **28** | 🧩 Sẵn sàng nối loader PNG vào `housing.js` khi có ảnh |
+| 10. Nền đất (Map Tiles) | `assets/tiles/` | **9** | **0** | ✅ Đã đủ 100% (Thành Phố + 7 Chương + Vết Nứt!) |
+| 11. Nội thất & Sàn Phòng Riêng | `assets/furniture/` | **3** | **25** | 🔧 Đã nối 3/3 sàn PNG vào `housing.js`; còn 25 món đồ |
 
 ---
 
@@ -52,7 +52,7 @@
 
 ---
 
-## PHẦN B — CỐT LÕI CÒN LẠI (CHỈ CÒN 6 NỀN ĐẤT!)
+## PHẦN B — CỐT LÕI — ✅ ĐÃ HOÀN THÀNH 100%!
 
 ### 5. Vũ khí (`assets/weapons/`) — ✅ ĐÃ ĐỦ 11/11 (100%)!
 *Kích thước khuyến nghị: `128x128`–`256x256` PNG nền trong suốt, mũi vũ khí hướng thẳng lên trên (góc 12h).*
@@ -93,21 +93,21 @@
 
 ---
 
-### 7. Nền đất các Chương (`assets/tiles/`) — 6 ảnh
-*Kích thước khuyến nghị: `256x256` hoặc `512x512` PNG lát liền mạch (seamless tileable).*
+### 7. Nền đất các Chương (`assets/tiles/`) — ✅ ĐÃ ĐỦ 9/9 (100%)!
+*Kích thước `256x256` PNG lát liền mạch (seamless tileable).*
 
-- [ ] `assets/tiles/tile_ch3_desert.png` — Nền cát vàng gợn sóng **Chương III (Sa Mạc Pharaoh)**.
-- [ ] `assets/tiles/tile_ch4_vampire.png` — Nền đá lâu đài xanh đêm & thảm cổ **Chương IV (Đảo Ma Cà Rồng)**.
-- [ ] `assets/tiles/tile_ch5_volcano.png` — Nền đá núi lửa nứt mạch nham thạch **Chương V (Vùng Núi Hỏa)**.
-- [ ] `assets/tiles/tile_ch6_snow.png` — Nền tuyết trắng & băng xanh **Chương VI (Đỉnh Tuyết Vĩnh Cửu)**.
-- [ ] `assets/tiles/tile_ch7_void.png` — Nền đá cổ ngữ tinh vân tím **Chương VII (Vực Thẳm Hư Không)**.
-- [ ] `assets/tiles/tile_ch8_rift.png` — Nền sàn Vết Nứt Vô Cực **Hầm Ngục Vô Tận (Endless Rift)**.
+- [x] `assets/tiles/tile_ch3_desert.png` — Nền cát vàng gợn sóng **Chương III (Sa Mạc Pharaoh)** *(Đã có PNG)*
+- [x] `assets/tiles/tile_ch4_vampire.png` — Nền đá lâu đài xanh đêm **Chương IV (Đảo Ma Cà Rồng)** *(Đã có PNG)*
+- [x] `assets/tiles/tile_ch5_volcano.png` — Nền đá núi lửa nứt mạch nham thạch **Chương V (Vùng Núi Hỏa)** *(Đã có PNG)*
+- [x] `assets/tiles/tile_ch6_snow.png` — Nền tuyết trắng & băng xanh **Chương VI (Đỉnh Tuyết Vĩnh Cửu)** *(Đã có PNG)*
+- [x] `assets/tiles/tile_ch7_void.png` — Nền đá cổ ngữ tinh vân tím **Chương VII (Vực Thẳm Hư Không)** *(Đã có PNG)*
+- [x] `assets/tiles/tile_ch8_rift.png` — Nền sàn Vết Nứt Vô Cực **Hầm Ngục Vô Tận (Endless Rift)** *(Đã có PNG)*
 
-*(Đã có sẵn 3 nền PNG: `tile_hub.png`, `tile_ch1_meadow.png`, `tile_ch2_swamp.png`.)*
+*(Đủ 9/9 nền PNG: `tile_hub.png`, `tile_ch1_meadow.png`, `tile_ch2_swamp.png`, `tile_ch3_desert.png`, `tile_ch4_vampire.png`, `tile_ch5_volcano.png`, `tile_ch6_snow.png`, `tile_ch7_void.png`, `tile_ch8_rift.png`.)*
 
 ---
 
-## PHẦN C — NÂNG CẤP HOÀN THIỆN TOÀN DIỆN (CHỈ CÒN 28 MÓN PHÒNG RIÊNG!)
+## PHẦN C — CHỈ CÒN DUY NHẤT 25 MÓN ĐỒ NỘI THẤT PHÒNG RIÊNG!
 
 Các nhóm dưới đây hiện đang vẽ bằng Canvas 2.5D rất mượt. Nếu bạn làm ảnh PNG theo đúng danh sách tên file bên dưới rồi báo mình, mình sẽ nối loader PNG (tự giữ fallback Canvas cho món nào chưa có ảnh) cực nhanh!
 
@@ -132,10 +132,10 @@ Các nhóm dưới đây hiện đang vẽ bằng Canvas 2.5D rất mượt. N�
 - [ ] `assets/furniture/window_curtains.png` — Rèm Cửa Nhung Đỏ (`2×1`, treo tường)
 - [ ] `assets/furniture/royal_carpet.png` — Thảm Hoàng Gia (`4×2`)
 
-**3 chất liệu sàn Phòng Riêng (lát liền mạch `256x256`):**
-- [ ] `assets/furniture/floor_wood.png` — Sàn Gỗ Ấm
-- [ ] `assets/furniture/floor_marble.png` — Sàn Đá Cẩm Thạch Sáng
-- [ ] `assets/furniture/floor_carpet.png` — Sàn Thảm Trải Tối Sang Trọng
+**3 chất liệu sàn Phòng Riêng (`256x256`) — ✅ ĐÃ ĐỦ 3/3 (100% — ĐÃ NỐI VÀO `housing.js`):**
+- [x] `assets/furniture/floor_wood.png` — **Sàn Gỗ Ấm** *(Đã có PNG)*
+- [x] `assets/furniture/floor_marble.png` — **Sàn Đá Cẩm Thạch Sáng** *(Đã có PNG)*
+- [x] `assets/furniture/floor_carpet.png` — **Sàn Thảm Trải Tối Sang Trọng** *(Đã có PNG)*
 
 **11 Kỷ Vật Trang Trí hiếm rớt từ Boss 7 Chương:**
 - [ ] `assets/furniture/drop_flower_swing.png` — Xích Đu Hoa (Ch.I, `2×2`)
@@ -193,10 +193,9 @@ Các nhóm dưới đây hiện đang vẽ bằng Canvas 2.5D rất mượt. N�
 
 ---
 
-## GỢI Ý LỘ TRÌNH LÀM ẢNH TIẾP THEO (CHỈ CÒN 34 ẢNH ĐỂ ĐẠT 100% TOÀN GAME!)
+## GỢI Ý LỘ TRÌNH HOÀN TẤT 100% TOÀN GAME (CHỈ CÒN 25 MÓN ĐỒ NỘI THẤT!)
 
-1. **Đợt 8 (Hoàn tất 100% Bản đồ 7 Chương — chỉ còn 6 ảnh!):** 6 nền đất liền mạch Chương III–VIII (`tile_ch3_desert.png`, `tile_ch4_vampire.png`, `tile_ch5_volcano.png`, `tile_ch6_snow.png`, `tile_ch7_void.png`, `tile_ch8_rift.png`).
-2. **Đợt 9 (Phòng Riêng — 28 ảnh):** 4 món khởi đầu + 10 món Tiệm Nội Thất + 3 sàn phòng + 11 Kỷ Vật Boss trong `assets/furniture/` (gửi ảnh xong mình nối loader PNG vào `housing.js` ngay).
+1. **Đợt cuối (Phòng Riêng — 25 món đồ nội thất):** 4 món khởi đầu + 10 món Tiệm Nội Thất + 11 Kỷ Vật Boss trong `assets/furniture/` (3/3 sàn Phòng Riêng đã hoàn tất 100%!). Gửi ảnh xong mình nối loader PNG vào `housing.js` ngay.
 
 ### Lưu ý kỹ thuật để ảnh vào game đẹp nhất
 - **Phong cách đồng nhất:** `2D Dark Fantasy Anime Chibi`, góc nhìn **Top-Down 2.5D (3/4)**, viền mực đậm `#14101f`, tô mảng sáng tối Cel-shading.

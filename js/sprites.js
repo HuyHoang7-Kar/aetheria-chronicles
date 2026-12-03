@@ -18,6 +18,7 @@ const SpriteMgr = {
   tileSprites: {},   // mapId -> HTMLImageElement
   wallSprites: {},   // mapId (1..7) -> HTMLImageElement from assets/walls/wall_chX.png
   buildingSprites: {}, // buildingKey -> HTMLImageElement from assets/buildings/<key>.png
+  furnitureSprites: {}, // furnitureKey -> HTMLImageElement from assets/furniture/<key>.png
   targetHeroId: null,
 
   // Only list PNG files present in assets/ to prevent 404 console spam on static hosting.
@@ -41,10 +42,17 @@ const SpriteMgr = {
       'player_house', 'cottage', 'city_fountain', 'oracle_statue',
       'guild_hall', 'tavern', 'bakery', 'townhouse_blue', 'townhouse_stone', 'manor_green', 'watchtower'
     ],
+    furniture: ['floor_wood', 'floor_marble', 'floor_carpet'],
     tiles:   {
       0: 'assets/tiles/tile_hub.png',
       1: 'assets/tiles/tile_ch1_meadow.png',
-      2: 'assets/tiles/tile_ch2_swamp.png'
+      2: 'assets/tiles/tile_ch2_swamp.png',
+      3: 'assets/tiles/tile_ch3_desert.png',
+      4: 'assets/tiles/tile_ch4_vampire.png',
+      5: 'assets/tiles/tile_ch5_volcano.png',
+      6: 'assets/tiles/tile_ch6_snow.png',
+      7: 'assets/tiles/tile_ch7_void.png',
+      8: 'assets/tiles/tile_ch8_rift.png'
     },
     walls:   {
       1: 'assets/walls/wall_ch1.png',
@@ -115,6 +123,15 @@ const SpriteMgr = {
         const maxPx = k === 'cathedral_facade' ? 760 : (k === 'guild_hall' || k === 'tavern') ? 448 : 384;
         img._scaled = this.prescaleImage(img, maxPx);
         this.buildingSprites[k] = img;
+      });
+    });
+    (this.ASSET_MANIFEST.furniture || []).forEach(k => {
+      this.preloadImage(`assets/furniture/${k}.png`, img => {
+        img._scaled = this.prescaleImage(img, 256);
+        this.furnitureSprites[k] = img;
+        if (k.startsWith('floor_') && typeof CityHousingRenderer !== 'undefined' && CityHousingRenderer.invalidateHouseCache) {
+          CityHousingRenderer.invalidateHouseCache();
+        }
       });
     });
     Object.entries(this.ASSET_MANIFEST.tiles).forEach(([mapIdStr, src]) => {
