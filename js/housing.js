@@ -166,6 +166,19 @@ const FURNITURE_CATALOG = [
 
 const FURNITURE_BY_ID = Object.fromEntries(FURNITURE_CATALOG.map(f => [f.id, f]));
 
+/** Returns a crisp PNG <img> thumbnail for any furniture/floor item registered in ASSET_MANIFEST.furniture, with emoji fallback */
+function getFurnitureVisualHTML(def, size = 28) {
+  if (!def) return '';
+  const floorKeyMap = { wood_warm: 'floor_wood', marble_bright: 'floor_marble', carpet_dark: 'floor_carpet' };
+  const key = def.placement === 'floor_style' ? (floorKeyMap[def.floorKey] || 'floor_wood') : def.id;
+  if (typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset && SpriteMgr.hasAsset('furniture', key)) {
+    const extraCls = def.placement === 'floor_style' ? 'rounded border border-slate-700/80 object-cover' : 'object-contain';
+    return `<img src="assets/furniture/${key}.png" alt="${def.name || key}" style="width:${size}px;height:${size}px;display:inline-block;vertical-align:middle;" class="${extraCls} shrink-0">`;
+  }
+  const fontSz = size >= 32 ? 'text-2xl' : 'text-lg';
+  return `<span class="${fontSz} leading-none inline-block align-middle">${def.icon || '🪑'}</span>`;
+}
+
 const COZY_TIERS = [
   { min: 0,   icon: '🪵', title: 'Túp Lều Mạo Hiểm',    color: '#cbd5e1' },
   { min: 55,  icon: '🕯️', title: 'Căn Phòng Ấm Áp',     color: '#86efac' },
@@ -2570,7 +2583,7 @@ const CityHousingRenderer = {
     ctx.restore();
   },
 
-  /** Crisp 2.5D Cel-Shaded drawing for ALL 28 Furniture Items (ZERO shadowBlur!) */
+  /** Crisp 2.5D PNG Sprites + Cel-Shaded Fallback for ALL 28 Furniture Items (ZERO shadowBlur!) */
   drawFurnitureItem(ctx, def, cx, cy, w, h, rot = 0, time = 0, placedObj = null, selected = false) {
     ctx.save();
     ctx.translate(cx, cy);
@@ -2579,8 +2592,109 @@ const CityHousingRenderer = {
       ctx.strokeStyle = '#fde047'; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.roundRect(-w / 2 - 3, -h / 2 - 3, w + 6, h + 6, 8); ctx.fill(); ctx.stroke();
     }
-    this._ink(ctx, 2.4);
+
     const id = def.id;
+    const fImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.furnitureSprites) ? SpriteMgr.furnitureSprites[id] : null;
+    if (fImg && fImg.complete && fImg.naturalWidth > 0) {
+      const fastImg = (typeof getFastSprite === 'function') ? getFastSprite(fImg) : fImg;
+      const aspect = fImg.naturalWidth / Math.max(1, fImg.naturalHeight);
+      const flipX = (rot === 1 || rot === 2) && def.placement !== 'rug' && def.placement !== 'overhead' && !def.isWeaponRack ? -1 : 1;
+
+      if (def.placement === 'rug') {
+        // Flat floor rug: preserve exact aspect ratio inside footprint
+        const maxW = w - 4, maxH = h - 4;
+        const drawW = (maxW / aspect <= maxH) ? maxW : maxH * aspect;
+        const drawH = drawW / aspect;
+        ctx.drawImage(fastImg, -drawW / 2, -drawH / 2, drawW, drawH);
+      } else if (def.placement === 'overhead') {
+        // Hanging chandelier: warm breathing candlelight aura + gentle sway (NO shadowBlur!)
+        const sway = Math.sin(time * 1.4 + cx * 0.01) * 0.024;
+        const pulse = 1 + Math.sin(time * 3.8) * 0.06;
+        ctx.fillStyle = 'rgba(253, 224, 71, 0.18)';
+        ctx.beginPath(); ctx.ellipse(0, 6, 56 * pulse, 34 * pulse, 0, 0, Math.PI * 2); ctx.fill();
+        const drawH = Math.min(96, Math.max(76, h * 1.85));
+        const drawW = drawH * aspect;
+        ctx.save();
+        ctx.rotate(sway);
+        ctx.drawImage(fastImg, -drawW / 2, -drawH * 0.56, drawW, drawH);
+        ctx.restore();
+      } else if (def.placement === 'wall') {
+        const maxW = w * 1.04, maxH = 66;
+        const drawW = (maxW / aspect <= maxH) ? maxW : maxH * aspect;
+        const drawH = drawW / aspect;
+        ctx.drawImage(fastImg, -drawW / 2, -drawH / 2, drawW, drawH);
+      } else {
+        // Floor furniture (2.5D top-down anchored cleanly to footprint bottom edge)
+        const isTall = id === 'bookshelf' || id === 'warm_fireplace' || id === 'drop_slime_crown_cabinet' || id === 'drop_frost_crystal_statue';
+        const isRack = !!def.isWeaponRack;
+        const baseY = h / 2 + 4;
+
+        // Subtle ambient floor shadow beneath furniture
+        ctx.fillStyle = 'rgba(15, 10, 28, 0.28)';
+        ctx.beginPath();
+        ctx.ellipse(0, h / 2 - 2, w * 0.44, Math.min(18, h * 0.24), 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (id === 'warm_fireplace') {
+          const fl = 1 + Math.sin(time * 10) * 0.07;
+          ctx.fillStyle = 'rgba(251, 146, 60, 0.20)';
+          ctx.beginPath(); ctx.ellipse(0, h / 2 + 6, 48 * fl, 20 * fl, 0, 0, Math.PI * 2); ctx.fill();
+        }
+
+        let drawW, drawH;
+        if (isTall) {
+          drawW = Math.round(w * 1.02);
+          drawH = Math.round(drawW / aspect);
+          if (drawH > 106) { drawH = 106; drawW = Math.round(drawH * aspect); }
+        } else if (isRack) {
+          drawW = Math.round(w * 1.02);
+          drawH = Math.round(drawW / aspect);
+          if (drawH > 84) { drawH = 84; drawW = Math.round(drawH * aspect); }
+        } else {
+          const targetW = w * (def.w === 1 && def.h === 1 ? 1.12 : 1.06);
+          const maxH = h * (def.w === 2 && def.h === 2 ? 1.12 : 1.55);
+          drawW = targetW;
+          drawH = drawW / aspect;
+          if (drawH > maxH) { drawH = maxH; drawW = drawH * aspect; }
+        }
+
+        ctx.save();
+        if (flipX < 0) ctx.scale(-1, 1);
+        ctx.drawImage(fastImg, -drawW / 2, baseY - drawH, drawW, drawH);
+        ctx.restore();
+
+        if (id === 'table_candle') {
+          const fl = 1 + Math.sin(time * 11) * 0.06;
+          ctx.fillStyle = 'rgba(253, 224, 71, 0.18)';
+          ctx.beginPath(); ctx.arc(-drawW * 0.14 * flipX, baseY - drawH * 0.78, 18 * fl, 0, Math.PI * 2); ctx.fill();
+        }
+
+        // Weapon Rack: overlay mounted weapon cleanly ON TOP of weapon_rack.png hooks!
+        if (isRack) {
+          const mw = placedObj && placedObj.mountedWeapon;
+          if (mw) {
+            const rarCol = (typeof RARITIES !== 'undefined' && RARITIES[mw.rarity || 0]) ? RARITIES[mw.rarity || 0].color : '#fbbf24';
+            const wy = baseY - drawH * 0.44;
+            ctx.fillStyle = rarCol + '38';
+            ctx.beginPath(); ctx.ellipse(0, wy, 32 + Math.sin(time * 4) * 3, 15, 0, 0, Math.PI * 2); ctx.fill();
+            if (typeof drawWeaponProp === 'function') {
+              ctx.save();
+              ctx.translate(0, wy + 5);
+              ctx.scale(0.95, 0.95);
+              drawWeaponProp(ctx, mw.weaponType || mw.subType, mw.rarity || 0, Math.PI * 0.42, mw.customSprite || null, time);
+              ctx.restore();
+            } else {
+              ctx.fillStyle = rarCol; ctx.fillRect(-20, wy - 4, 40, 8); ctx.strokeRect(-20, wy - 4, 40, 8);
+            }
+          }
+        }
+      }
+
+      ctx.restore();
+      return;
+    }
+
+    this._ink(ctx, 2.4);
     const hw = w / 2 - 4, hh = h / 2 - 4;
 
     if (id === 'rug_red' || id === 'royal_carpet') {

@@ -1,7 +1,7 @@
 # BÁO CÁO DANH SÁCH ẢNH CÒN THIẾU TRONG `assets/` — AETHERIA CHRONICLES
 
 > **Mục đích:** Liệt kê toàn bộ hình ảnh còn thiếu đang phải vẽ bằng code Canvas/JS để bạn có thể tự vẽ hoặc tạo thêm ảnh PNG (nền trong suốt), giúp game sinh động và đồng bộ đồ họa hơn.  
-> **Thống kê hiện tại (đã cập nhật sau đợt 8 — hoàn tất 100% 9/9 Nền đất bản đồ & 3/3 Sàn Phòng Riêng):** Đang có **132 ảnh PNG** trong `assets/`. **10/11 HẠNG MỤC + TOÀN BỘ PHẦN A & PHẦN B ĐÃ ĐẠT 100%!** Toàn bộ game hiện chỉ còn duy nhất **25 món đồ nội thất Phòng Riêng** (`assets/furniture/`).
+> **Thống kê hiện tại (đã cập nhật sau đợt 9 — tích hợp thêm 9 món Nội thất Phòng Riêng PNG đầu tiên):** Đang có **141 ảnh PNG** trong `assets/`. **10/11 HẠNG MỤC + TOÀN BỘ PHẦN A & PHẦN B ĐÃ ĐẠT 100%!** Toàn bộ game hiện chỉ còn duy nhất **16 món đồ nội thất Phòng Riêng** (`assets/furniture/`).
 
 ---
 
@@ -19,7 +19,7 @@
 | 8. Trang bị & Ngọc khảm | `assets/items/` | **10** | **0** | ✅ Đã đủ 100% (5/5 ô đồ + 5/5 viên Ngọc!) |
 | 9. Vật thể môi trường & Bảng | `assets/props/` | **18** | **0** | ✅ Đã đủ 100% (toàn bộ Thành Phố & 7 Chương!) |
 | 10. Nền đất (Map Tiles) | `assets/tiles/` | **9** | **0** | ✅ Đã đủ 100% (Thành Phố + 7 Chương + Vết Nứt!) |
-| 11. Nội thất & Sàn Phòng Riêng | `assets/furniture/` | **3** | **25** | 🔧 Đã nối 3/3 sàn PNG vào `housing.js`; còn 25 món đồ |
+| 11. Nội thất & Sàn Phòng Riêng | `assets/furniture/` | **12** | **16** | 🔧 Đã nối 12/28 PNG vào Phòng Riêng & Kho/Tiệm Nội Thất |
 
 ---
 
@@ -107,25 +107,23 @@
 
 ---
 
-## PHẦN C — CHỈ CÒN DUY NHẤT 25 MÓN ĐỒ NỘI THẤT PHÒNG RIÊNG!
+## PHẦN C — CHỈ CÒN DUY NHẤT 16 MÓN ĐỒ NỘI THẤT PHÒNG RIÊNG!
 
-Các nhóm dưới đây hiện đang vẽ bằng Canvas 2.5D rất mượt. Nếu bạn làm ảnh PNG theo đúng danh sách tên file bên dưới rồi báo mình, mình sẽ nối loader PNG (tự giữ fallback Canvas cho món nào chưa có ảnh) cực nhanh!
-
-### 8. Nội thất & Sàn Phòng Riêng (`assets/furniture/`) — 28 ảnh
+### 8. Nội thất & Sàn Phòng Riêng (`assets/furniture/`) — Đã có 12/28, CHỈ CÒN 16 MÓN!
 *Kích thước khuyến nghị: `128x128` (đồ 1×1 ô), `256x128` (đồ 2×1 ô), `256x256` (đồ 2×2 ô hoặc thảm lớn), PNG nền trong suốt, góc nhìn Top-Down 3/4.*
 
-**4 món khởi đầu miễn phí:**
-- [ ] `assets/furniture/bed_adventurer.png` — Giường Mạo Hiểm Giả (`2×2`)
-- [ ] `assets/furniture/table_candle.png` — Bàn Gỗ Có Nến (`2×1`)
-- [ ] `assets/furniture/rug_red.png` — Thảm Đỏ Đơn Giản (`3×2`)
-- [ ] `assets/furniture/weapon_rack.png` — Giá Treo Vũ Khí rỗng (`2×1` — vũ khí sẽ vẽ đè lên trên!)
+**4 món khởi đầu miễn phí — ✅ ĐÃ ĐỦ 4/4 (100%):**
+- [x] `assets/furniture/bed_adventurer.png` — **Giường Mạo Hiểm Giả** (`2×2`) *(Đã có PNG)*
+- [x] `assets/furniture/table_candle.png` — **Bàn Gỗ Có Nến** (`2×1`) *(Đã có PNG)*
+- [x] `assets/furniture/rug_red.png` — **Thảm Đỏ Đơn Giản** (`3×2`) *(Đã có PNG)*
+- [x] `assets/furniture/weapon_rack.png` — **Giá Treo Vũ Khí rỗng** (`2×1`, vẽ làm nền để vũ khí treo đè lên trên!) *(Đã có PNG)*
 
-**10 món Tiệm Nội Thất (mua bằng Vàng):**
-- [ ] `assets/furniture/bookshelf.png` — Kệ Sách Cổ Điển (`2×1`)
-- [ ] `assets/furniture/tea_table.png` — Bàn Trà Ấm Áp (`2×1`)
-- [ ] `assets/furniture/velvet_chair.png` — Ghế Nhung Quý Tộc (`1×1`)
-- [ ] `assets/furniture/warm_fireplace.png` — Lò Sưởi Ấm (`2×1`)
-- [ ] `assets/furniture/golden_chandelier.png` — Đèn Chùm Vàng (`2×1`, treo trần)
+**10 món Tiệm Nội Thất (mua bằng Vàng) — Đã có 5/10:**
+- [x] `assets/furniture/bookshelf.png` — **Kệ Sách Cổ Điển** (`2×1`) *(Đã có PNG)*
+- [x] `assets/furniture/tea_table.png` — **Bàn Trà Ấm Áp** (`2×1`) *(Đã có PNG)*
+- [x] `assets/furniture/velvet_chair.png` — **Ghế Nhung Quý Tộc** (`1×1`) *(Đã có PNG)*
+- [x] `assets/furniture/warm_fireplace.png` — **Lò Sưởi Ấm** (`2×1`) *(Đã có PNG)*
+- [x] `assets/furniture/golden_chandelier.png` — **Đèn Chùm Vàng** (`2×1`, treo trần) *(Đã có PNG)*
 - [ ] `assets/furniture/flower_pot.png` — Chậu Hoa Nở Rộ (`1×1`)
 - [ ] `assets/furniture/potted_tree.png` — Cây Cảnh Mini (`1×1`)
 - [ ] `assets/furniture/wall_painting.png` — Tranh Treo Tường (`2×1`, treo tường)
@@ -193,9 +191,9 @@ Các nhóm dưới đây hiện đang vẽ bằng Canvas 2.5D rất mượt. N�
 
 ---
 
-## GỢI Ý LỘ TRÌNH HOÀN TẤT 100% TOÀN GAME (CHỈ CÒN 25 MÓN ĐỒ NỘI THẤT!)
+## GỢI Ý LỘ TRÌNH HOÀN TẤT 100% TOÀN GAME (CHỈ CÒN 16 MÓN ĐỒ NỘI THẤT!)
 
-1. **Đợt cuối (Phòng Riêng — 25 món đồ nội thất):** 4 món khởi đầu + 10 món Tiệm Nội Thất + 11 Kỷ Vật Boss trong `assets/furniture/` (3/3 sàn Phòng Riêng đã hoàn tất 100%!). Gửi ảnh xong mình nối loader PNG vào `housing.js` ngay.
+1. **Đợt cuối (Phòng Riêng — 16 món còn lại):** 5 món Tiệm Nội Thất (`flower_pot`, `potted_tree`, `wall_painting`, `window_curtains`, `royal_carpet`) + 11 Kỷ Vật Boss trong `assets/furniture/`. Loader PNG đã nối sẵn tự động — chỉ cần tách file vào `assets/furniture/` và thêm tên vào `ASSET_MANIFEST.furniture` là lên hình ngay!
 
 ### Lưu ý kỹ thuật để ảnh vào game đẹp nhất
 - **Phong cách đồng nhất:** `2D Dark Fantasy Anime Chibi`, góc nhìn **Top-Down 2.5D (3/4)**, viền mực đậm `#14101f`, tô mảng sáng tối Cel-shading.

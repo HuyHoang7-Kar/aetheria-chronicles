@@ -2597,7 +2597,7 @@ const UI = {
           <button onclick="UI.pickDecorateItem('${def.id}')"
                   class="decorate-card shrink-0 min-w-[116px] rpg-card p-2 text-left transition ${active ? 'border-emerald-400 bg-emerald-950/60' : unlocked ? 'hover:bg-slate-800/90' : 'opacity-45'}">
             <div class="flex items-center justify-between gap-1">
-              <span class="text-lg leading-none">${def.icon}</span>
+              ${typeof getFurnitureVisualHTML === 'function' ? getFurnitureVisualHTML(def, 28) : `<span class="text-lg leading-none">${def.icon}</span>`}
               <span class="text-[9px] font-black px-1.5 py-0.2 rounded-full ${active ? 'bg-emerald-400 text-slate-950' : unlocked ? 'bg-sky-500/30 text-sky-200' : 'bg-slate-800 text-slate-400'}">
                 ${active ? 'Đang dùng' : unlocked ? 'Đổi sàn' : 'Chưa mua'}
               </span>
@@ -2613,7 +2613,7 @@ const UI = {
         <button onclick="UI.pickDecorateItem('${def.id}')"
                 class="decorate-card shrink-0 min-w-[118px] rpg-card p-2 text-left transition ${isPicking ? 'ring-2 ring-emerald-400 border-emerald-400 bg-emerald-950/55' : owned > 0 ? 'hover:bg-slate-800/90' : 'opacity-45'}">
           <div class="flex items-center justify-between gap-1">
-            <span class="text-lg leading-none">${def.icon}</span>
+            ${typeof getFurnitureVisualHTML === 'function' ? getFurnitureVisualHTML(def, 28) : `<span class="text-lg leading-none">${def.icon}</span>`}
             <span class="text-[9px] font-black px-1.5 py-0.2 rounded-full ${avail > 0 ? 'bg-amber-400 text-slate-950' : owned > 0 ? 'bg-slate-700 text-slate-200' : 'bg-slate-900 text-slate-400'}">
               ${owned > 0 ? `Còn ${avail}/${owned}` : def.dropMapId ? `Boss Ch.${def.dropMapId}` : 'Chưa có'}
             </span>
@@ -2673,7 +2673,7 @@ const UI = {
                   <div>
                     <div class="flex items-start justify-between gap-2">
                       <div class="flex items-center gap-2 min-w-0">
-                        <span class="text-2xl leading-none">${def.icon}</span>
+                        ${typeof getFurnitureVisualHTML === 'function' ? getFurnitureVisualHTML(def, 36) : `<span class="text-2xl leading-none">${def.icon}</span>`}
                         <div class="min-w-0">
                           <div class="font-extrabold text-amber-200 truncate">${def.name}</div>
                           <div class="text-[10px] text-emerald-300 font-bold">🏡 +${def.cozy} Ấm Cúng • ${isFloor ? 'Kiểu Sàn' : def.placement === 'wall' ? 'Treo Tường' : def.placement === 'overhead' ? 'Treo Trần' : `${def.w}×${def.h} ô`}</div>
@@ -2700,7 +2700,7 @@ const UI = {
               const mapD = getMapDef(def.dropMapId);
               return `
                 <div class="rpg-card p-2.5 flex items-center gap-2.5 ${cnt > 0 ? 'border-purple-400/70 bg-purple-950/35' : 'opacity-75'}">
-                  <span class="text-2xl leading-none">${def.icon}</span>
+                  ${typeof getFurnitureVisualHTML === 'function' ? getFurnitureVisualHTML(def, 34) : `<span class="text-2xl leading-none">${def.icon}</span>`}
                   <div class="flex-1 min-w-0">
                     <div class="flex items-center justify-between gap-1">
                       <span class="font-extrabold text-purple-200 truncate">${def.name}</span>

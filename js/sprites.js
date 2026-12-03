@@ -42,7 +42,11 @@ const SpriteMgr = {
       'player_house', 'cottage', 'city_fountain', 'oracle_statue',
       'guild_hall', 'tavern', 'bakery', 'townhouse_blue', 'townhouse_stone', 'manor_green', 'watchtower'
     ],
-    furniture: ['floor_wood', 'floor_marble', 'floor_carpet'],
+    furniture: [
+      'floor_wood', 'floor_marble', 'floor_carpet',
+      'bed_adventurer', 'table_candle', 'rug_red', 'weapon_rack',
+      'bookshelf', 'tea_table', 'velvet_chair', 'warm_fireplace', 'golden_chandelier'
+    ],
     tiles:   {
       0: 'assets/tiles/tile_hub.png',
       1: 'assets/tiles/tile_ch1_meadow.png',
