@@ -466,6 +466,8 @@ const UI = {
     this._setText('hudCP', `⚔️${fmt(st.cp)}`);
     this._setText('hudWT', `WT ${Account.worldTier}`);
     this._setText('hudGold', fmt(Account.gold));
+    this._setText('hudResin', `${Account.resin}/${RESIN_MAX}`);
+    this._setText('hudResinTimer', Account.resin < RESIN_MAX ? `(Hồi +1 sau ${Account.formatResinCountdown()})` : '');
     this._setText('hudEss', fmt(Account.essence));
     this._setText('hudKeys', Account.goldenKeys);
     this._setText('hudPot', Account.potions);
@@ -485,7 +487,17 @@ const UI = {
     }
     this._setText('hudBiome', biomeTxt);
 
-    if (Game.dungeon && Game.dungeonState && !m.isHub && !m.isRift) {
+    if (m.isDomain && Game.domainState) {
+      const ds = Game.domainState;
+      const aliveCnt = NetMgr.isClient()
+        ? (typeof NetInterpolator !== 'undefined' ? NetInterpolator.getRemoteEnemies().size : 0)
+        : Game.enemies.length;
+      const domMsg = ds.cleared
+        ? (ds.claimed ? '✅ Đã nhận thưởng • Bấm [F] tại Cây Cổ Thụ để Đánh Lại!' : `🌳 ĐÃ DỌN SẠCH! Lại gần Cây Cổ Thụ & bấm [F] (${DOMAIN_RESIN_COST} Nhựa)`)
+        : `⚔️ Đợt ${ds.wave}/${ds.maxWaves} • Quái còn: ${aliveCnt}`;
+      this._setHtml('hudDungeonTracker', `<span class="text-purple-300 font-black">${ds.icon} Bộ ${ds.setName}</span><span>•</span><span class="${ds.cleared ? 'text-amber-300' : 'text-cyan-200'}">${domMsg}</span>`);
+      this._setHidden('hudDungeonTracker', false);
+    } else if (Game.dungeon && Game.dungeonState && !m.isHub && !m.isRift) {
       const ds = Game.dungeonState;
       const seals = ds.brokenSeals ? ds.brokenSeals.filter(Boolean).length : 0;
       const doorMsg = ds.bossRitualState === 'defeated' ? '🏆 Boss Đã Hạ' : ds.bossRitualState === 'active' ? '⚔️ Đang Chiến Boss' : seals >= 3 ? '🗝️ Cửa Boss Đã Mở!' : '🔒 Cửa Boss Khóa';
@@ -1190,8 +1202,9 @@ const UI = {
   },
 
   renderInventoryModal() {
+    Account.syncResin(Date.now());
     const hd = Account.heroes[this.invHeroId], hDef = getHeroDef(this.invHeroId), st = Account.computeHeroStats(this.invHeroId);
-    document.getElementById('modalTitle').textContent = `🎒 KHO ĐỒ & TRANG BỊ — 🪙 ${fmt(Account.gold)} | ✨ ${fmt(Account.essence)} | 🗝️ ${Account.goldenKeys}`;
+    document.getElementById('modalTitle').textContent = `🎒 KHO ĐỒ & TRANG BỊ — 🪙 ${fmt(Account.gold)} | 🌙 ${Account.resin}/${RESIN_MAX} | ✨ ${fmt(Account.essence)} | 🗝️ ${Account.goldenKeys}`;
 
     let bagItems = Account.bag.filter(it => this.invFilter === 'all' || it.slot === this.invFilter);
     bagItems.sort((a, b) => this.invSort === 'cp' ? LootSys.itemCP(b) - LootSys.itemCP(a) : (b.rarity - a.rarity) || (LootSys.itemCP(b) - LootSys.itemCP(a)));
@@ -1289,18 +1302,24 @@ const UI = {
               </button>
             </div>
 
-            <!-- Active Equipment Set Bonuses (2/4/6 Pieces) -->
-            <div class="mt-2 pt-2 border-t border-slate-800 text-[10px] space-y-1">
-              <div class="font-extrabold text-amber-300">🛡️ KÍCH HOẠT BỘ TRANG BỊ (2 / 4 / 6 MÓN)</div>
-              ${Object.entries(st.setCounts || {}).length === 0
-                ? `<div class="text-slate-400">Chưa mặc trang bị Bộ (Sử Thi trở lên có Bộ Thánh Vực).</div>`
-                : Object.entries(st.setCounts).map(([sid, cnt]) => {
-                    const sd = ITEM_SETS[sid]; if (!sd) return '';
-                    return `<div class="bg-slate-950/80 p-1.5 rounded-lg border border-slate-800">
-                      <div class="font-extrabold" style="color:${sd.color}">${sd.name} (${cnt}/6 món)</div>
-                      <div class="${cnt >= 2 ? 'text-emerald-300 font-bold' : 'text-slate-500'}">(2) ${sd.b2}</div>
-                      <div class="${cnt >= 4 ? 'text-emerald-300 font-bold' : 'text-slate-500'}">(4) ${sd.b4}</div>
-                      <div class="${cnt >= 6 ? 'text-amber-300 font-bold' : 'text-slate-500'}">(6) ${sd.b6}</div>
+            <!-- Active Artifact Sets (28 Sets, 2-Piece & 4-Piece Activation!) -->
+            <div class="mt-2 pt-2 border-t border-slate-800 text-[10px] space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="font-extrabold text-purple-300">🌀 BỘ THÁNH DI VẬT ĐANG KÍCH HOẠT (2 / 4 MÓN)</span>
+                <button onclick="UI.openDomainModal()" class="text-[9px] px-1.5 py-0.5 rounded bg-purple-900/80 border border-purple-400/50 text-purple-200 font-extrabold hover:brightness-110">🌀 Farm Bí Cảnh</button>
+              </div>
+              ${(!st.activeArtifactSets || st.activeArtifactSets.length === 0)
+                ? `<div class="text-slate-400">Chưa mặc Thánh Di Vật thuộc Bộ. Vào <b>Bí Cảnh Thánh Di Vật</b> để farm 28 Bộ!</div>`
+                : st.activeArtifactSets.map(as => {
+                    const badgeTxt = as.active4 ? `✓ (4/4) ${as.name}` : as.active2 ? `✓ (2/4) ${as.name}` : `○ (${as.count}/4) ${as.name}`;
+                    const bdrCls = as.active4 ? 'border-amber-400/75 bg-amber-950/25' : as.active2 ? 'border-emerald-500/60 bg-emerald-950/20' : 'border-slate-800 bg-slate-950/80';
+                    return `<div class="p-1.5 rounded-lg border ${bdrCls}">
+                      <div class="font-extrabold flex items-center justify-between gap-1" style="color:${as.color}">
+                        <span>${as.icon} ${badgeTxt}</span>
+                        <span class="text-[9px] text-slate-400">Ch.${as.chapter}</span>
+                      </div>
+                      <div class="${as.active2 ? 'text-emerald-300 font-bold' : 'text-slate-500'}">${as.active2 ? '✓' : '○'} (2/4) ${as.b2}</div>
+                      <div class="${as.active4 ? 'text-amber-300 font-bold' : 'text-slate-500'}">${as.active4 ? '✓' : '○'} (4/4) ${as.b4}</div>
                     </div>`;
                   }).join('')}
             </div>
@@ -1390,7 +1409,7 @@ const UI = {
                     const compat = canHeroEquipWeapon(hDef, it);
                     const better = compat && LootSys.itemCP(it) > LootSys.itemCP(hd.equip[it.slot]);
                     const heroWepLabel = getWeaponTypeName(hDef.weaponType);
-                    const tagLeft = it.isDefault || it.locked ? '🔒' : (it.slot === 'weapon' ? 'Ch.' + (it.chapter || 1) : 'iLv' + it.level);
+                    const tagLeft = it.isDefault || it.locked ? '🔒' : ('Ch.' + (it.chapter || 1));
                     return `
                       <div onclick="UI.selectItem('bag','${it.uid}','${it.slot}')"
                            ondblclick="UI.quickEquipFromBag('${it.uid}')"
@@ -1398,7 +1417,7 @@ const UI = {
                            class="inv-slot-tile bg-slate-950/90 border-2 rar-${it.rarity} rounded-xl p-1.5 cursor-pointer flex flex-col items-center justify-between min-h-[84px] relative transition ${isSel ? 'ring-2 ring-white scale-[1.03]' : 'hover:brightness-110'} ${!compat ? 'opacity-45 grayscale-[35%]' : ''}">
                         <div class="w-full flex items-center justify-between text-[9px] font-black">
                           <span>${tagLeft}</span>
-                          <span class="${better ? 'text-emerald-400' : 'text-amber-300'}">${better ? '▲' : ''}${it.enhance > 0 ? '+' + it.enhance : (it.slot === 'weapon' ? '+0' : '')}</span>
+                          <span class="${better ? 'text-emerald-400' : 'text-amber-300'}">${better ? '▲' : ''}+${it.enhance || 0}</span>
                         </div>
                         ${getSlotVisualHTML(it, RARITIES[it.rarity].color, 26)}
                         <div class="text-[10px] font-extrabold truncate w-full text-center">${it.name}</div>
@@ -1504,6 +1523,94 @@ const UI = {
       </div>`;
   },
 
+  renderArtifactFodderPanel(item) {
+    if (!item || !isArtifactSlot(item.slot)) return '';
+    const rKey = getRarityKey(item.rarity);
+    const costMult = RARITY_COST_MULT[rKey] || 1;
+    const subMult = RARITY_SUB_MULT[rKey] || 1.0;
+    const curLvl = Math.max(0, Math.floor(item.enhance || 0));
+    const curExp = Math.max(0, Math.floor(item.exp || 0));
+    const needNow = curLvl < MAX_WEAPON_ENHANCE ? expNeeded(curLvl, item.rarity) : 0;
+    const pctNow = needNow > 0 ? clamp(Math.round((curExp / needNow) * 100), 0, 100) : 100;
+    const equippedSet = Account.getAllEquippedUids();
+    const eligibleFodders = Account.bag
+      .filter(f => LootSys.isValidArtifactFodder(f, item.uid, equippedSet))
+      .sort((a, b) => (a.rarity - b.rarity) || ((a.enhance || 0) - (b.enhance || 0)));
+
+    const validUidSet = new Set(eligibleFodders.map(f => f.uid));
+    this.selectedFodderUids = (this.selectedFodderUids || []).filter(uid => validUidSet.has(uid));
+    const selSet = new Set(this.selectedFodderUids);
+    const prev = LootSys.previewArtifactFodderEnhance(item, this.selectedFodderUids);
+    const nextMs = WEAPON_ENHANCE_MILESTONES.find(m => m > curLvl) || null;
+    const maxSubLines = (ARTIFACT_SUB_COUNTS[rKey] || ARTIFACT_SUB_COUNTS.common).maxLines;
+
+    if (curLvl >= MAX_WEAPON_ENHANCE) {
+      return `
+        <div class="mt-2.5 p-2.5 rounded-xl bg-purple-950/50 border border-purple-400/70 text-xs text-purple-200 font-extrabold text-center">
+          👑 Thánh Di Vật đã đạt cấp Nâng Cấp TỐI ĐA (+20/${MAX_WEAPON_ENHANCE}) • Hệ số hiếm x${costMult} • Dòng phụ x${subMult.toFixed(2)}!
+        </div>`;
+    }
+
+    return `
+      <div class="mt-2.5 p-2.5 rounded-xl bg-slate-950/90 border border-purple-500/50 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
+          <span class="font-cartoon text-sm font-extrabold text-purple-300">🔮 NÂNG CẤP THÁNH DI VẬT BẰNG PHÔI (+${curLvl} → +${MAX_WEAPON_ENHANCE})</span>
+          <span class="text-[10px] font-black px-2 py-0.5 rounded bg-slate-800 text-purple-200 border border-purple-500/40">
+            Hệ số chi phí: x${costMult} • Tổng 0→20: ${fmt(totalExpForLevels(0, 20, item.rarity))} EXP
+          </span>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between text-[11px] font-bold text-slate-300 mb-1 gap-1">
+          <span>EXP cấp +${curLvl}→+${curLvl + 1}: <b class="text-cyan-300">${fmt(curExp)} / ${fmt(needNow)}</b></span>
+          <span>${nextMs ? `✨ Mốc nhảy/mở dòng phụ kế: <b class="text-emerald-300">+${nextMs}</b> (${(item.substats || []).length}/${maxSubLines} dòng)` : ''}</span>
+        </div>
+        <div class="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden border border-slate-700 mb-2">
+          <div class="h-full bg-gradient-to-r from-purple-400 to-fuchsia-500" style="width:${pctNow}%"></div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5 mb-2">
+          <button onclick="UI.quickSelectArtifactFodder(0)" class="rpg-btn px-2.5 py-1 rounded-lg bg-slate-200 text-slate-950 text-[11px] font-extrabold">⚡ Chọn nhanh Trắng</button>
+          <button onclick="UI.quickSelectArtifactFodder(1)" class="rpg-btn px-2.5 py-1 rounded-lg bg-emerald-400 text-slate-950 text-[11px] font-extrabold">⚡ Chọn nhanh Trắng + Xanh lá</button>
+          ${this.selectedFodderUids.length > 0 ? `<button onclick="UI.clearArtifactFodder()" class="rpg-btn px-2 py-1 rounded-lg bg-slate-700 text-slate-200 text-[11px] font-extrabold">✕ Bỏ chọn (${this.selectedFodderUids.length})</button>` : ''}
+          <span class="text-[10px] text-slate-400 ml-auto">🔒 Khóa cứng: Không ăn Thánh Di Vật đang mặc hoặc đã khóa</span>
+        </div>
+
+        <div class="touch-scroll grid grid-cols-3 sm:grid-cols-5 gap-1.5 max-h-[126px] overflow-y-auto pr-1 mb-2">
+          ${eligibleFodders.length === 0
+            ? `<div class="col-span-full text-center py-3 text-[11px] text-slate-400">Chưa có Thánh Di Vật phôi rảnh trong túi (vào <b>Bí Cảnh Thánh Di Vật</b> để farm phôi!).</div>`
+            : eligibleFodders.map(f => {
+              const picked = selSet.has(f.uid);
+              const fExp = getFodderExp(f);
+              const fRar = RARITIES[f.rarity];
+              const slMeta = ARTIFACT_SLOT_META[normalizeArtifactSlot(f.slot)] || ARTIFACT_SLOT_META.armor;
+              return `
+                <button onclick="UI.toggleArtifactFodder('${f.uid}')"
+                        class="text-left p-1.5 rounded-lg border-2 rar-${f.rarity} bg-slate-900/95 transition ${picked ? 'ring-2 ring-purple-300 bg-purple-950/45 scale-[1.02]' : 'opacity-80 hover:opacity-100'}">
+                  <div class="flex items-center justify-between text-[9px] font-black">
+                    <span style="color:${fRar.color}">${slMeta.icon} ${fRar.shortName}</span>
+                    <span class="text-cyan-300">+${fmt(fExp)}</span>
+                  </div>
+                  <div class="text-[10px] font-extrabold truncate text-slate-100">${f.name}</div>
+                  <div class="text-[9px] text-amber-300 font-bold">+${f.enhance || 0}${picked ? ' ✓' : ''}</div>
+                </button>`;
+            }).join('')}
+        </div>
+
+        ${prev && prev.fodderCount > 0 ? `
+          <div class="p-2 rounded-lg bg-slate-900/95 border border-purple-400/60 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div class="space-y-0.5">
+              <div>Đã chọn <b class="text-purple-300">${prev.fodderCount} phôi</b> (+<b class="text-cyan-300">${fmt(prev.expConsumed)} EXP</b>) → <b class="text-emerald-300">+${prev.fromLvl} ➔ +${prev.toLvl}</b></div>
+              <div>★ ${prev.mainLabel}: <b class="text-slate-200">+${prev.fromMain}${prev.mainSfx}</b> ➔ <b class="text-amber-300">+${prev.toMain}${prev.mainSfx}</b> ${prev.milestonesHit.length > 0 ? `• <b class="text-emerald-300">★ Nhảy/Mở dòng phụ mốc +${prev.milestonesHit.join(', +')}!</b>` : ''}</div>
+            </div>
+            <button onclick="UI.confirmArtifactFodderEnhance()" ${!prev.canEnhance ? 'disabled' : ''}
+                    class="rpg-btn px-3.5 py-2 rounded-xl bg-gradient-to-r from-purple-400 to-fuchsia-500 text-slate-950 text-xs font-black ${!prev.canEnhance ? 'opacity-50 cursor-not-allowed' : ''}">
+              🔮 Nâng Cấp • 🪙 ${fmt(prev.goldCost)}
+            </button>
+          </div>
+        ` : `<div class="text-[11px] text-slate-400">Chọn Thánh Di Vật dư ở trên (1 EXP = 1 Vàng; phôi đã nâng cấp hoàn trả 80% EXP đã đầu tư).</div>`}
+      </div>`;
+  },
+
   renderInspectorHTML(item, hd) {
     if (!item) {
       return `<div class="h-full flex flex-col items-center justify-center py-6 text-slate-400 text-xs text-center">
@@ -1542,7 +1649,7 @@ const UI = {
                 ${item.name} +${item.enhance || 0} ${item.locked ? '🔒' : ''}
               </div>
               <div class="text-[11px] font-bold text-slate-300">
-                ${rar.name} • ${EQUIP_SLOTS.find(s => s.key === item.slot).label}${item.subType ? ' (' + item.subType + ')' : ''} • ${isWep ? `Ch.${item.chapter || 1} (x${getChapterMult(item.chapter || 1)}) • ${totalLines} dòng` : `iLv.${item.level}`} • <b class="text-amber-300">⚔️ ${cp} LC</b>
+                ${rar.name} • ${EQUIP_SLOTS.find(s => s.key === item.slot).label}${item.subType ? ' (' + item.subType + ')' : ''} • Ch.${item.chapter || 1} (x${getChapterMult(item.chapter || 1)}) • ${totalLines} dòng • <b class="text-amber-300">⚔️ ${cp} LC</b>
               </div>
             </div>
           </div>
@@ -1565,12 +1672,33 @@ const UI = {
             </div>` : (item.uniqueDesc ? `<div class="mt-1.5 p-2 rounded-lg bg-orange-950/75 border border-orange-500/60 text-xs font-extrabold text-orange-300">${item.uniqueDesc}</div>` : '')}
 
           <div class="mt-2 text-sm font-extrabold text-amber-300">★ ${item.mainStat.label}: +${LootSys.effMain(item)}${item.mainStat.sfx}</div>
-          <div class="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs text-slate-200">
+          <div class="mt-1 grid grid-cols-2 gap-x-2 gap-y-1 text-xs text-slate-200">
             ${(item.substats || []).length === 0
               ? `<div class="col-span-2 text-slate-400 italic text-[11px]">(Vũ khí Trắng chỉ có 1 dòng ATK cơ bản)</div>`
-              : item.substats.map(s => `<div>• +${s.val}${s.sfx} ${s.label} ${s.upgrades > 0 ? `<span class="text-emerald-400 font-black text-[10px]">(▲×${s.upgrades})</span>` : ''}</div>`).join('')}
+              : item.substats.map(s => {
+                  const ev = Array.isArray(item.lastMilestoneEvents) ? item.lastMilestoneEvents.find(e => e.key === s.key) : null;
+                  const hi = !!(s.justUpgraded || ev);
+                  const badge = ev
+                    ? (ev.action === 'unlock' ? `<span class="ml-1 px-1 rounded bg-emerald-400 text-slate-950 font-black text-[9px]">★ MỚI +${ev.milestone}!</span>` : `<span class="ml-1 px-1 rounded bg-amber-300 text-slate-950 font-black text-[9px]">★ +${ev.delta}${ev.sfx} (+${ev.milestone})</span>`)
+                    : (s.upgrades > 0 ? `<span class="text-emerald-400 font-black text-[10px]">(▲×${s.upgrades})</span>` : '');
+                  return `<div class="${hi ? 'px-1.5 py-0.5 rounded-lg bg-emerald-950/85 border border-emerald-400 text-emerald-200 font-extrabold shadow-sm' : ''}">• +${s.val}${s.sfx} ${s.label} ${badge}</div>`;
+                }).join('')}
           </div>
-          ${item.setId && ITEM_SETS[item.setId] ? `<div class="mt-1.5 text-[11px] font-extrabold" style="color:${ITEM_SETS[item.setId].color}">✦ Thuộc ${ITEM_SETS[item.setId].name} (Mốc 2/4/6 món)</div>` : ''}
+          ${(() => {
+            const artSet = !isWep ? getArtifactSetDef(item.artifactSetId || item.setId) : null;
+            if (artSet) {
+              const cnt = (hd.stats && hd.stats.artifactSetCounts && hd.stats.artifactSetCounts[artSet.id]) || 0;
+              return `<div class="mt-2 p-2 rounded-lg bg-slate-950/85 border border-purple-500/45 text-[11px]">
+                <div class="font-extrabold" style="color:${artSet.color}">${artSet.icon} Bộ ${artSet.name} (Ch.${artSet.chapter} • Đang mặc: ${cnt}/4)</div>
+                <div class="${cnt >= 2 ? 'text-emerald-300 font-bold' : 'text-slate-400'}">${cnt >= 2 ? '✓' : '○'} (2 món): ${artSet.b2}</div>
+                <div class="${cnt >= 4 ? 'text-amber-300 font-bold' : 'text-slate-400'}">${cnt >= 4 ? '✓' : '○'} (4 món): ${artSet.b4}</div>
+              </div>`;
+            }
+            if (item.setId && ITEM_SETS[item.setId]) {
+              return `<div class="mt-1.5 text-[11px] font-extrabold" style="color:${ITEM_SETS[item.setId].color}">✦ Thuộc ${ITEM_SETS[item.setId].name} (Mốc 2/4/6 món)</div>`;
+            }
+            return '';
+          })()}
           ${(item.sockets || 0) > 0 ? `
             <div class="mt-2 p-2 rounded-lg bg-slate-950/90 border border-slate-800 text-[11px]">
               <div class="font-extrabold text-sky-300 mb-1">💎 Lỗ Khảm Ngọc (${(item.gems || []).length}/${item.sockets}) — Túi Ngọc: ${Account.gems.length} viên</div>
@@ -1604,10 +1732,6 @@ const UI = {
               </button>`
             : `<button onclick="UI.unequipSelected()" class="rpg-btn py-2.5 px-3.5 min-h-[44px] rounded-xl bg-slate-600 text-white text-xs font-extrabold">📤 Tháo Về Túi</button>`
           }
-          ${!isWep ? `
-            <button onclick="UI.enhanceSelected()" ${item.enhance >= 20 ? 'disabled' : ''} class="rpg-btn py-2 px-3.5 min-h-[44px] rounded-xl bg-amber-400 text-slate-950 text-[11px] font-extrabold">
-              🔨 Cường Hóa +${item.enhance + 1}<br><span class="text-[10px]">🪙${fmt(enhGold)} ✨${fmt(enhEss)}</span>
-            </button>` : ''}
           <button onclick="UI.rerollSelected()" ${(isWep && item.rarity <= 0) ? 'disabled' : ''} class="rpg-btn py-2 px-3.5 min-h-[44px] rounded-xl bg-cyan-400 text-slate-950 text-[11px] font-extrabold ${(isWep && item.rarity <= 0) ? 'opacity-45 cursor-not-allowed' : ''}">🎲 Tẩy Dòng (✨35)</button>
           <div class="flex gap-1.5 flex-1 sm:flex-initial">
             <button onclick="UI.toggleLockSelected()" ${item.isDefault ? 'disabled' : ''} class="rpg-btn flex-1 py-2 px-2.5 min-h-[42px] rounded-xl bg-slate-700 text-slate-100 text-[11px] font-extrabold ${item.isDefault ? 'opacity-60 cursor-not-allowed' : ''}">${item.isDefault ? '🔒 Mặc định' : item.locked ? '🔓 Mở' : '🔒 Khóa'}</button>
@@ -1615,7 +1739,7 @@ const UI = {
           </div>
         </div>
       </div>
-      ${isWep ? this.renderWeaponFodderPanel(item) : ''}`;
+      ${isWep ? this.renderWeaponFodderPanel(item) : this.renderArtifactFodderPanel(item)}`;
   },
 
   switchInvHero(id) { this.invHeroId = id; this.selectedItemRef = null; this.selectedFodderUids = []; SFX.play('equip'); this.renderInventoryModal(); },
@@ -1681,6 +1805,58 @@ const UI = {
       ? ' • ★ Mốc tăng: ' + res.milestoneUpgrades.map(u => `+${u.milestone} (${u.label} +${u.delta}${u.sfx})`).join(', ')
       : '';
     this.toast(`🔨 Cường hóa ${target.name}: +${res.fromLvl} → +${res.toLvl} (-${res.fodderCount} phôi, -🪙${fmt(res.goldCost)})${msTxt}`, 'text-amber-300');
+    this.renderInventoryModal();
+  },
+
+  toggleArtifactFodder(uid) {
+    this.selectedFodderUids = this.selectedFodderUids || [];
+    const idx = this.selectedFodderUids.indexOf(uid);
+    if (idx >= 0) this.selectedFodderUids.splice(idx, 1);
+    else this.selectedFodderUids.push(uid);
+    this.renderInventoryModal();
+  },
+
+  clearArtifactFodder() {
+    this.selectedFodderUids = [];
+    this.renderInventoryModal();
+  },
+
+  quickSelectArtifactFodder(maxRarity = 0) {
+    const target = this.getSelectedItemObj();
+    if (!target || !isArtifactSlot(target.slot)) return;
+    if ((target.enhance || 0) >= MAX_WEAPON_ENHANCE) return this.toast('Thánh Di Vật đã đạt cấp tối đa (+20)!', 'text-purple-300');
+    const equippedSet = Account.getAllEquippedUids();
+    const candidates = Account.bag
+      .filter(f => LootSys.isValidArtifactFodder(f, target.uid, equippedSet) && f.rarity <= maxRarity)
+      .sort((a, b) => (a.rarity - b.rarity) || ((a.enhance || 0) - (b.enhance || 0)));
+    const maxRem = LootSys.getRemainingExpToMax(target);
+    const chosen = [];
+    let accExp = 0;
+    for (const c of candidates) {
+      if (accExp >= maxRem) break;
+      chosen.push(c.uid);
+      accExp += getFodderExp(c);
+    }
+    this.selectedFodderUids = chosen;
+    if (chosen.length === 0) {
+      this.toast(maxRarity === 0 ? 'Không có Thánh Di Vật Trắng chưa khóa nào để làm phôi!' : 'Không có Thánh Di Vật Trắng/Xanh lá chưa khóa nào để làm phôi!', 'text-slate-300');
+    }
+    this.renderInventoryModal();
+  },
+
+  confirmArtifactFodderEnhance() {
+    const target = this.getSelectedItemObj();
+    if (!target || !isArtifactSlot(target.slot)) return;
+    const res = LootSys.enhanceArtifactWithFodder(target, this.selectedFodderUids || []);
+    if (!res.ok) return this.toast(res.msg || 'Không thể nâng cấp Thánh Di Vật!', 'text-rose-400');
+    this.selectedFodderUids = [];
+    Account.computeHeroStats(this.invHeroId);
+    if (typeof NetMgr !== 'undefined' && NetMgr.isCoop && NetMgr.isCoop() && NetMgr.syncHeroStats) NetMgr.syncHeroStats();
+    SFX.play('lvl');
+    const msTxt = res.milestoneUpgrades.length > 0
+      ? ' • ★ Mốc: ' + res.milestoneUpgrades.map(u => `+${u.milestone} (${u.action === 'unlock' ? 'Mở mới ' : ''}${u.label} +${u.delta}${u.sfx})`).join(', ')
+      : '';
+    this.toast(`🔮 Nâng cấp ${target.name}: +${res.fromLvl} → +${res.toLvl} (-${res.fodderCount} phôi, -🪙${fmt(res.goldCost)})${msTxt}`, 'text-purple-300');
     this.renderInventoryModal();
   },
 
@@ -1756,12 +1932,7 @@ const UI = {
   enhanceSelected() {
     const it = this.getSelectedItemObj(); if (!it || it.enhance >= 20) return;
     if (it.slot === 'weapon') return this.toast('⚔️ Vũ khí phải cường hóa bằng Phôi Vũ Khí + Vàng ở khung bên dưới!', 'text-amber-300');
-    const g = (it.enhance + 1) * 180, e = (it.enhance + 1) * 15;
-    if (Account.gold < g || Account.essence < e) return this.toast('Không đủ Vàng hoặc Tinh Chất!', 'text-rose-400');
-    Account.gold -= g; Account.essence -= e; it.enhance++; Account.progress.enhances++;
-    Account.computeHeroStats(this.invHeroId); SFX.play('lvl');
-    this.toast(`🔨 Cường hóa ${it.name} lên +${it.enhance}!`, 'text-amber-300');
-    this.renderInventoryModal();
+    return this.toast('🔮 Thánh Di Vật phải nâng cấp bằng Phôi Thánh Di Vật + Vàng ở khung bên dưới!', 'text-purple-300');
   },
 
   rerollSelected() {
@@ -1776,13 +1947,13 @@ const UI = {
       const msCount = WEAPON_ENHANCE_MILESTONES.filter(m => (it.enhance || 0) >= m).length;
       for (let i = 0; i < msCount; i++) LootSys.upgradeRandomSubstat(it);
     } else {
-      const rar = RARITIES[it.rarity], pool = [...SUBSTAT_POOL].sort(() => Math.random() - 0.5);
-      const subCnt = Math.max(1, rar.subs || 1);
-      it.substats = [];
-      for (let i = 0; i < subCnt; i++) {
-        const a = pool[i % pool.length];
-        const v = a.sfx === '%' ? Math.max(1, Math.round(rand(a.min, a.max) * (0.7 + rar.mult * 0.35) * 10) / 10) : Math.max(1, Math.round(rand(a.min, a.max) * rar.mult * 0.55 * (1 + it.level * 0.04)));
-        it.substats.push({ key: a.key, label: a.label, val: v, sfx: a.sfx });
+      it.substats = LootSys.rollArtifactSubstats(it.rarity, it.mainStat ? it.mainStat.key : null);
+      it.lastMilestoneEvents = [];
+      for (const m of WEAPON_ENHANCE_MILESTONES) {
+        if ((it.enhance || 0) >= m) {
+          const ev = LootSys.applyArtifactMilestone(it, m);
+          if (ev) it.lastMilestoneEvents.push(ev);
+        }
       }
     }
     Account.computeHeroStats(this.invHeroId); Account.save(false); SFX.play('skill'); this.renderInventoryModal();
@@ -2313,11 +2484,25 @@ const UI = {
     this.toast(`😈 ĐÃ KÝ ${dp.name.toUpperCase()}! ${dp.reward}`, 'text-rose-400');
   },
 
-  /* ==================== STORY QUESTS & RESCUED LORE MODAL ==================== */
+  /* ==================== STORY QUESTS, DAILY RESIN & RESCUED LORE MODAL ==================== */
   openQuestModal() {
-    this.openModalShell('quest', '📜 CỐT TRUYỆN 7 CHƯƠNG & MẢNH KÝ ỨC ĐÃ THU THẬP', 'max-w-4xl');
+    Account.syncResin(Date.now());
+    this.openModalShell('quest', '📜 CỐT TRUYỆN 7 CHƯƠNG, THƯỞNG NHỰA NGÀY & MẢNH KÝ ỨC', 'max-w-4xl');
     const lores = Object.entries(Account.rescuedLore);
+    const canDaily = Account.canClaimDailyResin();
     document.getElementById('modalBody').innerHTML = `
+      <div class="rpg-card p-3 mb-3 border-sky-400/60 bg-sky-950/35 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div>
+          <div class="font-cartoon text-base font-extrabold text-sky-300">🌙 Thưởng Nhựa Cô Đặc Hàng Ngày & Kho Nhựa</div>
+          <div class="text-slate-300">Nhựa hiện có: <b class="text-sky-200">${Account.resin}/${RESIN_MAX}</b> ${Account.resin < RESIN_MAX ? `(⏳ Hồi +1 sau ${Account.formatResinCountdown()})` : '(✅ Đầy)'} • Nhựa Cô Đặc: <b class="text-amber-300">x${Account.condensedResin || 0}</b> (+40 Nhựa/viên)</div>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          <button onclick="UI.claimDailyResinBtn('quest')" ${!canDaily ? 'disabled' : ''} class="rpg-btn px-3 py-1.5 rounded-xl font-extrabold ${canDaily ? 'bg-gradient-to-b from-sky-300 to-cyan-500 text-slate-950' : 'bg-slate-800 text-slate-400 cursor-not-allowed'}">
+            ${canDaily ? '🎁 Nhận +1 Nhựa Cô Đặc (Ngày)' : '✓ Đã nhận hôm nay'}
+          </button>
+          ${(Account.condensedResin || 0) > 0 ? `<button onclick="UI.useCondensedResinBtn('quest')" class="rpg-btn px-3 py-1.5 rounded-xl bg-amber-400 text-slate-950 font-extrabold">🧪 Dùng +40 Nhựa</button>` : ''}
+        </div>
+      </div>
       <div class="space-y-2.5 text-xs mb-4">
         ${STORY_QUESTS.map(q => {
           const done = Account.isStoryQuestComplete(q), claimed = !!Account.storyClaimed[q.id];
@@ -2347,20 +2532,52 @@ const UI = {
 
   claimStoryBtn(qid) { if (Account.claimStoryQuest(qid)) this.openQuestModal(); },
 
-  /* ==================== 9-MAP INSTANCED WAYSTONE ATLAS (HUB + 7 CHAPTERS + ENDLESS RIFT) ==================== */
-  openMapModal() {
-    this.openModalShell('map', '🗺️ BÀN ĐÁ DỊCH CHUYỂN — 7 CHƯƠNG CHIẾN ĐẤU, HẦM VÔ TẬN & WORLD TIER', 'max-w-5xl');
+  /* ==================== 9-MAP WAYSTONE ATLAS + 28 ARTIFACT DOMAINS ==================== */
+  openMapModal(tab = 'chapters', domainCh = null) {
+    Account.syncResin(Date.now());
+    this.waystoneTab = tab === 'domains' ? 'domains' : 'chapters';
+    if (domainCh !== null && domainCh !== undefined) {
+      this.domainSelectedChapter = clamp(Math.floor(Number(domainCh) || 1), 1, 7);
+    } else if (!this.domainSelectedChapter) {
+      this.domainSelectedChapter = clamp(Account.maxUnlockedChapter || 1, 1, 7);
+    }
+    const isDom = this.waystoneTab === 'domains';
+    this.openModalShell('map', isDom ? '🌀 BÍ CẢNH THÁNH DI VẬT (28 BỘ — 4 BÍ CẢNH / CHƯƠNG)' : '🗺️ BÀN ĐÁ DỊCH CHUYỂN — 7 CHƯƠNG, BÍ CẢNH THÁNH DI VẬT & WORLD TIER', 'max-w-6xl');
     const coopClientBanner = NetMgr.isClient()
-      ? `<div class="rpg-card p-2.5 mb-3 bg-cyan-950/60 border-cyan-400/70 text-xs font-extrabold text-cyan-200">🌐 Bạn đang ở chế độ Co-op (Thành viên) — Chủ phòng điều khiển dịch chuyển cả đội. Bấm vào bản đồ bên dưới để gửi đề xuất cho Chủ phòng!</div>`
+      ? `<div class="rpg-card p-2.5 mb-3 bg-cyan-950/60 border-cyan-400/70 text-xs font-extrabold text-cyan-200">🌐 Bạn đang ở chế độ Co-op (Thành viên) — Chủ phòng điều khiển dịch chuyển cả đội. Khi dọn xong Bí Cảnh, mỗi người tự mở Rương 20 Nhựa cá nhân!</div>`
       : '';
+    const tabBar = `
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-3 border-b-2 border-[#372d52]">
+        <div class="flex flex-wrap gap-2">
+          <button onclick="UI.openMapModal('chapters')" class="rpg-btn px-4 py-2 rounded-xl text-xs font-extrabold ${!isDom ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200'}">
+            🗺️ 7 Chương &amp; Vô Tận
+          </button>
+          <button onclick="UI.openMapModal('domains')" class="rpg-btn px-4 py-2 rounded-xl text-xs font-extrabold ${isDom ? 'bg-gradient-to-r from-purple-400 to-fuchsia-400 text-slate-950' : 'bg-slate-800 text-purple-200'}">
+            🌀 Bí Cảnh Thánh Di Vật (28 Bộ)
+          </button>
+        </div>
+        <div class="flex items-center gap-2 text-xs font-extrabold">
+          <span class="px-2.5 py-1 rounded-lg bg-slate-950 border border-sky-500/50 text-sky-300">
+            🌙 Nhựa: <b class="text-white">${Account.resin}/${RESIN_MAX}</b>
+            <span class="text-[10px] text-cyan-300 ml-1">${Account.resin < RESIN_MAX ? `(Hồi +1 sau ${Account.formatResinCountdown()})` : '(Đầy)'}</span>
+          </span>
+        </div>
+      </div>`;
+
+    if (isDom) {
+      document.getElementById('modalBody').innerHTML = `${coopClientBanner}${tabBar}${this.renderDomainAtlasHTML(this.domainSelectedChapter)}`;
+      return;
+    }
+
     document.getElementById('modalBody').innerHTML = `
       ${coopClientBanner}
+      ${tabBar}
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div class="lg:col-span-8 rpg-card p-3 space-y-2 text-xs">
           <h3 class="font-cartoon text-lg text-sky-300 font-extrabold">1 Thánh Địa An Toàn + 7 Chương Chiến Đấu + Hầm Ngục Vô Tận</h3>
           ${MAPS.map(m => {
             const unl = Account.isMapUnlocked(m.id);
-            const cur = Game.currentMap && Game.currentMap.id === m.id;
+            const cur = Game.currentMap && !Game.currentMap.isDomain && Game.currentMap.id === m.id;
             const prev = m.id > 1 ? getMapDef(m.id - 1) : null;
             const bCd = (!m.isHub && !m.isRift && typeof Game.getBossCooldownSec === 'function') ? Math.ceil(Game.getBossCooldownSec(m.id)) : 0;
             const bCdStr = bCd > 0 ? ` • ⏳ Hồi sinh ${String(Math.floor(bCd / 60)).padStart(2, '0')}:${String(bCd % 60).padStart(2, '0')}` : '';
@@ -2376,7 +2593,7 @@ const UI = {
                       ${!unl ? '🔒 ' : ''}${m.chapter} — ${m.name} ${cur ? '(ĐANG Ở ĐÂY)' : ''}
                     </div>
                     <div class="text-[11px] text-slate-400 truncate">
-                      ${m.isHub ? 'An toàn • 3 NPC (Eldrin, Borin, Seraphina) & Bàn Đá Dịch Chuyển' : m.isRift ? `Diệt sạch 100% quái + Vượt Sự Kiện Bất Ngờ + Hạ Hộ Vệ • Kỷ lục: Tầng ${Account.maxRiftFloor || 0}` : `Lv ${m.lvMin}–${m.lvMax} • Boss (3p/lần): ${m.bossName} ${Account.defeatedBossMaps[m.id] ? '✓' : ''}${bCdStr}`}
+                      ${m.isHub ? 'An toàn • 4 NPC, Bàn Đá Dịch Chuyển & Cổng Bí Cảnh Thánh Di Vật' : m.isRift ? `Diệt sạch 100% quái + Vượt Sự Kiện Bất Ngờ + Hạ Hộ Vệ • Kỷ lục: Tầng ${Account.maxRiftFloor || 0}` : `Lv ${m.lvMin}–${m.lvMax} • Boss (3p/lần): ${m.bossName} ${Account.defeatedBossMaps[m.id] ? '✓' : ''}${bCdStr}`}
                     </div>
                     ${!unl && prev ? `<div class="text-[10px] text-rose-400 font-extrabold">🔒 Hạ gục ${prev.bossName} để mở khóa</div>` : ''}
                   </div>
@@ -2400,6 +2617,243 @@ const UI = {
           </div>
         </div>
       </div>`;
+  },
+
+  openDomainModal(chapter = null) {
+    this.openMapModal('domains', chapter);
+  },
+
+  renderDomainAtlasHTML(chapter = 1) {
+    const ch = clamp(Math.floor(Number(chapter) || 1), 1, 7);
+    const chMap = getMapDef(ch);
+    const chUnlocked = Account.isMapUnlocked(ch);
+    const prevMap = ch > 1 ? getMapDef(ch - 1) : null;
+    const domains = getChapterDomains(ch);
+    const canDaily = Account.canClaimDailyResin();
+    const hasEnoughResin = Account.resin >= DOMAIN_RESIN_COST;
+
+    return `
+      <div class="space-y-3 text-xs">
+        <!-- Resin Status & Condensed Resin Bar -->
+        <div class="rpg-card p-3 bg-gradient-to-r from-indigo-950/85 via-slate-950/90 to-purple-950/80 border-purple-500/50 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="font-cartoon text-base font-extrabold text-sky-300">
+              🌙 Nhựa Nguyên Chất: <span class="${hasEnoughResin ? 'text-white' : 'text-rose-400'}">${Account.resin} / ${RESIN_MAX}</span>
+              <span class="text-xs font-sans text-cyan-300 ml-1.5">${Account.resin < RESIN_MAX ? `⏳ Hồi +1 sau ${Account.formatResinCountdown()} (6 phút/Nhựa — hồi cả khi tắt game)` : '✅ Đã hồi đầy!'}</span>
+            </div>
+            <div class="text-[11px] text-slate-300 mt-0.5">
+              Rương Bí Cảnh tốn <b class="text-amber-300">${DOMAIN_RESIN_COST} Nhựa</b> • Rơi <b class="text-emerald-300">2–3 Thánh Di Vật (+0)</b> đúng Bộ (Áo Giáp / Mũ / Giày / Nhẫn / Cổ Vật)
+            </div>
+            <div class="flex flex-wrap gap-1 mt-1 text-[10px] font-black">
+              <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">Trắng 40%</span>
+              <span class="px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300">Xanh lá 30%</span>
+              <span class="px-1.5 py-0.5 rounded bg-sky-950 text-sky-300">Xanh dương 20%</span>
+              <span class="px-1.5 py-0.5 rounded bg-purple-950 text-purple-300">Tím 7%</span>
+              <span class="px-1.5 py-0.5 rounded bg-amber-950 text-amber-300">Vàng 2%</span>
+              <span class="px-1.5 py-0.5 rounded bg-rose-950 text-rose-300">Đỏ 1%</span>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button onclick="UI.useCondensedResinBtn('domains')" ${(Account.condensedResin || 0) <= 0 ? 'disabled' : ''}
+                    class="rpg-btn px-3 py-2 rounded-xl font-extrabold ${(Account.condensedResin || 0) > 0 ? 'bg-gradient-to-b from-sky-300 to-cyan-500 text-slate-950' : 'bg-slate-800 text-slate-500 cursor-not-allowed'}">
+              🧪 Nhựa Cô Đặc (+40) • x${Account.condensedResin || 0}
+            </button>
+            <button onclick="UI.claimDailyResinBtn('domains')" ${!canDaily ? 'disabled' : ''}
+                    class="rpg-btn px-3 py-2 rounded-xl font-extrabold ${canDaily ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-400 cursor-not-allowed'}">
+              ${canDaily ? '🎁 Quà Ngày (+1 🌙)' : '✓ Đã nhận quà ngày'}
+            </button>
+          </div>
+        </div>
+
+        <!-- 7 Chapter Selector Tabs -->
+        <div class="flex flex-wrap gap-1.5">
+          ${[1, 2, 3, 4, 5, 6, 7].map(c => {
+            const cm = getMapDef(c);
+            const unl = Account.isMapUnlocked(c);
+            const active = c === ch;
+            return `
+              <button onclick="UI.openMapModal('domains', ${c})"
+                      class="rpg-btn px-3 py-1.5 rounded-xl font-extrabold border ${active ? 'bg-amber-400 text-slate-950 border-white' : unl ? 'bg-slate-900 text-slate-200 border-slate-700 hover:bg-slate-800' : 'bg-slate-950/60 text-slate-500 border-slate-800 opacity-65'}">
+                ${unl ? cm.icon : '🔒'} Ch.${c} • ${cm.name.split(' ').slice(0, 2).join(' ')}
+              </button>`;
+          }).join('')}
+        </div>
+
+        ${!chUnlocked ? `
+          <div class="p-3 rounded-xl bg-rose-950/60 border border-rose-500/70 text-rose-200 font-extrabold">
+            🔒 Chương ${ch} (${chMap.name}) chưa mở khóa! Hãy đánh bại <b>${prevMap ? prevMap.bossName : 'Boss Chương trước'}</b> để mở 4 Bí Cảnh của Chương này.
+          </div>` : ''}
+
+        <!-- 4 Artifact Domains for Selected Chapter -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          ${domains.map(dom => `
+            <div class="rpg-card p-3 flex flex-col justify-between gap-2.5 border-2 ${chUnlocked ? 'border-slate-700 hover:border-purple-400/75' : 'border-slate-900 opacity-60 grayscale-[35%]'}">
+              <div>
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <div class="font-cartoon text-base font-extrabold leading-tight" style="color:${dom.color}">
+                      ${dom.icon} ${dom.name}
+                    </div>
+                    <div class="text-[11px] font-black text-amber-200 mt-0.5">
+                      Bộ Thánh Di Vật: <span style="color:${dom.color}">${dom.setName}</span> (Ch.${dom.chapter})
+                    </div>
+                  </div>
+                  <span class="px-2 py-0.5 rounded-lg bg-slate-950 border border-slate-700 text-[10px] font-black text-sky-300 shrink-0">
+                    🌙 ${dom.resinCost} Nhựa
+                  </span>
+                </div>
+                <div class="mt-2 space-y-1 bg-slate-950/80 p-2 rounded-lg border border-slate-800 text-[11px]">
+                  <div class="text-emerald-300"><b>(2 món):</b> ${dom.b2}</div>
+                  <div class="text-amber-300"><b>(4 món):</b> ${dom.b4}</div>
+                </div>
+                <div class="mt-1.5 flex items-center justify-between text-[10px] text-slate-400">
+                  <span>5 ô rơi: 🛡️ Giáp • 👑 Mũ • 👢 Giày • 💍 Nhẫn • 🔮 Cổ Vật</span>
+                  <span>⚔️ 3 đợt + Thủ Lĩnh</span>
+                </div>
+              </div>
+              <button onclick="UI.enterDomainBtn('${dom.id}')" ${(!chUnlocked && !NetMgr.isClient()) ? 'disabled' : ''}
+                      class="rpg-btn w-full py-2.5 rounded-xl font-extrabold text-xs ${!chUnlocked ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : hasEnoughResin ? 'bg-gradient-to-r from-purple-400 to-fuchsia-400 text-slate-950' : 'bg-slate-700 text-amber-200 border border-amber-400/50'}">
+                ${!chUnlocked
+                  ? '🔒 Khóa — Hạ Boss Chương trước'
+                  : hasEnoughResin
+                    ? `🌀 Vào Bí Cảnh • ${dom.setName}`
+                    : `⚔️ Vào Đánh Thử (Thiếu Nhựa mở rương: ${Account.resin}/${DOMAIN_RESIN_COST})`}
+              </button>
+            </div>
+          `).join('')}
+        </div>
+      </div>`;
+  },
+
+  enterDomainBtn(domainId) {
+    const dom = getDomainDef(domainId);
+    if (!dom) return;
+    if (!NetMgr.isClient() && !Account.isMapUnlocked(dom.chapter)) {
+      const prev = dom.chapter > 1 ? getMapDef(dom.chapter - 1) : null;
+      return this.toast(`🔒 Hạ gục ${prev ? prev.bossName : 'Boss trước'} để mở khóa Bí Cảnh Chương ${dom.chapter}!`, 'text-rose-400');
+    }
+    this.closeModal();
+    if (Game.state !== 'PLAYING' || !Game.p) {
+      Game.enterBattle(Account.activeHeroId);
+      setTimeout(() => Game.enterArtifactDomain(dom.id), 120);
+    } else {
+      Game.enterArtifactDomain(dom.id);
+    }
+  },
+
+  useCondensedResinBtn(source = 'domains') {
+    const res = Account.useCondensedResin();
+    if (!res.ok) return this.toast(res.msg, 'text-rose-400');
+    SFX.play('lvl');
+    this.toast(`🌙 Đã dùng 1 Nhựa Cô Đặc! +${res.gained} Nhựa (Hiện có ${res.resin}/${RESIN_MAX}).`, 'text-sky-300');
+    if (source === 'quest') this.openQuestModal();
+    else if (source === 'reward') this.openDomainRewardModal();
+    else this.openMapModal('domains', this.domainSelectedChapter);
+  },
+
+  claimDailyResinBtn(source = 'domains') {
+    const res = Account.claimDailyResin();
+    if (!res.ok) return this.toast(res.msg, 'text-amber-300');
+    SFX.play('lvl');
+    this.toast(`🎁 Đã nhận Thưởng Ngày: +1 Nhựa Cô Đặc (+40 Nhựa)! (Đang có x${res.condensedResin})`, 'text-emerald-300');
+    if (source === 'quest') this.openQuestModal();
+    else if (source === 'reward') this.openDomainRewardModal();
+    else this.openMapModal('domains', this.domainSelectedChapter);
+  },
+
+  openDomainRewardModal() {
+    Account.syncResin(Date.now());
+    const ds = Game.domainState;
+    if (!ds) return;
+    const dom = getDomainDef(ds.domainId);
+    const hasResin = Account.resin >= DOMAIN_RESIN_COST;
+    this.openModalShell('domain_reward', `🌳 CÂY CỔ THỤ THƯỞNG — ${ds.name.toUpperCase()}`, 'max-w-3xl');
+
+    const dropsHTML = (ds.claimed && Array.isArray(ds.lastDrops))
+      ? `<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 my-3">
+          ${ds.lastDrops.map(it => {
+            const rar = RARITIES[it.rarity] || RARITIES[0];
+            return `
+              <div class="p-2.5 rounded-xl bg-slate-950/90 border-2 rar-${it.rarity} flex flex-col gap-1">
+                <div class="flex items-center gap-2">
+                  ${getSlotVisualHTML(it, rar.color, 30)}
+                  <div class="min-w-0">
+                    <div class="font-extrabold text-xs truncate" style="color:${rar.color}">${it.name} +0</div>
+                    <div class="text-[10px] text-slate-400">${rar.shortName} • ${it.subType}</div>
+                  </div>
+                </div>
+                <div class="text-xs font-extrabold text-amber-300 mt-1">★ ${it.mainStat.label}: +${LootSys.effMain(it)}${it.mainStat.sfx}</div>
+                <div class="text-[10px] text-slate-300 space-y-0.5">
+                  ${(it.substats || []).map(s => `<div>• +${s.val}${s.sfx} ${s.label}</div>`).join('')}
+                </div>
+              </div>`;
+          }).join('')}
+        </div>`
+      : '';
+
+    document.getElementById('modalBody').innerHTML = `
+      <div class="space-y-3 text-xs">
+        <div class="rpg-card p-3 flex flex-wrap items-center justify-between gap-2 border-purple-500/50">
+          <div>
+            <div class="font-cartoon text-lg font-extrabold" style="color:${dom.color}">${dom.icon} Bộ Thánh Di Vật: ${dom.setName}</div>
+            <div class="text-emerald-300"><b>(2 món):</b> ${dom.b2}</div>
+            <div class="text-amber-300"><b>(4 món):</b> ${dom.b4}</div>
+          </div>
+          <div class="text-right">
+            <div class="text-sm font-black ${hasResin ? 'text-sky-300' : 'text-rose-400'}">🌙 Nhựa: ${Account.resin} / ${RESIN_MAX}</div>
+            <div class="text-[10px] text-cyan-300">${Account.resin < RESIN_MAX ? `⏳ Hồi +1 sau ${Account.formatResinCountdown()}` : '✅ Đã hồi đầy'}</div>
+            ${(Account.condensedResin || 0) > 0 ? `<button onclick="UI.useCondensedResinBtn('reward')" class="rpg-btn mt-1 px-2.5 py-1 rounded-lg bg-sky-400 text-slate-950 text-[11px] font-extrabold">🧪 Dùng Nhựa Cô Đặc (+40) • x${Account.condensedResin}</button>` : ''}
+          </div>
+        </div>
+
+        ${!ds.claimed ? `
+          <div class="rpg-card p-4 text-center space-y-3 border-amber-400/60 bg-slate-950/90">
+            <div class="text-3xl">🌳</div>
+            <div class="font-cartoon text-base font-extrabold text-amber-300">Cây Cổ Thụ Thánh Di Vật đã kết trái!</div>
+            <p class="text-slate-300">Tiêu hao <b>${DOMAIN_RESIN_COST} Nhựa</b> để nhận ngay <b>2–3 Thánh Di Vật (+0)</b> thuộc bộ <b style="color:${dom.color}">${dom.setName}</b> (Trắng 40% • Xanh lá 30% • Xanh dương 20% • Tím 7% • Vàng 2% • Đỏ 1%).</p>
+            ${!hasResin ? `<div class="p-2 rounded-lg bg-rose-950/75 border border-rose-500 text-rose-200 font-extrabold">🔒 Thiếu Nhựa! Cần ${DOMAIN_RESIN_COST} Nhựa (Hiện có ${Account.resin}/${RESIN_MAX}). Hãy chờ hồi (6 phút/+1) hoặc dùng Nhựa Cô Đặc (+40)!</div>` : ''}
+            <button onclick="UI.claimDomainRewardBtn()" ${!hasResin ? 'disabled' : ''}
+                    class="rpg-btn px-6 py-3 rounded-xl font-cartoon text-base font-extrabold ${hasResin ? 'bg-gradient-to-r from-amber-300 via-yellow-400 to-orange-400 text-slate-950' : 'bg-slate-800 text-slate-500 cursor-not-allowed'}">
+              ${hasResin ? `🌳 Mở Rương Thưởng (-${DOMAIN_RESIN_COST} Nhựa)` : `🔒 Thiếu Nhựa (${Account.resin}/${DOMAIN_RESIN_COST})`}
+            </button>
+          </div>
+        ` : `
+          <div class="rpg-card p-3 border-emerald-400/70 bg-emerald-950/20">
+            <div class="font-cartoon text-base font-extrabold text-emerald-300">✨ ĐÃ NHẬN ${(ds.lastDrops || []).length} THÁNH DI VẬT (+0) VÀO TÚI ĐỒ!</div>
+            ${dropsHTML}
+          </div>
+        `}
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <button onclick="UI.replayDomainBtn()" class="rpg-btn flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-r from-purple-400 to-fuchsia-400 text-slate-950 font-extrabold">
+            🔄 Đánh Lại Bí Cảnh Này
+          </button>
+          <button onclick="UI.openDomainModal(${dom.chapter})" class="rpg-btn py-2.5 px-3 rounded-xl bg-slate-700 text-slate-100 font-extrabold">
+            🌀 Đổi Bí Cảnh
+          </button>
+          <button onclick="UI.openInventory()" class="rpg-btn py-2.5 px-3 rounded-xl bg-amber-400 text-slate-950 font-extrabold">
+            🎒 Mở Kho Đồ
+          </button>
+          <button onclick="UI.closeModal(); Game.teleportToMap(0);" class="rpg-btn py-2.5 px-3 rounded-xl bg-sky-500 text-slate-950 font-extrabold">
+            🏛️ Về Thành Phố
+          </button>
+        </div>
+      </div>`;
+  },
+
+  claimDomainRewardBtn() {
+    const res = Game.claimDomainReward();
+    if (!res.ok) return this.toast(res.msg || 'Không thể mở rương thưởng!', 'text-rose-400');
+    const summary = res.items.map(it => `[${RARITIES[it.rarity].shortName}] ${it.name}`).join(', ');
+    this.toast(`🌳 Nhận ${res.items.length} Thánh Di Vật (+0): ${summary}!`, 'text-amber-300');
+    this.openDomainRewardModal();
+  },
+
+  replayDomainBtn() {
+    const domId = Game.domainState ? Game.domainState.domainId : null;
+    if (!domId) return;
+    this.closeModal();
+    Game.enterArtifactDomain(domId);
   },
 
   waystoneGo(mapId) {

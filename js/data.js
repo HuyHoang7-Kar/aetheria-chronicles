@@ -505,6 +505,353 @@ const FODDER_BASE_EXP = {
 };
 const WEAPON_ENHANCE_MILESTONES = [4, 8, 12, 16, 20];
 
+/* ==================== RESIN SYSTEM (GENSHIN-STYLE REAL-TIME OFFLINE REGEN) ==================== */
+const RESIN_MAX = 160;                  // Giới hạn tối đa 160/160 Nhựa
+const RESIN_REGEN_MS = 6 * 60 * 1000;   // 6 phút (360,000 ms) hồi +1 Nhựa thời gian thực
+const DOMAIN_RESIN_COST = 20;           // Mở Rương/Cây Cổ Thụ Bí Cảnh tốn 20 Nhựa
+const CONDENSED_RESIN_GAIN = 40;        // Nhựa Cô Đặc hồi +40 Nhựa
+const CONDENSED_RESIN_ITEM = {
+  id: 'condensed_resin',
+  name: 'Nhựa Cô Đặc',
+  icon: '🌙',
+  gain: CONDENSED_RESIN_GAIN,
+  color: '#38bdf8',
+  desc: 'Tinh thể Nhựa nguyên chất cô đặc. Dùng ngay để hồi +40 Nhựa mở Rương Bí Cảnh Thánh Di Vật.'
+};
+
+/* ==================== ARTIFACT SLOTS, DROP RATES (40/30/20/7/2/1%), BALANCED SCALING ==================== */
+const ARTIFACT_SLOTS = ['armor', 'helmet', 'boots', 'ring', 'amulet']; // 'relic' là bí danh của 'amulet' (Cổ Vật)
+function normalizeArtifactSlot(slot) {
+  return slot === 'relic' ? 'amulet' : slot;
+}
+function isArtifactSlot(slot) {
+  return ARTIFACT_SLOTS.includes(normalizeArtifactSlot(slot));
+}
+const ARTIFACT_SLOT_META = {
+  armor:  { key: 'armor',  alias: 'armor',  label: 'Áo Giáp', piecePrefix: 'Giáp',   icon: '🛡️' },
+  helmet: { key: 'helmet', alias: 'helmet', label: 'Mũ',      piecePrefix: 'Mũ',     icon: '👑' },
+  boots:  { key: 'boots',  alias: 'boots',  label: 'Giày',    piecePrefix: 'Giày',   icon: '👢' },
+  ring:   { key: 'ring',   alias: 'ring',   label: 'Nhẫn',    piecePrefix: 'Nhẫn',   icon: '💍' },
+  amulet: { key: 'amulet', alias: 'relic',  label: 'Cổ Vật',  piecePrefix: 'Cổ Vật', icon: '🔮' }
+};
+
+// Tỷ lệ độ hiếm Rương Bí Cảnh chính xác (tổng 100%): 40 / 30 / 20 / 7 / 2 / 1
+const ARTIFACT_RARITY_WEIGHTS = [
+  { rarity: 0, key: 'common',    chance: 40 },
+  { rarity: 1, key: 'uncommon',  chance: 30 },
+  { rarity: 2, key: 'rare',      chance: 20 },
+  { rarity: 3, key: 'epic',      chance: 7  },
+  { rarity: 4, key: 'legendary', chance: 2  },
+  { rarity: 5, key: 'mythic',    chance: 1  }
+];
+
+// Hệ số dòng phụ Thánh Di Vật theo độ hiếm
+const RARITY_SUB_MULT = {
+  common:    1.00,
+  uncommon:  1.15,
+  rare:      1.30,
+  epic:      1.50,
+  legendary: 1.75,
+  mythic:    2.00
+};
+
+// Dòng chính nền (+0), scale × RARITY_STAT_MULT × chapterMult, và tăng đều +11%/cấp (+20 = 3.20x!)
+const ARTIFACT_MAIN_ENHANCE_PER_LVL = 0.11;
+const ARTIFACT_MAIN_BASE = {
+  armor:  { key: 'hp',      label: 'Máu (HP)',      base: 65,  sfx: ''  },
+  helmet: { key: 'def',     label: 'Thủ (DEF)',     base: 5,   sfx: ''  },
+  boots:  { key: 'spd',     label: 'Tốc Chạy',      base: 6,   sfx: ''  },
+  ring:   { key: 'crit',    label: 'Chí Mạng',      base: 2.5, sfx: '%' },
+  amulet: { key: 'critDmg', label: 'ST Chí Mạng',   base: 8.0, sfx: '%' }
+};
+
+// Số dòng phụ ban đầu & số dòng tối đa theo độ hiếm (Trắng 1, Xanh lá 2, Xanh dương 3, Tím 3-4, Vàng/Đỏ 4)
+const ARTIFACT_SUB_COUNTS = {
+  common:    { minInit: 1, maxInit: 1, maxLines: 1 },
+  uncommon:  { minInit: 2, maxInit: 2, maxLines: 2 },
+  rare:      { minInit: 3, maxInit: 3, maxLines: 3 },
+  epic:      { minInit: 3, maxInit: 4, maxLines: 4 },
+  legendary: { minInit: 4, maxInit: 4, maxLines: 4 },
+  mythic:    { minInit: 4, maxInit: 4, maxLines: 4 }
+};
+
+// Dải giá trị dòng phụ nền (× RARITY_SUB_MULT) & trần chống tràn >100% cho Crit/CDR
+const ARTIFACT_SUB_TABLE = [
+  { key: 'atk',       label: 'Công (ATK)',     min: 3.0,  max: 6.0,  cap: 120, sfx: ''  },
+  { key: 'hp',        label: 'Máu (HP)',       min: 18,   max: 36,   cap: 850, sfx: ''  },
+  { key: 'def',       label: 'Thủ (DEF)',      min: 2.0,  max: 4.0,  cap: 75,  sfx: ''  },
+  { key: 'crit',      label: 'Chí Mạng',       min: 1.0,  max: 2.2,  cap: 18,  sfx: '%' },
+  { key: 'critDmg',   label: 'ST Chí Mạng',    min: 3.5,  max: 6.5,  cap: 55,  sfx: '%' },
+  { key: 'atkSpd',    label: 'Tốc Đánh',       min: 1.5,  max: 3.0,  cap: 24,  sfx: '%' },
+  { key: 'skillDmg',  label: 'ST Kỹ Năng',     min: 2.0,  max: 4.0,  cap: 32,  sfx: '%' },
+  { key: 'spd',       label: 'Tốc Chạy',       min: 2.0,  max: 5.0,  cap: 38,  sfx: ''  },
+  { key: 'lifesteal', label: 'Hút Máu',        min: 0.6,  max: 1.4,  cap: 12,  sfx: '%' },
+  { key: 'cdr',       label: 'Giảm Hồi Chiêu', min: 1.2,  max: 2.4,  cap: 16,  sfx: '%' }
+];
+
+/* ==================== 28 BỘ THÁNH DI VẬT (4 BÍ CẢNH / CHƯƠNG × 7 CHƯƠNG) ==================== */
+const ARTIFACT_SETS = {
+  // ===== CHƯƠNG I: THẢO NGUYÊN CỔ ĐẠI =====
+  art_ch1_1: {
+    id: 'art_ch1_1', chapter: 1, index: 1, name: 'Kỵ Sĩ Thảo Nguyên', domainName: 'Đấu Trường Kỵ Sĩ Thảo Nguyên',
+    icon: '⚔️', color: '#4ade80',
+    b2: '+15% Công (ATK)',
+    b4: '+32% Sát thương Đòn Đánh Thường',
+    e2: { atkPct: 0.15 },
+    e4: { basicDmgPct: 32 }
+  },
+  art_ch1_2: {
+    id: 'art_ch1_2', chapter: 1, index: 2, name: 'Bước Chân Gió Xanh', domainName: 'Thung Lũng Gió Xanh',
+    icon: '🍃', color: '#2dd4bf',
+    b2: '+12% Tốc Chạy',
+    b4: '+22% Tốc Đánh',
+    e2: { spdPct: 0.12 },
+    e4: { atkSpd: 22 }
+  },
+  art_ch1_3: {
+    id: 'art_ch1_3', chapter: 1, index: 3, name: 'Sinh Mệnh Đại Ngàn', domainName: 'Thánh Lâm Đại Ngàn',
+    icon: '💚', color: '#22c55e',
+    b2: '+18% Máu Tối Đa (HP)',
+    b4: '+35% Hiệu quả Hồi Máu & tự hồi 2% Max HP mỗi 3 giây',
+    e2: { hpPct: 0.18 },
+    e4: { healBonusPct: 35, hpRegenPct3s: 2 }
+  },
+  art_ch1_4: {
+    id: 'art_ch1_4', chapter: 1, index: 4, name: 'Thợ Săn Tân Binh', domainName: 'Đồi Săn Bắn Cổ Đại',
+    icon: '🎯', color: '#a3e635',
+    b2: '+10% Tỉ lệ Chí Mạng',
+    b4: '+30% Sát thương lên Quái Thường',
+    e2: { crit: 10 },
+    e4: { normalMobDmgPct: 30 }
+  },
+
+  // ===== CHƯƠNG II: ĐẦM LẦY ĐỘC =====
+  art_ch2_1: {
+    id: 'art_ch2_1', chapter: 2, index: 1, name: 'Nọc Độc Cổ Thụ', domainName: 'Đầm Bào Tử Cổ Thụ',
+    icon: '☠️', color: '#84cc16',
+    b2: '+35% Sát thương Độc',
+    b4: 'Đòn đánh gây Độc (30% ATK/3s); hạ địch dính Độc sẽ lan Độc ra 170px xung quanh',
+    e2: { poisonDmgPct: 35 },
+    e4: { poisonSpread: true }
+  },
+  art_ch2_2: {
+    id: 'art_ch2_2', chapter: 2, index: 2, name: 'Giáp Mai Đầm Lầy', domainName: 'Hầm Mai Cua Cổ',
+    icon: '🛡️', color: '#10b981',
+    b2: '+25% Thủ (DEF)',
+    b4: 'Giảm 16% mọi sát thương nhận vào',
+    e2: { defPct: 0.25 },
+    e4: { dmgReductionPct: 16 }
+  },
+  art_ch2_3: {
+    id: 'art_ch2_3', chapter: 2, index: 3, name: 'Linh Hồn Triệu Hồi', domainName: 'Miếu Linh Hồn Đầm Lầy',
+    icon: '👻', color: '#34d399',
+    b2: '+30% Máu Vật Triệu Hồi (Đệ Xương / Tháp Pháo / Phân Thân)',
+    b4: '+40% Sát thương Vật Triệu Hồi & +4 giây thời gian tồn tại',
+    e2: { summonHpPct: 30 },
+    e4: { summonDmgPct: 40, summonDurBonus: 4 }
+  },
+  art_ch2_4: {
+    id: 'art_ch2_4', chapter: 2, index: 4, name: 'Dây Leo Trói Buộc', domainName: 'Rừng Dây Leo Ma Quái',
+    icon: '🌿', color: '#65a30d',
+    b2: '+12% Giảm Hồi Chiêu (CDR)',
+    b4: '+32% Sát thương lên kẻ địch đang bị Khống Chế (Chậm/Đóng Băng/Choáng/Trói)',
+    e2: { cdr: 12 },
+    e4: { ccBonusDmgPct: 32 }
+  },
+
+  // ===== CHƯƠNG III: SA MẠC PHARAOH =====
+  art_ch3_1: {
+    id: 'art_ch3_1', chapter: 3, index: 1, name: 'Ánh Dương Pharaoh', domainName: 'Kim Tự Tháp Ánh Dương',
+    icon: '☀️', color: '#facc15',
+    b2: '+12% Tỉ lệ Chí Mạng',
+    b4: '+40% Sát thương Chí Mạng',
+    e2: { crit: 12 },
+    e4: { critDmg: 40 }
+  },
+  art_ch3_2: {
+    id: 'art_ch3_2', chapter: 3, index: 2, name: 'Bóng Ma Cát Bụi', domainName: 'Đền Ảo Ảnh Sa Mạc',
+    icon: '🏜️', color: '#eab308',
+    b2: 'Xuyên 15% Giáp kẻ địch',
+    b4: '+18% Tỉ lệ Né Tránh hoàn toàn đòn đánh của địch',
+    e2: { armorPenPct: 15 },
+    e4: { evadePct: 18 }
+  },
+  art_ch3_3: {
+    id: 'art_ch3_3', chapter: 3, index: 3, name: 'Học Giả Cổ Ngữ', domainName: 'Thư Viện Cát Cổ Ngữ',
+    icon: '📜', color: '#f59e0b',
+    b2: '+12% Giảm Hồi Chiêu (CDR)',
+    b4: '+30% Sát thương Kỹ Năng (Q / E / R)',
+    e2: { cdr: 12 },
+    e4: { skillDmg: 30 }
+  },
+  art_ch3_4: {
+    id: 'art_ch3_4', chapter: 3, index: 4, name: 'Bọ Hung Hoàng Kim', domainName: 'Hầm Mộ Bọ Hung Vàng',
+    icon: '🪲', color: '#fbbf24',
+    b2: '+30% Độ dày Giáp Ảo nhận được',
+    b4: 'Khi đang có Giáp Ảo tăng +28% Công (ATK) & vào chiến đấu tự nhận Giáp Ảo 18% HP',
+    e2: { shieldPowerPct: 30 },
+    e4: { shieldedAtkPct: 28, startShieldPct: 18 }
+  },
+
+  // ===== CHƯƠNG IV: ĐẢO MA CÀ RỒNG =====
+  art_ch4_1: {
+    id: 'art_ch4_1', chapter: 4, index: 1, name: 'Huyết Tộc Bất Diệt', domainName: 'Đại Sảnh Huyết Nguyệt',
+    icon: '🩸', color: '#f43f5e',
+    b2: '+6% Hút Máu',
+    b4: 'Khi HP ≥ 80%: tăng +28% toàn bộ sát thương gây ra',
+    e2: { lifesteal: 6 },
+    e4: { highHpDmgPct: 28 }
+  },
+  art_ch4_2: {
+    id: 'art_ch4_2', chapter: 4, index: 2, name: 'Dơi Đêm Huyết Ảnh', domainName: 'Tháp Chuông Dơi Đêm',
+    icon: '🦇', color: '#e11d48',
+    b2: '+28% Sát thương Chí Mạng',
+    b4: 'Đòn Chí Mạng gây Xuất Huyết (45% ATK/3s) & +15% ST lên mục tiêu đang Chảy Máu',
+    e2: { critDmg: 28 },
+    e4: { bleedOnCrit: true, bleedBonusDmgPct: 15 }
+  },
+  art_ch4_3: {
+    id: 'art_ch4_3', chapter: 4, index: 3, name: 'Quý Tộc Biển Đêm', domainName: 'Bến Cảng Huyết Tộc',
+    icon: '🌙', color: '#be123c',
+    b2: '+16% Tốc Đánh',
+    b4: '+16% Giảm Hồi Chiêu (CDR) & +15 Tốc Chạy',
+    e2: { atkSpd: 16 },
+    e4: { cdr: 16, spd: 15 }
+  },
+  art_ch4_4: {
+    id: 'art_ch4_4', chapter: 4, index: 4, name: 'Khiên Máu Lâu Đài', domainName: 'Pháo Đài Máu Cổ',
+    icon: '🏰', color: '#fb7185',
+    b2: '+22% Máu Tối Đa (HP)',
+    b4: 'Chuyển hóa 3.5% Máu Tối Đa thành Công (ATK) trực tiếp',
+    e2: { hpPct: 0.22 },
+    e4: { hpToAtkPct: 0.035 }
+  },
+
+  // ===== CHƯƠNG V: VÙNG NÚI HỎA =====
+  art_ch5_1: {
+    id: 'art_ch5_1', chapter: 5, index: 1, name: 'Hỏa Thần Phẫn Nộ', domainName: 'Đền Thờ Hỏa Thần',
+    icon: '🔥', color: '#f97316',
+    b2: '+20% Sát thương Kỹ Năng',
+    b4: 'Kỹ năng gây Thiêu Đốt (55% ATK/3s) & +20% ST lên kẻ địch đang bị Thiêu Đốt',
+    e2: { skillDmg: 20 },
+    e4: { skillBurn: true, burnBonusDmgPct: 20 }
+  },
+  art_ch5_2: {
+    id: 'art_ch5_2', chapter: 5, index: 2, name: 'Lõi Dung Nham', domainName: 'Hố Dung Nham Sôi',
+    icon: '🌋', color: '#ea580c',
+    b2: '+22% Công (ATK)',
+    b4: 'Hạ gục kẻ địch kích nổ Dung Nham 150px gây 135% ATK sát thương AoE',
+    e2: { atkPct: 0.22 },
+    e4: { lavaKillExplode: true }
+  },
+  art_ch5_3: {
+    id: 'art_ch5_3', chapter: 5, index: 3, name: 'Chiến Giáp Hắc Diện', domainName: 'Lò Rèn Hắc Diện Thạch',
+    icon: '🪨', color: '#dc2626',
+    b2: '+18% Thủ (DEF) & +15% Máu (HP)',
+    b4: 'Phản 35% sát thương nhận vào + 65% DEF thành sát thương chuẩn lên kẻ tấn công',
+    e2: { defPct: 0.18, hpPct: 0.15 },
+    e4: { reflectDmgPct: 35 }
+  },
+  art_ch5_4: {
+    id: 'art_ch5_4', chapter: 5, index: 4, name: 'Long Hồn Bộc Phát', domainName: 'Hang Long Hỏa Cổ',
+    icon: '🐉', color: '#fb923c',
+    b2: '+16% Sát thương Kỹ Năng & +15% Hồi MP',
+    b4: '+55% Sát thương Chiêu Cuối [R]',
+    e2: { skillDmg: 16, mpRegenPct: 0.15 },
+    e4: { ultDmgPct: 55 }
+  },
+
+  // ===== CHƯƠNG VI: ĐỈNH TUYẾT VĨNH CỬU =====
+  art_ch6_1: {
+    id: 'art_ch6_1', chapter: 6, index: 1, name: 'Băng Tâm Tuyệt Đối', domainName: 'Điện Pha Lê Băng Tâm',
+    icon: '❄️', color: '#38bdf8',
+    b2: '+12% Tỉ lệ Chí Mạng',
+    b4: '+30% Tỉ lệ Chí Mạng lên địch bị Làm Chậm/Đóng Băng & đòn đánh làm chậm 20% (2s)',
+    e2: { crit: 12 },
+    e4: { frostCritBonus: 30, hitSlow: true }
+  },
+  art_ch6_2: {
+    id: 'art_ch6_2', chapter: 6, index: 2, name: 'Giáp Băng Vĩnh Cửu', domainName: 'Pháo Đài Băng Vĩnh Cửu',
+    icon: '🧊', color: '#0ea5e9',
+    b2: 'Giảm 12% sát thương nhận vào',
+    b4: 'Mỗi 12 giây tự động tạo Giáp Băng dày 22% Max HP (tồn tại 8s)',
+    e2: { dmgReductionPct: 12 },
+    e4: { autoShield12sPct: 22 }
+  },
+  art_ch6_3: {
+    id: 'art_ch6_3', chapter: 6, index: 3, name: 'Pháp Sư Tuyết Sơn', domainName: 'Tháp Cổ Tuyết Sơn',
+    icon: '🌨️', color: '#7dd3fc',
+    b2: '+16% Giảm Hồi Chiêu (CDR)',
+    b4: '+60% Tốc độ Hồi MP, +30 Max MP & giảm 15% tiêu hao MP kỹ năng',
+    e2: { cdr: 16 },
+    e4: { mpRegenPct: 0.60, flatMp: 30, mpCostReducePct: 15 }
+  },
+  art_ch6_4: {
+    id: 'art_ch6_4', chapter: 6, index: 4, name: 'Cuồng Nộ Bắc Địa', domainName: 'Đấu Trường Bắc Địa',
+    icon: '🪓', color: '#0284c7',
+    b2: '+15% Công (ATK) & +5% Hút Máu',
+    b4: 'HP càng thấp càng mạnh: nhận tối đa +50% Công (ATK) & +16% Hút Máu khi HP thấp',
+    e2: { atkPct: 0.15, lifesteal: 5 },
+    e4: { lowHpBerserk: true }
+  },
+
+  // ===== CHƯƠNG VII: VỰC THẲM HƯ KHÔNG =====
+  art_ch7_1: {
+    id: 'art_ch7_1', chapter: 7, index: 1, name: 'Chúa Tể Hư Không', domainName: 'Ngai Vàng Hư Không',
+    icon: '🌌', color: '#a855f7',
+    b2: 'Xuyên 20% Giáp mọi kẻ địch',
+    b4: '+26% Sát thương Toàn Diện (Đánh thường, Kỹ năng & Triệu hồi)',
+    e2: { armorPenPct: 20 },
+    e4: { allDmgPct: 26 }
+  },
+  art_ch7_2: {
+    id: 'art_ch7_2', chapter: 7, index: 2, name: 'Kẻ Hủy Diệt Tinh Vân', domainName: 'Lõi Tinh Vân Sụp Đổ',
+    icon: '💥', color: '#c084fc',
+    b2: '+14% Tỉ lệ Chí Mạng & +25% ST Chí Mạng',
+    b4: 'Đòn Chí Mạng kích nổ Hư Không 140px gây 115% ATK AoE (hồi chiêu 1.8s)',
+    e2: { crit: 14, critDmg: 25 },
+    e4: { voidCritExplode: true }
+  },
+  art_ch7_3: {
+    id: 'art_ch7_3', chapter: 7, index: 3, name: 'Thánh Di Vật Thần Khải', domainName: 'Thánh Điện Thần Khải',
+    icon: '✨', color: '#e879f9',
+    b2: '+18% Giảm Hồi Chiêu (CDR)',
+    b4: '+35% Sát thương cho toàn bộ kỹ năng Q / E / R & +15% Bán kính AoE',
+    e2: { cdr: 18 },
+    e4: { skillDmg: 35, skillRadiusPct: 15 }
+  },
+  art_ch7_4: {
+    id: 'art_ch7_4', chapter: 7, index: 4, name: 'Bất Hoại Vô Cực', domainName: 'Phế Tích Vô Cực',
+    icon: '👑', color: '#d946ef',
+    b2: '+22% Máu (HP) & +22% Thủ (DEF)',
+    b4: 'Hồi sinh 1 lần mỗi trận khi chịu đòn chí tử (hồi 65% Max HP, bất tử 2.5s & đẩy lùi quái)',
+    e2: { hpPct: 0.22, defPct: 0.22 },
+    e4: { reviveOnce: true }
+  }
+};
+
+const ARTIFACT_SET_IDS = Object.keys(ARTIFACT_SETS);
+const ARTIFACT_DOMAINS = ARTIFACT_SET_IDS.map((sid) => {
+  const s = ARTIFACT_SETS[sid];
+  return {
+    id: 'dom_' + sid,
+    setId: sid,
+    chapter: s.chapter,
+    index: s.index,
+    name: s.domainName,
+    setName: s.name,
+    icon: s.icon,
+    color: s.color,
+    resinCost: DOMAIN_RESIN_COST,
+    waves: 3,
+    b2: s.b2,
+    b4: s.b4
+  };
+});
+const getArtifactSetDef = (setId) => ARTIFACT_SETS[setId] || null;
+const getDomainDef = (domainId) => ARTIFACT_DOMAINS.find(d => d.id === domainId || d.setId === domainId) || ARTIFACT_DOMAINS[0];
+const getChapterDomains = (ch) => ARTIFACT_DOMAINS.filter(d => d.chapter === clamp(Math.floor(Number(ch) || 1), 1, 7));
+
 function expNeeded(lvl, rarity) {
   const rKey = getRarityKey(rarity);
   const mult = RARITY_COST_MULT[rKey] || 1;
@@ -582,7 +929,7 @@ const STORY_QUESTS = [
     desc: 'Tiến vào Thảo Nguyên Cổ Đại, tiêu diệt Vua Slime Hoàng Kim để mở khóa Cổng sang Đầm Lầy Độc.',
     eldrinIntro: 'Vết nứt đầu tiên xuất hiện ở Thảo Nguyên Cổ Đại. Đàn Slime Cỏ và Goblin đang tụ tập dưới trướng Vua Slime Hoàng Kim. Hãy bước qua Cổng Cổ Ngữ phía Bắc Thánh Địa và hạ gục nó!',
     checkKey: 'bossMap_1', target: 1,
-    rewardGold: 1200, rewardEss: 160, rewardText: '🪙1.200 + ✨160 + Vũ Khí Sử Thi đúng hệ Tướng',
+    rewardGold: 1200, rewardEss: 160, rewardCondensedResin: 1, rewardText: '🪙1.200 + ✨160 + 🌙1 Nhựa Cô Đặc (+40) + Vũ Khí Sử Thi',
     rewardWeapon: 3
   },
   {
@@ -590,31 +937,31 @@ const STORY_QUESTS = [
     desc: 'Tiến vào Đầm Lầy Độc và thanh tẩy Cổ Thụ Ma Thần.',
     eldrinIntro: 'Thảo Nguyên đã tạm yên, nhưng mạch độc đang lan từ Đầm Lầy Độc. Cổ Thụ Ma Thần từng là vị thần bảo hộ khu rừng — hãy giải thoát cho nó!',
     checkKey: 'bossMap_2', target: 1,
-    rewardGold: 2200, rewardEss: 280, rewardText: '🪙2.200 + ✨280 + Giáp Huyền Thoại',
-    rewardItem: { slot: 'armor', minRar: 4 }
+    rewardGold: 2200, rewardEss: 280, rewardCondensedResin: 1, rewardText: '🪙2.200 + ✨280 + 🌙1 Nhựa Cô Đặc + Giáp Huyền Thoại',
+    rewardItem: { slot: 'armor', minRar: 4, setId: 'art_ch2_2' }
   },
   {
     id: 'st_ch3', chapter: 3, title: 'Chương III: Lăng Mộ Bão Cát',
     desc: 'Vượt qua Sa Mạc Pharaoh và đánh bại Rồng Xương Sa Mạc.',
     eldrinIntro: 'Dưới lớp cát nóng Sa Mạc Pharaoh là nơi các vị vua cổ phong ấn mảnh Lõi Hư Không. Rồng Xương Sa Mạc đã thức tỉnh — hãy ngăn nó trước khi bão cát nuốt chửng lục địa!',
     checkKey: 'bossMap_3', target: 1,
-    rewardGold: 3400, rewardEss: 420, rewardText: '🪙3.400 + ✨420 + Nhẫn Huyền Thoại',
-    rewardItem: { slot: 'ring', minRar: 4 }
+    rewardGold: 3400, rewardEss: 420, rewardCondensedResin: 1, rewardText: '🪙3.400 + ✨420 + 🌙1 Nhựa Cô Đặc + Nhẫn Huyền Thoại',
+    rewardItem: { slot: 'ring', minRar: 4, setId: 'art_ch3_1' }
   },
   {
     id: 'st_ch4', chapter: 4, title: 'Chương IV: Đảo Huyết Nguyệt Giữa Biển',
     desc: 'Vượt biển đêm lên Đảo Ma Cà Rồng, mở Quan Tài Cổ và tiêu diệt Bá Tước Huyết Ảnh.',
     eldrinIntro: 'Giữa vùng biển đêm xanh thẫm là Đảo Ma Cà Rồng cổ xưa! Bá Tước Huyết Ảnh đang ẩn náu trong lâu đài gothic với bầy Dơi và Hiệp Sĩ Hư Không. Hãy hạ hắn để mở đường tới Vùng Núi Hỏa!',
     checkKey: 'bossMap_4', target: 1,
-    rewardGold: 4300, rewardEss: 520, rewardText: '🪙4.300 + ✨520 + Giày Huyền Thoại',
-    rewardItem: { slot: 'boots', minRar: 4 }
+    rewardGold: 4300, rewardEss: 520, rewardCondensedResin: 2, rewardText: '🪙4.300 + ✨520 + 🌙2 Nhựa Cô Đặc + Giày Huyền Thoại',
+    rewardItem: { slot: 'boots', minRar: 4, setId: 'art_ch4_1' }
   },
   {
     id: 'st_ch5', chapter: 5, title: 'Chương V: Ngọn Lửa Lò Rèn Cổ',
     desc: 'Chinh phục Vùng Núi Hỏa và hạ gục Ma Vương Dung Nham.',
     eldrinIntro: 'Vùng Núi Hỏa đang phun trào dữ dội! Ma Vương Dung Nham đã chiếm giữ Lò Rèn của các vị thần và thanh Hỏa Ngục Đại Kiếm. Hãy hạ hắn để đoạt lại sức mạnh lửa thiêng!',
     checkKey: 'bossMap_5', target: 1,
-    rewardGold: 5600, rewardEss: 680, rewardText: '🔥 HỎA NGỤC ĐẠI KIẾM (Thần Thoại) + 🪙5.600',
+    rewardGold: 5600, rewardEss: 680, rewardCondensedResin: 2, rewardText: '🔥 HỎA NGỤC ĐẠI KIẾM (Đỏ) + 🌙2 Nhựa Cô Đặc + 🪙5.600',
     rewardUnique: 'inferno_blade'
   },
   {
@@ -622,16 +969,16 @@ const STORY_QUESTS = [
     desc: 'Leo lên Đỉnh Tuyết Vĩnh Cửu và tiêu diệt Băng Long Hoàng Đế.',
     eldrinIntro: 'Băng Long Hoàng Đế đang bảo vệ phong ấn cuối cùng chặn lối vào Vực Thẳm Hư Không. Hãy mang ngọn lửa từ Núi Hỏa lên đỉnh tuyết phá vỡ băng vĩnh cửu!',
     checkKey: 'bossMap_6', target: 1,
-    rewardGold: 7800, rewardEss: 900, rewardText: '🪙7.800 + ✨900 + Cổ Vật Thần Thoại',
-    rewardItem: { slot: 'amulet', minRar: 5 }
+    rewardGold: 7800, rewardEss: 900, rewardCondensedResin: 2, rewardText: '🪙7.800 + ✨900 + 🌙2 Nhựa Cô Đặc + Cổ Vật Đỏ',
+    rewardItem: { slot: 'amulet', minRar: 5, setId: 'art_ch6_1' }
   },
   {
     id: 'st_ch7', chapter: 7, title: 'Chương VII: Tận Cùng Hư Không',
     desc: 'Bước vào Vực Thẳm Hư Không và tiêu diệt Chúa Tể Hư Không để khai mở World Tier cao hơn!',
     eldrinIntro: 'Đây là trận chiến quyết định vận mệnh Aetheria! Chúa Tể Hư Không đang chờ ở tâm điểm Vực Thẳm Hư Không. Hãy tập hợp trang bị mạnh nhất và kết thúc tai ương này!',
     checkKey: 'bossMap_7', target: 1,
-    rewardGold: 13000, rewardEss: 1600, rewardText: '🌌 Vũ Khí Nguyên Sơ đúng hệ Tướng + 🪙13.000',
-    rewardWeapon: 6
+    rewardGold: 13000, rewardEss: 1600, rewardCondensedResin: 3, rewardText: '🌌 Vũ Khí Đỏ đúng hệ Tướng + 🌙3 Nhựa Cô Đặc + 🪙13.000',
+    rewardWeapon: 5
   }
 ];
 

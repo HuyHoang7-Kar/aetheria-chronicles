@@ -421,6 +421,7 @@ const NetMgr = (() => {
       ws: wep ? (wep.customSprite || '') : '',
       wu: wep ? (wep.uniqueEffect || '') : '',
       sets: st.sets || {},
+      artFlags: st.artFlags || {},
       skillLevels: hd && hd.skillLevels ? { ...hd.skillLevels } : { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0 },
       skillBranches: hd && hd.skillBranches ? { ...hd.skillBranches } : { BASIC: null, Q: null, E: null, R: null, DASH: null }
     };
@@ -1079,6 +1080,18 @@ const NetMgr = (() => {
       } else if (typeof Game !== 'undefined') {
         Game.teleportToMap(mapId, true, seed);
       }
+    } else if (evName === 'ENTER_DOMAIN') {
+      awaitingMapReady = true;
+      NetInterpolator.clearMapEntities();
+      const domainId = d.dom || '';
+      const seed = d.sd || 1;
+      if (typeof Game !== 'undefined' && Game.enterArtifactDomain) {
+        Game.enterArtifactDomain(domainId, true, seed);
+      }
+    } else if (evName === 'DOMAIN_STATE') {
+      if (typeof Game !== 'undefined' && Game.applyNetDomainState) {
+        Game.applyNetDomainState(d);
+      }
     } else if (evName === 'BOSS_SPAWN') {
       if (typeof SFX !== 'undefined') SFX.play('boss');
       if (typeof UI !== 'undefined') UI.toast(`☠️ BOSS XUẤT HIỆN: ${d.nm || 'BOSS'} (Lv.${d.lv || 1})!`, 'text-rose-400');
@@ -1334,6 +1347,24 @@ const NetMgr = (() => {
     const now = Date.now();
     for (const p of peers.values()) { p.mapReady = false; p.mapWaitStart = now; }
     hostSend(SyncProtocol.encodeEvent('CHANGE_MAP', { m: mapId, sd: seed }));
+  }
+
+  function emitEnterDomain(domainId, seed = 1) {
+    if (!isHost() || peers.size === 0) return;
+    const now = Date.now();
+    for (const p of peers.values()) { p.mapReady = false; p.mapWaitStart = now; }
+    hostSend(SyncProtocol.encodeEvent('ENTER_DOMAIN', { dom: domainId, sd: seed }));
+  }
+
+  function emitDomainState(dState) {
+    if (!isHost() || peers.size === 0 || !dState) return;
+    hostSend(SyncProtocol.encodeEvent('DOMAIN_STATE', dState));
+  }
+
+  function requestDomainChange(domainId) {
+    if (!isClient()) return;
+    const dom = (typeof getDomainDef === 'function') ? getDomainDef(domainId) : null;
+    sendChat(`🌀 Xin vào Bí Cảnh ${dom ? dom.name : domainId}!`);
   }
 
   function emitBossSpawn(name, level, mapId) {
@@ -1629,9 +1660,9 @@ const NetMgr = (() => {
     SNAP_INTERVAL_MS,
     isCoop, isHost, isClient,
     createRoom, joinRoom, hostStartGame, markHostStartedFromBattle,
-    clientSetReady, reenterClientBattle, syncMyProfile, syncHeroStats, sendClientAction, notifyClientHeal, notifyMapReady, requestMapChange,
+    clientSetReady, reenterClientBattle, syncMyProfile, syncHeroStats, sendClientAction, notifyClientHeal, notifyMapReady, requestMapChange, requestDomainChange,
     disconnect, tick, recordFrameForFps, sendChat, showChatBubble, queueClientAction,
-    emitChangeMap, emitMapChange, emitBossSpawn, emitSkillCast, emitCombatVfx, emitDmgPopup, emitVfxHit, emitVfxAoe,
+    emitChangeMap, emitMapChange, emitEnterDomain, emitDomainState, emitBossSpawn, emitSkillCast, emitCombatVfx, emitDmgPopup, emitVfxHit, emitVfxAoe,
     emitDungeonState, emitBossForeshadow, emitBossRitual, emitBossDefeated, emitPlayerTeleport,
     emitPersonalLoot, emitHubSubZone, emitHouseLayout, emitTeamBuff, emitDowned, emitRevived,
     getInviteLink, getAutoJoinRoomFromURL, getDiagnostics,

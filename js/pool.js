@@ -104,6 +104,7 @@ const Pools = {
     pr.drainHeal = !!opts.drainHeal;
     pr.drainHealPct = opts.drainHealPct || 0;
     pr.fromRedPassive = !!opts.fromRedPassive;
+    pr.hitKind = opts.hitKind || null;
     pr.mpOnHit = opts.mpOnHit || 0;
     pr.primeShotOnHit = !!opts.primeShotOnHit;
     return pr;

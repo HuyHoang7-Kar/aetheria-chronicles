@@ -245,9 +245,10 @@
         <div class="relative w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-[#14101f] mt-1">
           <div id="hudExpBar" class="h-full bg-gradient-to-r from-amber-400 to-yellow-200 transition-all duration-100" style="width:0%"></div>
         </div>
-        <div class="flex items-center justify-between text-[11px] font-extrabold mt-1">
-          <span class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center justify-between text-[11px] font-extrabold mt-1 gap-1">
+          <span class="flex flex-wrap items-center gap-2">
             <span class="text-amber-400">🪙<span id="hudGold">0</span></span>
+            <span class="text-sky-300 cursor-pointer hover:text-sky-200 transition" onclick="UI.openDomainModal()" title="Nhựa Nguyên Chất (Hồi +1 mỗi 6 phút • Mở Rương Bí Cảnh tốn 20 Nhựa)">🌙<span id="hudResin">160/160</span><span id="hudResinTimer" class="text-[9px] text-cyan-200/90 ml-1"></span></span>
             <span class="text-cyan-300">✨<span id="hudEss">0</span></span>
             <span class="text-yellow-300" title="Chìa Khóa Rương Vàng">🗝️<span id="hudKeys">0</span></span>
           </span>
@@ -635,23 +636,23 @@
   </div>
 </div>
 
-<!-- ==================== MODULAR GAME SCRIPTS (CACHE-BUSTED v9.3) ==================== -->
+<!-- ==================== MODULAR GAME SCRIPTS (CACHE-BUSTED v9.15) ==================== -->
 <script src="js/security.js?v=9.3"></script>
-<script src="js/data.js?v=9.14"></script>
+<script src="js/data.js?v=9.15"></script>
 <script src="js/skillTrees.js?v=9.3"></script>
 <script src="js/dungeonGenerator.js?v=9.3"></script>
 <script src="js/audio.js?v=9.3"></script>
-<script src="js/pool.js?v=9.14"></script>
+<script src="js/pool.js?v=9.15"></script>
 <script src="js/sprites.js?v=9.13"></script>
 <script src="js/mobSprites.js?v=9.3"></script>
-<script src="js/housing.js?v=9.13"></script>
-<script src="js/state.js?v=9.14"></script>
+<script src="js/housing.js?v=9.15"></script>
+<script src="js/state.js?v=9.15"></script>
 <script src="net/syncProtocol.js?v=9.3"></script>
 <script src="net/interpolator.js?v=9.3"></script>
-<script src="net/networkManager.js?v=9.14"></script>
+<script src="net/networkManager.js?v=9.15"></script>
 <script src="js/renderer.js?v=9.10"></script>
-<script src="js/engine.js?v=9.14"></script>
+<script src="js/engine.js?v=9.15"></script>
 <script src="js/mobileControls.js?v=9.9"></script>
-<script src="js/ui.js?v=9.14"></script>
+<script src="js/ui.js?v=9.15"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 /* ============================================================================
-   ITEM GENERATOR (STRICT 8 WEAPON TYPES), 3-LAYER FORGE, FODDER ENHANCE & SAVE v4
+   ITEM GENERATOR (8 WEAPONS + 28 ARTIFACT SETS), RESIN, FODDER ENHANCE & SAVE v5
    ============================================================================ */
-const SAVE_SCHEMA_VERSION = 'v4_weapon_forge_overhaul';
+const SAVE_SCHEMA_VERSION = 'v5_artifact_domains_resin';
 
 const LootSys = {
   uid: 1,
@@ -377,12 +377,129 @@ const LootSys = {
     return { ok: true, item, preview: prev };
   },
 
+  /** Roll Artifact Domain rarity strictly matching 40 / 30 / 20 / 7 / 2 / 1 = 100% */
+  rollArtifactRarity() {
+    const roll = Math.random() * 100;
+    let acc = 0;
+    for (const w of ARTIFACT_RARITY_WEIGHTS) {
+      acc += w.chance;
+      if (roll < acc) return w.rarity;
+    }
+    return 0;
+  },
+
+  /** Calculate Artifact Main Stat (+0 -> +20, scales by RARITY_STAT_MULT * chapterMult * (1 + enh*0.11), +20 = 3.20x!) */
+  calcArtifactMainStat(item, enhanceLvl = null) {
+    if (!item) return 0;
+    const slot = normalizeArtifactSlot(item.slot);
+    const baseDef = ARTIFACT_MAIN_BASE[slot] || ARTIFACT_MAIN_BASE.armor;
+    const rKey = getRarityKey(item.rarity);
+    const rMult = RARITY_STAT_MULT[rKey] || 1.0;
+    const chMult = getChapterMult(item.chapter || 1);
+    const enh = enhanceLvl !== null
+      ? clamp(Math.floor(enhanceLvl), 0, MAX_WEAPON_ENHANCE)
+      : clamp(Math.floor(item.enhance || 0), 0, MAX_WEAPON_ENHANCE);
+    const enhMult = 1 + enh * ARTIFACT_MAIN_ENHANCE_PER_LVL; // +0 = 1.00x, +20 = 3.20x
+    const raw = baseDef.base * rMult * chMult * enhMult;
+    return baseDef.sfx === '%' ? Math.round(raw * 10) / 10 : Math.round(raw);
+  },
+
+  /** Roll a single balanced Artifact substat scaled strictly by RARITY_SUB_MULT with anti-overflow cap */
+  makeArtifactSubstat(key, rarityId) {
+    const rKey = getRarityKey(rarityId);
+    const subMult = RARITY_SUB_MULT[rKey] || 1.0;
+    const def = ARTIFACT_SUB_TABLE.find(s => s.key === key) || ARTIFACT_SUB_TABLE[0];
+    const raw = rand(def.min, def.max) * subMult;
+    const val = Math.min(def.cap, def.sfx === '%' ? Math.round(raw * 10) / 10 : Math.max(1, Math.round(raw)));
+    return { key: def.key, label: def.label, val, sfx: def.sfx, upgrades: 0 };
+  },
+
+  /** Roll initial Artifact substats by rarity (Trắng 1, Xanh lá 2, Xanh dương 3, Tím 3-4, Vàng/Đỏ 4) */
+  rollArtifactSubstats(rarityId, excludeKey = null) {
+    const rKey = getRarityKey(rarityId);
+    const cfg = ARTIFACT_SUB_COUNTS[rKey] || ARTIFACT_SUB_COUNTS.common;
+    const count = cfg.minInit === cfg.maxInit ? cfg.minInit : randInt(cfg.minInit, cfg.maxInit);
+    const pool = ARTIFACT_SUB_TABLE.filter(s => s.key !== excludeKey).sort(() => Math.random() - 0.5);
+    const out = [];
+    for (let i = 0; i < Math.min(count, pool.length); i++) {
+      out.push(this.makeArtifactSubstat(pool[i].key, rarityId));
+    }
+    return out;
+  },
+
+  /** Unified Artifact Factory (ALWAYS starts at +0, belongs to one of 28 ARTIFACT_SETS, 5 slots) */
+  createArtifact(opts = {}) {
+    const slot = normalizeArtifactSlot(opts.slot || ARTIFACT_SLOTS[randInt(0, ARTIFACT_SLOTS.length - 1)]);
+    const validSlot = isArtifactSlot(slot) ? slot : 'armor';
+    const r = getRarityId(opts.rarity ?? 0);
+    const rKey = getRarityKey(r);
+    let setDef = opts.setId ? getArtifactSetDef(opts.setId) : null;
+    if (!setDef) {
+      const chSets = opts.chapter
+        ? ARTIFACT_SET_IDS.filter(id => ARTIFACT_SETS[id].chapter === clamp(Math.floor(opts.chapter), 1, 7))
+        : ARTIFACT_SET_IDS;
+      const pickPool = chSets.length ? chSets : ARTIFACT_SET_IDS;
+      setDef = ARTIFACT_SETS[pickPool[randInt(0, pickPool.length - 1)]];
+    }
+    const chapter = clamp(Math.floor(opts.chapter || setDef.chapter || 1), 1, 7);
+    const slotMeta = ARTIFACT_SLOT_META[validSlot] || ARTIFACT_SLOT_META.armor;
+    const mainDef = ARTIFACT_MAIN_BASE[validSlot] || ARTIFACT_MAIN_BASE.armor;
+    const name = opts.customName || `${slotMeta.piecePrefix} ${setDef.name}`;
+    const substats = this.rollArtifactSubstats(r, mainDef.key);
+    const sockets = r >= 5 ? 3 : r >= 4 ? 2 : r >= 2 ? 1 : 0;
+
+    const item = {
+      uid: (opts.uidPrefix || 'art_') + Date.now() + '_' + (this.uid++),
+      slot: validSlot,
+      isArtifact: true,
+      weaponType: null,
+      subType: slotMeta.label,
+      name,
+      rarity: r,
+      rarityKey: rKey,
+      chapter,
+      level: 0,
+      enhance: 0,
+      exp: 0,
+      totalInvestedExp: 0,
+      locked: !!opts.locked,
+      isDefault: false,
+      setId: setDef.id,
+      artifactSetId: setDef.id,
+      sockets,
+      gems: [],
+      mainStat: { key: mainDef.key, label: mainDef.label, val: 0, sfx: mainDef.sfx },
+      substats,
+      lastMilestoneEvents: []
+    };
+    item.mainStat.val = this.calcArtifactMainStat(item, 0);
+    return item;
+  },
+
+  /** Generate 2-3 (+0) Artifacts strictly belonging to the cleared Domain's Set using exact 40/30/20/7/2/1% rates */
+  generateDomainRewards(domainId) {
+    const dom = getDomainDef(domainId);
+    const count = randInt(2, 3);
+    const items = [];
+    for (let i = 0; i < count; i++) {
+      const slot = ARTIFACT_SLOTS[randInt(0, ARTIFACT_SLOTS.length - 1)];
+      const rarity = this.rollArtifactRarity();
+      items.push(this.createArtifact({
+        setId: dom.setId,
+        slot,
+        rarity,
+        chapter: dom.chapter
+      }));
+    }
+    return { domain: dom, items };
+  },
+
   /**
    * General Equipment Generator:
    * - Weapons delegate strictly to createWeapon (+0, balanced base ATK, exact rarity lines).
-   * - Armor & Accessories retain level/rarity scaling cleanly.
+   * - Artifacts (5 slots: armor/helmet/boots/ring/amulet|relic) delegate strictly to createArtifact (+0, 28 Sets!).
    */
-  generate(level, forcedSlot = null, minRar = 0, mf = 0, forcedWeaponType = null, activeHeroId = null, chapterOverride = null) {
+  generate(level, forcedSlot = null, minRar = 0, mf = 0, forcedWeaponType = null, activeHeroId = null, chapterOverride = null, forcedSetId = null) {
     const devilMult = (Account.devilPact && Account.devilPact.id === 'glass_loot' && Account.devilPact.rem > 0) ? 3.0 : 1.0;
     const blessMf = (Account.blessing && Account.blessing.id === 'fortune' && Account.blessing.rem > 0) ? 35 : 0;
     const effMf = mf + blessMf;
@@ -393,8 +510,10 @@ const LootSys = {
 
     let r = roll < mythThresh ? 5 : roll < legThresh ? 4 : roll < 24 ? 3 : roll < 47 ? 2 : roll < 73 ? 1 : 0;
     r = clamp(Math.max(r, getRarityId(minRar)), 0, 5);
-    const slotObj = forcedSlot ? EQUIP_SLOTS.find(s => s.key === forcedSlot) : EQUIP_SLOTS[randInt(0, EQUIP_SLOTS.length - 1)];
-    const slot = slotObj.key;
+    const normSlot = forcedSlot ? normalizeArtifactSlot(forcedSlot) : null;
+    const slotObj = normSlot ? EQUIP_SLOTS.find(s => s.key === normSlot) : EQUIP_SLOTS[randInt(0, EQUIP_SLOTS.length - 1)];
+    const slot = slotObj ? slotObj.key : 'weapon';
+    const ch = chapterOverride || clamp(Math.ceil((level || 1) / 25), 1, 7);
 
     if (slot === 'weapon') {
       let wt = null;
@@ -411,50 +530,15 @@ const LootSys = {
       } else {
         wt = WEAPON_TYPES[randInt(0, WEAPON_TYPES.length - 1)];
       }
-      const ch = chapterOverride || clamp(Math.ceil((level || 1) / 30), 1, 7);
       return this.createWeapon({ weaponType: wt.id, rarity: r, chapter: ch, coreChapter: r >= 5 ? ch : null });
     }
 
-    const rar = RARITIES[r];
-    const pre = this.PREFIX[randInt(0, this.PREFIX.length - 1)];
-    let name = '', mainStat = {};
-    if (slot === 'armor') {
-      name = `Áo Giáp ${pre}`;
-      mainStat = { key: 'hp', label: 'Máu (HP)', val: Math.round((68 + level * 15.5) * rar.mult * rand(0.92, 1.1)), sfx: '' };
-    } else if (slot === 'helmet') {
-      name = `Mũ Giáp ${pre}`;
-      mainStat = { key: 'def', label: 'Thủ (DEF)', val: Math.round((6 + level * 1.45) * rar.mult * rand(0.92, 1.1)), sfx: '' };
-    } else if (slot === 'boots') {
-      name = `Chiến Hài ${pre}`;
-      mainStat = { key: 'spd', label: 'Tốc Chạy', val: Math.round((10 + level * 0.45) * (0.85 + rar.mult * 0.22)), sfx: '' };
-    } else if (slot === 'ring') {
-      name = `Nhẫn ${pre}`;
-      mainStat = { key: 'crit', label: 'Chí Mạng', val: Math.round((3 + rar.id * 2.1 + level * 0.08) * 10) / 10, sfx: '%' };
-    } else {
-      name = `Cổ Vật ${pre}`;
-      mainStat = { key: 'critDmg', label: 'ST Chí Mạng', val: Math.round((14 + rar.id * 9 + level * 0.4)), sfx: '%' };
-    }
-
-    const pool = [...SUBSTAT_POOL].sort(() => Math.random() - 0.5);
-    const subCnt = Math.max(1, rar.subs || 1);
-    const substats = [];
-    for (let i = 0; i < subCnt; i++) {
-      const a = pool[i % pool.length];
-      const v = a.sfx === '%'
-        ? Math.max(1, Math.round(rand(a.min, a.max) * (0.7 + rar.mult * 0.35) * 10) / 10)
-        : Math.max(1, Math.round(rand(a.min, a.max) * rar.mult * 0.55 * (1 + level * 0.04)));
-      substats.push({ key: a.key, label: a.label, val: v, sfx: a.sfx });
-    }
-
-    const sockets = r >= 5 ? 3 : r >= 4 ? 2 : r >= 2 ? 1 : 0;
-    const setId = r >= 3 ? SET_IDS[randInt(0, SET_IDS.length - 1)] : null;
-
-    return {
-      uid: 'it_' + Date.now() + '_' + (this.uid++),
-      slot, weaponType: null, subType: null, name, rarity: r, level, enhance: 0, locked: false, isDefault: false,
-      setId, sockets, gems: [],
-      mainStat, substats
-    };
+    return this.createArtifact({
+      slot,
+      rarity: r,
+      chapter: ch,
+      setId: forcedSetId || null
+    });
   },
 
   /** Create each hero's exact Uncommon Green (#4ade80) +0 starter weapon — locked & unsellable */
@@ -606,10 +690,169 @@ const LootSys = {
     };
   },
 
+  /** Check whether a bag artifact (5 non-weapon slots) can legally be fed as fodder (NEVER equipped, locked, default, or target itself) */
+  isValidArtifactFodder(fodder, targetUid, equippedUidsSet = null) {
+    if (!fodder || !isArtifactSlot(fodder.slot)) return false;
+    if (fodder.uid === targetUid) return false;
+    if (fodder.locked || fodder.isDefault) return false;
+    if (equippedUidsSet && equippedUidsSet.has(fodder.uid)) return false;
+    return true;
+  },
+
+  /** Preview Artifact fodder enhancement (+0 -> +20) using shared 2x RARITY_COST_MULT & 80% refund */
+  previewArtifactFodderEnhance(targetItem, fodderUids = []) {
+    if (!targetItem || !isArtifactSlot(targetItem.slot)) return null;
+    const equippedSet = Account.getAllEquippedUids();
+    const uidSet = new Set(fodderUids);
+    const validFodders = Account.bag.filter(it => uidSet.has(it.uid) && this.isValidArtifactFodder(it, targetItem.uid, equippedSet));
+    const rawExp = validFodders.reduce((s, f) => s + getFodderExp(f), 0);
+    const maxRem = this.getRemainingExpToMax(targetItem);
+    const expConsumed = Math.min(rawExp, maxRem);
+    const goldCost = Math.round(expConsumed * 1.0);
+
+    let simLvl = Math.max(0, Math.floor(targetItem.enhance || 0));
+    let simExp = Math.max(0, Math.floor(targetItem.exp || 0)) + expConsumed;
+    const milestonesHit = [];
+    while (simLvl < MAX_WEAPON_ENHANCE) {
+      const need = expNeeded(simLvl, targetItem.rarity);
+      if (simExp >= need) {
+        simExp -= need;
+        simLvl++;
+        if (WEAPON_ENHANCE_MILESTONES.includes(simLvl)) milestonesHit.push(simLvl);
+      } else {
+        break;
+      }
+    }
+    if (simLvl >= MAX_WEAPON_ENHANCE) simExp = 0;
+
+    return {
+      validFodders,
+      fodderCount: validFodders.length,
+      rawExp,
+      expConsumed,
+      goldCost,
+      fromLvl: Math.max(0, Math.floor(targetItem.enhance || 0)),
+      toLvl: simLvl,
+      newExp: simExp,
+      nextNeed: simLvl < MAX_WEAPON_ENHANCE ? expNeeded(simLvl, targetItem.rarity) : 0,
+      fromMain: this.effMain(targetItem),
+      toMain: this.calcArtifactMainStat(targetItem, simLvl),
+      mainLabel: targetItem.mainStat ? targetItem.mainStat.label : '',
+      mainSfx: targetItem.mainStat ? targetItem.mainStat.sfx : '',
+      milestonesHit,
+      canEnhance: validFodders.length > 0 && expConsumed > 0 && Account.gold >= goldCost && (targetItem.enhance || 0) < MAX_WEAPON_ENHANCE
+    };
+  },
+
+  /** Milestone (+4/+8/+12/+16/+20) on Artifact: unlock new substat if below rarity maxLines, else boost 1 random substat (scaled by RARITY_SUB_MULT & capped) */
+  applyArtifactMilestone(item, milestone) {
+    if (!item) return null;
+    if (!Array.isArray(item.substats)) item.substats = [];
+    const rKey = getRarityKey(item.rarity);
+    const cfg = ARTIFACT_SUB_COUNTS[rKey] || ARTIFACT_SUB_COUNTS.common;
+    const maxLines = cfg.maxLines || 1;
+    const subMult = RARITY_SUB_MULT[rKey] || 1.0;
+
+    // 1. Unlock a new substat line if not yet at maxLines for this rarity
+    if (item.substats.length < maxLines) {
+      const usedKeys = new Set(item.substats.map(s => s.key));
+      if (item.mainStat && item.mainStat.key) usedKeys.add(item.mainStat.key);
+      const candidates = ARTIFACT_SUB_TABLE.filter(s => !usedKeys.has(s.key));
+      if (candidates.length > 0) {
+        const chosen = candidates[randInt(0, candidates.length - 1)];
+        const newSub = this.makeArtifactSubstat(chosen.key, item.rarity);
+        newSub.unlockedAt = milestone;
+        newSub.justUpgraded = true;
+        item.substats.push(newSub);
+        return {
+          milestone,
+          action: 'unlock',
+          key: newSub.key,
+          label: newSub.label,
+          delta: newSub.val,
+          sfx: newSub.sfx,
+          newVal: newSub.val
+        };
+      }
+    }
+
+    // 2. Otherwise boost 1 random existing substat (preferring uncapped lines)
+    if (item.substats.length === 0) return null;
+    const uncapped = item.substats.filter(s => {
+      const def = ARTIFACT_SUB_TABLE.find(d => d.key === s.key);
+      return !def || s.val < def.cap;
+    });
+    const pool = uncapped.length > 0 ? uncapped : item.substats;
+    const sub = pool[randInt(0, pool.length - 1)];
+    const def = ARTIFACT_SUB_TABLE.find(d => d.key === sub.key) || ARTIFACT_SUB_TABLE[0];
+    const rawDelta = rand(def.min * 0.65, def.max * 0.85) * subMult;
+    const prevVal = sub.val;
+    const nextVal = Math.min(
+      def.cap,
+      sub.sfx === '%' ? Math.round((prevVal + rawDelta) * 10) / 10 : Math.round(prevVal + Math.max(1, rawDelta))
+    );
+    const actualDelta = sub.sfx === '%' ? Math.round((nextVal - prevVal) * 10) / 10 : Math.round(nextVal - prevVal);
+    sub.val = nextVal;
+    sub.upgrades = (sub.upgrades || 0) + 1;
+    sub.justUpgraded = true;
+    return {
+      milestone,
+      action: 'boost',
+      key: sub.key,
+      label: sub.label,
+      delta: actualDelta,
+      sfx: sub.sfx,
+      newVal: sub.val
+    };
+  },
+
+  /** Execute Artifact Fodder Enhancement (+0 -> +20, 2x cost scaling by rarity, +4/+8/+12/+16/+20 unlock/boost + UI highlight!) */
+  enhanceArtifactWithFodder(targetItem, fodderUids = []) {
+    const prev = this.previewArtifactFodderEnhance(targetItem, fodderUids);
+    if (!prev || prev.fodderCount === 0) return { ok: false, msg: 'Hãy chọn ít nhất 1 Thánh Di Vật phôi hợp lệ!' };
+    if ((targetItem.enhance || 0) >= MAX_WEAPON_ENHANCE) return { ok: false, msg: 'Thánh Di Vật đã đạt cấp tối đa (+20)!' };
+    if (Account.gold < prev.goldCost) return { ok: false, msg: `Cần 🪙 ${fmt(prev.goldCost)} Vàng để nâng cấp!` };
+
+    const consumeSet = new Set(prev.validFodders.map(f => f.uid));
+    Account.bag = Account.bag.filter(it => !consumeSet.has(it.uid));
+    Account.gold -= prev.goldCost;
+
+    targetItem.enhance = prev.toLvl;
+    targetItem.level = prev.toLvl;
+    targetItem.exp = prev.newExp;
+    targetItem.totalInvestedExp = (targetItem.totalInvestedExp || 0) + prev.expConsumed;
+    targetItem.mainStat.val = this.calcArtifactMainStat(targetItem, 0);
+
+    // Clear previous highlight flags, then mark newly jumped/unlocked substats at milestones!
+    for (const s of (targetItem.substats || [])) s.justUpgraded = false;
+    const milestoneUpgrades = [];
+    for (const ms of prev.milestonesHit) {
+      const up = this.applyArtifactMilestone(targetItem, ms);
+      if (up) milestoneUpgrades.push(up);
+    }
+    targetItem.lastMilestoneEvents = milestoneUpgrades;
+
+    Account.progress.enhances += Math.max(1, prev.toLvl - prev.fromLvl);
+    Account.checkAchievements();
+    Account.save(false);
+    return {
+      ok: true,
+      fromLvl: prev.fromLvl,
+      toLvl: prev.toLvl,
+      expConsumed: prev.expConsumed,
+      goldCost: prev.goldCost,
+      fodderCount: prev.fodderCount,
+      milestoneUpgrades
+    };
+  },
+
   effMain(item) {
     if (!item || !item.mainStat) return 0;
     if (item.slot === 'weapon') {
       return this.calcWeaponAtk(item);
+    }
+    if (isArtifactSlot(item.slot)) {
+      return this.calcArtifactMainStat(item);
     }
     const mult = 1 + (item.enhance || 0) * 0.14;
     return item.mainStat.sfx === '%'
@@ -690,6 +933,10 @@ const Account = {
   essence: 180,
   potions: 6,
   goldenKeys: 0,
+  resin: RESIN_MAX,                 // 160 / 160 Nhựa Nguyên Chất
+  lastResinUpdate: Date.now(),      // Mốc thời gian hồi Nhựa thực tế (6 phút / +1 Nhựa)
+  condensedResin: 2,                // Nhựa Cô Đặc (+40 Nhựa/viên)
+  lastDailyResinDay: '',            // Ngày gần nhất đã nhận thưởng Nhựa Cô Đặc hàng ngày
   worldTier: 1,
   maxWorldTier: 1,
   bag: [],
@@ -697,7 +944,7 @@ const Account = {
   heroes: {},
   bossMats: { mat_slime: 0, mat_treant: 0, mat_bone: 0, mat_vampire: 0, mat_magma: 0, mat_frost: 0, mat_void: 0 },
   bestiary: {},
-  saveSchemaVersion: 11,
+  saveSchemaVersion: 12,
   storyClaimed: {},
   storyAccepted: { st_ch1: true },
   rescuedLore: {},
@@ -708,10 +955,109 @@ const Account = {
   achievements: {},
   steleClaimed: {}, // mapId -> true when Ancient Stele (+1 SP for all heroes) has been claimed in Secret Room
   housing: null,    // Player Room & Decoration layout (4 starter items + 28 catalog items)
-  progress: { kills: 0, bossKills: 0, enhances: 0, maxCombo: 0, coopGames: 0 },
+  progress: { kills: 0, bossKills: 0, enhances: 0, maxCombo: 0, coopGames: 0, domainClears: 0 },
   hasExistingSave: false,
   onboardingDismissed: false,
   settings: { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: detectDefaultGraphicsQuality(), controlMode: 'auto' },
+
+  /* ==================== REAL-TIME OFFLINE RESIN REGENERATION (160 MAX, 6 MIN / +1) ==================== */
+  syncResin(now = Date.now()) {
+    const ts = Number.isFinite(now) ? now : Date.now();
+    if (typeof this.resin !== 'number' || isNaN(this.resin)) this.resin = RESIN_MAX;
+    if (typeof this.lastResinUpdate !== 'number' || isNaN(this.lastResinUpdate) || this.lastResinUpdate > ts) {
+      this.lastResinUpdate = ts;
+    }
+    let gained = 0;
+    if (this.resin >= RESIN_MAX) {
+      this.lastResinUpdate = ts;
+    } else {
+      const elapsed = Math.max(0, ts - this.lastResinUpdate);
+      const ticks = Math.floor(elapsed / RESIN_REGEN_MS);
+      if (ticks > 0) {
+        const before = this.resin;
+        this.resin = Math.min(RESIN_MAX, this.resin + ticks);
+        gained = this.resin - before;
+        if (this.resin >= RESIN_MAX) {
+          this.lastResinUpdate = ts;
+        } else {
+          this.lastResinUpdate += ticks * RESIN_REGEN_MS;
+        }
+        if (gained > 0 && this.hasExistingSave) this.save(false);
+      }
+    }
+    return { gained, resin: this.resin, remSec: this.getResinRegenRemainingSec(ts) };
+  },
+
+  getResinRegenRemainingSec(now = Date.now()) {
+    if ((this.resin || 0) >= RESIN_MAX) return 0;
+    const ts = Number.isFinite(now) ? now : Date.now();
+    const base = (typeof this.lastResinUpdate === 'number' && this.lastResinUpdate <= ts) ? this.lastResinUpdate : ts;
+    const remMs = RESIN_REGEN_MS - ((ts - base) % RESIN_REGEN_MS);
+    return Math.max(1, Math.ceil(remMs / 1000));
+  },
+
+  formatResinCountdown(now = Date.now()) {
+    const sec = this.getResinRegenRemainingSec(now);
+    if (sec <= 0) return 'Đầy';
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  },
+
+  spendResin(cost = DOMAIN_RESIN_COST, now = Date.now()) {
+    const ts = Number.isFinite(now) ? now : Date.now();
+    this.syncResin(ts);
+    const need = Math.max(0, Math.floor(cost || 0));
+    if (this.resin < need) {
+      return { ok: false, msg: `Thiếu Nhựa! Cần 🌙 ${need} Nhựa (Hiện có ${this.resin}/${RESIN_MAX}).` };
+    }
+    const wasAtOrAboveCap = this.resin >= RESIN_MAX;
+    this.resin -= need;
+    if (wasAtOrAboveCap && this.resin < RESIN_MAX) {
+      this.lastResinUpdate = ts;
+    }
+    this.save(false);
+    return { ok: true, resin: this.resin };
+  },
+
+  useCondensedResin(now = Date.now()) {
+    const ts = Number.isFinite(now) ? now : Date.now();
+    this.syncResin(ts);
+    if ((this.condensedResin || 0) <= 0) {
+      return { ok: false, msg: 'Bạn chưa có Nhựa Cô Đặc! Nhận từ Thưởng Ngày hoặc Nhiệm Vụ Chính Tuyến.' };
+    }
+    if (this.resin >= RESIN_MAX * 2) {
+      return { ok: false, msg: `Nhựa hiện đã vượt ngưỡng dự trữ tối đa (${this.resin}/${RESIN_MAX})!` };
+    }
+    this.condensedResin = Math.max(0, Math.floor(this.condensedResin) - 1);
+    this.resin += CONDENSED_RESIN_GAIN;
+    if (this.resin >= RESIN_MAX) this.lastResinUpdate = ts;
+    this.save(false);
+    return { ok: true, resin: this.resin, condensedResin: this.condensedResin, gained: CONDENSED_RESIN_GAIN };
+  },
+
+  getLocalDayKey(now = Date.now()) {
+    const d = new Date(Number.isFinite(now) ? now : Date.now());
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  },
+
+  canClaimDailyResin(now = Date.now()) {
+    return this.lastDailyResinDay !== this.getLocalDayKey(now);
+  },
+
+  claimDailyResin(now = Date.now()) {
+    const dayKey = this.getLocalDayKey(now);
+    if (this.lastDailyResinDay === dayKey) {
+      return { ok: false, msg: 'Hôm nay bạn đã nhận Thưởng Nhựa Cô Đặc rồi!' };
+    }
+    this.lastDailyResinDay = dayKey;
+    this.condensedResin = Math.max(0, Math.floor(this.condensedResin || 0)) + 1;
+    this.save(false);
+    return { ok: true, condensedResin: this.condensedResin };
+  },
 
   getMaterialCount(matId) {
     if (!this.inventory || !this.inventory.materials) return 0;
@@ -747,8 +1093,7 @@ const Account = {
 
   createHeroRecord(h) {
     const startWep = LootSys.createDefaultWeapon(h);
-    const startArm = LootSys.generate(1, 'armor', 0, 0);
-    startArm.name = `Giáp Tập Sự`;
+    const startArm = LootSys.createArtifact({ slot: 'armor', rarity: 0, chapter: 1, setId: 'art_ch1_1', customName: 'Giáp Kỵ Sĩ Thảo Nguyên' });
     const steleBonus = Object.keys(this.steleClaimed || {}).length;
     return {
       id: h.id, level: 1, exp: 0, expNext: 100, statPts: 0,
@@ -775,6 +1120,10 @@ const Account = {
     this.essence = 180;
     this.potions = 6;
     this.goldenKeys = 0;
+    this.resin = RESIN_MAX;
+    this.lastResinUpdate = Date.now();
+    this.condensedResin = 2;
+    this.lastDailyResinDay = '';
     this.worldTier = 1;
     this.maxWorldTier = 1;
     this.bag = [];
@@ -783,7 +1132,7 @@ const Account = {
     this.bossMats = { mat_slime: 0, mat_treant: 0, mat_bone: 0, mat_vampire: 0, mat_magma: 0, mat_frost: 0, mat_void: 0 };
     this.bestiary = {};
     for (const b of BESTIARY_DEFS) this.bestiary[b.id] = 0;
-    this.saveSchemaVersion = 11;
+    this.saveSchemaVersion = 12;
     this.storyClaimed = {};
     this.storyAccepted = { st_ch1: true };
     this.rescuedLore = {};
@@ -800,7 +1149,7 @@ const Account = {
     this.achievements = {};
     this.steleClaimed = {};
     this.housing = (typeof HousingSys !== 'undefined') ? HousingSys.createDefaultHousing() : null;
-    this.progress = { kills: 0, bossKills: 0, enhances: 0, maxCombo: 0, coopGames: 0 };
+    this.progress = { kills: 0, bossKills: 0, enhances: 0, maxCombo: 0, coopGames: 0, domainClears: 0 };
 
     for (const h of HEROES) {
       this.heroes[h.id] = this.createHeroRecord(h);
@@ -809,18 +1158,18 @@ const Account = {
       this.heroes[h.id].mp = this.heroes[h.id].stats.maxMp;
     }
 
-    // Starter Shared Bag using STRICTLY the 8 valid weapon types (all at +0) + starter armor/accessories
+    // Starter Shared Bag: +0 Ch.I Artifacts + +0 weapons across valid weapon types
     this.bag.push(
-      LootSys.generate(2, 'helmet', 1, 0),
-      LootSys.generate(2, 'boots', 1, 0),
-      LootSys.generate(2, 'ring', 1, 0),
-      LootSys.generate(2, 'amulet', 1, 0),
+      LootSys.createArtifact({ slot: 'helmet', rarity: 1, chapter: 1, setId: 'art_ch1_1' }),
+      LootSys.createArtifact({ slot: 'boots',  rarity: 1, chapter: 1, setId: 'art_ch1_2' }),
+      LootSys.createArtifact({ slot: 'ring',   rarity: 1, chapter: 1, setId: 'art_ch1_4' }),
+      LootSys.createArtifact({ slot: 'amulet', rarity: 1, chapter: 1, setId: 'art_ch1_3' }),
+      LootSys.createArtifact({ slot: 'armor',  rarity: 0, chapter: 1, setId: 'art_ch1_3' }),
       LootSys.createWeapon({ weaponType: 'greatsword', rarity: 0, chapter: 1 }),
       LootSys.createWeapon({ weaponType: 'dagger',     rarity: 0, chapter: 1 }),
       LootSys.createWeapon({ weaponType: 'staff',      rarity: 0, chapter: 1 }),
       LootSys.createWeapon({ weaponType: 'bow',        rarity: 0, chapter: 1 }),
-      LootSys.createWeapon({ weaponType: 'book',       rarity: 0, chapter: 1 }),
-      LootSys.generate(2, 'armor', 1, 0)
+      LootSys.createWeapon({ weaponType: 'book',       rarity: 0, chapter: 1 })
     );
   },
 
@@ -918,6 +1267,21 @@ const Account = {
     return counts;
   },
 
+  /** Count equipped pieces across the 5 Artifact slots (armor, helmet, boots, ring, amulet/relic) for the 28 ARTIFACT_SETS */
+  getHeroArtifactSetCounts(heroId) {
+    const counts = {};
+    const hd = this.heroes[heroId];
+    if (!hd || !hd.equip) return counts;
+    for (const slKey of ARTIFACT_SLOTS) {
+      const it = hd.equip[slKey];
+      const sid = it && (it.artifactSetId || it.setId);
+      if (sid && ARTIFACT_SETS[sid]) {
+        counts[sid] = (counts[sid] || 0) + 1;
+      }
+    }
+    return counts;
+  },
+
   computeHeroStats(heroId) {
     const def = getHeroDef(heroId);
     const hd = this.heroes[heroId];
@@ -926,6 +1290,7 @@ const Account = {
     const best = this.getBestiaryBonuses();
     const ach = this.getAchievementBonuses();
     const setCounts = this.getHeroSetCounts(heroId);
+    const artifactSetCounts = this.getHeroArtifactSetCounts(heroId);
 
     let hp = def.base.hp + (hd.level - 1) * 26 + best.hp + ach.hp;
     let atk = def.base.atk + (hd.level - 1) * 4.3 + best.atk + ach.atk;
@@ -972,7 +1337,7 @@ const Account = {
       lifesteal += m.lifesteal; cdr += m.cdr;
     }
 
-    // Set Bonuses (2 / 4 / 6 Pieces!)
+    // Legacy Equipment Set Bonuses (2 / 4 / 6 Pieces)
     const sets = {
       holy2: (setCounts.set_holy || 0) >= 2, holy4: (setCounts.set_holy || 0) >= 4, holy6: (setCounts.set_holy || 0) >= 6,
       blood2: (setCounts.set_blood || 0) >= 2, blood4: (setCounts.set_blood || 0) >= 4, blood6: (setCounts.set_blood || 0) >= 6,
@@ -986,6 +1351,128 @@ const Account = {
     if (sets.storm2) { atkSpdPct += 18; spd += 28; }
     if (sets.storm4) { cdr += 18; }
     if (sets.void2) { atk *= 1.22; }
+
+    // ==================== 28 ARTIFACT SET BONUSES (2-PIECE & 4-PIECE ACTIVATION!) ====================
+    const artFlags = {
+      basicDmgPct: 0,
+      healBonusPct: 0,
+      hpRegenPct3s: 0,
+      normalMobDmgPct: 0,
+      poisonDmgPct: 0,
+      poisonSpread: false,
+      dmgReductionPct: 0,
+      summonHpPct: 0,
+      summonDmgPct: 0,
+      summonDurBonus: 0,
+      ccBonusDmgPct: 0,
+      armorPenPct: 0,
+      evadePct: 0,
+      shieldPowerPct: 0,
+      shieldedAtkPct: 0,
+      startShieldPct: 0,
+      highHpDmgPct: 0,
+      bleedOnCrit: false,
+      bleedBonusDmgPct: 0,
+      hpToAtkPct: 0,
+      skillBurn: false,
+      burnBonusDmgPct: 0,
+      lavaKillExplode: false,
+      reflectDmgPct: 0,
+      ultDmgPct: 0,
+      frostCritBonus: 0,
+      hitSlow: false,
+      autoShield12sPct: 0,
+      mpCostReducePct: 0,
+      lowHpBerserk: false,
+      allDmgPct: 0,
+      voidCritExplode: false,
+      skillRadiusPct: 0,
+      reviveOnce: false
+    };
+    let artHpPct = 0, artAtkPct = 0, artDefPct = 0, artSpdPct = 0, artMpRegenPct = 0, artFlatMp = 0;
+    const applyArtEffect = (eff) => {
+      if (!eff) return;
+      if (eff.atkPct) artAtkPct += eff.atkPct;
+      if (eff.hpPct) artHpPct += eff.hpPct;
+      if (eff.defPct) artDefPct += eff.defPct;
+      if (eff.spdPct) artSpdPct += eff.spdPct;
+      if (eff.spd) spd += eff.spd;
+      if (eff.atkSpd) atkSpdPct += eff.atkSpd;
+      if (eff.crit) crit += eff.crit;
+      if (eff.critDmg) critDmg += eff.critDmg;
+      if (eff.cdr) cdr += eff.cdr;
+      if (eff.skillDmg) skillDmgPct += eff.skillDmg;
+      if (eff.lifesteal) lifesteal += eff.lifesteal;
+      if (eff.mpRegenPct) artMpRegenPct += eff.mpRegenPct;
+      if (eff.flatMp) artFlatMp += eff.flatMp;
+      // Combat flags
+      if (eff.basicDmgPct) artFlags.basicDmgPct += eff.basicDmgPct;
+      if (eff.healBonusPct) artFlags.healBonusPct += eff.healBonusPct;
+      if (eff.hpRegenPct3s) artFlags.hpRegenPct3s += eff.hpRegenPct3s;
+      if (eff.normalMobDmgPct) artFlags.normalMobDmgPct += eff.normalMobDmgPct;
+      if (eff.poisonDmgPct) artFlags.poisonDmgPct += eff.poisonDmgPct;
+      if (eff.poisonSpread) artFlags.poisonSpread = true;
+      if (eff.dmgReductionPct) artFlags.dmgReductionPct += eff.dmgReductionPct;
+      if (eff.summonHpPct) artFlags.summonHpPct += eff.summonHpPct;
+      if (eff.summonDmgPct) artFlags.summonDmgPct += eff.summonDmgPct;
+      if (eff.summonDurBonus) artFlags.summonDurBonus += eff.summonDurBonus;
+      if (eff.ccBonusDmgPct) artFlags.ccBonusDmgPct += eff.ccBonusDmgPct;
+      if (eff.armorPenPct) artFlags.armorPenPct += eff.armorPenPct;
+      if (eff.evadePct) artFlags.evadePct += eff.evadePct;
+      if (eff.shieldPowerPct) artFlags.shieldPowerPct += eff.shieldPowerPct;
+      if (eff.shieldedAtkPct) artFlags.shieldedAtkPct += eff.shieldedAtkPct;
+      if (eff.startShieldPct) artFlags.startShieldPct += eff.startShieldPct;
+      if (eff.highHpDmgPct) artFlags.highHpDmgPct += eff.highHpDmgPct;
+      if (eff.bleedOnCrit) artFlags.bleedOnCrit = true;
+      if (eff.bleedBonusDmgPct) artFlags.bleedBonusDmgPct += eff.bleedBonusDmgPct;
+      if (eff.hpToAtkPct) artFlags.hpToAtkPct += eff.hpToAtkPct;
+      if (eff.skillBurn) artFlags.skillBurn = true;
+      if (eff.burnBonusDmgPct) artFlags.burnBonusDmgPct += eff.burnBonusDmgPct;
+      if (eff.lavaKillExplode) artFlags.lavaKillExplode = true;
+      if (eff.reflectDmgPct) artFlags.reflectDmgPct += eff.reflectDmgPct;
+      if (eff.ultDmgPct) artFlags.ultDmgPct += eff.ultDmgPct;
+      if (eff.frostCritBonus) artFlags.frostCritBonus += eff.frostCritBonus;
+      if (eff.hitSlow) artFlags.hitSlow = true;
+      if (eff.autoShield12sPct) artFlags.autoShield12sPct += eff.autoShield12sPct;
+      if (eff.mpCostReducePct) artFlags.mpCostReducePct += eff.mpCostReducePct;
+      if (eff.lowHpBerserk) artFlags.lowHpBerserk = true;
+      if (eff.allDmgPct) artFlags.allDmgPct += eff.allDmgPct;
+      if (eff.voidCritExplode) artFlags.voidCritExplode = true;
+      if (eff.skillRadiusPct) artFlags.skillRadiusPct += eff.skillRadiusPct;
+      if (eff.reviveOnce) artFlags.reviveOnce = true;
+    };
+
+    const activeArtifactSets = [];
+    for (const [sid, cnt] of Object.entries(artifactSetCounts)) {
+      const sd = ARTIFACT_SETS[sid];
+      if (!sd) continue;
+      const active2 = cnt >= 2;
+      const active4 = cnt >= 4;
+      if (active2) applyArtEffect(sd.e2);
+      if (active4) applyArtEffect(sd.e4);
+      activeArtifactSets.push({
+        setId: sid,
+        chapter: sd.chapter,
+        name: sd.name,
+        icon: sd.icon,
+        color: sd.color,
+        count: cnt,
+        active2,
+        active4,
+        b2: sd.b2,
+        b4: sd.b4
+      });
+    }
+    activeArtifactSets.sort((a, b) => (b.count - a.count) || (b.chapter - a.chapter));
+
+    if (artHpPct > 0) hp *= (1 + artHpPct);
+    if (artDefPct > 0) defVal *= (1 + artDefPct);
+    if (artSpdPct > 0) spd *= (1 + artSpdPct);
+    if (artAtkPct > 0) atk *= (1 + artAtkPct);
+    if (artFlags.hpToAtkPct > 0) atk += Math.round(hp * artFlags.hpToAtkPct);
+    artFlags.dmgReductionPct = Math.min(60, artFlags.dmgReductionPct);
+    artFlags.evadePct = Math.min(50, artFlags.evadePct);
+    artFlags.armorPenPct = Math.min(75, artFlags.armorPenPct);
 
     // Innate Hero Weapon Mastery Bonuses (always active with each hero's weapon class!)
     if (heroId === 'vesper') atkSpdPct += 18;
@@ -1006,8 +1493,8 @@ const Account = {
 
     const baseMp = def.roleKey === 'mage' ? 155 : def.roleKey === 'summoner' ? 140 : def.roleKey === 'fighter' ? 110 : 120;
     const baseMpRegen = def.roleKey === 'mage' ? 9.2 : def.roleKey === 'summoner' ? 7.8 : 6.8;
-    const maxMp = Math.round(baseMp + (hd.level - 1) * 6 + (sets.void2 ? 30 : 0) + (sets.storm2 ? 20 : 0));
-    const mpRegen = Math.round((baseMpRegen + (sets.storm4 ? 2.5 : 0)) * 10) / 10;
+    const maxMp = Math.round(baseMp + (hd.level - 1) * 6 + (sets.void2 ? 30 : 0) + (sets.storm2 ? 20 : 0) + artFlatMp);
+    const mpRegen = Math.round((baseMpRegen + (sets.storm4 ? 2.5 : 0)) * (1 + artMpRegenPct) * 10) / 10;
 
     const atkSpd = Math.round(def.base.atkSpd * weaponMeta.spd * (1 + atkSpdPct / 100) * 100) / 100;
     const stats = {
@@ -1031,9 +1518,13 @@ const Account = {
       weaponName: weaponMeta.name,
       weaponShape: weaponMeta.shape,
       setCounts,
-      sets
+      sets,
+      artifactSetCounts,
+      activeArtifactSets,
+      artFlags
     };
-    stats.cp = Math.round(stats.atk * 5 + stats.maxHp * 0.55 + stats.def * 6 + stats.crit * 14 + stats.critDmg * 2.5 + stats.atkSpd * 90 + stats.skillDmg * 10 + stats.lifesteal * 18 + stats.cdr * 10);
+    const artSetCp = activeArtifactSets.reduce((s, a) => s + (a.active2 ? 120 : 0) + (a.active4 ? 280 : 0), 0);
+    stats.cp = Math.round(stats.atk * 5 + stats.maxHp * 0.55 + stats.def * 6 + stats.crit * 14 + stats.critDmg * 2.5 + stats.atkSpd * 90 + stats.skillDmg * 10 + stats.lifesteal * 18 + stats.cdr * 10 + artSetCp);
     hd.stats = stats;
     if (hd.hp > stats.maxHp) hd.hp = stats.maxHp;
     if (typeof hd.mp !== 'number' || isNaN(hd.mp)) hd.mp = stats.maxMp;
@@ -1069,29 +1560,38 @@ const Account = {
 
     this.gold += q.rewardGold || 0;
     this.essence += q.rewardEss || 0;
+    if (q.rewardCondensedResin) {
+      this.condensedResin = Math.max(0, Math.floor(this.condensedResin || 0)) + q.rewardCondensedResin;
+    }
     const hDef = getHeroDef(this.activeHeroId);
     const lv = this.heroes[this.activeHeroId] ? this.heroes[this.activeHeroId].level : 1;
 
     if (q.rewardUnique) {
       const it = LootSys.createUnique(q.rewardUnique, Math.max(lv, 20));
       this.bag.push(it);
-      UI.toast(`🔥 Nhận Vũ Khí Thần Thoại: ${it.name}!`, 'text-orange-300');
+      UI.toast(`🔥 Nhận Vũ Khí Đỏ: ${it.name}${q.rewardCondensedResin ? ` + 🌙${q.rewardCondensedResin} Nhựa Cô Đặc` : ''}!`, 'text-orange-300');
     } else if (q.rewardWeapon) {
-      const it = LootSys.generate(Math.max(lv, q.chapter * 12), 'weapon', q.rewardWeapon, 80, hDef.weaponType);
+      const it = LootSys.generate(Math.max(lv, q.chapter * 12), 'weapon', q.rewardWeapon, 80, hDef.weaponType, this.activeHeroId, q.chapter);
       this.bag.push(it);
-      UI.toast(`⚔️ Nhận Vũ Khí thưởng: ${it.name}!`, 'text-amber-300');
+      UI.toast(`⚔️ Nhận Vũ Khí thưởng: ${it.name}${q.rewardCondensedResin ? ` + 🌙${q.rewardCondensedResin} Nhựa Cô Đặc` : ''}!`, 'text-amber-300');
     } else if (q.rewardItem) {
-      const it = LootSys.generate(Math.max(lv, q.chapter * 12), q.rewardItem.slot, q.rewardItem.minRar, 60);
+      const it = LootSys.createArtifact({
+        slot: q.rewardItem.slot,
+        rarity: q.rewardItem.minRar,
+        chapter: q.chapter,
+        setId: q.rewardItem.setId || null
+      });
       this.bag.push(it);
-      UI.toast(`🎁 Nhận thưởng cốt truyện: ${it.name}!`, 'text-emerald-300');
+      UI.toast(`🎁 Nhận Thánh Di Vật cốt truyện: ${it.name}${q.rewardCondensedResin ? ` + 🌙${q.rewardCondensedResin} Nhựa Cô Đặc` : ''}!`, 'text-emerald-300');
     }
     SFX.play('lvl');
     this.save(false);
     return true;
   },
 
-  normalizeItem(it, migrateWeaponReset = false) {
+  normalizeItem(it, migrateWeaponReset = false, migrateArtifactReset = false) {
     if (!it) return null;
+    if (it.slot === 'relic') it.slot = 'amulet';
     if (it.slot === 'weapon') {
       const wt = getWeaponMeta(it.weaponType || it.subType);
       it.weaponType = wt.id;
@@ -1122,10 +1622,47 @@ const Account = {
       }
       it.mainStat = { key: 'atk', label: 'Công (ATK)', val: LootSys.calcWeaponAtk(it, 0), sfx: '' };
       if (it.isDefault) it.locked = true;
+    } else if (isArtifactSlot(it.slot)) {
+      it.slot = normalizeArtifactSlot(it.slot);
+      it.isArtifact = true;
+      it.rarity = clamp(getRarityId(it.rarity), 0, 5);
+      it.rarityKey = getRarityKey(it.rarity);
+      let setId = it.artifactSetId || (ARTIFACT_SETS[it.setId] ? it.setId : null);
+      if (!setId) {
+        const ch = clamp(Math.floor(it.chapter || Math.ceil((it.level || 1) / 25) || 1), 1, 7);
+        const chPool = ARTIFACT_SET_IDS.filter(id => ARTIFACT_SETS[id].chapter === ch);
+        const hash = (it.uid || '').split('').reduce((a, c) => a + c.charCodeAt(0), 0);
+        setId = (chPool.length ? chPool : ARTIFACT_SET_IDS)[hash % (chPool.length || ARTIFACT_SET_IDS.length)];
+      }
+      const sd = ARTIFACT_SETS[setId] || ARTIFACT_SETS.art_ch1_1;
+      it.setId = sd.id;
+      it.artifactSetId = sd.id;
+      it.chapter = clamp(Math.floor(it.chapter || sd.chapter || 1), 1, 7);
+      const slotMeta = ARTIFACT_SLOT_META[it.slot] || ARTIFACT_SLOT_META.armor;
+      const mainDef = ARTIFACT_MAIN_BASE[it.slot] || ARTIFACT_MAIN_BASE.armor;
+      it.subType = slotMeta.label;
+      if (migrateArtifactReset || typeof it.exp !== 'number') {
+        it.enhance = 0;
+        it.level = 0;
+        it.exp = 0;
+        it.totalInvestedExp = 0;
+        it.substats = LootSys.rollArtifactSubstats(it.rarity, mainDef.key);
+        if (!it.name || it.name.includes('Tập Sự')) it.name = `${slotMeta.piecePrefix} ${sd.name}`;
+      } else {
+        it.enhance = clamp(Math.floor(it.enhance || 0), 0, MAX_WEAPON_ENHANCE);
+        it.level = it.enhance;
+        it.exp = Math.max(0, Math.floor(it.exp || 0));
+        it.totalInvestedExp = Math.max(0, Math.floor(it.totalInvestedExp || 0));
+        if (!Array.isArray(it.substats) || it.substats.length === 0) {
+          it.substats = LootSys.rollArtifactSubstats(it.rarity, mainDef.key);
+        }
+      }
+      it.mainStat = { key: mainDef.key, label: mainDef.label, val: LootSys.calcArtifactMainStat(it, 0), sfx: mainDef.sfx };
+      if (!Array.isArray(it.lastMilestoneEvents)) it.lastMilestoneEvents = [];
     }
     if (typeof it.sockets !== 'number') it.sockets = it.rarity >= 5 ? 3 : it.rarity >= 4 ? 2 : it.rarity >= 2 ? 1 : 0;
     if (!Array.isArray(it.gems)) it.gems = [];
-    if (it.rarity >= 3 && !it.setId) it.setId = SET_IDS[(it.uid || '').length % SET_IDS.length];
+    if (it.slot === 'weapon' && it.rarity >= 3 && !it.setId) it.setId = SET_IDS[(it.uid || '').length % SET_IDS.length];
     return it;
   },
 
@@ -1243,7 +1780,7 @@ const Account = {
     try {
       const payload = {
         schemaVersion: SAVE_SCHEMA_VERSION,
-        saveSchemaVersion: 11,
+        saveSchemaVersion: 12,
         activeHeroId: this.activeHeroId,
         currentMapId: this.currentMapId,
         unlockedMaps: this.unlockedMaps,
@@ -1252,6 +1789,8 @@ const Account = {
         maxUnlockedChapter: this.maxUnlockedChapter,
         bossRespawnAt: this.bossRespawnAt,
         gold: this.gold, essence: this.essence, potions: this.potions, goldenKeys: this.goldenKeys,
+        resin: this.resin, lastResinUpdate: this.lastResinUpdate,
+        condensedResin: this.condensedResin, lastDailyResinDay: this.lastDailyResinDay,
         worldTier: this.worldTier, maxWorldTier: this.maxWorldTier,
         bag: this.bag,
         inventory: this.inventory || { materials: createEmptyMaterialsMap() },
@@ -1300,7 +1839,8 @@ const Account = {
       }
 
       const isMigratingFromV3 = !!(d && d.schemaVersion === 'v3_single_weapon_wipe');
-      if (!d || (d.schemaVersion !== SAVE_SCHEMA_VERSION && !isMigratingFromV3)) {
+      const isMigratingFromV4 = !!(d && d.schemaVersion === 'v4_weapon_forge_overhaul');
+      if (!d || (d.schemaVersion !== SAVE_SCHEMA_VERSION && !isMigratingFromV3 && !isMigratingFromV4)) {
         this.wipeLegacyStorage();
         this.createFresh();
         this.save(false);
@@ -1335,9 +1875,14 @@ const Account = {
       this.essence = d.essence ?? 180;
       this.potions = d.potions ?? 6;
       this.goldenKeys = d.goldenKeys ?? 0;
+      this.resin = typeof d.resin === 'number' && !isNaN(d.resin) ? Math.max(0, Math.floor(d.resin)) : RESIN_MAX;
+      this.lastResinUpdate = typeof d.lastResinUpdate === 'number' && !isNaN(d.lastResinUpdate) ? d.lastResinUpdate : Date.now();
+      this.condensedResin = typeof d.condensedResin === 'number' && !isNaN(d.condensedResin) ? Math.max(0, Math.floor(d.condensedResin)) : 2;
+      this.lastDailyResinDay = typeof d.lastDailyResinDay === 'string' ? d.lastDailyResinDay : '';
       this.worldTier = d.worldTier ?? 1;
       this.maxWorldTier = d.maxWorldTier ?? 1;
-      if (Array.isArray(d.bag)) this.bag = d.bag.map(it => this.normalizeItem(it, isMigratingFromV3)).filter(Boolean);
+      const resetArts = isMigratingFromV3 || isMigratingFromV4;
+      if (Array.isArray(d.bag)) this.bag = d.bag.map(it => this.normalizeItem(it, isMigratingFromV3, resetArts)).filter(Boolean);
       this.inventory = { materials: createEmptyMaterialsMap() };
       if (d.inventory && d.inventory.materials) {
         for (const k of Object.keys(BOSS_CRAFT_MATERIALS)) {
@@ -1372,7 +1917,7 @@ const Account = {
         this.housing = HousingSys.normalizeHousing(d.housing);
       }
       if (d.progress) this.progress = { ...this.progress, ...d.progress };
-      this.saveSchemaVersion = 11;
+      this.saveSchemaVersion = 12;
 
       const steleBonus = Object.keys(this.steleClaimed || {}).length;
       if (d.heroes) {
@@ -1387,7 +1932,7 @@ const Account = {
               : Math.max(0, (merged.level || 1) - 1) + steleBonus;
             for (const sl of EQUIP_SLOTS) {
               if (merged.equip && merged.equip[sl.key]) {
-                merged.equip[sl.key] = this.normalizeItem(merged.equip[sl.key], isMigratingFromV3);
+                merged.equip[sl.key] = this.normalizeItem(merged.equip[sl.key], isMigratingFromV3, resetArts);
                 // Enforce strict 1-weapon-per-hero on load: if incompatible, move to bag & equip locked default weapon
                 if (sl.key === 'weapon' && !canHeroEquipWeapon(h, merged.equip.weapon)) {
                   if (this.bag.length < MAX_BAG_SIZE) this.bag.push(merged.equip.weapon);
@@ -1404,7 +1949,9 @@ const Account = {
           this.computeHeroStats(h.id);
         }
       }
-      if (isMigratingFromV3) this.save(false);
+      // Sync offline real-time Resin regeneration immediately on load!
+      this.syncResin(Date.now());
+      if (isMigratingFromV3 || isMigratingFromV4) this.save(false);
       return true;
     } catch (e) {
       this.wipeLegacyStorage();

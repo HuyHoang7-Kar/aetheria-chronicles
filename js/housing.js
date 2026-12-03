@@ -208,6 +208,7 @@ const CITY_LAYOUT = {
   waystone: { x: 2100, y: 2025 },
   questBoard: { x: 1860, y: 1965 },
   coopBoard: { x: 2340, y: 1965 },
+  domainPortal: { x: 2340, y: 1625 },
   nextPortal: { x: 2100, y: 3165 },
   pond: { cx: 3270, cy: 2740, rx: 315, ry: 165, bridgeX1: 3195, bridgeX2: 3345 },
 
@@ -221,6 +222,7 @@ const CITY_LAYOUT = {
   stations: [
     { id: 'quest_board', kind: 'quest_board', x: 1860, y: 1975, r: 88, label: '📜 Bảng Ủy Thác Mạo Hiểm Giả' },
     { id: 'coop_board',  kind: 'coop_board',  x: 2340, y: 1975, r: 88, label: '🌐 Bảng Tổ Đội Co-op' },
+    { id: 'domain_portal', kind: 'domain_portal', x: 2340, y: 1625, r: 95, label: '🌀 Cổng Bí Cảnh Thánh Di Vật (28 Bộ)' },
     { id: 'furniture_shop', kind: 'furniture_shop', x: 3242, y: 1580, r: 92, label: '🛋️ Tiệm Nội Thất Aetheria' }
   ],
 
@@ -1681,6 +1683,15 @@ const CityHousingRenderer = {
     if (inView(CITY_LAYOUT.coopBoard.x, CITY_LAYOUT.coopBoard.y, 120)) {
       const cbNear = game.nearbyInteract && game.nearbyInteract.kind === 'coop_board';
       renderList.push({ y: CITY_LAYOUT.coopBoard.y + 12, fn: () => this._drawNoticeBoard(ctx, CITY_LAYOUT.coopBoard.x, CITY_LAYOUT.coopBoard.y, 'TỔ ĐỘI CO-OP', '#38bdf8', cbNear, time, 'coop_board') });
+    }
+    if (CITY_LAYOUT.domainPortal && inView(CITY_LAYOUT.domainPortal.x, CITY_LAYOUT.domainPortal.y, 150)) {
+      const dp = CITY_LAYOUT.domainPortal;
+      const dpNear = game.nearbyInteract && game.nearbyInteract.kind === 'domain_portal';
+      renderList.push({ y: dp.y + 10, fn: () => {
+        if (typeof drawPortal === 'function') {
+          drawPortal(ctx, dp.x, dp.y, dpNear ? '🌀 CỔNG BÍ CẢNH [F]' : '🌀 Bí Cảnh Thánh Di Vật', true, '#c084fc', time);
+        }
+      }});
     }
 
     // 4. Mailbox by Player House
