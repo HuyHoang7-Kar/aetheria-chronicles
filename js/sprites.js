@@ -33,9 +33,9 @@ const SpriteMgr = {
       'slime_ice', 'ice_mage', 'ice_golem', 'ice_troll'
     ],
     npcs:    ['eldrin', 'borin', 'seraphina', 'shade', 'knight', 'carpenter', 'villager', 'villager_baker', 'villager_elder', 'villager_flower', 'villager_market', 'villager_merchant'],
-    props:   ['waypoint_hub', 'portal_locked', 'portal_open', 'cursed_monolith', 'blood_altar', 'devil_shrine', 'quest_board', 'coop_board', 'tree', 'pinetree', 'rock', 'treasure_chest', 'campfire'],
+    props:   ['waypoint_hub', 'portal_locked', 'portal_open', 'cursed_monolith', 'blood_altar', 'devil_shrine', 'quest_board', 'coop_board', 'tree', 'pinetree', 'mushroom', 'cactus', 'sea_brazier', 'crystal', 'rock', 'treasure_chest', 'campfire', 'ancient_stele'],
     weapons: ['inferno_blade', 'greatsword', 'daggers', 'staff', 'longbow', 'grimoire', 'battle_axe', 'revolver', 'gauntlets', 'treant_longbow', 'void_twin_daggers'],
-    items:   ['gem_ruby', 'gem_emerald', 'armor', 'helmet', 'boots', 'ring', 'relic'],
+    items:   ['gem_ruby', 'gem_emerald', 'gem_sapphire', 'gem_topaz', 'gem_amethyst', 'armor', 'helmet', 'boots', 'ring', 'relic'],
     buildings: [
       'cathedral_facade', 'eldrin_library', 'borin_forge', 'furniture_stall',
       'player_house', 'cottage', 'city_fountain', 'oracle_statue',

@@ -1642,47 +1642,60 @@ function drawProp(ctx, pr, time) {
       });
     }
   } else if (pr.type === 'mushroom') {
-    ArtCache.draw(ctx, 'prop_mushroom_chibi', 58, 60, 29, 48, g => {
-      g.strokeStyle = INK; g.lineWidth = 2.6; g.lineJoin = 'round';
-      g.fillStyle = '#fef3c7'; g.beginPath(); g.roundRect(-7, -18, 14, 24, 5); g.fill(); g.stroke();
-      g.fillStyle = '#e5d4a6'; g.fillRect(1, -16, 4, 20);
-      g.fillStyle = '#7e22ce'; g.beginPath(); g.arc(0, -16, 22, Math.PI, 0); g.closePath(); g.fill(); g.stroke();
-      g.fillStyle = '#a855f7'; g.beginPath(); g.ellipse(-3, -24, 16, 9, -0.1, Math.PI, 0); g.fill();
-      g.fillStyle = '#fde047'; g.strokeStyle = INK; g.lineWidth = 1.6;
-      g.beginPath(); g.arc(-8, -25, 3.6, 0, Math.PI * 2); g.fill(); g.stroke();
-      g.beginPath(); g.arc(7, -22, 4, 0, Math.PI * 2); g.fill(); g.stroke();
-    });
+    if (!drawPropSpriteIfReady(ctx, 'mushroom', 68, 16, '#86efac')) {
+      ArtCache.draw(ctx, 'prop_mushroom_chibi', 58, 60, 29, 48, g => {
+        g.strokeStyle = INK; g.lineWidth = 2.6; g.lineJoin = 'round';
+        g.fillStyle = '#fef3c7'; g.beginPath(); g.roundRect(-7, -18, 14, 24, 5); g.fill(); g.stroke();
+        g.fillStyle = '#e5d4a6'; g.fillRect(1, -16, 4, 20);
+        g.fillStyle = '#7e22ce'; g.beginPath(); g.arc(0, -16, 22, Math.PI, 0); g.closePath(); g.fill(); g.stroke();
+        g.fillStyle = '#a855f7'; g.beginPath(); g.ellipse(-3, -24, 16, 9, -0.1, Math.PI, 0); g.fill();
+        g.fillStyle = '#fde047'; g.strokeStyle = INK; g.lineWidth = 1.6;
+        g.beginPath(); g.arc(-8, -25, 3.6, 0, Math.PI * 2); g.fill(); g.stroke();
+        g.beginPath(); g.arc(7, -22, 4, 0, Math.PI * 2); g.fill(); g.stroke();
+      });
+    }
   } else if (pr.type === 'cactus') {
-    ArtCache.draw(ctx, 'prop_cactus_chibi', 56, 56, 28, 46, g => {
-      g.strokeStyle = INK; g.lineWidth = 2.6; g.lineJoin = 'round';
-      g.fillStyle = '#15803d'; g.beginPath(); g.roundRect(-21, -26, 13, 8, 4); g.fill(); g.stroke();
-      g.beginPath(); g.roundRect(8, -30, 13, 8, 4); g.fill(); g.stroke();
-      g.fillStyle = '#16a34a'; g.beginPath(); g.roundRect(-8, -38, 16, 44, 8); g.fill(); g.stroke();
-      g.fillStyle = '#4ade80'; g.beginPath(); g.roundRect(-5, -34, 5, 34, 3); g.fill();
-      g.fillStyle = '#f43f5e'; g.beginPath(); g.arc(0, -39, 4, 0, Math.PI * 2); g.fill(); g.stroke();
-    });
+    if (!drawPropSpriteIfReady(ctx, 'cactus', 72, 16)) {
+      ArtCache.draw(ctx, 'prop_cactus_chibi', 56, 56, 28, 46, g => {
+        g.strokeStyle = INK; g.lineWidth = 2.6; g.lineJoin = 'round';
+        g.fillStyle = '#15803d'; g.beginPath(); g.roundRect(-21, -26, 13, 8, 4); g.fill(); g.stroke();
+        g.beginPath(); g.roundRect(8, -30, 13, 8, 4); g.fill(); g.stroke();
+        g.fillStyle = '#16a34a'; g.beginPath(); g.roundRect(-8, -38, 16, 44, 8); g.fill(); g.stroke();
+        g.fillStyle = '#4ade80'; g.beginPath(); g.roundRect(-5, -34, 5, 34, 3); g.fill();
+        g.fillStyle = '#f43f5e'; g.beginPath(); g.arc(0, -39, 4, 0, Math.PI * 2); g.fill(); g.stroke();
+      });
+    }
   } else if (pr.type === 'sea_brazier') {
-    ArtCache.draw(ctx, 'prop_sea_brazier_base', 48, 56, 24, 44, g => {
-      g.strokeStyle = INK; g.lineWidth = 2.5; g.lineJoin = 'round';
-      g.fillStyle = '#1e293b'; g.beginPath(); g.roundRect(-12, -2, 24, 10, 3); g.fill(); g.stroke();
-      g.fillStyle = '#334155'; g.fillRect(-5, -24, 10, 22); g.strokeRect(-5, -24, 10, 22);
-      g.fillStyle = '#0f172a'; g.beginPath(); g.moveTo(-16, -24); g.lineTo(16, -24); g.lineTo(11, -14); g.lineTo(-11, -14); g.closePath(); g.fill(); g.stroke();
-    });
-    const fl = Math.sin(time * 13 + pr.x) * 3;
-    drawGlowSprite(ctx, 0, -32, 30, '#38bdf8', 0.42);
-    ctx.fillStyle = '#0ea5e9'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(-10, -24); ctx.quadraticCurveTo(-6, -42, 0, -46 + fl); ctx.quadraticCurveTo(7, -40, 10, -24); ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#e0f2fe';
-    ctx.beginPath(); ctx.moveTo(-5, -25); ctx.quadraticCurveTo(0, -39 + fl * 0.6, 5, -25); ctx.closePath(); ctx.fill();
+    const pulse = 1 + Math.sin(time * 9 + pr.x) * 0.03;
+    ctx.save();
+    ctx.scale(1, pulse);
+    const drewBrazier = drawPropSpriteIfReady(ctx, 'sea_brazier', 82, 16, '#38bdf8');
+    ctx.restore();
+    if (!drewBrazier) {
+      ArtCache.draw(ctx, 'prop_sea_brazier_base', 48, 56, 24, 44, g => {
+        g.strokeStyle = INK; g.lineWidth = 2.5; g.lineJoin = 'round';
+        g.fillStyle = '#1e293b'; g.beginPath(); g.roundRect(-12, -2, 24, 10, 3); g.fill(); g.stroke();
+        g.fillStyle = '#334155'; g.fillRect(-5, -24, 10, 22); g.strokeRect(-5, -24, 10, 22);
+        g.fillStyle = '#0f172a'; g.beginPath(); g.moveTo(-16, -24); g.lineTo(16, -24); g.lineTo(11, -14); g.lineTo(-11, -14); g.closePath(); g.fill(); g.stroke();
+      });
+      const fl = Math.sin(time * 13 + pr.x) * 3;
+      drawGlowSprite(ctx, 0, -32, 30, '#38bdf8', 0.42);
+      ctx.fillStyle = '#0ea5e9'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(-10, -24); ctx.quadraticCurveTo(-6, -42, 0, -46 + fl); ctx.quadraticCurveTo(7, -40, 10, -24); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#e0f2fe';
+      ctx.beginPath(); ctx.moveTo(-5, -25); ctx.quadraticCurveTo(0, -39 + fl * 0.6, 5, -25); ctx.closePath(); ctx.fill();
+    }
   } else if (pr.type === 'crystal') {
-    ArtCache.draw(ctx, 'prop_crystal_chibi', 44, 54, 22, 44, g => {
-      g.strokeStyle = INK; g.lineWidth = 2.5; g.lineJoin = 'round';
-      g.fillStyle = '#9333ea';
-      g.beginPath(); g.moveTo(0, -38); g.lineTo(14, -10); g.lineTo(8, 7); g.lineTo(-9, 7); g.lineTo(-15, -14); g.closePath(); g.fill(); g.stroke();
-      g.fillStyle = '#d8b4fe';
-      g.beginPath(); g.moveTo(0, -38); g.lineTo(-4, -12); g.lineTo(-9, 6); g.lineTo(-15, -14); g.closePath(); g.fill();
-      g.fillStyle = '#f5d0fe'; g.beginPath(); g.moveTo(0, -36); g.lineTo(3, -18); g.lineTo(-3, -16); g.closePath(); g.fill();
-    });
+    if (!drawPropSpriteIfReady(ctx, 'crystal', 70, 16, '#c084fc')) {
+      ArtCache.draw(ctx, 'prop_crystal_chibi', 44, 54, 22, 44, g => {
+        g.strokeStyle = INK; g.lineWidth = 2.5; g.lineJoin = 'round';
+        g.fillStyle = '#9333ea';
+        g.beginPath(); g.moveTo(0, -38); g.lineTo(14, -10); g.lineTo(8, 7); g.lineTo(-9, 7); g.lineTo(-15, -14); g.closePath(); g.fill(); g.stroke();
+        g.fillStyle = '#d8b4fe';
+        g.beginPath(); g.moveTo(0, -38); g.lineTo(-4, -12); g.lineTo(-9, 6); g.lineTo(-15, -14); g.closePath(); g.fill();
+        g.fillStyle = '#f5d0fe'; g.beginPath(); g.moveTo(0, -36); g.lineTo(3, -18); g.lineTo(-3, -16); g.closePath(); g.fill();
+      });
+    }
   } else {
     if (!drawPropSpriteIfReady(ctx, 'rock', 56, 16)) {
       ArtCache.draw(ctx, 'prop_rock_chibi', 56, 38, 28, 28, g => {
@@ -2704,14 +2717,26 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
         fn: () => {
           ctx.save(); ctx.translate(stObj.x, stObj.y);
           ctx.fillStyle = 'rgba(10,7,20,0.36)'; ctx.beginPath(); ctx.ellipse(0, 14, 22, 8, 0, 0, Math.PI * 2); ctx.fill();
-          ArtCache.draw(ctx, `dungeon_stele_${stObj.claimed ? 'cld' : 'new'}`, 52, 70, 26, 52, g => {
-            g.strokeStyle = INK; g.lineWidth = 2.8;
-            g.fillStyle = stObj.claimed ? '#334155' : '#1e1b4b';
-            g.beginPath(); g.moveTo(-19, 14); g.lineTo(-16, -34); g.lineTo(0, -44); g.lineTo(16, -34); g.lineTo(19, 14); g.closePath(); g.fill(); g.stroke();
-            g.strokeStyle = stObj.claimed ? '#64748b' : '#fde047'; g.lineWidth = 2.2;
-            g.beginPath(); g.arc(0, -16, 7, 0, Math.PI * 2); g.stroke();
-            g.beginPath(); g.moveTo(0, -28); g.lineTo(0, 4); g.stroke();
-          });
+          const stImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.propSprites) ? SpriteMgr.propSprites.ancient_stele : null;
+          if (stImg && stImg.complete && stImg.naturalWidth > 0) {
+            ctx.save();
+            if (stObj.claimed) {
+              ctx.globalAlpha = 0.56;
+              drawPropSpriteIfReady(ctx, 'ancient_stele', 82, 20);
+            } else {
+              drawPropSpriteIfReady(ctx, 'ancient_stele', 84, 20, '#fde047');
+            }
+            ctx.restore();
+          } else {
+            ArtCache.draw(ctx, `dungeon_stele_${stObj.claimed ? 'cld' : 'new'}`, 52, 70, 26, 52, g => {
+              g.strokeStyle = INK; g.lineWidth = 2.8;
+              g.fillStyle = stObj.claimed ? '#334155' : '#1e1b4b';
+              g.beginPath(); g.moveTo(-19, 14); g.lineTo(-16, -34); g.lineTo(0, -44); g.lineTo(16, -34); g.lineTo(19, 14); g.closePath(); g.fill(); g.stroke();
+              g.strokeStyle = stObj.claimed ? '#64748b' : '#fde047'; g.lineWidth = 2.2;
+              g.beginPath(); g.arc(0, -16, 7, 0, Math.PI * 2); g.stroke();
+              g.beginPath(); g.moveTo(0, -28); g.lineTo(0, 4); g.stroke();
+            });
+          }
           ctx.textAlign = 'center'; ctx.font = '900 12px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
           const sTxt = stObj.claimed ? '🪨 Bia Đá (Đã Nhận)' : '✨ Bia Cổ (+1 SP) [F]';
           ctx.strokeText(sTxt, 0, 34); ctx.fillStyle = stObj.claimed ? '#94a3b8' : '#fde047'; ctx.fillText(sTxt, 0, 34);
