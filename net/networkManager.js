@@ -422,8 +422,8 @@ const NetMgr = (() => {
       wu: wep ? (wep.uniqueEffect || '') : '',
       sets: st.sets || {},
       artFlags: st.artFlags || {},
-      skillLevels: hd && hd.skillLevels ? { ...hd.skillLevels } : { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0 },
-      skillBranches: hd && hd.skillBranches ? { ...hd.skillBranches } : { BASIC: null, Q: null, E: null, R: null, DASH: null }
+      skillLevels: hd && hd.skillLevels ? { ...hd.skillLevels } : { BASIC: 0, Q: 1, E: 1, R: 1, DASH: 0 },
+      skillBranches: hd && hd.skillBranches ? { ...hd.skillBranches } : { BASIC: null, Q: null, E: null, R: null, DASH: null, Q2: null, E2: null, R2: null }
     };
     // Avatar ONLY sent once on join/explicit sync, NEVER in snapshots or frequent broadcasts!
     if (includeAvatar) {
@@ -605,8 +605,17 @@ const NetMgr = (() => {
     if (msg.wu !== undefined) p.weaponUnique = msg.wu;
     if (msg.weaponUnique !== undefined) p.weaponUnique = msg.weaponUnique;
     if (msg.sets) p.sets = msg.sets;
-    if (msg.skillLevels) p.skillLevels = { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0, ...msg.skillLevels };
-    if (msg.skillBranches) p.skillBranches = { BASIC: null, Q: null, E: null, R: null, DASH: null, ...msg.skillBranches };
+    if (msg.artFlags) p.artFlags = msg.artFlags;
+    if (msg.skillLevels) {
+      p.skillLevels = {
+        BASIC: clamp(Math.floor(msg.skillLevels.BASIC || 0), 0, 5),
+        Q: clamp(Math.floor(msg.skillLevels.Q || 1), 1, 20),
+        E: clamp(Math.floor(msg.skillLevels.E || 1), 1, 20),
+        R: clamp(Math.floor(msg.skillLevels.R || 1), 1, 20),
+        DASH: clamp(Math.floor(msg.skillLevels.DASH || 0), 0, 3)
+      };
+    }
+    if (msg.skillBranches) p.skillBranches = { BASIC: null, Q: null, E: null, R: null, DASH: null, Q2: null, E2: null, R2: null, ...msg.skillBranches };
     if (msg.av) {
       p.avatarUrl = msg.av;
       registerRemoteAvatar(p.id, msg.av);
@@ -640,8 +649,9 @@ const NetMgr = (() => {
         weaponType: msg.wt || 'greatsword', weaponId: msg.weaponId || '', weaponRarity: msg.wr || 0,
         weaponSprite: msg.ws || '', weaponUnique: msg.wu || '',
         sets: msg.sets || {},
-        skillLevels: { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0 },
-        skillBranches: { BASIC: null, Q: null, E: null, R: null, DASH: null },
+        artFlags: msg.artFlags || {},
+        skillLevels: { BASIC: 0, Q: 1, E: 1, R: 1, DASH: 0 },
+        skillBranches: { BASIC: null, Q: null, E: null, R: null, DASH: null, Q2: null, E2: null, R2: null },
         input: { mx: 0, my: 0, a: 0, atk: false, atkHeld: false, q: false, e: false, r: false, d: false, f: false, cx: 0, cy: 0, hasPos: false }
       };
       applyPeerProfileFields(p, msg);
@@ -1223,6 +1233,17 @@ const NetMgr = (() => {
           Pools.spawnFloat(Game.p.x, Game.p.y - 36, `+ ${it.name}`, RARITIES[it.rarity].color, 15, 1.0, false);
         }
         SFX.play('loot', it.rarity);
+      }
+      if (d.mbMatId && Account.addMaterial) {
+        Account.addMaterial(d.mbMatId, 1);
+        const mbDef = (typeof getMiniBossMaterialDef === 'function') ? getMiniBossMaterialDef(d.mbMatId) : null;
+        if (typeof Pools !== 'undefined' && typeof Game !== 'undefined' && Game.p) {
+          Pools.spawnFloat(Game.p.x, Game.p.y - 42, `+1 ${mbDef ? mbDef.shortName : d.mbMatId}`, mbDef ? mbDef.color : '#e879f9', 15, 1.1, true);
+        }
+        if (typeof UI !== 'undefined' && UI.toast && mbDef) {
+          UI.toast(`${mbDef.icon} Nhận nguyên liệu đột phá kỹ năng: [${mbDef.name}]!`, 'text-fuchsia-300');
+        }
+        SFX.play('loot', 3);
       }
       if (d.fd && typeof FURNITURE_BY_ID !== 'undefined' && FURNITURE_BY_ID[d.fd] && Account.addFurniture) {
         const fDef = FURNITURE_BY_ID[d.fd];

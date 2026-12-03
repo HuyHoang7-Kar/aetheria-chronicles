@@ -916,6 +916,9 @@ function createEmptyMaterialsMap() {
   if (typeof BOSS_CRAFT_MATERIALS !== 'undefined') {
     for (const k of Object.keys(BOSS_CRAFT_MATERIALS)) out[k] = 0;
   }
+  if (typeof MINIBOSS_MATERIALS !== 'undefined') {
+    for (const k of Object.keys(MINIBOSS_MATERIALS)) out[k] = 0;
+  }
   return out;
 }
 
@@ -1065,7 +1068,11 @@ const Account = {
   },
 
   addMaterial(matId, delta = 1) {
-    if (!matId || !BOSS_CRAFT_MATERIALS[matId]) return 0;
+    const valid = matId && (
+      (typeof BOSS_CRAFT_MATERIALS !== 'undefined' && BOSS_CRAFT_MATERIALS[matId]) ||
+      (typeof MINIBOSS_MATERIALS !== 'undefined' && MINIBOSS_MATERIALS[matId])
+    );
+    if (!valid) return 0;
     if (!this.inventory) this.inventory = { materials: createEmptyMaterialsMap() };
     if (!this.inventory.materials) this.inventory.materials = createEmptyMaterialsMap();
     const next = Math.max(0, Math.floor((this.inventory.materials[matId] || 0) + delta));
@@ -1099,8 +1106,8 @@ const Account = {
       id: h.id, level: 1, exp: 0, expNext: 100, statPts: 0,
       alloc: { str: 0, agi: 0, int: 0, vit: 0 },
       skillPoints: steleBonus,
-      skillLevels: { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0 },
-      skillBranches: { BASIC: null, Q: null, E: null, R: null, DASH: null },
+      skillLevels: { BASIC: 0, Q: 1, E: 1, R: 1, DASH: 0 },
+      skillBranches: { BASIC: null, Q: null, E: null, R: null, DASH: null, Q2: null, E2: null, R2: null },
       hp: h.base.hp + 100,
       mp: h.roleKey === 'mage' ? 155 : h.roleKey === 'summoner' ? 140 : h.roleKey === 'fighter' ? 110 : 120,
       equip: { weapon: startWep, armor: startArm, helmet: null, boots: null, ring: null, amulet: null }
@@ -1666,27 +1673,89 @@ const Account = {
     return it;
   },
 
-  /* ==================== SKILL EVOLUTION TREE HELPERS ==================== */
+  /* ==================== SKILL EVOLUTION TREE HELPERS (20 LEVELS + GOLD + SP + 5 MINI-BOSS BREAKTHROUGHS) ==================== */
+  checkSkillUpgradeRequirements(heroId, slot) {
+    const hd = this.heroes[heroId];
+    if (!hd || typeof SkillTreeSys === 'undefined' || !SkillTreeSys.SLOTS.includes(slot)) {
+      return { ok: false, isMax: true, missingReasons: ['Kỹ năng không hợp lệ'] };
+    }
+    const minLv = SkillTreeSys.getMinLv(slot);
+    const curLv = (hd.skillLevels && typeof hd.skillLevels[slot] === 'number')
+      ? Math.max(minLv, hd.skillLevels[slot])
+      : minLv;
+    const cost = SkillTreeSys.getUpgradeCost(slot, curLv);
+    if (cost.isMax) {
+      return { ok: false, ...cost, spHave: hd.skillPoints || 0, goldHave: this.gold || 0, matHave: 0, matNeed: 0, hasSp: true, hasGold: true, hasMat: true, missingReasons: ['Đã đạt cấp tối đa'] };
+    }
+
+    const spHave = Math.max(0, Math.floor(hd.skillPoints || 0));
+    const goldHave = Math.max(0, Math.floor(this.gold || 0));
+    const hasSp = spHave >= cost.spCost;
+    const hasGold = goldHave >= cost.goldCost;
+
+    let matHave = 0, matNeed = 0, hasMat = true;
+    if (cost.breakthrough) {
+      matNeed = cost.breakthrough.count;
+      matHave = this.getMaterialCount(cost.breakthrough.matId);
+      hasMat = matHave >= matNeed;
+    }
+
+    const missingReasons = [];
+    if (!hasSp) missingReasons.push(`Thiếu ${cost.spCost - spHave} Điểm Tiềm Năng (cần ${cost.spCost} SP)`);
+    if (!hasGold) missingReasons.push(`Thiếu 🪙 ${fmt(cost.goldCost - goldHave)} Vàng (cần ${fmt(cost.goldCost)})`);
+    if (!hasMat && cost.breakthrough) {
+      const mName = cost.breakthrough.matDef ? cost.breakthrough.matDef.name : cost.breakthrough.matId;
+      missingReasons.push(`Thiếu ${matNeed - matHave}x ${mName} (có ${matHave}/${matNeed})`);
+    }
+
+    return {
+      ok: hasSp && hasGold && hasMat,
+      ...cost,
+      spHave,
+      goldHave,
+      matHave,
+      matNeed,
+      hasSp,
+      hasGold,
+      hasMat,
+      missingReasons
+    };
+  },
+
   upgradeHeroSkill(heroId, slot, chosenBranch = null) {
     const hd = this.heroes[heroId];
     if (!hd || typeof SkillTreeSys === 'undefined') return false;
-    if (!SkillTreeSys.SLOTS.includes(slot) || (hd.skillPoints || 0) <= 0) return false;
-    hd.skillLevels = hd.skillLevels || { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0 };
-    hd.skillBranches = hd.skillBranches || { BASIC: null, Q: null, E: null, R: null, DASH: null };
+    if (!SkillTreeSys.SLOTS.includes(slot)) return false;
+    hd.skillLevels = { BASIC: 0, Q: 1, E: 1, R: 1, DASH: 0, ...(hd.skillLevels || {}) };
+    hd.skillBranches = { BASIC: null, Q: null, E: null, R: null, DASH: null, Q2: null, E2: null, R2: null, ...(hd.skillBranches || {}) };
 
-    const curLv = hd.skillLevels[slot] || 0;
-    const maxLv = SkillTreeSys.getMaxLv(slot);
-    if (curLv >= maxLv) return false;
+    // Enforce ALL requirements: Potential Points (1/2/3 SP) + Progressive Gold + 5 Mini-Boss Breakthrough Milestones (5/10/13/15/19)
+    const req = this.checkSkillUpgradeRequirements(heroId, slot);
+    if (!req.ok) {
+      this.lastSkillUpgradeError = req.missingReasons.join(' • ');
+      return false;
+    }
 
-    const nextLv = curLv + 1;
-    const branchAt = SkillTreeSys.getBranchMilestone(slot);
-    if (nextLv === branchAt) {
+    // Branch 1 mandatory choice at Lv.5 (for Q/E/R; Lv.3 BASIC; Lv.2 DASH)
+    if (req.needsBranch1) {
       if (chosenBranch !== 'A' && chosenBranch !== 'B') return false;
       hd.skillBranches[slot] = chosenBranch;
     }
+    // Branch 2 mandatory choice at Lv.13 (for Q/E/R)
+    if (req.needsBranch2) {
+      if (chosenBranch !== 'A' && chosenBranch !== 'B') return false;
+      hd.skillBranches[slot + '2'] = chosenBranch;
+    }
 
-    hd.skillLevels[slot] = nextLv;
-    hd.skillPoints = Math.max(0, (hd.skillPoints || 0) - 1);
+    // Deduct SP + Gold + Mini-Boss Breakthrough Material (if on milestone 5 / 10 / 13 / 15 / 19)
+    hd.skillPoints = Math.max(0, (hd.skillPoints || 0) - req.spCost);
+    if (req.goldCost > 0) this.gold = Math.max(0, this.gold - req.goldCost);
+    if (req.breakthrough) {
+      this.addMaterial(req.breakthrough.matId, -req.breakthrough.count);
+    }
+
+    hd.skillLevels[slot] = req.nextLv;
+    this.lastSkillUpgradeError = '';
     this.computeHeroStats(heroId);
     this.save(false);
     if (typeof NetMgr !== 'undefined' && NetMgr.isCoop && NetMgr.isCoop() && NetMgr.syncHeroStats) {
@@ -1702,8 +1771,8 @@ const Account = {
     hd.alloc = { str: 0, agi: 0, int: 0, vit: 0 };
     hd.statPts = 0;
     if (spent <= 0) return 0;
-    hd.skillLevels = { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0 };
-    hd.skillBranches = { BASIC: null, Q: null, E: null, R: null, DASH: null };
+    hd.skillLevels = { BASIC: 0, Q: 1, E: 1, R: 1, DASH: 0 };
+    hd.skillBranches = { BASIC: null, Q: null, E: null, R: null, DASH: null, Q2: null, E2: null, R2: null };
     hd.skillPoints = (hd.skillPoints || 0) + spent;
     this.computeHeroStats(heroId);
     this.save(false);
@@ -1809,8 +1878,8 @@ const Account = {
             id: hd.id, level: hd.level, exp: hd.exp, expNext: hd.expNext,
             statPts: hd.statPts || 0, alloc: hd.alloc || { str: 0, agi: 0, int: 0, vit: 0 },
             skillPoints: hd.skillPoints || 0,
-            skillLevels: hd.skillLevels || { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0 },
-            skillBranches: hd.skillBranches || { BASIC: null, Q: null, E: null, R: null, DASH: null },
+            skillLevels: hd.skillLevels || { BASIC: 0, Q: 1, E: 1, R: 1, DASH: 0 },
+            skillBranches: hd.skillBranches || { BASIC: null, Q: null, E: null, R: null, DASH: null, Q2: null, E2: null, R2: null },
             hp: hd.hp, mp: hd.mp, equip: hd.equip
           }];
         }))
@@ -1888,6 +1957,11 @@ const Account = {
         for (const k of Object.keys(BOSS_CRAFT_MATERIALS)) {
           this.inventory.materials[k] = Math.max(0, Math.floor(d.inventory.materials[k] || 0));
         }
+        if (typeof MINIBOSS_MATERIALS !== 'undefined') {
+          for (const k of Object.keys(MINIBOSS_MATERIALS)) {
+            this.inventory.materials[k] = Math.max(0, Math.floor(d.inventory.materials[k] || 0));
+          }
+        }
       }
       if (d.bossMats) {
         this.bossMats = { ...this.bossMats, ...d.bossMats };
@@ -1925,8 +1999,15 @@ const Account = {
           if (d.heroes[h.id]) {
             const rawHero = d.heroes[h.id];
             const merged = { ...this.heroes[h.id], ...rawHero };
-            merged.skillLevels = { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0, ...(rawHero.skillLevels || {}) };
-            merged.skillBranches = { BASIC: null, Q: null, E: null, R: null, DASH: null, ...(rawHero.skillBranches || {}) };
+            const rawSl = rawHero.skillLevels || {};
+            merged.skillLevels = {
+              BASIC: clamp(Math.floor(rawSl.BASIC || 0), 0, 5),
+              Q: clamp(Math.floor(rawSl.Q || 1), 1, 20),
+              E: clamp(Math.floor(rawSl.E || 1), 1, 20),
+              R: clamp(Math.floor(rawSl.R || 1), 1, 20),
+              DASH: clamp(Math.floor(rawSl.DASH || 0), 0, 3)
+            };
+            merged.skillBranches = { BASIC: null, Q: null, E: null, R: null, DASH: null, Q2: null, E2: null, R2: null, ...(rawHero.skillBranches || {}) };
             merged.skillPoints = typeof rawHero.skillPoints === 'number'
               ? rawHero.skillPoints
               : Math.max(0, (merged.level || 1) - 1) + steleBonus;

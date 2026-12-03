@@ -1,13 +1,43 @@
 /* ============================================================================
-   SKILL EVOLUTION TREE SYSTEM — 12 HEROES x (BASIC + Q + E + R) + SPACE DASH
-   - Lv.1 & Lv.2: +18% Damage/level, -8% Cooldown/level (or +8% Range/Radius)
-   - Lv.3: Mandatory Evolution Branch Choice (Branch A vs Branch B)
-   - Lv.4: +25% Branch Signature Effect Power
-   - Lv.5: Awakening (Ultimate Capstone + Upgraded VFX)
-   - SPACE Dash: Lv.1 (-15% CD), Lv.2 (Branch A Perfect Dodge / Branch B Elemental Trail), Lv.3 (+1 Charge)
+   SKILL EVOLUTION TREE SYSTEM — 20-LEVEL ACTIVE SKILLS (Q / E / R) + BASIC + DASH
+   - Active Skills (Q, E, R): Lv.1 -> Lv.20 (maxLevel = 20)
+     * +7% Damage/Effect per level (+6%-8% balanced curve), CD reduction at 5 / 10 / 15 / 20
+     * Branch 1 (A/B) unlocks at Lv.5; Branch 2 (Mastery Evolution) unlocks at Lv.13; Awakening at Lv.20
+     * Cost: Potential Points (Lv.1-10: 1 SP, Lv.11-15: 2 SP, Lv.16-20: 3 SP) + Progressive Gold
+     * 5 Mandatory Mini-Boss Breakthrough Milestones: Lv.5 (2x Tier 1), Lv.10 (3x Tier 2),
+       Lv.13 (4x Tier 3), Lv.15 (5x Tier 4), Lv.19 (6x Tier 5)
+   - BASIC (0..5) & SPACE Dash (0..3) preserved cleanly
    ============================================================================ */
 const SkillTreeSys = (() => {
   const SLOTS = ['BASIC', 'Q', 'E', 'R', 'DASH'];
+  const ACTIVE_SLOTS = ['Q', 'E', 'R'];
+  const ACTIVE_SKILL_MIN_LV = 1;
+  const ACTIVE_SKILL_MAX_LV = 20;
+  const SKILL_CD_MILESTONES = [5, 10, 15, 20];
+  const SKILL_BREAKTHROUGH_LEVELS = [5, 10, 13, 15, 19];
+
+  // 5 Mốc đột phá bắt buộc tiêu hao Hạch Tinh Mini-Boss (4->5, 9->10, 12->13, 14->15, 18->19)
+  const SKILL_BREAKTHROUGH_MILESTONES = {
+    5:  { level: 5,  tier: 1, matId: 'miniboss_mat_1', count: 2 },
+    10: { level: 10, tier: 2, matId: 'miniboss_mat_2', count: 3 },
+    13: { level: 13, tier: 3, matId: 'miniboss_mat_3', count: 4 },
+    15: { level: 15, tier: 4, matId: 'miniboss_mat_4', count: 5 },
+    19: { level: 19, tier: 5, matId: 'miniboss_mat_5', count: 6 }
+  };
+
+  // Nhánh 2 mở tại Lv.13 cho toàn bộ kỹ năng chủ động Q / E / R
+  const BRANCH2_DEFS = {
+    A: {
+      tag: 'A',
+      name: 'Đại Sư Tinh Thông',
+      desc: 'Khuếch đại +35% hiệu lực đặc trưng của Nhánh 1 & cộng thêm +10% sát thương kỹ năng.'
+    },
+    B: {
+      tag: 'B',
+      name: 'Dòng Chảy Cổ Ngữ',
+      desc: 'Giảm thêm -6% thời gian hồi chiêu & tăng +15% tầm đánh / bán kính hiệu ứng.'
+    }
+  };
 
   const DASH_DEF = {
     name: 'Lướt Né (Space)',
@@ -394,25 +424,93 @@ const SkillTreeSys = (() => {
     return HERO_TREES[heroId] || HERO_TREES.kael;
   }
 
+  function isActiveSkillSlot(slot) {
+    return ACTIVE_SLOTS.includes(slot);
+  }
+
   function createEmptySkillState() {
     return {
-      skillLevels: { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0 },
-      skillBranches: { BASIC: null, Q: null, E: null, R: null, DASH: null }
+      skillLevels: { BASIC: 0, Q: 1, E: 1, R: 1, DASH: 0 },
+      skillBranches: { BASIC: null, Q: null, E: null, R: null, DASH: null },
+      skillBranches2: { Q: null, E: null, R: null }
     };
   }
 
+  function getMinLv(slot) {
+    return isActiveSkillSlot(slot) ? ACTIVE_SKILL_MIN_LV : 0;
+  }
+
   function getMaxLv(slot) {
+    if (isActiveSkillSlot(slot)) return ACTIVE_SKILL_MAX_LV;
     return slot === 'DASH' ? 3 : 5;
   }
 
   function getBranchMilestone(slot) {
+    if (isActiveSkillSlot(slot)) return 5;  // Mở Nhánh 1 tại Lv.5
     return slot === 'DASH' ? 2 : 3;
   }
 
-  /** Compute effective multipliers for a given actor's skill slot */
-  function getSkillMods(heroId, skillLevels, skillBranches, slot) {
-    const lv = Math.max(0, Math.min(getMaxLv(slot), (skillLevels && skillLevels[slot]) || 0));
+  function getBranch2Milestone(slot) {
+    return isActiveSkillSlot(slot) ? 13 : null; // Mở Nhánh 2 tại Lv.13
+  }
+
+  /** Potential Points (SP) cost for stepping into targetLv (Lv.1-10: 1 SP, Lv.11-15: 2 SP, Lv.16-20: 3 SP) */
+  function getUpgradeSpCost(slot, targetLv) {
+    if (!isActiveSkillSlot(slot)) return 1;
+    const lv = Math.max(1, Math.floor(Number(targetLv) || 1));
+    if (lv <= 10) return 1;
+    if (lv <= 15) return 2;
+    return 3;
+  }
+
+  /** Progressive Gold cost synced to tightened 33% Gold economy (Lv.2: 220g -> Lv.5: 1.18K -> Lv.10: 4.25K -> Lv.15: 8.99K -> Lv.20: 15.32K) */
+  function getUpgradeGoldCost(slot, targetLv) {
+    if (!isActiveSkillSlot(slot)) return 0;
+    const lv = Math.max(2, Math.floor(Number(targetLv) || 2));
+    return Math.round((60 * Math.pow(lv, 1.85)) / 10) * 10;
+  }
+
+  /** Mandatory Mini-Boss material breakthrough check at targetLv in [5, 10, 13, 15, 19] */
+  function getBreakthroughReq(slot, targetLv) {
+    if (!isActiveSkillSlot(slot)) return null;
+    const req = SKILL_BREAKTHROUGH_MILESTONES[Math.floor(Number(targetLv) || 0)];
+    if (!req) return null;
+    const matDef = (typeof getMiniBossMaterialDef === 'function') ? getMiniBossMaterialDef(req.matId) : null;
+    return { ...req, matDef };
+  }
+
+  /** Complete resource cost descriptor for upgrading slot from curLv -> curLv + 1 */
+  function getUpgradeCost(slot, curLvRaw) {
+    const minLv = getMinLv(slot);
+    const maxLv = getMaxLv(slot);
+    const curLv = Math.max(minLv, Math.min(maxLv, Math.floor(Number(curLvRaw ?? minLv) || minLv)));
+    if (curLv >= maxLv) {
+      return { isMax: true, curLv, nextLv: maxLv, spCost: 0, goldCost: 0, breakthrough: null, needsBranch1: false, needsBranch2: false };
+    }
+    const nextLv = curLv + 1;
+    const spCost = getUpgradeSpCost(slot, nextLv);
+    const goldCost = getUpgradeGoldCost(slot, nextLv);
+    const breakthrough = getBreakthroughReq(slot, nextLv);
+    return {
+      isMax: false,
+      curLv,
+      nextLv,
+      spCost,
+      goldCost,
+      breakthrough,
+      needsBranch1: nextLv === getBranchMilestone(slot),
+      needsBranch2: nextLv === getBranch2Milestone(slot)
+    };
+  }
+
+  /** Compute effective multipliers for a given actor's skill slot (balanced 20-level curve for Q / E / R!) */
+  function getSkillMods(heroId, skillLevels, skillBranches, slot, skillBranches2 = null) {
+    const minLv = getMinLv(slot);
+    const maxLv = getMaxLv(slot);
+    const rawLv = (skillLevels && typeof skillLevels[slot] === 'number') ? skillLevels[slot] : minLv;
+    const lv = Math.max(minLv, Math.min(maxLv, Math.floor(rawLv)));
     const branch = (skillBranches && skillBranches[slot]) || null;
+    const branch2 = (skillBranches2 && skillBranches2[slot]) || (skillBranches && skillBranches[slot + '2']) || null;
 
     if (slot === 'DASH') {
       return {
@@ -426,15 +524,40 @@ const SkillTreeSys = (() => {
       };
     }
 
-    // Lv.1 & Lv.2: +18% dmg per level, -8% CD per level, +8% radius/range per level
-    // Lv.4 amplifies branch effect by +25%; Lv.5 awakens ultimate capstone + extra power
+    if (isActiveSkillSlot(slot)) {
+      // Balanced 20-Level Scaling:
+      // +7% damage/effect per level above Lv.1 (Lv.1 = 1.00x .. Lv.5 = 1.28x .. Lv.10 = 1.63x .. Lv.20 = 2.33x)
+      // Gentle CD reduction at breakthrough milestones 5 / 10 / 15 / 20 (-4% / -8% / -12% / -18%)
+      // Branch 1 unlocks at Lv.5; Branch 2 unlocks at Lv.13; Awakening unlocks at Lv.20
+      const br2Active = lv >= 13 ? branch2 : null;
+      const dmgBonus = (lv - 1) * 0.07 + (br2Active === 'A' ? 0.10 : 0);
+      const cdRed = (lv >= 5 ? 0.04 : 0) + (lv >= 10 ? 0.04 : 0) + (lv >= 15 ? 0.04 : 0) + (lv >= 20 ? 0.06 : 0)
+        + (br2Active === 'B' ? 0.06 : 0);
+      const rangeBonus = (lv - 1) * 0.015 + (br2Active === 'B' ? 0.15 : 0);
+
+      return {
+        lv,
+        maxLv: ACTIVE_SKILL_MAX_LV,
+        branch: lv >= 5 ? branch : null,
+        branch2: br2Active,
+        dmgMult: Math.round((1 + dmgBonus) * 1000) / 1000,
+        cdMult: Math.max(0.55, Math.round((1 - cdRed) * 1000) / 1000),
+        rangeMult: Math.round((1 + rangeBonus) * 1000) / 1000,
+        branchPower: lv >= 13 ? (br2Active === 'A' ? 1.35 : 1.25) : 1.0,
+        awakened: lv >= 20
+      };
+    }
+
+    // BASIC attack (Lv.0 -> Lv.5)
     const dmgBonus = (lv >= 1 ? 0.18 : 0) + (lv >= 2 ? 0.18 : 0) + (lv >= 4 ? 0.16 : 0) + (lv >= 5 ? 0.22 : 0);
     const cdRed = (lv >= 1 ? 0.08 : 0) + (lv >= 2 ? 0.08 : 0) + (lv >= 5 ? 0.06 : 0);
     const rangeBonus = (lv >= 1 ? 0.08 : 0) + (lv >= 2 ? 0.08 : 0) + (lv >= 4 ? 0.08 : 0);
 
     return {
       lv,
+      maxLv: 5,
       branch: lv >= 3 ? branch : null,
+      branch2: null,
       dmgMult: 1 + dmgBonus,
       cdMult: Math.max(0.55, 1 - cdRed),
       rangeMult: 1 + rangeBonus,
@@ -443,10 +566,21 @@ const SkillTreeSys = (() => {
     };
   }
 
+  /** Total SP invested in a single slot up to level `lv` */
+  function getTotalSpSpentForLevel(slot, lvRaw) {
+    const minLv = getMinLv(slot);
+    const lv = Math.max(minLv, Math.min(getMaxLv(slot), Math.floor(Number(lvRaw ?? minLv) || minLv)));
+    let sum = 0;
+    for (let target = minLv + 1; target <= lv; target++) {
+      sum += getUpgradeSpCost(slot, target);
+    }
+    return sum;
+  }
+
   function getSpentPoints(skillLevels) {
     if (!skillLevels) return 0;
     let sum = 0;
-    for (const sl of SLOTS) sum += Math.max(0, skillLevels[sl] || 0);
+    for (const sl of SLOTS) sum += getTotalSpSpentForLevel(sl, skillLevels[sl]);
     return sum;
   }
 
@@ -456,28 +590,50 @@ const SkillTreeSys = (() => {
     const hDef = typeof getHeroDef === 'function' ? getHeroDef(heroId) : null;
     const baseSk = hDef && hDef.skills && hDef.skills[slot] ? hDef.skills[slot] : null;
     const node = tree[slot];
+    const active = isActiveSkillSlot(slot);
     return {
       name: node.name,
       icon: node.icon || (baseSk ? baseSk.icon : '✨'),
-      maxLv: 5,
-      branchAt: 3,
-      lv1Desc: 'Lv.1–2: +18% Sát thương, -8% Hồi chiêu & +8% Tầm mỗi cấp.',
+      minLv: getMinLv(slot),
+      maxLv: getMaxLv(slot),
+      branchAt: getBranchMilestone(slot),
+      branch2At: getBranch2Milestone(slot),
+      lv1Desc: active
+        ? 'Lv.1→20: +7% Sát thương/cấp • Giảm Hồi Chiêu mốc 5/10/15/20 • Nhánh 1 (Lv.5) • Nhánh 2 (Lv.13) • Thức Tỉnh (Lv.20).'
+        : 'Lv.1–2: +18% Sát thương, -8% Hồi chiêu & +8% Tầm mỗi cấp.',
       branchA: { tag: 'A', ...node.branchA },
       branchB: { tag: 'B', ...node.branchB },
-      lv4Desc: 'Lv.4: Khuếch đại +25% hiệu lực đặc trưng của nhánh đã chọn.',
+      branch2A: BRANCH2_DEFS.A,
+      branch2B: BRANCH2_DEFS.B,
+      lv4Desc: active ? 'Lv.13: Mở Nhánh 2 (Đại Sư Tinh Thông / Dòng Chảy Cổ Ngữ) khuếch đại Nhánh 1.' : 'Lv.4: Khuếch đại +25% hiệu lực đặc trưng của nhánh đã chọn.',
       lv5Desc: node.lv5Desc
     };
   }
 
   return {
     SLOTS,
+    ACTIVE_SLOTS,
+    ACTIVE_SKILL_MIN_LV,
+    ACTIVE_SKILL_MAX_LV,
+    SKILL_CD_MILESTONES,
+    SKILL_BREAKTHROUGH_LEVELS,
+    SKILL_BREAKTHROUGH_MILESTONES,
+    BRANCH2_DEFS,
     DASH_DEF,
     HERO_TREES,
+    isActiveSkillSlot,
     getHeroTree,
     createEmptySkillState,
+    getMinLv,
     getMaxLv,
     getBranchMilestone,
+    getBranch2Milestone,
+    getUpgradeSpCost,
+    getUpgradeGoldCost,
+    getBreakthroughReq,
+    getUpgradeCost,
     getSkillMods,
+    getTotalSpSpentForLevel,
     getSpentPoints,
     getSlotMeta
   };

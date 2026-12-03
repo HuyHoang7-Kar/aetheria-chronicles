@@ -1173,8 +1173,8 @@ const Game = {
       ghosts: [],
       stats: hd.stats,
       weapon: hd.equip.weapon,
-      skillLevels: hd.skillLevels || { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0 },
-      skillBranches: hd.skillBranches || { BASIC: null, Q: null, E: null, R: null, DASH: null }
+      skillLevels: hd.skillLevels || { BASIC: 0, Q: 1, E: 1, R: 1, DASH: 0 },
+      skillBranches: hd.skillBranches || { BASIC: null, Q: null, E: null, R: null, DASH: null, Q2: null, E2: null, R2: null }
     };
 
     const ts = document.getElementById('titleScreen');
@@ -3009,7 +3009,9 @@ const Game = {
   },
 
   safeMaterialDrop(x, y, matId, life = 120, radius = 14) {
-    const matDef = typeof getBossMaterialDef === 'function' ? getBossMaterialDef(matId) : null;
+    const matDef = typeof getAnyMaterialDef === 'function'
+      ? getAnyMaterialDef(matId)
+      : (typeof getBossMaterialDef === 'function' ? getBossMaterialDef(matId) : null);
     if (!matDef || !this.currentMap) return null;
     const m = this.currentMap, pad = (m.border || 55) + radius + 4;
     let sx = clamp(isFinite(x) ? x : m.spawn.x, pad, m.w - pad);
@@ -3019,8 +3021,23 @@ const Game = {
       sx = clamp(safe.x, pad, m.w - pad);
       sy = clamp(safe.y, pad, m.h - pad);
     }
-    const drop = { x: sx, y: sy, kind: 'material', matId, matDef, life };
+    const drop = { x: sx, y: sy, kind: 'material', matId, matDef, isMiniBossMat: !!(typeof MINIBOSS_MATERIALS !== 'undefined' && MINIBOSS_MATERIALS[matId]), life };
     this.loots.push(drop);
+    return drop;
+  },
+
+  /** Standard reusable hook for Mini-Boss encounters to drop Tier 1..5 Breakthrough Materials at (x, y) */
+  dropMiniBossMaterial(tier, x, y, life = 120) {
+    const t = clamp(Math.floor(Number(tier) || 1), 1, 5);
+    const matId = (typeof getMiniBossMaterialId === 'function') ? getMiniBossMaterialId(t) : `miniboss_mat_${t}`;
+    const matDef = (typeof getMiniBossMaterialDef === 'function') ? getMiniBossMaterialDef(matId) : null;
+    const drop = this.safeMaterialDrop(x, y, matId, life, 15);
+    if (drop) {
+      SFX.play('loot', Math.min(5, t + 1));
+      if (matDef && typeof UI !== 'undefined' && UI.toast) {
+        UI.toast(`${matDef.icon} Rơi nguyên liệu đột phá kỹ năng: [${matDef.name}]!`, 'text-fuchsia-300');
+      }
+    }
     return drop;
   },
 
@@ -3699,7 +3716,19 @@ const Game = {
         coopExtra.mobWepRar = clientMobWep.rarity;
         coopExtra.wepType = clientMobWep.weaponType;
       }
+      // TEMP_BEFORE_MINIBOSS_UPDATE: Quái Tinh Anh rơi 15% Hạch Tinh Mini-Boss đồng bộ cho đồng đội Co-op
+      if (e.isElite && !e.isBoss && !m.isHub && typeof getMiniBossTierForChapter === 'function' && Math.random() < 0.15) {
+        coopExtra.mbMatId = getMiniBossMaterialId(getMiniBossTierForChapter(dropCh));
+      }
       NetMgr.emitPersonalLoot(e, expGain, goldGain, essGain, e.isBoss && !isChapterBoss, furnDropItem ? furnDropItem.id : null, coopExtra);
+    }
+
+    // TEMP_BEFORE_MINIBOSS_UPDATE: Quái Tinh Anh (Elite Mob) rơi tạm 15% Hạch Tinh Mini-Boss tương ứng Chương (Ch.1-2->I, Ch.3->II, Ch.4->III, Ch.5-6->IV, Ch.7->V) để test nâng skill Lv.20
+    if (e.isElite && !e.isBoss && !m.isHub && typeof getMiniBossTierForChapter === 'function') {
+      if (Math.random() < 0.15) {
+        const mbTier = getMiniBossTierForChapter(dropCh);
+        this.dropMiniBossMaterial(mbTier, e.x + rand(-20, 20), e.y + rand(-20, 20));
+      }
     }
 
     // 28 Artifact Sets On-Kill Triggers (Ch.II #1 Nọc Độc Cổ Thụ 4pc & Ch.V #2 Lõi Dung Nham 4pc!)
@@ -3859,7 +3888,8 @@ const Game = {
       hd.exp -= hd.expNext;
       hd.level++;
       hd.expNext = Math.round(100 * Math.pow(1.16, hd.level - 1));
-      hd.skillPoints = (hd.skillPoints || 0) + 1;
+      const spGain = (hd.level % 5 === 0) ? 2 : 1;
+      hd.skillPoints = (hd.skillPoints || 0) + spGain;
       leveled = true;
       Account.computeHeroStats(hd.id);
       if (this.p && this.p.id === hd.id) {
@@ -3870,7 +3900,7 @@ const Game = {
         this.p.stats = hd.stats;
       }
       SFX.play('lvl');
-      Pools.spawnFloat(this.p.x, this.p.y - 42, `LÊN CẤP ${hd.level}! (+1 ✨)`, '#fde047', 22, 1.15, true);
+      Pools.spawnFloat(this.p.x, this.p.y - 42, `LÊN CẤP ${hd.level}! (+${spGain} ✨)`, '#fde047', 22, 1.15, true);
     }
     if (leveled) {
       if (typeof NetMgr !== 'undefined' && NetMgr.syncHeroStats) NetMgr.syncHeroStats();
@@ -4042,8 +4072,8 @@ const Game = {
     const atk = Math.max(12, peerObj.atk || Math.round(hDef.base.atk + (peerObj.lv - 1) * 4.5 + (peerObj.cp || 200) * 0.04));
     const spd = Math.max(140, peerObj.moveSpd || peerObj.spd || (hDef.base.spd + 20));
     const atkSpd = Math.max(0.7, peerObj.atkSpd || hDef.base.atkSpd || 1.7);
-    const skillLevels = peerObj.skillLevels || { BASIC: 0, Q: 0, E: 0, R: 0, DASH: 0 };
-    const skillBranches = peerObj.skillBranches || { BASIC: null, Q: null, E: null, R: null, DASH: null };
+    const skillLevels = { BASIC: 0, Q: 1, E: 1, R: 1, DASH: 0, ...(peerObj.skillLevels || {}) };
+    const skillBranches = { BASIC: null, Q: null, E: null, R: null, DASH: null, Q2: null, E2: null, R2: null, ...(peerObj.skillBranches || {}) };
     const dashMod = (typeof SkillTreeSys !== 'undefined') ? SkillTreeSys.getSkillMods(peerObj.heroId, skillLevels, skillBranches, 'DASH') : { maxCharges: 1 };
     const rpObj = peerObj.rpId && RED_WEAPON_PASSIVES[peerObj.rpId]
       ? { ...RED_WEAPON_PASSIVES[peerObj.rpId], power: peerObj.rpPow || 1.0 }
@@ -6815,11 +6845,11 @@ const Game = {
       if (l.kind === 'material' && l.matId) {
         if (ld < 165) { const la = Math.atan2(p.y - l.y, p.x - l.x); l.x += Math.cos(la) * 350 * dt; l.y += Math.sin(la) * 350 * dt; }
         if (ld < 48) {
-          const mDef = l.matDef || getBossMaterialDef(l.matId);
+          const mDef = l.matDef || (typeof getAnyMaterialDef === 'function' ? getAnyMaterialDef(l.matId) : getBossMaterialDef(l.matId));
           Account.addMaterial(l.matId, 1);
           Account.save(false);
-          SFX.play('loot', mDef && mDef.tier === 3 ? 5 : 3);
-          Pools.spawnFloat(p.x, p.y - 38, `+1 ${mDef ? mDef.name : l.matId}`, mDef ? mDef.color : '#fbbf24', mDef && mDef.tier === 3 ? 17 : 15, 1.15, !!(mDef && mDef.tier === 3));
+          SFX.play('loot', mDef && (mDef.tier >= 3) ? 5 : 3);
+          Pools.spawnFloat(p.x, p.y - 38, `+1 ${mDef ? mDef.name : l.matId}`, mDef ? mDef.color : '#fbbf24', mDef && mDef.tier >= 3 ? 17 : 15, 1.15, !!(mDef && mDef.tier >= 3));
           Pools.swapPop(this.loots, i);
         }
         continue;
@@ -6952,9 +6982,10 @@ const Game = {
     for (const l of this.loots) {
       if (!inView(l.x, l.y, 48)) continue;
       if (l.kind === 'material' && l.matId) {
-        const mDef = l.matDef || getBossMaterialDef(l.matId);
+        const mDef = l.matDef || (typeof getAnyMaterialDef === 'function' ? getAnyMaterialDef(l.matId) : getBossMaterialDef(l.matId));
+        const isMbMat = !!(l.isMiniBossMat || (typeof MINIBOSS_MATERIALS !== 'undefined' && MINIBOSS_MATERIALS[l.matId]));
         const col = mDef ? mDef.color : '#fbbf24';
-        const bh = mDef && mDef.tier === 3 ? 115 : 85;
+        const bh = mDef && mDef.tier >= 3 ? 115 : 85;
         const grd = ctx.createLinearGradient(l.x, l.y, l.x, l.y - bh);
         grd.addColorStop(0, col + 'ee'); grd.addColorStop(1, col + '00');
         ctx.fillStyle = grd; ctx.fillRect(l.x - 6, l.y - bh, 12, bh);
@@ -6962,6 +6993,10 @@ const Game = {
         const mSpr = (typeof SpriteMgr !== 'undefined' && SpriteMgr.itemSprites) ? SpriteMgr.itemSprites[l.matId] : null;
         if (mSpr && mSpr.complete && mSpr.naturalWidth > 0) {
           ctx.drawImage(mSpr, l.x - 16, bobY - 16, 32, 32);
+        } else if (isMbMat && typeof drawMiniBossMaterialIconOnCtx === 'function') {
+          ctx.save(); ctx.translate(l.x - 16, bobY - 16);
+          drawMiniBossMaterialIconOnCtx(ctx, l.matId, 32);
+          ctx.restore();
         } else if (typeof drawBossMaterialIconOnCtx === 'function') {
           ctx.save(); ctx.translate(l.x - 16, bobY - 16);
           drawBossMaterialIconOnCtx(ctx, l.matId, 32);
@@ -7253,3 +7288,8 @@ const Game = {
     mc.fillStyle = '#fde047'; mc.beginPath(); mc.arc(this.p.x * sx, this.p.y * sy, 3.5, 0, Math.PI * 2); mc.fill();
   }
 };
+
+/** Global reusable helper exported cleanly for upcoming Mini-Boss encounters */
+function dropMiniBossMaterial(tier, x, y, life = 120) {
+  return Game.dropMiniBossMaterial(tier, x, y, life);
+}

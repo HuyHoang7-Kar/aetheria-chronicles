@@ -1271,6 +1271,75 @@ const getForgeGoldCost = (tier, coreChapter) => {
 /* Legacy alias kept empty/mapped cleanly for any external reference */
 const BOSS_CRAFT_RECIPES = [];
 
+/* ==================== 5-TIER MINI-BOSS MATERIALS (SKILL BREAKTHROUGH LV.5 / 10 / 13 / 15 / 19) ==================== */
+const MINIBOSS_MATERIALS = {
+  miniboss_mat_1: {
+    id: 'miniboss_mat_1', tier: 1, milestoneLv: 5, reqCount: 2,
+    chapters: [1, 2],
+    name: 'Hạch Tinh Mini-Boss Bậc I (Thảo Nguyên)',
+    shortName: 'Hạch Tinh Bậc I',
+    icon: '🟢', color: '#4ade80', accent: '#bbf7d0',
+    asset: 'assets/items/miniboss_mat_1.png',
+    source: 'Mini-Boss Thảo Nguyên (Tạm rơi 15% từ Quái Tinh Anh Ch.I–II)',
+    desc: 'Lõi tinh thể xanh lục cô đặc từ Mini-Boss vùng Thảo Nguyên. Bắt buộc cho đột phá Kỹ Năng mốc Lv.5 (cần 2x).'
+  },
+  miniboss_mat_2: {
+    id: 'miniboss_mat_2', tier: 2, milestoneLv: 10, reqCount: 3,
+    chapters: [3],
+    name: 'Hạch Tinh Mini-Boss Bậc II (Đầm Lầy – Sa Mạc)',
+    shortName: 'Hạch Tinh Bậc II',
+    icon: '🔵', color: '#60a5fa', accent: '#bae6fd',
+    asset: 'assets/items/miniboss_mat_2.png',
+    source: 'Mini-Boss Đầm Lầy – Sa Mạc (Tạm rơi 15% từ Quái Tinh Anh Ch.III)',
+    desc: 'Hạch tinh xanh lam rực sáng lưu giữ nguyên khí Đầm Lầy & Sa Mạc. Bắt buộc cho đột phá Kỹ Năng mốc Lv.10 (cần 3x).'
+  },
+  miniboss_mat_3: {
+    id: 'miniboss_mat_3', tier: 3, milestoneLv: 13, reqCount: 4,
+    chapters: [4],
+    name: 'Hạch Tinh Mini-Boss Bậc III (Huyết Đảo)',
+    shortName: 'Hạch Tinh Bậc III',
+    icon: '🟣', color: '#c084fc', accent: '#f472b6',
+    asset: 'assets/items/miniboss_mat_3.png',
+    source: 'Mini-Boss Đảo Ma Cà Rồng (Tạm rơi 15% từ Quái Tinh Anh Ch.IV)',
+    desc: 'Huyết hạch tím thẫm đập nhịp giữa màn sương Huyết Đảo. Bắt buộc cho đột phá Kỹ Năng mốc Lv.13 & mở Nhánh 2 (cần 4x).'
+  },
+  miniboss_mat_4: {
+    id: 'miniboss_mat_4', tier: 4, milestoneLv: 15, reqCount: 5,
+    chapters: [5, 6],
+    name: 'Hạch Tinh Mini-Boss Bậc IV (Hỏa – Băng)',
+    shortName: 'Hạch Tinh Bậc IV',
+    icon: '🟠', color: '#fbbf24', accent: '#fb923c',
+    asset: 'assets/items/miniboss_mat_4.png',
+    source: 'Mini-Boss Núi Hỏa – Đỉnh Tuyết (Tạm rơi 15% từ Quái Tinh Anh Ch.V–VI)',
+    desc: 'Song cực hạch tinh dung hòa ngọn lửa nham thạch và băng vĩnh cửu. Bắt buộc cho đột phá Kỹ Năng mốc Lv.15 (cần 5x).'
+  },
+  miniboss_mat_5: {
+    id: 'miniboss_mat_5', tier: 5, milestoneLv: 19, reqCount: 6,
+    chapters: [7],
+    name: 'Hạch Tinh Mini-Boss Bậc V (Hư Không)',
+    shortName: 'Hạch Tinh Bậc V',
+    icon: '🔴', color: '#f87171', accent: '#e879f9',
+    asset: 'assets/items/miniboss_mat_5.png',
+    source: 'Mini-Boss Vực Thẳm Hư Không (Tạm rơi 15% từ Quái Tinh Anh Ch.VII)',
+    desc: 'Hạch tinh đỏ rực xé rách không-thời gian từ Vực Hư Không. Bắt buộc cho đột phá Kỹ Năng tối thượng mốc Lv.19 (cần 6x).'
+  }
+};
+const MINIBOSS_MATERIAL_LIST = Object.values(MINIBOSS_MATERIALS);
+const getMiniBossMaterialId = (tier) => `miniboss_mat_${clamp(Math.floor(Number(tier) || 1), 1, 5)}`;
+const getMiniBossMaterialDef = (idOrTier) => {
+  if (typeof idOrTier === 'number') return MINIBOSS_MATERIALS[getMiniBossMaterialId(idOrTier)] || null;
+  return MINIBOSS_MATERIALS[idOrTier] || null;
+};
+const getMiniBossTierForChapter = (chapter) => {
+  const ch = clamp(Math.floor(Number(chapter) || 1), 1, 7);
+  if (ch <= 2) return 1;      // Ch.1-2 -> Bậc I
+  if (ch === 3) return 2;     // Ch.3 -> Bậc II
+  if (ch === 4) return 3;     // Ch.4 -> Bậc III
+  if (ch <= 6) return 4;      // Ch.5-6 -> Bậc IV
+  return 5;                   // Ch.7 -> Bậc V
+};
+const getAnyMaterialDef = (matId) => BOSS_CRAFT_MATERIALS[matId] || MINIBOSS_MATERIALS[matId] || null;
+
 /* ==================== UTILITY HELPERS ==================== */
 const Input = { keys: {}, mx: 0, my: 0, wx: 900, wy: 900, atk: false, joyX: 0, joyY: 0 };
 const dist = (x1, y1, x2, y2) => Math.hypot(x2 - x1, y2 - y1);
@@ -1410,7 +1479,79 @@ function drawBossMaterialIconOnCtx(ctx, matId, size = 40) {
   ctx.restore();
 }
 
+/** Crisp procedural Canvas fallback renderer for all 5 Mini-Boss Materials (assets/items/miniboss_mat_1..5.png fallback, zero shadowBlur) */
+function drawMiniBossMaterialIconOnCtx(ctx, matIdOrTier, size = 40) {
+  const def = getMiniBossMaterialDef(matIdOrTier);
+  if (!ctx || !def) return;
+  const s = size / 40;
+  ctx.save();
+  ctx.scale(s, s);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // Radial core glow (no shadowBlur!)
+  const bg = ctx.createRadialGradient(20, 20, 2, 20, 20, 18);
+  bg.addColorStop(0, def.color + '77');
+  bg.addColorStop(1, def.color + '00');
+  ctx.fillStyle = bg;
+  ctx.beginPath(); ctx.arc(20, 20, 18, 0, Math.PI * 2); ctx.fill();
+
+  // Outer hexagonal rune ring
+  ctx.strokeStyle = def.accent;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const a = (Math.PI / 3) * i - Math.PI / 2;
+    const rx = 20 + Math.cos(a) * 15, ry = 20 + Math.sin(a) * 15;
+    if (i === 0) ctx.moveTo(rx, ry); else ctx.lineTo(rx, ry);
+  }
+  ctx.closePath(); ctx.stroke();
+
+  // Faceted Mini-Boss Core Crystal (distinct crown spikes by Tier 1..5)
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.2;
+  ctx.fillStyle = def.color;
+  ctx.beginPath();
+  ctx.moveTo(20, 5);
+  ctx.lineTo(31, 14);
+  ctx.lineTo(28, 31);
+  ctx.lineTo(20, 35);
+  ctx.lineTo(12, 31);
+  ctx.lineTo(9, 14);
+  ctx.closePath();
+  ctx.fill(); ctx.stroke();
+
+  // Inner luminous core
+  ctx.fillStyle = def.accent;
+  ctx.beginPath();
+  ctx.moveTo(20, 11);
+  ctx.lineTo(25, 19);
+  ctx.lineTo(20, 28);
+  ctx.lineTo(15, 19);
+  ctx.closePath();
+  ctx.fill();
+
+  // Tier pips at bottom (I..V)
+  ctx.fillStyle = '#ffffff';
+  const pips = def.tier || 1;
+  const startX = 20 - ((pips - 1) * 4.2) / 2;
+  for (let p = 0; p < pips; p++) {
+    ctx.beginPath(); ctx.arc(startX + p * 4.2, 33, 1.5, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function getMiniBossMaterialVisualHTML(matIdOrTier, size = 36) {
+  const def = getMiniBossMaterialDef(matIdOrTier);
+  if (!def) return '';
+  if (typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('items', def.id)) {
+    return `<img src="assets/items/${def.id}.png" alt="${def.name}" style="width:${size}px;height:${size}px;object-fit:contain;display:inline-block;vertical-align:middle;filter:drop-shadow(0 0 5px ${def.color})">`;
+  }
+  return `<canvas data-miniboss-mat="${def.id}" width="${size}" height="${size}" style="width:${size}px;height:${size}px;display:inline-block;vertical-align:middle;flex-shrink:0"></canvas>`;
+}
+
 function getBossMaterialVisualHTML(matId, size = 36) {
+  if (MINIBOSS_MATERIALS[matId]) return getMiniBossMaterialVisualHTML(matId, size);
   const def = getBossMaterialDef(matId);
   if (!def) return '';
   if (typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('items', matId)) {
@@ -1428,6 +1569,14 @@ function hydrateBossMaterialCanvases(rootEl = null) {
     if (ctx && mid) {
       ctx.clearRect(0, 0, cv.width, cv.height);
       drawBossMaterialIconOnCtx(ctx, mid, cv.width);
+    }
+  });
+  host.querySelectorAll('canvas[data-miniboss-mat]').forEach(cv => {
+    const mid = cv.getAttribute('data-miniboss-mat');
+    const ctx = cv.getContext('2d');
+    if (ctx && mid) {
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      drawMiniBossMaterialIconOnCtx(ctx, mid, cv.width);
     }
   });
 }

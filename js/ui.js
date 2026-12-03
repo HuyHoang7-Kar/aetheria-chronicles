@@ -1291,10 +1291,12 @@ const UI = {
             </div>
             <div class="mt-2 bg-slate-950/75 p-2 rounded-xl border border-amber-400/35 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px]">
               <div class="flex flex-wrap items-center gap-1.5 font-extrabold">
-                ${(['BASIC', 'Q', 'E', 'R', 'DASH']).map(sl => {
-                  const lv = (hd.skillLevels && hd.skillLevels[sl]) || 0;
+                ${(['Q', 'E', 'R', 'BASIC', 'DASH']).map(sl => {
+                  const isAct = typeof SkillTreeSys !== 'undefined' && SkillTreeSys.isActiveSkillSlot(sl);
+                  const lv = (hd.skillLevels && typeof hd.skillLevels[sl] === 'number') ? hd.skillLevels[sl] : (isAct ? 1 : 0);
                   const br = hd.skillBranches && hd.skillBranches[sl];
-                  return `<span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700">${sl === 'BASIC' ? '⚔️' : sl === 'DASH' ? '💨' : sl}: <b class="text-amber-300">${lv}</b>${br ? `<b class="${br === 'A' ? 'text-sky-300' : 'text-orange-400'}">·${br}</b>` : ''}</span>`;
+                  const br2 = hd.skillBranches && hd.skillBranches[sl + '2'];
+                  return `<span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700">${sl === 'BASIC' ? '⚔️' : sl === 'DASH' ? '💨' : sl}: <b class="text-amber-300">${lv}${isAct ? '/20' : ''}</b>${br ? `<b class="${br === 'A' ? 'text-sky-300' : 'text-orange-400'}">·${br}</b>` : ''}${br2 ? `<b class="text-fuchsia-300">·${br2}</b>` : ''}</span>`;
                 }).join('')}
               </div>
               <button onclick="UI.openSkillTreeModal('${hd.id}')" class="rpg-btn px-3 py-1.5 min-h-[38px] rounded-lg bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 font-black shrink-0">
@@ -1330,6 +1332,10 @@ const UI = {
           <div class="rpg-card p-3 flex flex-col">
             ${(() => {
               const totalBossMats = BOSS_CRAFT_MATERIAL_LIST.reduce((s, m) => s + Account.getMaterialCount(m.id), 0);
+              const totalMiniBossMats = (typeof MINIBOSS_MATERIAL_LIST !== 'undefined')
+                ? MINIBOSS_MATERIAL_LIST.reduce((s, m) => s + Account.getMaterialCount(m.id), 0)
+                : 0;
+              const totalAllMats = totalBossMats + totalMiniBossMats;
               return `
                 <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
                   <div class="flex items-center gap-1.5">
@@ -1337,7 +1343,7 @@ const UI = {
                       ⚔️ Trang Bị (${Account.bag.length}/${MAX_BAG_SIZE})
                     </button>
                     <button onclick="UI.setInvBagTab('materials')" class="rpg-btn px-3 py-1.5 rounded-xl text-xs font-extrabold ${this.invBagTab === 'materials' ? 'bg-purple-400 text-slate-950' : 'bg-slate-800 text-purple-200'}">
-                      🧪 Nguyên Liệu (${totalBossMats})
+                      🧪 Nguyên Liệu (${totalAllMats})
                     </button>
                   </div>
                   <div class="flex flex-wrap items-center gap-1.5">
@@ -1346,7 +1352,8 @@ const UI = {
                       <button onclick="UI.setInvSort('${this.invSort === 'cp' ? 'rar' : 'cp'}')" class="rpg-btn px-2.5 py-1 rounded-lg bg-slate-700 text-slate-100 text-[11px] font-extrabold">🔃 Xếp: ${this.invSort === 'cp' ? 'Lực Chiến' : 'Độ Hiếm'}</button>
                       <button onclick="UI.salvageBulk(2)" class="rpg-btn px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-extrabold">♻️ Phân Giải (≤ Lam)</button>
                     ` : `
-                      <button onclick="UI.openForgeModal()" class="rpg-btn px-2.5 py-1 rounded-lg bg-gradient-to-r from-orange-400 to-amber-500 text-slate-950 text-[11px] font-extrabold">🔥 Tới Lò Rèn Borin</button>
+                      <button onclick="UI.openSkillTreeModal('${this.invHeroId}')" class="rpg-btn px-2.5 py-1 rounded-lg bg-gradient-to-r from-purple-400 to-fuchsia-400 text-slate-950 text-[11px] font-extrabold">✨ Cây Kỹ Năng</button>
+                      <button onclick="UI.openForgeModal()" class="rpg-btn px-2.5 py-1 rounded-lg bg-gradient-to-r from-orange-400 to-amber-500 text-slate-950 text-[11px] font-extrabold">🔥 Lò Rèn Borin</button>
                     `}
                   </div>
                 </div>`;
@@ -1354,6 +1361,35 @@ const UI = {
 
             ${this.invBagTab === 'materials' ? `
               <div class="touch-scroll max-h-[430px] overflow-y-auto pr-1 space-y-2">
+                <!-- 5-Tier Mini-Boss Breakthrough Materials (Lv.5 / 10 / 13 / 15 / 19) -->
+                ${typeof MINIBOSS_MATERIAL_LIST !== 'undefined' ? `
+                  <div class="bg-slate-950/90 border border-fuchsia-500/50 rounded-xl p-2">
+                    <div class="flex items-center justify-between gap-2 mb-1.5">
+                      <span class="font-cartoon text-xs font-extrabold text-fuchsia-300">💀 HẠCH TINH MINI-BOSS (ĐỘT PHÁ KỸ NĂNG LV.5 / 10 / 13 / 15 / 19)</span>
+                      <span class="text-[10px] font-bold text-slate-400">5 Bậc Đột Phá</span>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      ${MINIBOSS_MATERIAL_LIST.map(mb => {
+                        const cnt = Account.getMaterialCount(mb.id);
+                        return `
+                          <div class="flex items-start gap-2 p-2 rounded-lg border border-fuchsia-500/35 bg-fuchsia-950/20 ${cnt === 0 ? 'opacity-70' : ''}">
+                            <div class="p-1 rounded-lg bg-slate-950 border border-slate-700 shrink-0">${getMiniBossMaterialVisualHTML(mb.id, 36)}</div>
+                            <div class="min-w-0 flex-1">
+                              <div class="flex items-center justify-between gap-1">
+                                <span class="text-[11px] font-extrabold truncate" style="color:${mb.color}">${mb.name}</span>
+                                <span class="px-1.5 py-0.5 rounded text-[10px] font-black shrink-0 ${cnt > 0 ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-400'}">x${cnt}</span>
+                              </div>
+                              <div class="flex flex-wrap items-center gap-1 mt-0.5">
+                                <span class="px-1.5 py-0.2 rounded text-[9px] font-black bg-purple-700 text-white">Mốc Lv.${mb.milestoneLv} (cần ${mb.reqCount}x)</span>
+                              </div>
+                              <p class="text-[9.5px] text-slate-300 mt-0.5 leading-snug">${mb.source}</p>
+                            </div>
+                          </div>`;
+                      }).join('')}
+                    </div>
+                  </div>
+                ` : ''}
+
                 ${[1, 2, 3, 4, 5, 6, 7].map(ch => {
                   const prof = getBossForgeProfile(ch);
                   const m2 = getBossMaterialDef(getBossMaterialId(ch, 2));
@@ -3149,14 +3185,14 @@ const UI = {
     this.toast('🗑️ Đã khởi tạo lại dữ liệu mới!', 'text-amber-300');
   },
 
-  /* ==================== 12-HERO SKILL EVOLUTION TREE MODAL ([K]) ==================== */
+  /* ==================== 12-HERO SKILL EVOLUTION TREE MODAL (20 LEVELS + 5 MINI-BOSS BREAKTHROUGHS) ==================== */
   skillTreeHeroId: null,
   pendingBranchSlot: null,
 
   openSkillTreeModal(heroId = Account.activeHeroId) {
     this.skillTreeHeroId = heroId || Account.activeHeroId || 'kael';
     this.pendingBranchSlot = null;
-    this.openModalShell('skilltree', '✨ CÂY TIẾN HÓA KỸ NĂNG & NHÁNH ĐỘT PHÁ (A / B)', 'max-w-5xl');
+    this.openModalShell('skilltree', '✨ CÂY KỸ NĂNG 20 CẤP — ĐỘT PHÁ NHÁNH (LV.5 / 13) & HẠCH TINH MINI-BOSS', 'max-w-6xl');
     this.renderSkillTreeModal();
   },
 
@@ -3171,93 +3207,214 @@ const UI = {
     const body = document.getElementById('modalBody');
     if (!body || typeof SkillTreeSys === 'undefined') return;
     const hid = this.skillTreeHeroId || Account.activeHeroId || 'kael';
-    const hDef = getHeroDef(hid);
     const hd = Account.heroes[hid];
     const sp = hd.skillPoints || 0;
     const spent = SkillTreeSys.getSpentPoints(hd.skillLevels);
+    const orderedSlots = ['Q', 'E', 'R', 'BASIC', 'DASH'];
 
     body.innerHTML = `
-      <div class="space-y-3 text-xs">
-        <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-950/80 p-2.5 rounded-xl border border-amber-400/40">
-          <div class="flex flex-wrap gap-1.5">
+      <div class="space-y-2.5 text-xs">
+        <!-- Hero Switcher + SP & Gold Status Bar -->
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-950/85 p-2.5 rounded-xl border border-amber-400/45">
+          <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 flex-1">
             ${HEROES.map(h => {
               const hSp = (Account.heroes[h.id] && Account.heroes[h.id].skillPoints) || 0;
-              return `<button onclick="UI.switchSkillTreeHero('${h.id}')" class="rpg-btn relative px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${h.id === hid ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200'}">
+              return `<button onclick="UI.switchSkillTreeHero('${h.id}')" class="rpg-btn relative px-2.5 py-1 rounded-lg text-[11px] font-extrabold shrink-0 ${h.id === hid ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200'}">
                 ${h.name}
                 ${hSp > 0 ? `<span class="ml-1 px-1 rounded bg-rose-500 text-white text-[9px]">${hSp}</span>` : ''}
               </button>`;
             }).join('')}
           </div>
-          <div class="flex items-center gap-2 shrink-0">
-            <span class="px-3 py-1 rounded-lg bg-amber-950/90 border border-amber-400/60 font-extrabold text-amber-200">
-              ✨ Điểm SP hiện có: <b class="text-base text-amber-300">${sp}</b> <span class="text-slate-400">(Đã cộng: ${spent})</span>
+          <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+            <span class="px-2.5 py-1 rounded-lg bg-amber-950/90 border border-amber-400/60 font-extrabold text-amber-200">
+              ✨ Điểm Tiềm Năng: <b class="text-sm text-amber-300">${sp}</b> <span class="text-slate-400 text-[10px]">(Đã cộng: ${spent})</span>
             </span>
-            <button onclick="UI.respecSkillTreeFromModal('${hid}')" ${spent <= 0 ? 'disabled' : ''} class="rpg-btn px-3 py-1.5 rounded-lg bg-sky-400 text-slate-950 font-extrabold">
-              🔄 Tẩy Nhánh
+            <span class="px-2.5 py-1 rounded-lg bg-slate-900 border border-yellow-500/50 font-extrabold text-yellow-300">
+              🪙 ${fmt(Account.gold)}
+            </span>
+            <button onclick="UI.respecSkillTreeFromModal('${hid}')" ${spent <= 0 ? 'disabled' : ''} class="rpg-btn px-2.5 py-1.5 rounded-lg bg-sky-400 text-slate-950 font-extrabold ${spent <= 0 ? 'opacity-50 cursor-not-allowed' : ''}">
+              🔄 Tẩy SP
             </button>
           </div>
         </div>
 
+        <!-- Skill Cards (Q / E / R = 20 Levels + 5 Mini-Boss Breakthroughs; BASIC 0..5; DASH 0..3) -->
         <div class="space-y-2.5">
-          ${SkillTreeSys.SLOTS.map(slot => {
+          ${orderedSlots.map(slot => {
+            const isActive = SkillTreeSys.isActiveSkillSlot(slot);
             const meta = SkillTreeSys.getSlotMeta(hid, slot);
-            const curLv = (hd.skillLevels && hd.skillLevels[slot]) || 0;
-            const curBr = hd.skillBranches && hd.skillBranches[slot];
-            const needsBranch = (curLv + 1 === meta.branchAt) && !curBr;
-            const isPicking = this.pendingBranchSlot === slot;
-            const nodes = Array.from({ length: meta.maxLv }, (_, idx) => idx + 1);
+            const minLv = SkillTreeSys.getMinLv(slot);
+            const curLv = Math.max(minLv, (hd.skillLevels && typeof hd.skillLevels[slot] === 'number') ? hd.skillLevels[slot] : minLv);
+            const curBr1 = hd.skillBranches && hd.skillBranches[slot];
+            const curBr2 = hd.skillBranches && hd.skillBranches[slot + '2'];
+            const req = Account.checkSkillUpgradeRequirements(hid, slot);
+            const curMods = SkillTreeSys.getSkillMods(hid, hd.skillLevels, hd.skillBranches, slot);
+            const nextLvLevels = { ...(hd.skillLevels || {}), [slot]: Math.min(meta.maxLv, curLv + 1) };
+            const nextMods = SkillTreeSys.getSkillMods(hid, nextLvLevels, hd.skillBranches, slot);
+
+            const isPickingBr1 = this.pendingBranchSlot === slot && req.needsBranch1 && !curBr1;
+            const isPickingBr2 = this.pendingBranchSlot === slot && req.needsBranch2 && !curBr2;
             const slotLabel = slot === 'BASIC' ? `⚔️ Đánh Thường: ${meta.name}` : slot === 'DASH' ? `💨 Lướt Né (Space)` : `[${slot}] ${meta.icon} ${meta.name}`;
 
-            return `
-              <div class="rpg-card p-3 border-slate-700/80">
-                <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-2">
-                  <div>
-                    <div class="font-cartoon text-base font-extrabold text-amber-300 flex items-center gap-2">
-                      <span>${slotLabel}</span>
-                      <span class="px-2 py-0.5 rounded bg-slate-800 text-[11px] font-black text-slate-200">Lv.${curLv}/${meta.maxLv}</span>
-                      ${curBr ? `<span class="px-2 py-0.5 rounded text-[11px] font-black ${curBr === 'A' ? 'bg-sky-400 text-slate-950' : 'bg-orange-400 text-slate-950'}">Nhánh ${curBr}: ${curBr === 'A' ? meta.branchA.name : meta.branchB.name}</span>` : ''}
-                    </div>
-                    <div class="text-[11px] text-slate-300 mt-0.5">${meta.lv1Desc}</div>
+            // Compact Current -> Next comparison for Q/E/R
+            let compareHTML = '';
+            if (isActive) {
+              const curDmgPct = Math.round((curMods.dmgMult || 1) * 100);
+              const nxtDmgPct = Math.round((nextMods.dmgMult || 1) * 100);
+              const curCdPct = Math.round((curMods.cdMult || 1) * 100);
+              const nxtCdPct = Math.round((nextMods.cdMult || 1) * 100);
+              const curRngPct = Math.round((curMods.rangeMult || 1) * 100);
+              const nxtRngPct = Math.round((nextMods.rangeMult || 1) * 100);
+              compareHTML = req.isMax
+                ? `<div class="text-[11px] font-extrabold text-amber-300">👑 TỐI ĐA (Lv.20): Sát thương ${curDmgPct}% • Hồi chiêu ${curCdPct}% • Tầm ${curRngPct}% • Thức Tỉnh Tối Thượng!</div>`
+                : `<div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] bg-slate-950/75 px-2.5 py-1 rounded-lg border border-slate-800">
+                    <span class="text-slate-300">⚔️ ST: <b>${curDmgPct}%</b> <span class="text-emerald-400 font-black">➔ ${nxtDmgPct}%</span></span>
+                    <span class="text-slate-300">⏳ Hồi chiêu: <b>${curCdPct}%</b> ${nxtCdPct < curCdPct ? `<span class="text-cyan-300 font-black">➔ ${nxtCdPct}% ★</span>` : `<span class="text-slate-400">➔ ${nxtCdPct}%</span>`}</span>
+                    <span class="text-slate-300">🎯 Tầm: <b>${curRngPct}%</b> <span class="text-sky-300 font-bold">➔ ${nxtRngPct}%</span></span>
+                  </div>`;
+            }
+
+            // Progress bar with 5 breakthrough markers (5 - 10 - 13 - 15 - 19) for Q/E/R
+            let progressHTML = '';
+            if (isActive) {
+              const pct = clamp(Math.round((curLv / meta.maxLv) * 100), 5, 100);
+              const btLevels = SkillTreeSys.SKILL_BREAKTHROUGH_LEVELS; // [5, 10, 13, 15, 19]
+              progressHTML = `
+                <div class="mt-1.5">
+                  <div class="relative w-full h-3 bg-slate-950 rounded-full overflow-hidden border border-slate-700">
+                    <div class="h-full bg-gradient-to-r from-sky-400 via-purple-400 to-amber-400 transition-all" style="width:${pct}%"></div>
                   </div>
-                  <div class="flex items-center gap-1.5 shrink-0">
-                    <div class="flex items-center gap-1 mr-2">
-                      ${nodes.map(n => {
-                        const lit = curLv >= n;
-                        const isBrNode = n === meta.branchAt;
-                        return `<span class="w-7 h-7 rounded-lg flex items-center justify-center text-[11px] font-black border-2 ${lit ? (isBrNode && curBr === 'B' ? 'bg-orange-400 text-slate-950 border-orange-200' : isBrNode && curBr === 'A' ? 'bg-sky-400 text-slate-950 border-sky-200' : 'bg-amber-400 text-slate-950 border-amber-200') : (isBrNode ? 'bg-indigo-950 text-amber-300 border-amber-400/70' : 'bg-slate-900 text-slate-500 border-slate-700')}">${isBrNode ? (curBr || 'A/B') : n}</span>`;
-                      }).join('<span class="text-slate-600 font-black">-</span>')}
+                  <div class="flex items-center justify-between gap-1 mt-1 text-[10px] font-black">
+                    <span class="text-slate-400">Lv.1</span>
+                    ${btLevels.map(lv => {
+                      const passed = curLv >= lv;
+                      const isNext = req.nextLv === lv;
+                      const tag = lv === 5 ? '5·Nhánh1' : lv === 13 ? '13·Nhánh2' : String(lv);
+                      return `<span class="px-1.5 py-0.5 rounded border ${passed ? 'bg-amber-400 text-slate-950 border-amber-200' : isNext ? 'bg-fuchsia-950 text-fuchsia-200 border-fuchsia-400 animate-pulse' : 'bg-slate-900 text-slate-400 border-slate-700'}">💀${tag}</span>`;
+                    }).join('')}
+                    <span class="px-1.5 py-0.5 rounded border ${curLv >= 20 ? 'bg-amber-300 text-slate-950 border-white' : 'bg-slate-900 text-amber-300/80 border-amber-500/40'}">🌟20</span>
+                  </div>
+                </div>`;
+            } else {
+              const nodes = Array.from({ length: meta.maxLv }, (_, idx) => idx + 1);
+              progressHTML = `
+                <div class="flex items-center gap-1 mt-1.5">
+                  ${nodes.map(n => {
+                    const lit = curLv >= n;
+                    const isBrNode = n === meta.branchAt;
+                    return `<span class="w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-black border-2 ${lit ? (isBrNode && curBr1 === 'B' ? 'bg-orange-400 text-slate-950 border-orange-200' : isBrNode && curBr1 === 'A' ? 'bg-sky-400 text-slate-950 border-sky-200' : 'bg-amber-400 text-slate-950 border-amber-200') : (isBrNode ? 'bg-indigo-950 text-amber-300 border-amber-400/70' : 'bg-slate-900 text-slate-500 border-slate-700')}">${isBrNode ? (curBr1 || 'A/B') : n}</span>`;
+                  }).join('<span class="text-slate-600 font-black">-</span>')}
+                </div>`;
+            }
+
+            // Explicit Cost Strip: Gold | Potential Points | Mini-Boss Breakthrough Material
+            let costStripHTML = '';
+            if (!req.isMax) {
+              const bt = req.breakthrough;
+              const btDef = bt && bt.matDef;
+              costStripHTML = `
+                <div class="flex flex-wrap items-center gap-2 text-[11px] font-extrabold mt-1.5">
+                  ${req.goldCost > 0 ? `<span class="px-2 py-0.5 rounded-lg border ${req.hasGold ? 'bg-amber-950/50 border-amber-400/60 text-amber-300' : 'bg-rose-950/75 border-rose-500 text-rose-300'}">💰 Vàng: 🪙${fmt(req.goldCost)}</span>` : ''}
+                  <span class="px-2 py-0.5 rounded-lg border ${req.hasSp ? 'bg-emerald-950/50 border-emerald-400/60 text-emerald-300' : 'bg-rose-950/75 border-rose-500 text-rose-300'}">✨ Điểm Tiềm Năng: ${req.spCost} SP</span>
+                  ${bt ? `
+                    <span class="px-2 py-0.5 rounded-lg border inline-flex items-center gap-1 ${req.hasMat ? 'bg-fuchsia-950/60 border-fuchsia-400/70 text-fuchsia-200' : 'bg-rose-950/85 border-rose-500 text-rose-200'}">
+                      ${getMiniBossMaterialVisualHTML(bt.matId, 18)}
+                      <span>💀 Đột Phá Lv.${bt.level}: ${bt.count}x ${btDef ? btDef.shortName : bt.matId} (Có ${req.matHave}/${req.matNeed})</span>
+                    </span>` : ''}
+                </div>`;
+            }
+
+            // Button label (clearly communicates missing resource or Branch/Breakthrough action)
+            let btnText = '★ TỐI ĐA';
+            let btnCls = 'bg-slate-800 text-slate-400 cursor-not-allowed';
+            if (!req.isMax) {
+              if (!req.ok) {
+                if (!req.hasMat && req.breakthrough) {
+                  const shortN = req.breakthrough.matDef ? req.breakthrough.matDef.shortName : req.breakthrough.matId;
+                  btnText = `🔒 Thiếu ${req.matNeed - req.matHave}x ${shortN}`;
+                } else if (!req.hasSp) {
+                  btnText = `🔒 Thiếu ${req.spCost - req.spHave} SP`;
+                } else {
+                  btnText = `🔒 Thiếu 🪙${fmt(req.goldCost - req.goldHave)}`;
+                }
+                btnCls = 'bg-slate-800 text-rose-300 border border-rose-500/60 opacity-85 cursor-not-allowed';
+              } else if (req.needsBranch1 && !curBr1) {
+                btnText = `🔀 Đột Phá & Chọn Nhánh 1 (Lv.${req.nextLv})`;
+                btnCls = 'bg-gradient-to-r from-sky-300 to-indigo-400 text-slate-950';
+              } else if (req.needsBranch2 && !curBr2) {
+                btnText = `🌟 Đột Phá & Chọn Nhánh 2 (Lv.${req.nextLv})`;
+                btnCls = 'bg-gradient-to-r from-fuchsia-300 to-amber-300 text-slate-950';
+              } else if (req.breakthrough) {
+                btnText = `💀 Đột Phá Lv.${req.nextLv}`;
+                btnCls = 'bg-gradient-to-r from-purple-400 to-amber-400 text-slate-950';
+              } else {
+                btnText = `➕ Nâng Lv.${req.nextLv}`;
+                btnCls = 'bg-emerald-400 text-slate-950';
+              }
+            }
+
+            return `
+              <div class="rpg-card p-3 border-slate-700/85">
+                <div class="flex flex-col md:flex-row md:items-start justify-between gap-2">
+                  <div class="flex-1 min-w-0">
+                    <div class="font-cartoon text-base font-extrabold text-amber-300 flex flex-wrap items-center gap-1.5">
+                      <span>${slotLabel}</span>
+                      <span class="px-2 py-0.5 rounded bg-slate-800 text-[11px] font-black text-slate-100">Lv.${curLv}/${meta.maxLv}</span>
+                      ${curBr1 ? `<span class="px-2 py-0.5 rounded text-[10px] font-black ${curBr1 === 'A' ? 'bg-sky-400 text-slate-950' : 'bg-orange-400 text-slate-950'}">Nhánh 1-${curBr1}: ${curBr1 === 'A' ? meta.branchA.name : meta.branchB.name}</span>` : ''}
+                      ${curBr2 && meta.branch2A ? `<span class="px-2 py-0.5 rounded text-[10px] font-black ${curBr2 === 'A' ? 'bg-fuchsia-400 text-slate-950' : 'bg-cyan-300 text-slate-950'}">Nhánh 2-${curBr2}: ${curBr2 === 'A' ? meta.branch2A.name : meta.branch2B.name}</span>` : ''}
                     </div>
-                    <button onclick="UI.upgradeSkillSlot('${slot}')" ${(sp <= 0 || curLv >= meta.maxLv) ? 'disabled' : ''}
-                            class="rpg-btn px-3 py-1.5 rounded-lg ${needsBranch ? 'bg-gradient-to-b from-sky-300 to-indigo-500 text-slate-950' : 'bg-emerald-400 text-slate-950'} font-black">
-                      ${curLv >= meta.maxLv ? '★ TỐI ĐA' : needsBranch ? '🔀 Chọn Nhánh (1 SP)' : '➕ Nâng (+1 SP)'}
+                    ${compareHTML || `<div class="text-[11px] text-slate-300 mt-0.5">${meta.lv1Desc}</div>`}
+                    ${progressHTML}
+                    ${costStripHTML}
+                  </div>
+                  <div class="flex items-center shrink-0 md:pt-1">
+                    <button onclick="UI.upgradeSkillSlot('${slot}')" ${(!req.ok || req.isMax) ? 'disabled' : ''}
+                            class="rpg-btn w-full md:w-auto px-3.5 py-2 min-h-[40px] rounded-xl font-black text-xs ${btnCls}">
+                      ${btnText}
                     </button>
                   </div>
                 </div>
 
-                ${isPicking ? `
-                  <div class="mt-2 p-2.5 rounded-xl bg-slate-950 border-2 border-amber-400/70 grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                ${isPickingBr1 ? `
+                  <div class="mt-2 p-2.5 rounded-xl bg-slate-950 border-2 border-sky-400/80 grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <button onclick="UI.upgradeSkillSlot('${slot}', 'A')" class="rpg-btn p-2.5 rounded-xl bg-sky-950/90 border-2 border-sky-400 text-left hover:brightness-110">
-                      <div class="font-black text-sky-300 text-xs">🔵 NHÁNH A: ${meta.branchA.name}</div>
+                      <div class="font-black text-sky-300 text-xs">🔵 NHÁNH 1A (Lv.${meta.branchAt}): ${meta.branchA.name}</div>
                       <div class="text-[11px] text-slate-200 mt-1">${meta.branchA.desc}</div>
                     </button>
                     <button onclick="UI.upgradeSkillSlot('${slot}', 'B')" class="rpg-btn p-2.5 rounded-xl bg-orange-950/90 border-2 border-orange-400 text-left hover:brightness-110">
-                      <div class="font-black text-orange-300 text-xs">🟠 NHÁNH B: ${meta.branchB.name}</div>
+                      <div class="font-black text-orange-300 text-xs">🟠 NHÁNH 1B (Lv.${meta.branchAt}): ${meta.branchB.name}</div>
                       <div class="text-[11px] text-slate-200 mt-1">${meta.branchB.desc}</div>
                     </button>
                   </div>
+                ` : isPickingBr2 ? `
+                  <div class="mt-2 p-2.5 rounded-xl bg-slate-950 border-2 border-fuchsia-400/80 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button onclick="UI.upgradeSkillSlot('${slot}', 'A')" class="rpg-btn p-2.5 rounded-xl bg-fuchsia-950/90 border-2 border-fuchsia-400 text-left hover:brightness-110">
+                      <div class="font-black text-fuchsia-300 text-xs">🟣 NHÁNH 2A (Lv.13): ${meta.branch2A.name}</div>
+                      <div class="text-[11px] text-slate-200 mt-1">${meta.branch2A.desc}</div>
+                    </button>
+                    <button onclick="UI.upgradeSkillSlot('${slot}', 'B')" class="rpg-btn p-2.5 rounded-xl bg-cyan-950/90 border-2 border-cyan-400 text-left hover:brightness-110">
+                      <div class="font-black text-cyan-300 text-xs">💠 NHÁNH 2B (Lv.13): ${meta.branch2B.name}</div>
+                      <div class="text-[11px] text-slate-200 mt-1">${meta.branch2B.desc}</div>
+                    </button>
+                  </div>
                 ` : `
-                  <div class="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
-                    <div class="p-2 rounded-lg border ${curBr === 'A' ? 'bg-sky-950/60 border-sky-400 text-sky-100' : 'bg-slate-950/60 border-slate-800 text-slate-300'}">
-                      <b class="text-sky-300">🔵 Nhánh A (Lv.${meta.branchAt}): ${meta.branchA.name}</b>
-                      <div class="mt-0.5">${meta.branchA.desc}</div>
+                  <div class="mt-2 grid grid-cols-1 ${isActive ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'} gap-1.5 text-[10.5px]">
+                    <div class="p-1.5 rounded-lg border ${curBr1 === 'A' ? 'bg-sky-950/60 border-sky-400 text-sky-100' : 'bg-slate-950/60 border-slate-800 text-slate-300'}">
+                      <b class="text-sky-300">🔵 Nhánh 1A (Lv.${meta.branchAt}): ${meta.branchA.name}</b>
+                      <div class="mt-0.5 leading-snug">${meta.branchA.desc}</div>
                     </div>
-                    <div class="p-2 rounded-lg border ${curBr === 'B' ? 'bg-orange-950/60 border-orange-400 text-orange-100' : 'bg-slate-950/60 border-slate-800 text-slate-300'}">
-                      <b class="text-orange-300">🟠 Nhánh B (Lv.${meta.branchAt}): ${meta.branchB.name}</b>
-                      <div class="mt-0.5">${meta.branchB.desc}</div>
+                    <div class="p-1.5 rounded-lg border ${curBr1 === 'B' ? 'bg-orange-950/60 border-orange-400 text-orange-100' : 'bg-slate-950/60 border-slate-800 text-slate-300'}">
+                      <b class="text-orange-300">🟠 Nhánh 1B (Lv.${meta.branchAt}): ${meta.branchB.name}</b>
+                      <div class="mt-0.5 leading-snug">${meta.branchB.desc}</div>
                     </div>
-                    <div class="p-2 rounded-lg border ${curLv >= meta.maxLv ? 'bg-amber-950/60 border-amber-400 text-amber-100' : 'bg-slate-950/60 border-slate-800 text-slate-400'}">
+                    ${isActive ? `
+                      <div class="p-1.5 rounded-lg border ${curBr2 ? 'bg-fuchsia-950/55 border-fuchsia-400 text-fuchsia-100' : 'bg-slate-950/60 border-slate-800 text-slate-400'}">
+                        <b class="text-fuchsia-300">🟣 Nhánh 2 (Lv.13)</b>
+                        <div class="mt-0.5 leading-snug">${curBr2 ? (curBr2 === 'A' ? meta.branch2A.name + ': ' + meta.branch2A.desc : meta.branch2B.name + ': ' + meta.branch2B.desc) : 'Mở tại Lv.13 (cần 4x Hạch Tinh Bậc III): Chọn Đại Sư (+35% Nhánh 1) hoặc Dòng Chảy (-6% CD & +15% Tầm).'}</div>
+                      </div>` : ''}
+                    <div class="p-1.5 rounded-lg border ${curLv >= meta.maxLv ? 'bg-amber-950/60 border-amber-400 text-amber-100' : 'bg-slate-950/60 border-slate-800 text-slate-400'}">
                       <b class="text-amber-300">🌟 Thức Tỉnh (Lv.${meta.maxLv})</b>
-                      <div class="mt-0.5">${meta.lv5Desc}</div>
+                      <div class="mt-0.5 leading-snug">${meta.lv5Desc}</div>
                     </div>
                   </div>
                 `}
@@ -3265,16 +3422,23 @@ const UI = {
           }).join('')}
         </div>
       </div>`;
+    if (typeof hydrateBossMaterialCanvases === 'function') {
+      hydrateBossMaterialCanvases(body);
+    }
   },
 
   upgradeSkillSlot(slot, chosenBranch = null) {
     const hid = this.skillTreeHeroId || Account.activeHeroId || 'kael';
     const hd = Account.heroes[hid];
-    if (!hd || (hd.skillPoints || 0) <= 0 || typeof SkillTreeSys === 'undefined') return;
-    const branchAt = SkillTreeSys.getBranchMilestone(slot);
-    const curLv = (hd.skillLevels && hd.skillLevels[slot]) || 0;
-    const curBr = hd.skillBranches && hd.skillBranches[slot];
-    if ((curLv + 1 === branchAt) && !curBr && !chosenBranch) {
+    if (!hd || typeof SkillTreeSys === 'undefined') return;
+    const req = Account.checkSkillUpgradeRequirements(hid, slot);
+    if (!req.ok) {
+      SFX.play('blip');
+      return this.toast(`🔒 ${req.missingReasons.join(' • ')}`, 'text-rose-400');
+    }
+    const curBr1 = hd.skillBranches && hd.skillBranches[slot];
+    const curBr2 = hd.skillBranches && hd.skillBranches[slot + '2'];
+    if (((req.needsBranch1 && !curBr1) || (req.needsBranch2 && !curBr2)) && !chosenBranch) {
       this.pendingBranchSlot = (this.pendingBranchSlot === slot) ? null : slot;
       this.renderSkillTreeModal();
       return;
@@ -3290,9 +3454,14 @@ const UI = {
         Game.p.dashCharges = Math.max(Game.p.dashCharges || 0, dm.maxCharges || 1);
       }
       SFX.play('lvl');
+      const btNote = req.breakthrough ? ` 💀 Đột phá mốc Lv.${req.nextLv}!` : '';
+      this.toast(`✨ Nâng [${slot}] lên Lv.${req.nextLv}/${SkillTreeSys.getMaxLv(slot)}!${btNote}`, 'text-amber-300');
       this.renderSkillTreeModal();
       if (Game.state === 'SELECT') this.renderCharSelect();
       if (Game.state === 'PLAYING') this.updateHUD();
+    } else if (Account.lastSkillUpgradeError) {
+      SFX.play('blip');
+      this.toast(`🔒 ${Account.lastSkillUpgradeError}`, 'text-rose-400');
     }
   },
 
