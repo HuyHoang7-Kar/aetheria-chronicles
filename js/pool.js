@@ -146,19 +146,27 @@ const Pools = {
     if (this.projFree.length < 256) this.projFree.push(pr);
   },
 
-  allocEProj(x, y, vx, vy, r, life, dmg, color, vfxKey = null) {
+  allocEProj(x, y, vx, vy, r, life, dmg, color, vfxKey = null, opts = null) {
     const ep = this.eProjFree.pop() || {};
     ep.x = x; ep.y = y; ep.vx = vx; ep.vy = vy;
     ep.r = r; ep.life = life; ep.dmg = dmg; ep.color = color;
     ep.vfxKey = vfxKey || null;
     ep.netId = 0;
     ep._slowed = false;
+    ep.vfxScale = (opts && opts.vfxScale) || 1.0;
+    ep.splitDist = (opts && opts.splitDist) || 0;
+    ep.startX = x;
+    ep.startY = y;
+    ep.additive = !!(opts && opts.additive);
     return ep;
   },
 
   freeEProj(ep) {
     if (!ep) return;
     ep.vfxKey = null;
+    ep.splitDist = 0;
+    ep.vfxScale = 1.0;
+    ep.additive = false;
     if (this.eProjFree.length < 256) this.eProjFree.push(ep);
   },
 

@@ -1250,15 +1250,36 @@ const NetMgr = (() => {
         SFX.play('loot', it.rarity);
       }
       if (d.mbMatId && Account.addMaterial) {
-        Account.addMaterial(d.mbMatId, 1);
+        const qty = Math.max(1, Math.floor(d.mbMatQty || 1));
+        Account.addMaterial(d.mbMatId, qty);
         const mbDef = (typeof getMiniBossMaterialDef === 'function') ? getMiniBossMaterialDef(d.mbMatId) : null;
         if (typeof Pools !== 'undefined' && typeof Game !== 'undefined' && Game.p) {
-          Pools.spawnFloat(Game.p.x, Game.p.y - 42, `+1 ${mbDef ? mbDef.shortName : d.mbMatId}`, mbDef ? mbDef.color : '#e879f9', 15, 1.1, true);
+          Pools.spawnFloat(Game.p.x, Game.p.y - 42, `+${qty} ${mbDef ? mbDef.shortName : d.mbMatId}`, mbDef ? mbDef.color : '#e879f9', 15, 1.1, true);
         }
         if (typeof UI !== 'undefined' && UI.toast && mbDef) {
-          UI.toast(`${mbDef.icon} Nhận nguyên liệu đột phá kỹ năng: [${mbDef.name}]!`, 'text-fuchsia-300');
+          UI.toast(`${mbDef.icon} Nhận ${qty}x [${mbDef.name}] vào Kho Nguyên Liệu!`, 'text-fuchsia-300');
         }
         SFX.play('loot', 3);
+      }
+      if (d.alchMatId && Account.addMaterial) {
+        Account.addMaterial(d.alchMatId, 1);
+        const aDef = (typeof ALCHEMY_MATERIALS !== 'undefined') ? ALCHEMY_MATERIALS[d.alchMatId] : null;
+        if (aDef && typeof Pools !== 'undefined' && typeof Game !== 'undefined' && Game.p) {
+          Pools.spawnFloat(Game.p.x, Game.p.y - 28, `+1 ${aDef.icon} ${aDef.shortName}`, aDef.color, 13, 0.9, false);
+        }
+      }
+      if (d.specialId && Account.addMaterial) {
+        Account.addMaterial(d.specialId, 1);
+        const spDef = (typeof SPECIAL_ITEMS !== 'undefined') ? SPECIAL_ITEMS[d.specialId] : null;
+        if (spDef) {
+          if (typeof Pools !== 'undefined' && typeof Game !== 'undefined' && Game.p) {
+            Pools.spawnFloat(Game.p.x, Game.p.y - 56, `★ +1 ${spDef.name}!`, spDef.color, 18, 1.4, true);
+          }
+          if (typeof UI !== 'undefined' && UI.toast) {
+            UI.toast(`🌟 VẬT PHẨM ĐẶC BIỆT! Nhận [${spDef.icon} ${spDef.name}] vào Kho Nguyên Liệu!`, spDef.id === 'boss_reset_token' ? 'text-rose-300' : 'text-amber-300');
+          }
+          SFX.play('lvl');
+        }
       }
       if (d.fd && typeof FURNITURE_BY_ID !== 'undefined' && FURNITURE_BY_ID[d.fd] && Account.addFurniture) {
         const fDef = FURNITURE_BY_ID[d.fd];
@@ -1574,6 +1595,7 @@ const NetMgr = (() => {
           mapId: game.currentMap.id,
           seed: game.mapSeed || 1,
           bossCooldown: game.getBossCooldownSec ? game.getBossCooldownSec(game.currentMap.id) : 0,
+          miniBossCooldown: game.getMiniBossCooldownSec ? game.getMiniBossCooldownSec('goblin_warlord') : 0,
           riftState: game.riftState,
           players: playersList,
           enemies: game.enemies,

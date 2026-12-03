@@ -919,7 +919,21 @@ function createEmptyMaterialsMap() {
   if (typeof MINIBOSS_MATERIALS !== 'undefined') {
     for (const k of Object.keys(MINIBOSS_MATERIALS)) out[k] = 0;
   }
+  if (typeof ALCHEMY_MATERIALS !== 'undefined') {
+    for (const k of Object.keys(ALCHEMY_MATERIALS)) out[k] = 0;
+  }
+  if (typeof SPECIAL_ITEMS !== 'undefined') {
+    for (const k of Object.keys(SPECIAL_ITEMS)) out[k] = 0;
+  }
   return out;
+}
+
+function createDefaultPotionBag() {
+  return { potion_hp: 6, potion_mp: 3, potion_patk: 1, potion_matk: 1, potion_aspd: 1 };
+}
+
+function createEmptyAlchemyBuffs() {
+  return { patk: 0, matk: 0, aspd: 0, greed: 0 };
 }
 
 const Account = {
@@ -931,10 +945,13 @@ const Account = {
   defeatedBossMaps: {},
   defeatedBosses: [],
   maxUnlockedChapter: 1,
-  bossRespawnAt: {}, // mapId -> Unix timestamp (ms) when Chapter Boss may respawn (3 minutes = 180s after death)
+  bossRespawnAt: {}, // legacy mapId -> Unix ms mirror
+  bossRespawns: {},  // { [bossKey]: respawnTimestampMs } (20p Boss Map / 10p Mini-Boss)
   gold: 900,
   essence: 180,
   potions: 6,
+  potionBag: createDefaultPotionBag(),
+  alchemyBuffs: createEmptyAlchemyBuffs(),
   goldenKeys: 0,
   resin: RESIN_MAX,                 // 160 / 160 Nhựa Nguyên Chất
   lastResinUpdate: Date.now(),      // Mốc thời gian hồi Nhựa thực tế (6 phút / +1 Nhựa)
@@ -1070,7 +1087,9 @@ const Account = {
   addMaterial(matId, delta = 1) {
     const valid = matId && (
       (typeof BOSS_CRAFT_MATERIALS !== 'undefined' && BOSS_CRAFT_MATERIALS[matId]) ||
-      (typeof MINIBOSS_MATERIALS !== 'undefined' && MINIBOSS_MATERIALS[matId])
+      (typeof MINIBOSS_MATERIALS !== 'undefined' && MINIBOSS_MATERIALS[matId]) ||
+      (typeof ALCHEMY_MATERIALS !== 'undefined' && ALCHEMY_MATERIALS[matId]) ||
+      (typeof SPECIAL_ITEMS !== 'undefined' && SPECIAL_ITEMS[matId])
     );
     if (!valid) return 0;
     if (!this.inventory) this.inventory = { materials: createEmptyMaterialsMap() };
@@ -1078,6 +1097,115 @@ const Account = {
     const next = Math.max(0, Math.floor((this.inventory.materials[matId] || 0) + delta));
     this.inventory.materials[matId] = next;
     return next;
+  },
+
+  /* ==================== REAL-TIME BOSS (20m) & MINI-BOSS (10m) RESPAWN TIMERS ==================== */
+  normalizeBossKey(keyOrMapId) {
+    if (typeof keyOrMapId === 'number' || /^\d+$/.test(String(keyOrMapId))) {
+      return `boss_ch${Math.floor(Number(keyOrMapId) || 1)}`;
+    }
+    return String(keyOrMapId || 'boss_ch1');
+  },
+
+  setBossRespawn(keyOrMapId, durationMs = BOSS_RESPAWN_MS) {
+    const k = this.normalizeBossKey(keyOrMapId);
+    const ts = Date.now() + Math.max(0, Number(durationMs) || 0);
+    if (!this.bossRespawns) this.bossRespawns = {};
+    this.bossRespawns[k] = ts;
+    const chM = k.match(/^boss_ch(\d+)$/);
+    if (chM) {
+      if (!this.bossRespawnAt) this.bossRespawnAt = {};
+      this.bossRespawnAt[Number(chM[1])] = ts;
+    }
+    this.save(false);
+    return ts;
+  },
+
+  getBossRespawnRemainingSec(keyOrMapId, now = Date.now()) {
+    const k = this.normalizeBossKey(keyOrMapId);
+    let until = (this.bossRespawns && this.bossRespawns[k]) || 0;
+    const chM = k.match(/^boss_ch(\d+)$/);
+    if (!until && chM && this.bossRespawnAt) {
+      until = this.bossRespawnAt[Number(chM[1])] || 0;
+    }
+    return Math.max(0, (until - now) / 1000);
+  },
+
+  clearBossRespawn(keyOrMapId) {
+    const k = this.normalizeBossKey(keyOrMapId);
+    if (this.bossRespawns) delete this.bossRespawns[k];
+    const chM = k.match(/^boss_ch(\d+)$/);
+    if (chM && this.bossRespawnAt) delete this.bossRespawnAt[Number(chM[1])];
+    this.save(false);
+  },
+
+  /* ==================== 5-POTION ALCHEMY BAG, CRAFTING & BUFF HELPERS ==================== */
+  getPotionCount(potId) {
+    if (!this.potionBag) this.potionBag = createDefaultPotionBag();
+    if (potId === 'potion_hp') {
+      const val = Math.max(0, Math.floor(this.potionBag.potion_hp ?? this.potions ?? 0));
+      this.potions = val;
+      return val;
+    }
+    return Math.max(0, Math.floor(this.potionBag[potId] || 0));
+  },
+
+  addPotion(potId, delta = 1, cap = 99) {
+    if (typeof ALCHEMY_POTIONS === 'undefined' || !ALCHEMY_POTIONS[potId]) return 0;
+    if (!this.potionBag) this.potionBag = createDefaultPotionBag();
+    const cur = this.getPotionCount(potId);
+    const next = clamp(Math.floor(cur + delta), 0, cap);
+    this.potionBag[potId] = next;
+    if (potId === 'potion_hp') this.potions = next;
+    return next;
+  },
+
+  canCraftAlchemyPotion(potId, qty = 1) {
+    const def = typeof ALCHEMY_POTIONS !== 'undefined' ? ALCHEMY_POTIONS[potId] : null;
+    if (!def) return { ok: false, reason: 'Công thức không tồn tại' };
+    const n = Math.max(1, Math.floor(qty || 1));
+    const needGold = def.goldCost * n;
+    if ((this.gold || 0) < needGold) return { ok: false, reason: `Thiếu Vàng (cần ${needGold}🪙)` };
+    for (const ing of def.recipe) {
+      const have = this.getMaterialCount(ing.id);
+      if (have < ing.count * n) {
+        const mDef = ALCHEMY_MATERIALS[ing.id];
+        return { ok: false, reason: `Thiếu ${mDef ? mDef.name : ing.id} (${have}/${ing.count * n})` };
+      }
+    }
+    if (this.getPotionCount(potId) + n > 99) return { ok: false, reason: 'Túi bình thuốc đã đầy (tối đa 99)' };
+    return { ok: true, goldCost: needGold };
+  },
+
+  craftAlchemyPotion(potId, qty = 1) {
+    const chk = this.canCraftAlchemyPotion(potId, qty);
+    if (!chk.ok) return chk;
+    const def = ALCHEMY_POTIONS[potId];
+    const n = Math.max(1, Math.floor(qty || 1));
+    this.gold -= def.goldCost * n;
+    for (const ing of def.recipe) this.addMaterial(ing.id, -(ing.count * n));
+    const count = this.addPotion(potId, n, 99);
+    this.save(false);
+    return { ok: true, potId, qty: n, count, def };
+  },
+
+  useGoblinGreedCharm() {
+    if (this.getMaterialCount('goblin_greed_charm') <= 0) {
+      return { ok: false, reason: 'Bạn chưa có Bùa Tham Lam Goblin!' };
+    }
+    this.addMaterial('goblin_greed_charm', -1);
+    if (!this.alchemyBuffs) this.alchemyBuffs = createEmptyAlchemyBuffs();
+    this.alchemyBuffs.greed = (SPECIAL_ITEMS && SPECIAL_ITEMS.goblin_greed_charm ? SPECIAL_ITEMS.goblin_greed_charm.durSec : 900);
+    this.save(false);
+    return { ok: true, durSec: this.alchemyBuffs.greed };
+  },
+
+  getGreedGoldMult() {
+    return (this.alchemyBuffs && this.alchemyBuffs.greed > 0) ? 1.40 : 1.0;
+  },
+
+  getGreedDropMult() {
+    return (this.alchemyBuffs && this.alchemyBuffs.greed > 0) ? 1.25 : 1.0;
   },
 
   getAllEquippedUids() {
@@ -1123,9 +1251,12 @@ const Account = {
     this.defeatedBosses = [];
     this.maxUnlockedChapter = 1;
     this.bossRespawnAt = {};
+    this.bossRespawns = {};
     this.gold = 900;
     this.essence = 180;
     this.potions = 6;
+    this.potionBag = createDefaultPotionBag();
+    this.alchemyBuffs = createEmptyAlchemyBuffs();
     this.goldenKeys = 0;
     this.resin = RESIN_MAX;
     this.lastResinUpdate = Date.now();
@@ -1498,6 +1629,13 @@ const Account = {
       else if (this.devilPact.id === 'berserk_pact') { atk *= 1.65; cdr += 25; }
     }
 
+    // 5-Potion Alchemy Buff Modifiers (stackable simultaneously: P-ATK / M-ATK / ASPD +20% for 180s)
+    const ab = this.alchemyBuffs || createEmptyAlchemyBuffs();
+    const potionPatkMult = ab.patk > 0 ? 1.20 : 1.0;
+    const potionMatkMult = ab.matk > 0 ? 1.20 : 1.0;
+    const potionAspdMult = ab.aspd > 0 ? 1.20 : 1.0;
+    if (ab.aspd > 0) atkSpdPct += 20;
+
     const baseMp = def.roleKey === 'mage' ? 155 : def.roleKey === 'summoner' ? 140 : def.roleKey === 'fighter' ? 110 : 120;
     const baseMpRegen = def.roleKey === 'mage' ? 9.2 : def.roleKey === 'summoner' ? 7.8 : 6.8;
     const maxMp = Math.round(baseMp + (hd.level - 1) * 6 + (sets.void2 ? 30 : 0) + (sets.storm2 ? 20 : 0) + artFlatMp);
@@ -1514,6 +1652,9 @@ const Account = {
       critDmg: Math.round(critDmg),
       atkSpd,
       skillDmg: Math.round(skillDmgPct * 10) / 10,
+      potionPatkMult,
+      potionMatkMult,
+      potionAspdMult,
       wepThemePoison: Math.round(wepThemePoison * 100) / 100,
       redPassive,
       spd: Math.min(560, Math.round(spd)),
@@ -1857,7 +1998,11 @@ const Account = {
         defeatedBosses: this.defeatedBosses,
         maxUnlockedChapter: this.maxUnlockedChapter,
         bossRespawnAt: this.bossRespawnAt,
-        gold: this.gold, essence: this.essence, potions: this.potions, goldenKeys: this.goldenKeys,
+        bossRespawns: this.bossRespawns || {},
+        gold: this.gold, essence: this.essence, potions: this.getPotionCount('potion_hp'),
+        potionBag: this.potionBag || createDefaultPotionBag(),
+        alchemyBuffs: this.alchemyBuffs || createEmptyAlchemyBuffs(),
+        goldenKeys: this.goldenKeys,
         resin: this.resin, lastResinUpdate: this.lastResinUpdate,
         condensedResin: this.condensedResin, lastDailyResinDay: this.lastDailyResinDay,
         worldTier: this.worldTier, maxWorldTier: this.maxWorldTier,
@@ -1940,9 +2085,41 @@ const Account = {
       this.syncChapterProgression();
       if (!this.isMapUnlocked(this.currentMapId)) this.currentMapId = 0;
       if (d.bossRespawnAt) this.bossRespawnAt = { ...d.bossRespawnAt };
+      this.bossRespawns = {};
+      if (d.bossRespawns && typeof d.bossRespawns === 'object') {
+        for (const [bk, ts] of Object.entries(d.bossRespawns)) {
+          if (typeof ts === 'number' && ts > 0) this.bossRespawns[bk] = ts;
+        }
+      }
+      // Mirror legacy bossRespawnAt[1..7] into bossRespawns['boss_ch1..7']
+      if (d.bossRespawnAt && typeof d.bossRespawnAt === 'object') {
+        for (const [midStr, ts] of Object.entries(d.bossRespawnAt)) {
+          const bk = this.normalizeBossKey(Number(midStr));
+          if (typeof ts === 'number' && ts > (this.bossRespawns[bk] || 0)) this.bossRespawns[bk] = ts;
+        }
+      }
       this.gold = d.gold ?? 900;
       this.essence = d.essence ?? 180;
       this.potions = d.potions ?? 6;
+      this.potionBag = createDefaultPotionBag();
+      if (d.potionBag && typeof d.potionBag === 'object') {
+        for (const k of Object.keys(this.potionBag)) {
+          if (typeof d.potionBag[k] === 'number' && !isNaN(d.potionBag[k])) {
+            this.potionBag[k] = clamp(Math.floor(d.potionBag[k]), 0, 99);
+          }
+        }
+      } else {
+        this.potionBag.potion_hp = clamp(Math.floor(this.potions || 6), 0, 99);
+      }
+      this.potions = this.potionBag.potion_hp;
+      this.alchemyBuffs = createEmptyAlchemyBuffs();
+      if (d.alchemyBuffs && typeof d.alchemyBuffs === 'object') {
+        for (const k of Object.keys(this.alchemyBuffs)) {
+          if (typeof d.alchemyBuffs[k] === 'number' && !isNaN(d.alchemyBuffs[k])) {
+            this.alchemyBuffs[k] = Math.max(0, d.alchemyBuffs[k]);
+          }
+        }
+      }
       this.goldenKeys = d.goldenKeys ?? 0;
       this.resin = typeof d.resin === 'number' && !isNaN(d.resin) ? Math.max(0, Math.floor(d.resin)) : RESIN_MAX;
       this.lastResinUpdate = typeof d.lastResinUpdate === 'number' && !isNaN(d.lastResinUpdate) ? d.lastResinUpdate : Date.now();
@@ -1959,6 +2136,16 @@ const Account = {
         }
         if (typeof MINIBOSS_MATERIALS !== 'undefined') {
           for (const k of Object.keys(MINIBOSS_MATERIALS)) {
+            this.inventory.materials[k] = Math.max(0, Math.floor(d.inventory.materials[k] || 0));
+          }
+        }
+        if (typeof ALCHEMY_MATERIALS !== 'undefined') {
+          for (const k of Object.keys(ALCHEMY_MATERIALS)) {
+            this.inventory.materials[k] = Math.max(0, Math.floor(d.inventory.materials[k] || 0));
+          }
+        }
+        if (typeof SPECIAL_ITEMS !== 'undefined') {
+          for (const k of Object.keys(SPECIAL_ITEMS)) {
             this.inventory.materials[k] = Math.max(0, Math.floor(d.inventory.materials[k] || 0));
           }
         }

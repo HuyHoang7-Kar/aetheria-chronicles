@@ -470,7 +470,32 @@ const UI = {
     this._setText('hudResinTimer', Account.resin < RESIN_MAX ? `(Hồi +1 sau ${Account.formatResinCountdown()})` : '');
     this._setText('hudEss', fmt(Account.essence));
     this._setText('hudKeys', Account.goldenKeys);
-    this._setText('hudPot', Account.potions);
+    const hpPotCnt = Account.getPotionCount ? Account.getPotionCount('potion_hp') : Account.potions;
+    this._setText('hudPot', hpPotCnt);
+    // 5-Slot Quick Potion Bar (PC keys 1–5)
+    if (typeof ALCHEMY_POTION_LIST !== 'undefined') {
+      const abHud = Account.alchemyBuffs || {};
+      const pCds = p.potCds || {};
+      for (let i = 0; i < ALCHEMY_POTION_LIST.length; i++) {
+        const pd = ALCHEMY_POTION_LIST[i];
+        const cnt = Account.getPotionCount ? Account.getPotionCount(pd.id) : 0;
+        const cdRem = pd.id === 'potion_hp' ? Math.max(p.potCd || 0, pCds[pd.id] || 0) : (pCds[pd.id] || 0);
+        const maxCd = pd.cd || 8;
+        this._setText(`hudPotCnt_${i + 1}`, cnt);
+        this._setHeight(`cdPot_${i + 1}`, clamp((cdRem / maxCd) * 100, 0, 100).toFixed(1) + '%');
+        this._setStyle(`btnPot_${i + 1}`, 'opacity', cnt <= 0 ? '0.45' : '1');
+        const activeRem = pd.buffKey ? (abHud[pd.buffKey] || 0) : 0;
+        const badgeEl = document.getElementById(`hudPotBuff_${i + 1}`);
+        if (badgeEl) {
+          if (activeRem > 0) {
+            badgeEl.textContent = activeRem >= 60 ? `${Math.ceil(activeRem / 60)}p` : `${Math.ceil(activeRem)}s`;
+            badgeEl.classList.remove('hidden');
+          } else {
+            badgeEl.classList.add('hidden');
+          }
+        }
+      }
+    }
     const curSp = hd.skillPoints || 0;
     this._setText('hudPtsDot', `+${curSp} SP!`);
     this._setHidden('hudPtsDot', curSp <= 0);
@@ -547,7 +572,7 @@ const UI = {
     }
     setBranchBadge('brDASH', dashMod.branch);
 
-    this._setHeight('cdPot', clamp(p.potCd / 4.8 * 100, 0, 100).toFixed(1) + '%');
+    this._setHeight('cdPot', clamp((p.potCd || 0) / 8 * 100, 0, 100).toFixed(1) + '%');
     for (const k of ['Q', 'E', 'R']) {
       const skMod = (typeof SkillTreeSys !== 'undefined' && hd.skillLevels)
         ? SkillTreeSys.getSkillMods(p.id, hd.skillLevels, hd.skillBranches, k)
@@ -609,9 +634,27 @@ const UI = {
       const ss = String(bossCd % 60).padStart(2, '0');
       buffs.push(`⏳ Boss hồi sinh: ${mm}:${ss}`);
       this._setHidden('hudBossRespawn', false);
-      this._setText('hudBossRespawnText', `⏳ ${m.bossName} đang hồi sinh — Còn ${mm}:${ss} (Chu kỳ 3 phút/lần)`);
+      this._setText('hudBossRespawnText', `⏳ ${m.bossName} đang hồi sinh — Còn ${mm}:${ss} (Chu kỳ 20 phút/lần)`);
     } else {
       this._setHidden('hudBossRespawn', true);
+    }
+    const mbCd = (m.id === 1 && !m.isDomain)
+      ? (NetMgr.isClient() ? (cSnap && cSnap.mbc ? cSnap.mbc : 0) : (Game.getMiniBossCooldownSec ? Math.ceil(Game.getMiniBossCooldownSec('goblin_warlord')) : 0))
+      : 0;
+    if (mbCd > 0) {
+      const mm = String(Math.floor(mbCd / 60)).padStart(2, '0');
+      const ss = String(mbCd % 60).padStart(2, '0');
+      buffs.push(`🥁 Goblin Warlord: ${mm}:${ss}`);
+    }
+    if (Account.alchemyBuffs) {
+      const fmtDur = sec => {
+        const s = Math.ceil(sec);
+        return s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `${s}s`;
+      };
+      if (Account.alchemyBuffs.patk > 0) buffs.push(`⚔️ +20% Công VL (${fmtDur(Account.alchemyBuffs.patk)})`);
+      if (Account.alchemyBuffs.matk > 0) buffs.push(`🔮 +20% ST Kỹ Năng (${fmtDur(Account.alchemyBuffs.matk)})`);
+      if (Account.alchemyBuffs.aspd > 0) buffs.push(`⚡ +20% Tốc Đánh (${fmtDur(Account.alchemyBuffs.aspd)})`);
+      if (Account.alchemyBuffs.greed > 0) buffs.push(`🪙 Tham Lam +40%🪙/+25%Rơi (${fmtDur(Account.alchemyBuffs.greed)})`);
     }
     if (p.combo >= 25) buffs.push('🔥 FEVER');
     if (p.id === 'ryujin' && p.qiStacks > 0) buffs.push(`🐉 Long Khí x${p.qiStacks}`);
@@ -623,6 +666,8 @@ const UI = {
     if (p.buffs.sylvanFieldSpd > 0) buffs.push('🌸 Rừng Rậm (+35% TChạy)');
     if ((p.rooted || 0) > 0) buffs.push(`🏜️ Trói Chân (${p.rooted.toFixed(1)}s)`);
     if ((p.slowed || 0) > 0) buffs.push(`❄️ Chậm (${p.slowed.toFixed(1)}s)`);
+    if ((p.fireSlow || 0) > 0) buffs.push(`🔥 Đất Cháy -25% TChạy`);
+    if ((p.slimeSlow || 0) > 0) buffs.push(`🟡 Nhớt Hoàng Kim -40% TChạy`);
     this._setHtml('hudBuffs', buffs.map(t => `<span class="px-2 py-0.5 rounded-lg bg-slate-900/90 border border-amber-400/50 text-[10px] font-extrabold text-amber-200">${t}</span>`).join(''));
 
     // Event Banner (Portal Ready Vote / Endless Rift Full-Clear + Surprise / Monolith / Random Event)
@@ -1056,6 +1101,7 @@ const UI = {
         text = sq.eldrinIntro;
         actions.push({ label: `📜 Xem Chuỗi Cốt Truyện (Ch.${sq.chapter}/6)`, cls: 'bg-sky-400 text-slate-950', fn: () => { UI.closeDialogue(); UI.openQuestModal(); } });
       }
+      actions.push({ label: '⚗️ Bàn Luyện Kim (Chế 5 Bình Thuốc)', cls: 'bg-gradient-to-r from-teal-400 to-emerald-400 text-slate-950', fn: () => { UI.closeDialogue(); UI.openAlchemyModal(); } });
       actions.push({ label: '📖 Mở Sổ Tay Quái Vật (Bestiary)', cls: 'bg-emerald-400 text-slate-950', fn: () => { UI.closeDialogue(); UI.openBestiaryModal(); } });
       actions.push({ label: '💬 Hỏi về nguồn gốc Hư Không', cls: 'bg-indigo-600 text-white', fn: () => UI.startTypewriter('Hàng trăm năm trước, 6 Thánh Vực nối liền quanh Thánh Địa. Khi Chúa Tể Hư Không xé rách không gian, mỗi vùng đất bị cô lập thành một chiều không gian riêng, khóa kín bởi Cổng Cổ Ngữ. Chỉ khi hạ gục Boss của từng chương, xiềng xích mới tan rã!') });
     } else if (npcId === 'borin') {
@@ -1335,15 +1381,27 @@ const UI = {
               const totalMiniBossMats = (typeof MINIBOSS_MATERIAL_LIST !== 'undefined')
                 ? MINIBOSS_MATERIAL_LIST.reduce((s, m) => s + Account.getMaterialCount(m.id), 0)
                 : 0;
-              const totalAllMats = totalBossMats + totalMiniBossMats;
+              const totalAlchMats = (typeof ALCHEMY_MATERIAL_LIST !== 'undefined')
+                ? ALCHEMY_MATERIAL_LIST.reduce((s, m) => s + Account.getMaterialCount(m.id), 0)
+                : 0;
+              const totalSpecItems = (typeof SPECIAL_ITEM_LIST !== 'undefined')
+                ? SPECIAL_ITEM_LIST.reduce((s, m) => s + Account.getMaterialCount(m.id), 0)
+                : 0;
+              const totalAllMats = totalBossMats + totalMiniBossMats + totalAlchMats + totalSpecItems;
+              const totalPotions = (typeof ALCHEMY_POTION_LIST !== 'undefined')
+                ? ALCHEMY_POTION_LIST.reduce((s, p) => s + Account.getPotionCount(p.id), 0)
+                : (Account.potions || 0);
               return `
                 <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-                  <div class="flex items-center gap-1.5">
+                  <div class="flex flex-wrap items-center gap-1.5">
                     <button onclick="UI.setInvBagTab('equip')" class="rpg-btn px-3 py-1.5 rounded-xl text-xs font-extrabold ${this.invBagTab === 'equip' ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200'}">
                       ⚔️ Trang Bị (${Account.bag.length}/${MAX_BAG_SIZE})
                     </button>
                     <button onclick="UI.setInvBagTab('materials')" class="rpg-btn px-3 py-1.5 rounded-xl text-xs font-extrabold ${this.invBagTab === 'materials' ? 'bg-purple-400 text-slate-950' : 'bg-slate-800 text-purple-200'}">
                       🧪 Nguyên Liệu (${totalAllMats})
+                    </button>
+                    <button onclick="UI.setInvBagTab('alchemy')" class="rpg-btn px-3 py-1.5 rounded-xl text-xs font-extrabold ${this.invBagTab === 'alchemy' ? 'bg-emerald-400 text-slate-950' : 'bg-slate-800 text-emerald-200'}">
+                      ⚗️ Dược Phẩm (${totalPotions})
                     </button>
                   </div>
                   <div class="flex flex-wrap items-center gap-1.5">
@@ -1359,8 +1417,67 @@ const UI = {
                 </div>`;
             })()}
 
-            ${this.invBagTab === 'materials' ? `
+            ${this.invBagTab === 'alchemy' ? `
               <div class="touch-scroll max-h-[430px] overflow-y-auto pr-1 space-y-2">
+                ${this.renderAlchemyTableHTML('inv')}
+              </div>
+            ` : this.invBagTab === 'materials' ? `
+              <div class="touch-scroll max-h-[430px] overflow-y-auto pr-1 space-y-2">
+                <!-- 2 Goblin Special Rare Consumable Items -->
+                ${typeof SPECIAL_ITEM_LIST !== 'undefined' ? `
+                  <div class="bg-slate-950/90 border border-amber-400/65 rounded-xl p-2">
+                    <div class="flex items-center justify-between gap-2 mb-1.5">
+                      <span class="font-cartoon text-xs font-extrabold text-amber-300">🌟 VẬT PHẨM ĐẶC BIỆT MINI-BOSS</span>
+                      <span class="text-[10px] font-bold text-amber-200/80">Thủ Lĩnh Goblin Bạo Chúa</span>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      ${SPECIAL_ITEM_LIST.map(sp => {
+                        const cnt = Account.getMaterialCount(sp.id);
+                        return `
+                          <div class="flex items-start gap-2 p-2 rounded-lg border ${sp.id === 'boss_reset_token' ? 'border-rose-500/50 bg-rose-950/25' : 'border-amber-400/50 bg-amber-950/25'} ${cnt === 0 ? 'opacity-70' : ''}">
+                            <div class="p-1 rounded-lg bg-slate-950 border border-slate-700 shrink-0">${getAlchemyVisualHTML(sp.id, 38)}</div>
+                            <div class="min-w-0 flex-1">
+                              <div class="flex items-center justify-between gap-1">
+                                <span class="text-[11px] font-extrabold truncate" style="color:${sp.color}">${sp.name}</span>
+                                <span class="px-1.5 py-0.5 rounded text-[10px] font-black shrink-0 ${cnt > 0 ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-400'}">x${cnt}</span>
+                              </div>
+                              <p class="text-[9.5px] text-slate-300 mt-0.5 leading-snug">${sp.desc}</p>
+                              ${sp.id === 'goblin_greed_charm' && cnt > 0 ? `
+                                <button onclick="UI.useGreedCharmBtn('inv')" class="rpg-btn mt-1.5 px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[10px] font-black">🪙 Kích Hoạt Buff 15 Phút</button>
+                              ` : ''}
+                            </div>
+                          </div>`;
+                      }).join('')}
+                    </div>
+                  </div>
+                ` : ''}
+
+                <!-- 5 Alchemy Mob Materials (25–32% Drop from Normal Mobs) -->
+                ${typeof ALCHEMY_MATERIAL_LIST !== 'undefined' ? `
+                  <div class="bg-slate-950/90 border border-emerald-500/50 rounded-xl p-2">
+                    <div class="flex items-center justify-between gap-2 mb-1.5">
+                      <span class="font-cartoon text-xs font-extrabold text-emerald-300">🌿 NGUYÊN LIỆU LUYỆN KIM (5 LOẠI — RƠI TỪ QUÁI THƯỜNG)</span>
+                      <button onclick="UI.setInvBagTab('alchemy')" class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/60 text-[10px] font-extrabold text-emerald-200 hover:brightness-110">⚗️ Chế Thuốc</button>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      ${ALCHEMY_MATERIAL_LIST.map(am => {
+                        const cnt = Account.getMaterialCount(am.id);
+                        return `
+                          <div class="flex items-start gap-2 p-1.5 rounded-lg border border-emerald-500/30 bg-emerald-950/20 ${cnt === 0 ? 'opacity-70' : ''}">
+                            <div class="shrink-0">${getAlchemyVisualHTML(am.id, 34)}</div>
+                            <div class="min-w-0 flex-1">
+                              <div class="flex items-center justify-between gap-1">
+                                <span class="text-[11px] font-extrabold truncate" style="color:${am.color}">${am.name}</span>
+                                <span class="px-1.5 py-0.5 rounded text-[10px] font-black shrink-0 ${cnt > 0 ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-400'}">x${cnt}</span>
+                              </div>
+                              <p class="text-[9.5px] text-slate-300 mt-0.5 leading-snug">${am.source}</p>
+                            </div>
+                          </div>`;
+                      }).join('')}
+                    </div>
+                  </div>
+                ` : ''}
+
                 <!-- 5-Tier Mini-Boss Breakthrough Materials (Lv.5 / 10 / 13 / 15 / 19) -->
                 ${typeof MINIBOSS_MATERIAL_LIST !== 'undefined' ? `
                   <div class="bg-slate-950/90 border border-fuchsia-500/50 rounded-xl p-2">
@@ -1779,7 +1896,119 @@ const UI = {
   },
 
   switchInvHero(id) { this.invHeroId = id; this.selectedItemRef = null; this.selectedFodderUids = []; SFX.play('equip'); this.renderInventoryModal(); },
-  setInvBagTab(tab) { this.invBagTab = tab === 'materials' ? 'materials' : 'equip'; this.renderInventoryModal(); },
+  setInvBagTab(tab) { this.invBagTab = (tab === 'materials' || tab === 'alchemy') ? tab : 'equip'; this.renderInventoryModal(); },
+
+  /* ==================== 5-POTION ALCHEMY TABLE (ELDRIN LIBRARY + INVENTORY TAB) ==================== */
+  renderAlchemyTableHTML(source = 'modal') {
+    const matsStrip = (typeof ALCHEMY_MATERIAL_LIST !== 'undefined') ? ALCHEMY_MATERIAL_LIST.map(am => {
+      const cnt = Account.getMaterialCount(am.id);
+      return `<div class="px-2 py-1 rounded-lg bg-slate-950/90 border border-slate-700 flex items-center gap-1.5 text-[11px] font-extrabold">
+        <span>${am.icon}</span><span class="truncate" style="color:${am.color}">${am.shortName}</span><span class="text-white">x${cnt}</span>
+      </div>`;
+    }).join('') : '';
+
+    const cards = (typeof ALCHEMY_POTION_LIST !== 'undefined') ? ALCHEMY_POTION_LIST.map(pd => {
+      const have = Account.getPotionCount(pd.id);
+      const chk1 = Account.canCraftAlchemyPotion(pd.id, 1);
+      const chk5 = Account.canCraftAlchemyPotion(pd.id, 5);
+      const buffRem = pd.buffKey && Account.alchemyBuffs ? (Account.alchemyBuffs[pd.buffKey] || 0) : 0;
+      const recipeHtml = pd.recipe.map(ing => {
+        const md = ALCHEMY_MATERIALS[ing.id];
+        const cur = Account.getMaterialCount(ing.id);
+        const ok = cur >= ing.count;
+        return `<span class="px-1.5 py-0.5 rounded bg-slate-950 border ${ok ? 'border-emerald-500/60 text-emerald-300' : 'border-rose-500/60 text-rose-300'} text-[10px] font-extrabold">
+          ${md ? md.icon : '🧪'} ${md ? md.name : ing.id} (${cur}/${ing.count})
+        </span>`;
+      }).join('');
+      return `
+        <div class="rpg-card p-2.5 border-slate-700/90 bg-slate-950/90 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
+          <div class="flex items-start gap-2.5 min-w-0 flex-1">
+            <div class="relative p-1.5 rounded-xl bg-slate-900 border-2 border-slate-700 shrink-0">
+              ${getAlchemyVisualHTML(pd.id, 44)}
+              <span class="absolute -top-1.5 -left-1.5 px-1.5 py-0.2 rounded bg-amber-400 text-slate-950 text-[9px] font-black border border-[#14101f]">Phím ${pd.slotKey}</span>
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="font-cartoon text-sm font-extrabold" style="color:${pd.color}">${pd.name}</span>
+                <span class="px-1.5 py-0.2 rounded text-[10px] font-black ${have > 0 ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-400'}">Đang có: x${have}</span>
+                ${buffRem > 0 ? `<span class="px-1.5 py-0.2 rounded text-[10px] font-black bg-amber-400/20 border border-amber-400 text-amber-200">✓ Đang kích hoạt (${Math.ceil(buffRem)}s)</span>` : ''}
+              </div>
+              <p class="text-[11px] text-slate-200 mt-0.5 leading-snug">${pd.desc}</p>
+              <div class="flex flex-wrap items-center gap-1 mt-1.5">
+                ${recipeHtml}
+                <span class="px-1.5 py-0.5 rounded bg-slate-950 border ${Account.gold >= pd.goldCost ? 'border-amber-400/60 text-amber-300' : 'border-rose-500/60 text-rose-300'} text-[10px] font-extrabold">🪙 ${pd.goldCost} Vàng</span>
+              </div>
+            </div>
+          </div>
+          <div class="flex flex-wrap sm:flex-col gap-1.5 shrink-0 w-full sm:w-auto">
+            <div class="flex gap-1.5">
+              <button onclick="UI.craftAlchemyBtn('${pd.id}', 1, '${source}')" ${!chk1.ok ? 'disabled' : ''} class="rpg-btn flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-[11px] font-black ${chk1.ok ? 'bg-gradient-to-b from-emerald-400 to-teal-500 text-slate-950' : 'bg-slate-800 text-slate-500 cursor-not-allowed'}">
+                ⚗️ Chế x1
+              </button>
+              <button onclick="UI.craftAlchemyBtn('${pd.id}', 5, '${source}')" ${!chk5.ok ? 'disabled' : ''} class="rpg-btn px-2.5 py-1.5 rounded-lg text-[11px] font-black ${chk5.ok ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-500 cursor-not-allowed'}">
+                x5
+              </button>
+            </div>
+            <button onclick="UI.useAlchemyFromModal('${pd.id}', '${source}')" ${have <= 0 ? 'disabled' : ''} class="rpg-btn px-3 py-1 rounded-lg text-[10px] font-extrabold ${have > 0 ? 'bg-sky-500 text-slate-950' : 'bg-slate-800 text-slate-500 cursor-not-allowed'}">
+              🧪 Uống Ngay
+            </button>
+          </div>
+        </div>`;
+    }).join('') : '';
+
+    const greedCnt = Account.getMaterialCount('goblin_greed_charm');
+    const tokCnt = Account.getMaterialCount('boss_reset_token');
+    return `
+      <div class="rpg-card p-2.5 border-emerald-400/50 bg-emerald-950/20 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span class="font-cartoon text-sm font-extrabold text-emerald-300">⚗️ BÀN LUYỆN KIM — 5 BÌNH THUỐC CHIẾN ĐẤU</span>
+          <span class="text-[11px] font-extrabold text-amber-300">🪙 ${fmt(Account.gold)} Vàng • Phím nhanh: [1]–[5]</span>
+        </div>
+        <div class="flex flex-wrap gap-1.5">${matsStrip}</div>
+        <div class="flex flex-wrap items-center gap-2 text-[10.5px] text-slate-300">
+          <span>💡 Kích hoạt song song được cả 3 bình Buff (+20% Công VL / +20% ST Kỹ Năng / +20% Tốc Đánh trong 180s).</span>
+          ${greedCnt > 0 ? `<button onclick="UI.useGreedCharmBtn('${source}')" class="rpg-btn px-2 py-0.5 rounded-lg bg-amber-400 text-slate-950 font-black">🪙 Dùng Bùa Tham Lam (x${greedCnt})</button>` : ''}
+          ${tokCnt > 0 ? `<span class="px-2 py-0.5 rounded-lg bg-rose-950 border border-rose-500/60 text-rose-200 font-extrabold">⏳ Lệnh Bài Tái Chiến: x${tokCnt} (Dùng [T] cạnh Bàn Thờ / Trống)</span>` : ''}
+        </div>
+      </div>
+      <div class="space-y-2">${cards}</div>`;
+  },
+
+  openAlchemyModal() {
+    this.openModalShell('alchemy', `⚗️ BÀN LUYỆN KIM THƯ VIỆN ELDRIN — 🪙 ${fmt(Account.gold)} Vàng`, 'max-w-5xl');
+    document.getElementById('modalBody').innerHTML = this.renderAlchemyTableHTML('modal');
+  },
+
+  craftAlchemyBtn(potId, qty = 1, source = 'modal') {
+    const res = Account.craftAlchemyPotion(potId, qty);
+    if (!res.ok) {
+      this.toast(`❌ ${res.reason}`, 'text-rose-400');
+      return;
+    }
+    SFX.play('lvl');
+    this.toast(`⚗️ Chế thành công ${res.qty}x [${res.def.name}] (Đang có: x${res.count})!`, 'text-emerald-300');
+    if (source === 'inv') this.renderInventoryModal();
+    else this.openAlchemyModal();
+  },
+
+  useAlchemyFromModal(potId, source = 'modal') {
+    if (typeof Game !== 'undefined' && Game.useAlchemyPotion) {
+      const ok = Game.useAlchemyPotion(potId);
+      if (ok) {
+        if (source === 'inv') this.renderInventoryModal();
+        else this.openAlchemyModal();
+      }
+    }
+  },
+
+  useGreedCharmBtn(source = 'modal') {
+    const res = Account.useGoblinGreedCharm();
+    if (!res.ok) return this.toast(`❌ ${res.reason}`, 'text-rose-400');
+    SFX.play('lvl');
+    this.toast('🪙 ĐÃ KÍCH HOẠT BÙA THAM LAM GOBLIN (15 PHÚT): +40% Vàng & +25% Tỷ lệ rơi vũ khí/nguyên liệu!', 'text-amber-300');
+    if (source === 'inv') this.renderInventoryModal();
+    else this.openAlchemyModal();
+  },
   setInvFilter(f) { this.invFilter = f; this.renderInventoryModal(); },
   setInvSort(s) { this.invSort = s; this.renderInventoryModal(); },
   selectItem(source, uid, slot) {
@@ -2454,7 +2683,7 @@ const UI = {
           <button onclick="UI.buyShade('ess')" class="rpg-btn py-2 rounded-xl bg-cyan-400 text-slate-950 font-extrabold">Mua — 🪙 1.100 Vàng</button>
         </div>
         <div class="rpg-card p-3.5 flex flex-col justify-between gap-2.5 border-rose-400/70">
-          <div><div class="text-2xl">🧪</div><div class="font-cartoon text-lg font-extrabold text-rose-300">Túi Bình Máu Khẩn Cấp (x4)</div><p class="text-slate-300">Bổ sung nhanh Bình Máu giữa bản đồ chiến đấu (Hiện có: ${Account.potions}/20).</p></div>
+          <div><div class="text-2xl">🧪</div><div class="font-cartoon text-lg font-extrabold text-rose-300">Túi Bình Máu Khẩn Cấp (x4)</div><p class="text-slate-300">Bổ sung nhanh Bình Hồi Máu giữa bản đồ chiến đấu (Hiện có: ${Account.getPotionCount('potion_hp')}/99).</p></div>
           <button onclick="UI.buyShade('pot')" class="rpg-btn py-2 rounded-xl bg-rose-500 text-white font-extrabold">Mua — 🪙 280 Vàng</button>
         </div>
       </div>`;
@@ -2482,8 +2711,8 @@ const UI = {
       this.toast('💎 Đã mua +120 Tinh Chất!', 'text-cyan-300');
     } else if (kind === 'pot') {
       if (Account.gold < 280) return this.toast('Cần 280 Vàng!', 'text-rose-400');
-      Account.gold -= 280; Account.potions = Math.min(20, Account.potions + 4); SFX.play('equip');
-      this.toast('🧪 Đã mua +4 Bình Máu!', 'text-emerald-300');
+      Account.gold -= 280; Account.addPotion('potion_hp', 4, 99); SFX.play('equip');
+      this.toast('🧪 Đã mua +4 Bình Hồi Máu!', 'text-emerald-300');
     }
     Account.save(false); this.openShadeModal();
   },
@@ -2616,7 +2845,11 @@ const UI = {
             const cur = Game.currentMap && !Game.currentMap.isDomain && Game.currentMap.id === m.id;
             const prev = m.id > 1 ? getMapDef(m.id - 1) : null;
             const bCd = (!m.isHub && !m.isRift && typeof Game.getBossCooldownSec === 'function') ? Math.ceil(Game.getBossCooldownSec(m.id)) : 0;
-            const bCdStr = bCd > 0 ? ` • ⏳ Hồi sinh ${String(Math.floor(bCd / 60)).padStart(2, '0')}:${String(bCd % 60).padStart(2, '0')}` : '';
+            const bCdStr = bCd > 0 ? ` • ⏳ Boss ${String(Math.floor(bCd / 60)).padStart(2, '0')}:${String(bCd % 60).padStart(2, '0')}` : '';
+            const mbCd = (m.id === 1 && typeof Game.getMiniBossCooldownSec === 'function') ? Math.ceil(Game.getMiniBossCooldownSec('goblin_warlord')) : 0;
+            const mbStr = m.id === 1
+              ? (mbCd > 0 ? ` • 💀 Mini-Boss ${String(Math.floor(mbCd / 60)).padStart(2, '0')}:${String(mbCd % 60).padStart(2, '0')}` : ' • 💀 Boss Phụ (10p): Goblin Bạo Chúa')
+              : '';
             return `
               <div class="flex items-center justify-between p-2.5 rounded-xl border ${cur ? 'border-amber-400 bg-slate-950/90' : !unl ? 'border-slate-900 bg-slate-950/45 opacity-55 grayscale-[40%]' : 'border-slate-800 bg-slate-950/85'} gap-2">
                 <div class="flex items-center gap-2.5 min-w-0">
@@ -2629,7 +2862,7 @@ const UI = {
                       ${!unl ? '🔒 ' : ''}${m.chapter} — ${m.name} ${cur ? '(ĐANG Ở ĐÂY)' : ''}
                     </div>
                     <div class="text-[11px] text-slate-400 truncate">
-                      ${m.isHub ? 'An toàn • 4 NPC, Bàn Đá Dịch Chuyển & Cổng Bí Cảnh Thánh Di Vật' : m.isRift ? `Diệt sạch 100% quái + Vượt Sự Kiện Bất Ngờ + Hạ Hộ Vệ • Kỷ lục: Tầng ${Account.maxRiftFloor || 0}` : `Lv ${m.lvMin}–${m.lvMax} • Boss (3p/lần): ${m.bossName} ${Account.defeatedBossMaps[m.id] ? '✓' : ''}${bCdStr}`}
+                      ${m.isHub ? 'An toàn • 4 NPC, Bàn Luyện Kim, Bàn Đá Dịch Chuyển & Cổng Bí Cảnh' : m.isRift ? `Diệt sạch 100% quái + Vượt Sự Kiện Bất Ngờ + Hạ Hộ Vệ • Kỷ lục: Tầng ${Account.maxRiftFloor || 0}` : `Lv ${m.lvMin}–${m.lvMax} • Boss (20p/lần): ${m.bossName} ${Account.defeatedBossMaps[m.id] ? '✓' : ''}${bCdStr}${mbStr}`}
                     </div>
                     ${!unl && prev ? `<div class="text-[10px] text-rose-400 font-extrabold">🔒 Hạ gục ${prev.bossName} để mở khóa</div>` : ''}
                   </div>

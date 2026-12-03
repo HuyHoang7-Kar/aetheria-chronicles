@@ -186,11 +186,22 @@ const NetInterpolator = (() => {
     }
     for (const id of remoteSummons.keys()) if (!seenS.has(id)) remoteSummons.delete(id);
 
-    // 5. Telegraphs: [x, y, r, pct, flags]
-    telegraphsCache = (snap.tg || []).map(row => ({
-      x: row[0], y: row[1], r: row[2], t: row[3], dur: 100,
-      friendlyFire: !!(row[4] & 1), rootSand: !!(row[4] & 2), iceRing: !!(row[4] & 4)
-    }));
+    // 5. Telegraphs: [x, y, r, pct, flags, ...shapeParams]
+    telegraphsCache = (snap.tg || []).map(row => {
+      const flg = row[4] || 0;
+      const shCode = (flg >> 4) & 3;
+      const shape = shCode === 1 ? 'cone' : shCode === 2 ? 'line' : shCode === 3 ? 'bomb' : 'circle';
+      return {
+        x: row[0], y: row[1], r: row[2], t: row[3], dur: 100, shape,
+        friendlyFire: !!(flg & 1), rootSand: !!(flg & 2), iceRing: !!(flg & 4), goldTint: !!(flg & 8),
+        angle: (shCode === 1 || shCode === 2) ? ((row[5] || 0) / 100) : 0,
+        arc: shCode === 1 ? ((row[6] || 227) / 100) : 0,
+        len: shCode === 2 ? (row[6] || 420) : 0,
+        width: shCode === 2 ? (row[7] || 64) : 0,
+        fromX: shCode === 3 ? (row[5] ?? row[0]) : row[0],
+        fromY: shCode === 3 ? (row[6] ?? row[1]) : row[1]
+      };
+    });
 
     // 6. Active Ground Zones & Beam/Lane VFX
     const ZONE_BY_CODE = [
@@ -198,14 +209,15 @@ const NetInterpolator = (() => {
       'flower_bind', 'blood_bats_domain', 'dragon_breath',
       'dragon_mother_lane', 'quake_wave', 'mega_laser',
       'blizzard', 'vortex', 'rain', 'deathfield',
-      'holy_sanctuary', 'toxic_puddle', 'frost_field'
+      'holy_sanctuary', 'toxic_puddle', 'frost_field',
+      'goblin_fire_patch', 'slime_puddle', 'slime_shockwave', 'slime_vortex'
     ];
     zonesCache = (snap.zn || []).map(row => {
       const st = SyncProtocol.styleIdxToProj(row[3]);
       const type = ZONE_BY_CODE[row[4]] || 'field';
       const isAngled = type === 'dragon_breath' || type === 'dragon_mother_lane' || type === 'mega_laser';
       return {
-        x: row[0], y: row[1], r: row[2], color: st.c, type,
+        x: row[0], y: row[1], r: row[2], maxR: type === 'slime_shockwave' ? 280 : row[2], color: st.c, type,
         t: isAngled ? (row[7] ?? 50) : (row[5] ?? 100),
         delay: 100, totalDur: 100, chargeDur: type === 'mega_laser' ? 20 : 41,
         angle: isAngled ? ((row[5] || 0) / 100) : 0,

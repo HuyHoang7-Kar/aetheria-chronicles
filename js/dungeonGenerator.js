@@ -23,9 +23,10 @@ const DungeonGen = (() => {
     hazard:    { icon: '⚠️', label: 'Phòng Cạm Bẫy',       color: '#fb923c' },
     campfire:  { icon: '🔥', label: 'Phòng Lửa Trại',      color: '#4ade80' },
     secret:    { icon: '💎', label: 'Phòng Bí Mật',        color: '#e879f9' },
-    vestibule: { icon: '🚪', label: 'Tiền Sảnh Điện Boss', color: '#f43f5e' },
-    boss:      { icon: '☠️', label: 'Điện Boss Chương',    color: '#ef4444' },
-    combat:    { icon: '💀', label: 'Hành Lang Quái Vật',  color: '#94a3b8' }
+    vestibule:   { icon: '🚪', label: 'Tiền Sảnh Điện Boss', color: '#f43f5e' },
+    boss:        { icon: '☠️', label: 'Điện Boss Chương',    color: '#ef4444' },
+    goblin_camp: { icon: '💀', label: 'Doanh Trại Goblin',   color: '#fb923c' },
+    combat:      { icon: '⚔️', label: 'Hành Lang Quái Vật',  color: '#94a3b8' }
   };
 
   function mulberry32(seed) {
@@ -195,6 +196,20 @@ const DungeonGen = (() => {
       typeMap.set(k, 'seal');
     }
 
+    // Chapter I (Thảo Nguyên Cổ Đại): Reserve 1 natural side-branch room as Doanh Trại Goblin (Mini-Boss)
+    let goblinCampKey = null;
+    if (mapId === 1 && remaining.length > 0) {
+      // Prefer a leaf/side-branch node (lowest neighbor degree) connected off the main path
+      let bestIdx = 0;
+      let bestDeg = 99;
+      for (let i = 0; i < remaining.length; i++) {
+        const deg = adj.get(remaining[i]) ? adj.get(remaining[i]).size : 2;
+        if (deg < bestDeg) { bestDeg = deg; bestIdx = i; }
+      }
+      goblinCampKey = remaining.splice(bestIdx, 1)[0];
+      if (goblinCampKey) typeMap.set(goblinCampKey, 'goblin_camp');
+    }
+
     // Pick 1-2 Lockdown Rooms
     const lockdownCount = remaining.length >= 4 ? rInt(1, 2) : 1;
     const lockdownKeys = [];
@@ -245,6 +260,9 @@ const DungeonGen = (() => {
       } else if (rType === 'entrance' || rType === 'vestibule') {
         gw = 15; gh = 15; // 600 x 600px
         ox = baseGX + 5; oy = baseGY + 5;
+      } else if (rType === 'goblin_camp') {
+        gw = 18; gh = 18; // 720 x 720px Mini-Boss Camp Arena
+        ox = baseGX + 4; oy = baseGY + 4;
       } else if (rType === 'secret') {
         gw = 12; gh = 12; // 480 x 480px
         ox = baseGX + 7; oy = baseGY + 7;
@@ -280,6 +298,8 @@ const DungeonGen = (() => {
     const corridors = [];
     const secretWalls = [];
     const lockdownGates = []; // { roomId, x, y, w, h, dir }
+    const campGates = [];     // Wooden palisade gates sealing Ch.I Goblin Camp during Mini-Boss fight
+    const campCorridors = []; // Corridors leading into Ch.I Goblin Camp (for breadcrumb props)
     let shortcutGate = null;
     let shortcutLever = null;
     let bossDoor = null;
@@ -370,9 +390,9 @@ const DungeonGen = (() => {
         };
       }
 
-      // If either side is a Lockdown room, register entrance gate at that room's mouth!
+      // If either side is a Lockdown room or Ch.I Goblin Camp, register entrance gate at that room's mouth!
       for (const lrm of [rmA, rmB]) {
-        if (lrm.type !== 'lockdown') continue;
+        if (lrm.type !== 'lockdown' && lrm.type !== 'goblin_camp') continue;
         const other = lrm === rmA ? rmB : rmA;
         let gx, gy, gw, gh;
         if (rect.axis === 'x') {
@@ -383,8 +403,13 @@ const DungeonGen = (() => {
           gy = lrm.mr > other.mr ? lrm.y - 36 : lrm.y + lrm.h;
           gw = rect.w; gh = 36;
         }
-        const gObj = { roomId: lrm.id, x: gx, y: gy, w: gw, h: gh, axis: rect.axis };
-        lockdownGates.push(gObj);
+        const gObj = { roomId: lrm.id, x: gx, y: gy, w: gw, h: gh, axis: rect.axis, isGoblinPalisade: lrm.type === 'goblin_camp' };
+        if (lrm.type === 'goblin_camp') {
+          campGates.push(gObj);
+          campCorridors.push({ rect, campRoom: lrm, fromRoom: other });
+        } else {
+          lockdownGates.push(gObj);
+        }
         lrm.gates.push(gObj);
       }
     };
@@ -614,6 +639,7 @@ const DungeonGen = (() => {
       hazards,
       arenaPillars,
       iceCrystals: [],
+      goblinCamp: null,
       bossPos: { x: bossRoom.cx, y: bossRoom.cy }
     };
 
@@ -681,6 +707,73 @@ const DungeonGen = (() => {
         const cPos = safePlace(cx0, cy0, 22, bossRoom);
         dgBase.iceCrystals.push({ id: i, x: cPos.x, y: cPos.y, hp: 3, maxHp: 3 });
       });
+    }
+
+    // Build Ch.I Goblin Camp (Doanh Trại Goblin — War Drum, Commander Tent, Loot Pile, Breadcrumb Trail, Guards, Palisades)
+    const campRoom = rooms.find(r => r.type === 'goblin_camp');
+    if (mapId === 1 && campRoom) {
+      const drumPos = safePlace(campRoom.cx, campRoom.cy + 12, 26, campRoom);
+      const tentPos = { x: campRoom.cx, y: campRoom.y + 88 };
+      const lootPilePos = { x: Math.min(campRoom.x + campRoom.w - 72, drumPos.x + 82), y: drumPos.y - 16 };
+      const guardOffsets = [
+        [-130, -55, 'goblin_club'],
+        [130, -55, 'goblin_club'],
+        [-125, 115, 'goblin_archer'],
+        [125, 115, 'goblin_archer']
+      ];
+      const guardSpawns = guardOffsets.map(([ox0, oy0, mType]) => {
+        const gp = safePlace(campRoom.cx + ox0, campRoom.cy + oy0, 18, campRoom);
+        return { x: gp.x, y: gp.y, mType };
+      });
+      // Environmental breadcrumbs along entrance corridor(s) + camp perimeter: broken wooden crates & tattered red flag stakes
+      const trailProps = [];
+      for (const cc of campCorridors) {
+        const rct = cc.rect;
+        const steps = 3;
+        for (let si = 0; si < steps; si++) {
+          const frac = (si + 0.5) / steps;
+          if (rct.axis === 'x') {
+            const px = Math.round(rct.x + rct.w * frac);
+            trailProps.push({ kind: si % 2 === 0 ? 'red_banner_stake' : 'broken_crate', x: px, y: rct.y + 22 });
+            trailProps.push({ kind: si % 2 === 0 ? 'broken_crate' : 'red_banner_stake', x: px, y: rct.y + rct.h - 22 });
+          } else {
+            const py = Math.round(rct.y + rct.h * frac);
+            trailProps.push({ kind: si % 2 === 0 ? 'red_banner_stake' : 'broken_crate', x: rct.x + 22, y: py });
+            trailProps.push({ kind: si % 2 === 0 ? 'broken_crate' : 'red_banner_stake', x: rct.x + rct.w - 22, y: py });
+          }
+        }
+        // Extra warning flag stake inside adjacent main room pointing toward Goblin Camp!
+        const fr = cc.fromRoom;
+        const dx = Math.sign(campRoom.cx - fr.cx);
+        const dy = Math.sign(campRoom.cy - fr.cy);
+        trailProps.push({
+          kind: 'red_banner_stake',
+          x: Math.round(fr.cx + dx * (fr.w * 0.36)),
+          y: Math.round(fr.cy + dy * (fr.h * 0.36))
+        });
+        trailProps.push({
+          kind: 'broken_crate',
+          x: Math.round(fr.cx + dx * (fr.w * 0.30) + (dy !== 0 ? 34 : 0)),
+          y: Math.round(fr.cy + dy * (fr.h * 0.30) + (dx !== 0 ? 34 : 0))
+        });
+      }
+      // 4 camp corner banner stakes & crates
+      trailProps.push(
+        { kind: 'red_banner_stake', x: campRoom.x + 56, y: campRoom.y + 56 },
+        { kind: 'red_banner_stake', x: campRoom.x + campRoom.w - 56, y: campRoom.y + 56 },
+        { kind: 'broken_crate', x: campRoom.x + 62, y: campRoom.y + campRoom.h - 62 },
+        { kind: 'broken_crate', x: campRoom.x + campRoom.w - 62, y: campRoom.y + campRoom.h - 62 }
+      );
+      dgBase.goblinCamp = {
+        roomId: campRoom.id,
+        room: { x: campRoom.x, y: campRoom.y, w: campRoom.w, h: campRoom.h, cx: campRoom.cx, cy: campRoom.cy },
+        drumPos,
+        tentPos,
+        lootPilePos,
+        guardSpawns,
+        gates: campGates,
+        trailProps
+      };
     }
 
     const dirFromDoorX = Math.sign(bossRoom.cx - bossDoor.cx);
@@ -752,6 +845,9 @@ const DungeonGen = (() => {
       for (const g of dungeon.lockdownGates) {
         if (state.lockedRooms[g.roomId]) out.push(g);
       }
+    }
+    if (dungeon.goblinCamp && state && state.goblinCampState === 'active' && dungeon.goblinCamp.gates) {
+      for (const g of dungeon.goblinCamp.gates) out.push(g);
     }
     return out;
   }

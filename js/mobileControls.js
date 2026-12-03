@@ -307,7 +307,19 @@ const MobileControls = {
     this._bindDiscreteBtn('mBtnE', () => { if (typeof Game !== 'undefined') Game.castSkill('E'); });
     this._bindDiscreteBtn('mBtnR', () => { if (typeof Game !== 'undefined') Game.castSkill('R'); });
     this._bindDiscreteBtn('mBtnDash', () => { if (typeof Game !== 'undefined') Game.tryDash(); });
-    this._bindDiscreteBtn('mBtnPot', () => { if (typeof Game !== 'undefined') Game.usePotion(); });
+    this._bindDiscreteBtn('mBtnPot', () => { if (typeof Game !== 'undefined') Game.useAlchemyPotion('potion_hp'); });
+    this._bindDiscreteBtn('mPotToggleBtn', () => {
+      this._potCollapsed = !this._potCollapsed;
+      const wrap = document.getElementById('mPotSlotsWrap');
+      if (wrap) wrap.classList.toggle('hidden', !!this._potCollapsed);
+    });
+    const potIds = ['potion_hp', 'potion_mp', 'potion_patk', 'potion_matk', 'potion_aspd'];
+    for (let i = 0; i < potIds.length; i++) {
+      const pid = potIds[i];
+      this._bindDiscreteBtn(`mPotSlot_${i + 1}`, () => {
+        if (typeof Game !== 'undefined' && Game.useAlchemyPotion) Game.useAlchemyPotion(pid);
+      });
+    }
 
     this._bindAttackButton();
     this._bindInteractButton();
@@ -549,6 +561,8 @@ const MobileControls = {
       maze_chest: '🎁',
       caravan_chest: '🎁',
       boss_ritual: '☠️',
+      goblin_war_drum: '🥁',
+      use_boss_reset_token: '⏳',
       monolith: '⛓️',
       devil: '😈',
       info: 'ℹ️'
@@ -562,6 +576,8 @@ const MobileControls = {
     else if (it.kind === 'oracle_statue') label = 'Đài Thần Khải';
     else if (it.kind === 'weapon_rack') label = 'Giá Vũ Khí';
     else if (it.kind === 'campfire') label = 'Lửa trại';
+    else if (it.kind === 'goblin_war_drum') label = 'Đánh Trống Chiến';
+    else if (it.kind === 'use_boss_reset_token') label = 'Dùng Lệnh Bài Tái Chiến';
     else if (it.kind === 'portal') label = it.unlocked === false ? 'Cổng khóa' : 'Vào Cổng';
     else if (it.kind === 'rift_next') label = `Vào Cổng T.${Game.riftState ? Game.riftState.floor + 1 : ''}`;
     else if (it.kind === 'waystone') label = 'Bàn Đá';
@@ -683,12 +699,25 @@ const MobileControls = {
       this._setHidden('mBrDash', true);
     }
 
-    const pots = (typeof Account !== 'undefined') ? (Account.potions || 0) : 0;
+    const pots = (typeof Account !== 'undefined' && Account.getPotionCount) ? Account.getPotionCount('potion_hp') : ((typeof Account !== 'undefined') ? (Account.potions || 0) : 0);
     this._setTxt('mPotCount', pots);
     this._setStyle('mBtnPot', 'opacity', pots <= 0 ? '0.42' : '1');
-    const potDeg = Math.round(Math.max(0, Math.min(1, (p.potCd || 0) / 4.8)) * 360);
+    const potDeg = Math.round(Math.max(0, Math.min(1, (p.potCd || 0) / 8)) * 360);
     this._setHidden('mCdPot', (p.potCd || 0) <= 0.01);
     this._setStyle('mCdPot', '--cd-deg', potDeg + 'deg');
+
+    if (typeof ALCHEMY_POTION_LIST !== 'undefined' && typeof Account !== 'undefined' && Account.getPotionCount) {
+      const pCds = p.potCds || {};
+      for (let i = 0; i < ALCHEMY_POTION_LIST.length; i++) {
+        const pd = ALCHEMY_POTION_LIST[i];
+        const cnt = Account.getPotionCount(pd.id);
+        const cdRem = pd.id === 'potion_hp' ? Math.max(p.potCd || 0, pCds[pd.id] || 0) : (pCds[pd.id] || 0);
+        const pct = Math.max(0, Math.min(100, (cdRem / (pd.cd || 8)) * 100));
+        this._setTxt(`mPotCnt_${i + 1}`, cnt);
+        this._setStyle(`mPotSlot_${i + 1}`, 'opacity', cnt <= 0 ? '0.42' : '1');
+        this._setStyle(`mCdPot_${i + 1}`, 'height', pct.toFixed(1) + '%');
+      }
+    }
 
     const ctx = this.getContextInteract();
     if (ctx) {

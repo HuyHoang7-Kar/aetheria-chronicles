@@ -457,11 +457,40 @@
         <span id="brDASH" class="hidden branch-badge"></span>
         <div id="cdDash" class="cd-mask" style="height:0%"></div>
       </button>
-      <button onclick="Game.usePotion()" class="rpg-btn relative w-11 h-11 md:w-12 md:h-12 rounded-xl bg-rose-950 flex flex-col items-center justify-center overflow-hidden">
-        <span class="text-lg">🧪</span>
-        <span class="text-[8px] md:text-[9px] font-extrabold text-rose-200">H (<span id="hudPot">6</span>)</span>
-        <div id="cdPot" class="cd-mask" style="height:0%"></div>
-      </button>
+      <div class="w-0.5 h-8 bg-slate-700"></div>
+      <!-- 5-Slot Quick Alchemy Potion Bar (Keys 1–5; H also triggers HP Potion) -->
+      <div id="hudPotionBar" class="flex items-center gap-1" title="Thanh Bình Thuốc Dùng Nhanh (Phím 1–5)">
+        <button id="btnPot_1" onclick="Game.useAlchemyPotion('potion_hp')" title="[1/H] Bình Hồi Máu (+45% HP, CD 8s)" class="rpg-btn relative w-10 h-11 md:w-11 md:h-12 rounded-xl bg-rose-950/95 border-rose-400/70 flex flex-col items-center justify-center overflow-hidden">
+          <img src="assets/items/potion_hp.png" alt="HP" class="w-6 h-6 object-contain pointer-events-none">
+          <span class="text-[8px] font-black text-rose-200 leading-none">1·<span id="hudPotCnt_1">6</span></span>
+          <span id="hudPot" class="hidden">6</span>
+          <div id="cdPot_1" class="cd-mask" style="height:0%"></div>
+          <div id="cdPot" class="hidden"></div>
+        </button>
+        <button id="btnPot_2" onclick="Game.useAlchemyPotion('potion_mp')" title="[2] Bình Hồi Mana (+55% MP, CD 8s)" class="rpg-btn relative w-10 h-11 md:w-11 md:h-12 rounded-xl bg-sky-950/95 border-sky-400/70 flex flex-col items-center justify-center overflow-hidden">
+          <img src="assets/items/potion_mp.png" alt="MP" class="w-6 h-6 object-contain pointer-events-none">
+          <span class="text-[8px] font-black text-sky-200 leading-none">2·<span id="hudPotCnt_2">3</span></span>
+          <div id="cdPot_2" class="cd-mask" style="height:0%"></div>
+        </button>
+        <button id="btnPot_3" onclick="Game.useAlchemyPotion('potion_patk')" title="[3] Thuốc Cuồng Chiến (+20% Công VL 180s)" class="rpg-btn relative w-10 h-11 md:w-11 md:h-12 rounded-xl bg-orange-950/95 border-orange-400/70 flex flex-col items-center justify-center overflow-hidden">
+          <img src="assets/items/potion_patk.png" alt="P-ATK" class="w-6 h-6 object-contain pointer-events-none">
+          <span class="text-[8px] font-black text-orange-200 leading-none">3·<span id="hudPotCnt_3">1</span></span>
+          <span id="hudPotBuff_3" class="hidden absolute top-0.5 right-0.5 px-1 rounded bg-emerald-500 text-slate-950 text-[7px] font-black leading-tight">3p</span>
+          <div id="cdPot_3" class="cd-mask" style="height:0%"></div>
+        </button>
+        <button id="btnPot_4" onclick="Game.useAlchemyPotion('potion_matk')" title="[4] Thuốc Thức Tỉnh Ma Lực (+20% ST Kỹ Năng 180s)" class="rpg-btn relative w-10 h-11 md:w-11 md:h-12 rounded-xl bg-purple-950/95 border-purple-400/70 flex flex-col items-center justify-center overflow-hidden">
+          <img src="assets/items/potion_matk.png" alt="M-ATK" class="w-6 h-6 object-contain pointer-events-none">
+          <span class="text-[8px] font-black text-purple-200 leading-none">4·<span id="hudPotCnt_4">1</span></span>
+          <span id="hudPotBuff_4" class="hidden absolute top-0.5 right-0.5 px-1 rounded bg-emerald-500 text-slate-950 text-[7px] font-black leading-tight">3p</span>
+          <div id="cdPot_4" class="cd-mask" style="height:0%"></div>
+        </button>
+        <button id="btnPot_5" onclick="Game.useAlchemyPotion('potion_aspd')" title="[5] Thuốc Thần Tốc (+20% Tốc Đánh 180s)" class="rpg-btn relative w-10 h-11 md:w-11 md:h-12 rounded-xl bg-teal-950/95 border-teal-400/70 flex flex-col items-center justify-center overflow-hidden">
+          <img src="assets/items/potion_aspd.png" alt="ASPD" class="w-6 h-6 object-contain pointer-events-none">
+          <span class="text-[8px] font-black text-teal-200 leading-none">5·<span id="hudPotCnt_5">1</span></span>
+          <span id="hudPotBuff_5" class="hidden absolute top-0.5 right-0.5 px-1 rounded bg-emerald-500 text-slate-950 text-[7px] font-black leading-tight">3p</span>
+          <div id="cdPot_5" class="cd-mask" style="height:0%"></div>
+        </button>
+      </div>
       <div class="w-0.5 h-8 bg-slate-700"></div>
       <button onclick="Game.castSkill('Q')" class="rpg-btn relative w-11 h-11 md:w-12 md:h-12 rounded-xl bg-amber-900/90 flex flex-col items-center justify-center" id="btnSkillQ">
         <span id="icQ" class="text-base leading-none">⚔️</span>
@@ -496,7 +525,7 @@
       </button>
     </div>
     <div class="kbd-hint text-[10px] font-bold text-slate-200 bg-black/65 px-3 py-0.5 rounded-full hidden md:block">
-      WASD: Di chuyển • F: Tương tác NPC/Lửa Trại/Cổng • Space: Lướt • J/LMB: Đánh • Q/E/R: Kỹ năng • I: Túi • K: Cây Kỹ Năng • V: Sổ Quái • L: Cốt Truyện • M: Bản Đồ
+      WASD: Di chuyển • F: Tương tác/Đánh Trống • T: Lệnh Bài/Ping • 1–5: 5 Bình Thuốc • Space: Lướt • J/LMB: Đánh • Q/E/R: Kỹ năng • I: Túi • K: Kỹ Năng • M: Bản Đồ
     </div>
   </div>
 
@@ -567,6 +596,38 @@
         <span class="text-3xl leading-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">⚔️</span>
       </button>
     </div>
+
+    <!-- Collapsible Mobile 5-Potion Strip (Bottom-Center — clear of Skill Arc, Joystick & Top-Left FPS!) -->
+    <div id="mPotionDock" class="fixed bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-1 bg-slate-950/88 border-2 border-emerald-400/60 rounded-2xl px-1.5 py-1 pointer-events-auto shadow-lg" style="touch-action: manipulation;">
+      <button id="mPotToggleBtn" type="button" class="w-8 h-8 rounded-xl bg-emerald-600/90 text-slate-950 font-black text-sm flex items-center justify-center border border-[#14101f]" title="Thu gọn / Mở thanh bình thuốc">⚗️</button>
+      <div id="mPotSlotsWrap" class="flex items-center gap-1">
+        <button id="mPotSlot_1" type="button" class="relative w-9 h-9 rounded-xl bg-rose-950/90 border border-rose-400/75 flex flex-col items-center justify-center overflow-hidden">
+          <img src="assets/items/potion_hp.png" alt="HP" class="w-5 h-5 object-contain pointer-events-none">
+          <span id="mPotCnt_1" class="text-[8px] font-black text-rose-100 leading-none">6</span>
+          <div id="mCdPot_1" class="cd-mask" style="height:0%"></div>
+        </button>
+        <button id="mPotSlot_2" type="button" class="relative w-9 h-9 rounded-xl bg-sky-950/90 border border-sky-400/75 flex flex-col items-center justify-center overflow-hidden">
+          <img src="assets/items/potion_mp.png" alt="MP" class="w-5 h-5 object-contain pointer-events-none">
+          <span id="mPotCnt_2" class="text-[8px] font-black text-sky-100 leading-none">3</span>
+          <div id="mCdPot_2" class="cd-mask" style="height:0%"></div>
+        </button>
+        <button id="mPotSlot_3" type="button" class="relative w-9 h-9 rounded-xl bg-orange-950/90 border border-orange-400/75 flex flex-col items-center justify-center overflow-hidden">
+          <img src="assets/items/potion_patk.png" alt="VL" class="w-5 h-5 object-contain pointer-events-none">
+          <span id="mPotCnt_3" class="text-[8px] font-black text-orange-100 leading-none">1</span>
+          <div id="mCdPot_3" class="cd-mask" style="height:0%"></div>
+        </button>
+        <button id="mPotSlot_4" type="button" class="relative w-9 h-9 rounded-xl bg-purple-950/90 border border-purple-400/75 flex flex-col items-center justify-center overflow-hidden">
+          <img src="assets/items/potion_matk.png" alt="Phép" class="w-5 h-5 object-contain pointer-events-none">
+          <span id="mPotCnt_4" class="text-[8px] font-black text-purple-100 leading-none">1</span>
+          <div id="mCdPot_4" class="cd-mask" style="height:0%"></div>
+        </button>
+        <button id="mPotSlot_5" type="button" class="relative w-9 h-9 rounded-xl bg-teal-950/90 border border-teal-400/75 flex flex-col items-center justify-center overflow-hidden">
+          <img src="assets/items/potion_aspd.png" alt="ASPD" class="w-5 h-5 object-contain pointer-events-none">
+          <span id="mPotCnt_5" class="text-[8px] font-black text-teal-100 leading-none">1</span>
+          <div id="mCdPot_5" class="cd-mask" style="height:0%"></div>
+        </button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -636,23 +697,23 @@
   </div>
 </div>
 
-<!-- ==================== MODULAR GAME SCRIPTS (CACHE-BUSTED v9.17) ==================== -->
+<!-- ==================== MODULAR GAME SCRIPTS (CACHE-BUSTED v9.19) ==================== -->
 <script src="js/security.js?v=9.3"></script>
-<script src="js/data.js?v=9.16"></script>
+<script src="js/data.js?v=9.19"></script>
 <script src="js/skillTrees.js?v=9.16"></script>
-<script src="js/dungeonGenerator.js?v=9.3"></script>
+<script src="js/dungeonGenerator.js?v=9.19"></script>
 <script src="js/audio.js?v=9.3"></script>
-<script src="js/pool.js?v=9.17"></script>
-<script src="js/sprites.js?v=9.18"></script>
+<script src="js/pool.js?v=9.19"></script>
+<script src="js/sprites.js?v=9.19"></script>
 <script src="js/mobSprites.js?v=9.3"></script>
 <script src="js/housing.js?v=9.15"></script>
-<script src="js/state.js?v=9.16"></script>
-<script src="net/syncProtocol.js?v=9.17"></script>
-<script src="net/interpolator.js?v=9.17"></script>
-<script src="net/networkManager.js?v=9.17"></script>
-<script src="js/renderer.js?v=9.18"></script>
-<script src="js/engine.js?v=9.18"></script>
-<script src="js/mobileControls.js?v=9.9"></script>
-<script src="js/ui.js?v=9.16"></script>
+<script src="js/state.js?v=9.19"></script>
+<script src="net/syncProtocol.js?v=9.19"></script>
+<script src="net/interpolator.js?v=9.19"></script>
+<script src="net/networkManager.js?v=9.19"></script>
+<script src="js/renderer.js?v=9.19"></script>
+<script src="js/engine.js?v=9.19"></script>
+<script src="js/mobileControls.js?v=9.19"></script>
+<script src="js/ui.js?v=9.19"></script>
 </body>
 </html>

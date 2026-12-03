@@ -5,9 +5,27 @@
 const INK = '#14101f';
 const MAX_BAG_SIZE = 200;
 const MAX_GEM_BAG = 120;
-const BOSS_RESPAWN_MS = 180000; // Đúng 3 phút (180 giây) hồi sinh Boss sau khi chết
-const MAX_CHAPTER_ID = 7;       // 7 Chương chiến đấu (1..7)
-const RIFT_MAP_ID = 8;          // Hầm Ngục Vô Tận (Endless Rift)
+const BOSS_RESPAWN_MS = 20 * 60 * 1000;      // Đúng 20 phút (1.200 giây) hồi sinh 7 Boss Map chính
+const MINIBOSS_RESPAWN_MS = 10 * 60 * 1000;  // Đúng 10 phút (600 giây) hồi sinh Boss Phụ / Mini-Boss
+const MAX_CHAPTER_ID = 7;                    // 7 Chương chiến đấu (1..7)
+const RIFT_MAP_ID = 8;                       // Hầm Ngục Vô Tận (Endless Rift)
+
+const getBossRespawnKey = (mapId) => `boss_ch${Math.floor(Number(mapId) || 1)}`;
+
+const MINIBOSS_DEFS = {
+  goblin_warlord: {
+    id: 'goblin_warlord',
+    chapter: 1,
+    name: 'Thủ Lĩnh Goblin Bạo Chúa',
+    title: 'Boss Phụ Chương I — Doanh Trại Goblin',
+    mType: 'goblin_warlord',
+    bossSprite: 'goblin_warlord',
+    matId: 'miniboss_mat_1',
+    respawnMs: MINIBOSS_RESPAWN_MS,
+    drumLabel: 'Trống Chiến Goblin'
+  }
+};
+const getMiniBossDefForChapter = (chapter) => Object.values(MINIBOSS_DEFS).find(mb => mb.chapter === Number(chapter)) || null;
 
 /* ==================== 9 INSTANCED MAPS (1 HUB + 7 CHAPTERS + 1 ENDLESS RIFT) ==================== */
 const MAPS = [
@@ -1276,12 +1294,12 @@ const MINIBOSS_MATERIALS = {
   miniboss_mat_1: {
     id: 'miniboss_mat_1', tier: 1, milestoneLv: 5, reqCount: 2,
     chapters: [1, 2],
-    name: 'Hạch Tinh Mini-Boss Bậc I (Thảo Nguyên)',
-    shortName: 'Hạch Tinh Bậc I',
-    icon: '🟢', color: '#4ade80', accent: '#bbf7d0',
+    name: 'Huy Hiệu Chiến Tướng Goblin',
+    shortName: 'Huy Hiệu Goblin',
+    icon: '🛡️', color: '#4ade80', accent: '#bbf7d0',
     asset: 'assets/items/miniboss_mat_1.png',
-    source: 'Mini-Boss Thảo Nguyên (Tạm rơi 15% từ Quái Tinh Anh Ch.I–II)',
-    desc: 'Lõi tinh thể xanh lục cô đặc từ Mini-Boss vùng Thảo Nguyên. Bắt buộc cho đột phá Kỹ Năng mốc Lv.5 (cần 2x).'
+    source: '100% rơi 1–2x từ Thủ Lĩnh Goblin Bạo Chúa (Doanh Trại Goblin Ch.I) • 15% Quái Tinh Anh Ch.I–II',
+    desc: 'Huy hiệu chiến tướng nạm ngọc lục bảo đoạt từ Thủ Lĩnh Goblin Bạo Chúa. Bắt buộc cho đột phá Kỹ Năng mốc Lv.5 (cần 2x).'
   },
   miniboss_mat_2: {
     id: 'miniboss_mat_2', tier: 2, milestoneLv: 10, reqCount: 3,
@@ -1338,7 +1356,154 @@ const getMiniBossTierForChapter = (chapter) => {
   if (ch <= 6) return 4;      // Ch.5-6 -> Bậc IV
   return 5;                   // Ch.7 -> Bậc V
 };
-const getAnyMaterialDef = (matId) => BOSS_CRAFT_MATERIALS[matId] || MINIBOSS_MATERIALS[matId] || null;
+/* ==================== 5 ALCHEMY MOB MATERIALS, 2 GOBLIN SPECIAL ITEMS & 5 ALCHEMY POTIONS ==================== */
+const ALCHEMY_MATERIALS = {
+  mat_slime_gel: {
+    id: 'mat_slime_gel', name: 'Tinh Chất Thảo Dược', shortName: 'Tinh Chất Thảo',
+    icon: '🌿', color: '#4ade80', accent: '#bbf7d0',
+    source: 'Slime các loại, Cua Đầm Lầy, Quái Ch.I–II (25–32%)',
+    desc: 'Nhựa sinh lực cô đặc từ Slime và sinh vật vùng thảo nguyên – đầm lầy. Nguyên liệu chính chế Bình Hồi Máu & Thuốc Cuồng Chiến.'
+  },
+  mat_mana_dust: {
+    id: 'mat_mana_dust', name: 'Bụi Ma Pháp', shortName: 'Bụi Ma Pháp',
+    icon: '✨', color: '#38bdf8', accent: '#bae6fd',
+    source: 'Pháp Sư Sa Mạc/Băng, Bọ Hung, Kỵ Sĩ Hư Không, Dơi (25–32%)',
+    desc: 'Bụi tinh thể phát sáng mang dòng chảy ma lực tinh khiết. Nguyên liệu chính chế Bình Hồi Mana, Thuốc Ma Lực & Thần Tốc.'
+  },
+  mat_beast_fang: {
+    id: 'mat_beast_fang', name: 'Nanh Thú Cuồng Nộ', shortName: 'Nanh Thú',
+    icon: '🦷', color: '#fb923c', accent: '#fed7aa',
+    source: 'Goblin Cầm Gậy, Thằn Lằn, Troll Băng, Bọ Cạp, Golem (25–32%)',
+    desc: 'Chiếc nanh sắc bén chứa cuồng khí chiến đấu. Dùng luyện Thuốc Cuồng Chiến (+20% Công Vật Lý trong 180s).'
+  },
+  mat_arcane_core: {
+    id: 'mat_arcane_core', name: 'Lõi Năng Lượng Cổ', shortName: 'Lõi Năng Lượng',
+    icon: '🔮', color: '#c084fc', accent: '#f5d0fe',
+    source: 'Pháp Sư các Chương, Slime Độc/Lửa/Băng, Quái Hư Không (25–32%)',
+    desc: 'Lõi cổ ngữ tích tụ nguyên tố đậm đặc. Dùng luyện Thuốc Thức Tỉnh Ma Lực (+20% Công Phép & ST Kỹ Năng Q/E/R trong 180s).'
+  },
+  mat_swift_wing: {
+    id: 'mat_swift_wing', name: 'Lông Vũ Thần Tốc', shortName: 'Lông Thần Tốc',
+    icon: '🪶', color: '#2dd4bf', accent: '#ccfbf1',
+    source: 'Goblin Cung, Sát Thủ Sa Mạc, Dơi, Bọ Hung (25–32%)',
+    desc: 'Chiếc lông vũ nhẹ tênh cắt gió. Dùng luyện Thuốc Thần Tốc (+20% Tốc Độ Đánh trong 180s).'
+  }
+};
+const ALCHEMY_MATERIAL_LIST = Object.values(ALCHEMY_MATERIALS);
+
+const SPECIAL_ITEMS = {
+  goblin_greed_charm: {
+    id: 'goblin_greed_charm', name: 'Bùa Tham Lam Goblin', shortName: 'Bùa Tham Lam',
+    icon: '🪙', color: '#facc15', accent: '#fef08a', rarity: 4,
+    asset: 'assets/items/goblin_greed_charm.png',
+    durSec: 15 * 60, // 15 phút
+    source: '6% rơi từ Thủ Lĩnh Goblin Bạo Chúa (Boss Phụ Ch.I)',
+    desc: 'Tiêu hao kích hoạt Buff 15 phút: +40% Vàng rơi & +25% Tỷ lệ rơi vũ khí/nguyên liệu trên toàn bản đồ!'
+  },
+  boss_reset_token: {
+    id: 'boss_reset_token', name: 'Lệnh Bài Tái Chiến', shortName: 'Lệnh Bài Tái Chiến',
+    icon: '⏳', color: '#f43f5e', accent: '#fecdd3', rarity: 5,
+    asset: 'assets/items/boss_reset_token.png',
+    source: '4% rơi từ Thủ Lĩnh Goblin Bạo Chúa (Boss Phụ Ch.I)',
+    desc: 'Dùng [T] ngay cạnh Bàn Thờ Boss (20p) hoặc Trống Chiến Mini-Boss (10p) đang đếm ngược để xóa sạch thời gian chờ và tái chiến lập tức!'
+  }
+};
+const SPECIAL_ITEM_LIST = Object.values(SPECIAL_ITEMS);
+
+const ALCHEMY_POTIONS = {
+  potion_hp: {
+    id: 'potion_hp', slotKey: '1', name: 'Bình Hồi Máu', shortName: 'Hồi Máu',
+    icon: '❤️', color: '#ef4444', accent: '#fecaca', bgCls: 'bg-rose-950/90 border-rose-400/75',
+    asset: 'assets/items/potion_hp.png',
+    kind: 'instant_hp', healPct: 0.45, cd: 8, goldCost: 40,
+    recipe: [{ id: 'mat_slime_gel', count: 3 }],
+    effectShort: '+45% HP ngay',
+    desc: 'Hồi ngay lập tức 45% HP tối đa (Hồi chiêu 8 giây).'
+  },
+  potion_mp: {
+    id: 'potion_mp', slotKey: '2', name: 'Bình Hồi Mana', shortName: 'Hồi Mana',
+    icon: '💧', color: '#3b82f6', accent: '#bfdbfe', bgCls: 'bg-sky-950/90 border-sky-400/75',
+    asset: 'assets/items/potion_mp.png',
+    kind: 'instant_mp', mpPct: 0.55, cd: 8, goldCost: 40,
+    recipe: [{ id: 'mat_mana_dust', count: 3 }],
+    effectShort: '+55% MP ngay',
+    desc: 'Hồi ngay lập tức 55% MP tối đa (Hồi chiêu 8 giây).'
+  },
+  potion_patk: {
+    id: 'potion_patk', slotKey: '3', name: 'Thuốc Cuồng Chiến', shortName: '+20% VL',
+    icon: '⚔️', color: '#f97316', accent: '#fed7aa', bgCls: 'bg-orange-950/90 border-orange-400/75',
+    asset: 'assets/items/potion_patk.png',
+    kind: 'buff', buffKey: 'patk', durSec: 180, cd: 1.0, goldCost: 100,
+    recipe: [{ id: 'mat_beast_fang', count: 3 }, { id: 'mat_slime_gel', count: 1 }],
+    effectShort: '+20% Công VL (180s)',
+    desc: 'Tăng +20% Công Vật Lý (đòn đánh thường & vũ khí vật lý) trong 180 giây. Dùng song song được 3 bình Buff.'
+  },
+  potion_matk: {
+    id: 'potion_matk', slotKey: '4', name: 'Thuốc Thức Tỉnh Ma Lực', shortName: '+20% Phép',
+    icon: '🔮', color: '#a855f7', accent: '#e9d5ff', bgCls: 'bg-purple-950/90 border-purple-400/75',
+    asset: 'assets/items/potion_matk.png',
+    kind: 'buff', buffKey: 'matk', durSec: 180, cd: 1.0, goldCost: 100,
+    recipe: [{ id: 'mat_arcane_core', count: 3 }, { id: 'mat_mana_dust', count: 1 }],
+    effectShort: '+20% ST Kỹ Năng (180s)',
+    desc: 'Tăng +20% Công Phép / Sát Thương Kỹ Năng (Q/E/R) trong 180 giây. Dùng song song được 3 bình Buff.'
+  },
+  potion_aspd: {
+    id: 'potion_aspd', slotKey: '5', name: 'Thuốc Thần Tốc', shortName: '+20% TĐánh',
+    icon: '⚡', color: '#14b8a6', accent: '#99f6e4', bgCls: 'bg-teal-950/90 border-teal-400/75',
+    asset: 'assets/items/potion_aspd.png',
+    kind: 'buff', buffKey: 'aspd', durSec: 180, cd: 1.0, goldCost: 100,
+    recipe: [{ id: 'mat_swift_wing', count: 3 }, { id: 'mat_mana_dust', count: 1 }],
+    effectShort: '+20% Tốc Đánh (180s)',
+    desc: 'Tăng +20% Tốc Độ Đánh trong 180 giây. Dùng song song được 3 bình Buff.'
+  }
+};
+const ALCHEMY_POTION_LIST = [
+  ALCHEMY_POTIONS.potion_hp,
+  ALCHEMY_POTIONS.potion_mp,
+  ALCHEMY_POTIONS.potion_patk,
+  ALCHEMY_POTIONS.potion_matk,
+  ALCHEMY_POTIONS.potion_aspd
+];
+
+const MOB_ALCHEMY_DROP_POOL = {
+  slime:           ['mat_slime_gel'],
+  slime_grass:     ['mat_slime_gel'],
+  swamp_crab:      ['mat_slime_gel'],
+  slime_toxic:     ['mat_slime_gel', 'mat_arcane_core'],
+  slime_fire:      ['mat_slime_gel', 'mat_arcane_core'],
+  slime_ice:       ['mat_slime_gel', 'mat_arcane_core'],
+  goblin:          ['mat_beast_fang', 'mat_slime_gel'],
+  goblin_club:     ['mat_beast_fang', 'mat_slime_gel'],
+  goblin_archer:   ['mat_swift_wing', 'mat_slime_gel'],
+  lizardman:       ['mat_beast_fang', 'mat_slime_gel'],
+  scorpion:        ['mat_beast_fang'],
+  golem:           ['mat_beast_fang'],
+  fire_golem:      ['mat_beast_fang'],
+  ice_golem:       ['mat_beast_fang'],
+  ice_troll:       ['mat_beast_fang'],
+  fire_lizard:     ['mat_beast_fang', 'mat_arcane_core'],
+  desert_assassin: ['mat_swift_wing'],
+  bat:             ['mat_mana_dust', 'mat_swift_wing'],
+  scarab:          ['mat_mana_dust', 'mat_swift_wing'],
+  desert_mage:     ['mat_mana_dust', 'mat_arcane_core'],
+  ice_mage:        ['mat_mana_dust', 'mat_arcane_core'],
+  voidknight:      ['mat_mana_dust', 'mat_arcane_core'],
+  skeleton:        ['mat_mana_dust', 'mat_beast_fang']
+};
+
+function rollAlchemyMaterialForMob(mType, chapter = 1, isElite = false, dropMult = 1.0) {
+  const baseChance = isElite ? 0.32 : 0.27; // Đúng khoảng 25%–32% cho Quái Thường
+  const finalChance = Math.min(0.60, baseChance * (dropMult || 1.0));
+  if (Math.random() >= finalChance) return null;
+  let pool = MOB_ALCHEMY_DROP_POOL[mType];
+  if (!pool || !pool.length) {
+    pool = chapter <= 2 ? ['mat_slime_gel'] : chapter === 7 ? ['mat_mana_dust', 'mat_arcane_core'] : ['mat_beast_fang', 'mat_mana_dust'];
+  }
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+const getAnyMaterialDef = (matId) =>
+  BOSS_CRAFT_MATERIALS[matId] || MINIBOSS_MATERIALS[matId] || ALCHEMY_MATERIALS[matId] || SPECIAL_ITEMS[matId] || ALCHEMY_POTIONS[matId] || null;
 
 /* ==================== UTILITY HELPERS ==================== */
 const Input = { keys: {}, mx: 0, my: 0, wx: 900, wy: 900, atk: false, joyX: 0, joyY: 0 };
@@ -1552,12 +1717,23 @@ function getMiniBossMaterialVisualHTML(matIdOrTier, size = 36) {
 
 function getBossMaterialVisualHTML(matId, size = 36) {
   if (MINIBOSS_MATERIALS[matId]) return getMiniBossMaterialVisualHTML(matId, size);
+  if (SPECIAL_ITEMS[matId] || ALCHEMY_POTIONS[matId] || ALCHEMY_MATERIALS[matId]) return getAlchemyVisualHTML(matId, size);
   const def = getBossMaterialDef(matId);
   if (!def) return '';
   if (typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('items', matId)) {
     return `<img src="assets/items/${matId}.png" alt="${def.name}" style="width:${size}px;height:${size}px;object-fit:contain;display:inline-block;vertical-align:middle;filter:drop-shadow(0 0 5px ${def.color})">`;
   }
   return `<canvas data-boss-mat="${matId}" width="${size}" height="${size}" style="width:${size}px;height:${size}px;display:inline-block;vertical-align:middle;flex-shrink:0"></canvas>`;
+}
+
+/** Crisp visual HTML for 5 Potions, 2 Goblin Special Items, and 5 Alchemy Mob Materials (PNG + Canvas fallback, zero shadowBlur) */
+function getAlchemyVisualHTML(itemId, size = 36) {
+  const def = ALCHEMY_POTIONS[itemId] || SPECIAL_ITEMS[itemId] || ALCHEMY_MATERIALS[itemId] || MINIBOSS_MATERIALS[itemId];
+  if (!def) return '';
+  if (typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('items', itemId)) {
+    return `<img src="assets/items/${itemId}.png" alt="${def.name}" style="width:${size}px;height:${size}px;object-fit:contain;display:inline-block;vertical-align:middle">`;
+  }
+  return `<span style="width:${size}px;height:${size}px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;font-size:${Math.round(size * 0.56)}px;background:${def.color}22;border:1.5px solid ${def.color}99;flex-shrink:0">${def.icon || '🧪'}</span>`;
 }
 
 function hydrateBossMaterialCanvases(rootEl = null) {

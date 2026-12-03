@@ -53,7 +53,8 @@ const SyncProtocol = (() => {
     { mType: 'slime_ice',       bossSprite: '' },             // 28 (Ch.VI)
     { mType: 'ice_mage',        bossSprite: '' },             // 29 (Ch.VI)
     { mType: 'ice_golem',       bossSprite: '' },             // 30 (Ch.VI)
-    { mType: 'ice_troll',       bossSprite: '' }              // 31 (Ch.VI)
+    { mType: 'ice_troll',       bossSprite: '' },             // 31 (Ch.VI)
+    { mType: 'goblin_warlord',  bossSprite: 'goblin_warlord' } // 32 (Ch.I Mini-Boss)
   ];
 
   const PROJ_STYLES = [
@@ -235,7 +236,10 @@ const SyncProtocol = (() => {
     const lv = Math.min(511, Math.max(1, Math.round(e.level || 1)));
     const shellBit = (e.shellTimer || 0) > 0 ? (1 << 23) : 0;
     const scarabBit = (e.mType === 'scarab' && (e.chargeTimer || 0) > 0) ? (1 << 24) : 0;
-    return f | (phase << 4) | (st << 6) | (lv << 14) | shellBit | scarabBit;
+    const rushBit = e.shieldRushing ? (1 << 25) : 0;
+    const airBit = e.airborne ? (1 << 26) : 0;
+    const crownBit = e.crownGlow ? (1 << 27) : 0;
+    return f | (phase << 4) | (st << 6) | (lv << 14) | shellBit | scarabBit | rushBit | airBit | crownBit;
   }
 
   function unpackEnemyFlags(f, target) {
@@ -248,6 +252,9 @@ const SyncProtocol = (() => {
     target.level = ((f >> 14) & 511) || 1;
     target.shellTimer = (f & (1 << 23)) ? 1 : 0;
     target.chargeTimer = (f & (1 << 24)) ? 0.5 : 0;
+    target.shieldRushing = !!(f & (1 << 25));
+    target.airborne = !!(f & (1 << 26));
+    target.crownGlow = !!(f & (1 << 27));
   }
 
   /**
@@ -334,7 +341,8 @@ const SyncProtocol = (() => {
       flower_bind: 4, blood_bats_domain: 5, dragon_breath: 6,
       dragon_mother_lane: 7, quake_wave: 8, mega_laser: 9,
       blizzard: 10, vortex: 11, rain: 12, deathfield: 13,
-      holy_sanctuary: 14, toxic_puddle: 15, frost_field: 16
+      holy_sanctuary: 14, toxic_puddle: 15, frost_field: 16,
+      goblin_fire_patch: 17, slime_puddle: 18, slime_shockwave: 19, slime_vortex: 20
     };
 
     const summons = (state.summons || []).map(s => {
@@ -356,13 +364,21 @@ const SyncProtocol = (() => {
       ];
     });
 
-    const telegraphs = (state.telegraphs || []).slice(0, 20).map(tg => [
-      Math.round(tg.x),
-      Math.round(tg.y),
-      Math.round(tg.r),
-      Math.round(Math.min(1, tg.t / (tg.dur || 1)) * 100),
-      (tg.friendlyFire ? 1 : 0) | (tg.rootSand ? 2 : 0) | (tg.iceRing ? 4 : 0)
-    ]);
+    const telegraphs = (state.telegraphs || []).slice(0, 20).map(tg => {
+      const shCode = tg.shape === 'cone' ? 1 : tg.shape === 'line' ? 2 : tg.shape === 'bomb' ? 3 : 0;
+      const flags = (tg.friendlyFire ? 1 : 0) | (tg.rootSand ? 2 : 0) | (tg.iceRing ? 4 : 0) | (tg.goldTint ? 8 : 0) | (shCode << 4);
+      const row = [
+        Math.round(tg.x),
+        Math.round(tg.y),
+        Math.round(tg.r || 85),
+        Math.round(Math.min(1, tg.t / (tg.dur || 1)) * 100),
+        flags
+      ];
+      if (shCode === 1) row.push(Math.round((tg.angle || 0) * 100), Math.round((tg.arc || 2.27) * 100));
+      else if (shCode === 2) row.push(Math.round((tg.angle || 0) * 100), Math.round(tg.len || 420), Math.round(tg.width || 64));
+      else if (shCode === 3) row.push(Math.round(tg.fromX ?? tg.x), Math.round(tg.fromY ?? tg.y));
+      return row;
+    });
 
     const out = { t: 'N', sq: state.seq || 0, m: state.mapId, p: players };
     if (state.seed) out.sd = state.seed;
@@ -398,6 +414,8 @@ const SyncProtocol = (() => {
 
     const bc = Math.ceil(state.bossCooldown || 0);
     if (bc > 0) out.bc = bc;
+    const mbc = Math.ceil(state.miniBossCooldown || 0);
+    if (mbc > 0) out.mbc = mbc;
 
     if (state.monolith && state.monolith.active) {
       out.ev = ['ml', Math.round(state.monolith.x), Math.round(state.monolith.y), Math.ceil(state.monolith.timer), state.monolith.wave, Math.round(state.monolith.laserAngle * 100)];

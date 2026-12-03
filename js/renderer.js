@@ -1125,6 +1125,7 @@ function drawTurret(ctx, sm, time) {
 
 const BOSS_AURA_COLORS = {
   slime_king: '#facc15',
+  goblin_warlord: '#fb923c',
   treant: '#4ade80',
   bone_dragon: '#eab308',
   vampire_lord: '#f43f5e',
@@ -1346,16 +1347,55 @@ function drawMonster(ctx, e, time) {
   const bKey = e.isBoss ? (e.bossSprite || (e.mType === 'mimic' ? 'mimic_king' : e.mType)) : null;
   const bSprite = bKey && typeof SpriteMgr !== 'undefined' && SpriteMgr.bossSprites ? SpriteMgr.bossSprites[bKey] : null;
   if (bSprite && bSprite.complete && bSprite.naturalWidth > 0) {
-    const hop = e.freeze > 0 ? 0 : Math.abs(Math.sin(time * 4.5 + e.id * 10)) * 6;
-    const breathe = 1 + Math.sin(time * 3.8 + e.id) * 0.025;
-    const targetH = bKey === 'slime_king' ? 148 : bKey === 'mimic_king' ? 152 : 164;
+    const isSlimeKing = bKey === 'slime_king';
+    const isWarlord = bKey === 'goblin_warlord';
+    const targetH = isSlimeKing ? 152 : isWarlord ? 142 : bKey === 'mimic_king' ? 152 : 164;
     const targetW = targetH * (bSprite.naturalWidth / bSprite.naturalHeight);
     const fastB = getFastSprite(bSprite);
+
+    // Slime King Airborne Tracking Slam: body leaps high out of frame, leaving dark oval tracking shadow on ground!
+    if (isSlimeKing && e.airborne) {
+      const shScale = clamp(1.15 - (e.airHeight || 0) / 520, 0.52, 1.15);
+      ctx.fillStyle = 'rgba(10, 7, 20, 0.62)';
+      ctx.beginPath(); ctx.ellipse(0, 14, 54 * shScale, 20 * shScale, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)'; ctx.lineWidth = 2.6; ctx.setLineDash([8, 6]);
+      ctx.beginPath(); ctx.ellipse(0, 14, 62 * shScale, 24 * shScale, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      // Draw faint high-altitude silhouette when near launch/landing
+      if ((e.airHeight || 0) < 210) {
+        ctx.save();
+        ctx.globalAlpha = clamp(1 - (e.airHeight || 0) / 210, 0.15, 0.85);
+        ctx.translate(0, -(e.airHeight || 0));
+        ctx.scale((e.facing || 1) * (e.squashX || 0.78), e.squashY || 1.32);
+        ctx.drawImage(fastB, -targetW / 2, -targetH + 54, targetW, targetH);
+        ctx.restore();
+      }
+      ctx.restore();
+      return;
+    }
+
+    // Goblin Warlord Shield Rush Afterimage Ghosts
+    if (isWarlord && e.chargeGhosts && e.chargeGhosts.length > 0) {
+      for (const gh of e.chargeGhosts) {
+        const ga = clamp((gh.life || 0) / 0.24, 0, 1) * 0.42;
+        ctx.save();
+        ctx.translate(gh.x - e.x, gh.y - e.y);
+        ctx.globalAlpha = ga;
+        ctx.scale(gh.facing || 1, 1);
+        ctx.drawImage(fastB, -targetW / 2, -targetH + 54, targetW, targetH);
+        ctx.restore();
+      }
+    }
+
+    const hop = e.freeze > 0 ? 0 : (isSlimeKing ? Math.abs(Math.sin(time * 4.2 + e.id * 10)) * 5 : Math.abs(Math.sin(time * 4.5 + e.id * 10)) * 6) + (e.airHeight || 0);
+    const breathe = 1 + Math.sin(time * 3.8 + e.id) * 0.025;
+    const sqX = isSlimeKing ? (e.squashX || 1) : 1;
+    const sqY = isSlimeKing ? (e.squashY || 1) : 1;
     drawBossPhaseAura(ctx, e, bKey, time);
 
     ctx.save();
     ctx.translate(0, -hop);
-    ctx.scale((e.facing || 1) / breathe, breathe);
+    ctx.scale((e.facing || 1) * sqX / breathe, breathe * sqY);
     if (e.phase >= 2) {
       drawGlowSprite(ctx, 0, -targetH * 0.25, targetH * 0.56, e.phase >= 3 ? '#ef4444' : (BOSS_AURA_COLORS[bKey] || '#fb923c'), e.phase >= 3 ? 0.52 : 0.36, true);
     }
@@ -1365,6 +1405,24 @@ function drawMonster(ctx, e, time) {
       if (bMask) { ctx.globalAlpha = e.hitFlash > 0 ? 0.72 : 0.42; ctx.drawImage(bMask, -targetW / 2, -targetH + 54, targetW, targetH); ctx.globalAlpha = 1; }
     }
     ctx.restore();
+
+    // Goblin Warlord Double Shield Rush additive front barrier VFX (`mob_scarab_dash`)
+    if (isWarlord && e.shieldRushing && typeof SpriteMgr !== 'undefined' && SpriteMgr.drawVfx) {
+      const ra = e.rushAngle !== undefined ? e.rushAngle : ((e.facing || 1) >= 0 ? 0 : Math.PI);
+      SpriteMgr.drawVfx(ctx, 'mob_scarab_dash', Math.cos(ra) * 34, Math.sin(ra) * 26 - 10, 148, 124, ra, 0.92, true, 1);
+    }
+
+    // Slime King Golden Vortex Crown Flash sparkles!
+    if (isSlimeKing && e.crownGlow) {
+      const cy = -targetH + 66 - hop;
+      const fl = 0.6 + Math.sin(time * 24) * 0.4;
+      drawGlowSprite(ctx, -6 * (e.facing || 1), cy, 54 * fl, '#fef08a', 0.72, true);
+      ctx.save(); ctx.translate(-6 * (e.facing || 1), cy); ctx.rotate(time * 4);
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.moveTo(-18 * fl, 0); ctx.lineTo(18 * fl, 0); ctx.moveTo(0, -18 * fl); ctx.lineTo(0, 18 * fl); ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.restore();
     drawStatusOverlays(ctx, e, time, 2.6);
     return;
@@ -2932,8 +2990,14 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
         if (isRespawning) {
           const mm = String(Math.floor(altarBossCd / 60)).padStart(2, '0');
           const ss = String(altarBossCd % 60).padStart(2, '0');
-          const cdLbl = `⏳ Boss hồi sinh sau: ${mm}:${ss}`;
+          const cdLbl = `⏳ Hồi sinh: ${mm}:${ss}`;
           ctx.strokeText(cdLbl, 0, 44); ctx.fillStyle = '#fde047'; ctx.fillText(cdLbl, 0, 44);
+          const tokCnt = (typeof Account !== 'undefined' && Account.getMaterialCount) ? Account.getMaterialCount('boss_reset_token') : 0;
+          if (tokCnt > 0) {
+            ctx.font = '800 11px Nunito'; ctx.lineWidth = 3.2;
+            const tLbl = `[T] Dùng Lệnh Bài Tái Chiến (Có x${tokCnt})`;
+            ctx.strokeText(tLbl, 0, 60); ctx.fillStyle = '#fda4af'; ctx.fillText(tLbl, 0, 60);
+          }
         } else {
           const ritualLabel = chIdx === 1 ? '👑 Vương Miện Vua Slime [F]'
             : chIdx === 2 ? '🌳 Gốc Cây Cổ Kiếm [F]'
@@ -3099,6 +3163,200 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
       });
     }
   }
+
+  // 11. Ch.I Goblin Camp (Doanh Trại Goblin: Breadcrumb Trail, Commander Tent, Loot Pile, Palisade Gates & Interactive War Drum)
+  if (dg.goblinCamp) {
+    const gc = dg.goblinCamp;
+    const snapMbc = (typeof NetMgr !== 'undefined' && NetMgr.isClient && NetMgr.isClient() && typeof NetInterpolator !== 'undefined' && NetInterpolator.getLastSnapshot && NetInterpolator.getLastSnapshot())
+      ? (NetInterpolator.getLastSnapshot().mbc || 0) : 0;
+    const mbCd = (typeof NetMgr !== 'undefined' && NetMgr.isClient && NetMgr.isClient())
+      ? snapMbc : (game && game.getMiniBossCooldownSec ? Math.ceil(game.getMiniBossCooldownSec('goblin_warlord')) : 0);
+
+    // 11a. Environmental Breadcrumbs (Broken Crates & Tattered Red Flag Stakes)
+    if (gc.trailProps) {
+      for (const tp of gc.trailProps) {
+        if (viewRect && (tp.x + 56 < viewRect.left || tp.x - 56 > viewRect.right || tp.y + 56 < viewRect.top || tp.y - 56 > viewRect.bottom)) continue;
+        renderList.push({
+          y: tp.y + 8,
+          fn: () => {
+            ctx.save(); ctx.translate(tp.x, tp.y);
+            ctx.fillStyle = 'rgba(10,7,20,0.34)'; ctx.beginPath(); ctx.ellipse(0, 12, 16, 6, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = INK; ctx.lineWidth = 2.2; ctx.lineJoin = 'round';
+            if (tp.kind === 'red_banner_stake') {
+              // Sharpened wooden stake + tattered red Goblin flag swaying slightly
+              const sway = Math.sin(time * 4.2 + tp.x * 0.05) * 3.5;
+              ctx.fillStyle = '#78350f';
+              ctx.beginPath(); ctx.moveTo(-4, 12); ctx.lineTo(-3, -34); ctx.lineTo(0, -42); ctx.lineTo(3, -34); ctx.lineTo(4, 12); ctx.closePath();
+              ctx.fill(); ctx.stroke();
+              ctx.fillStyle = '#b91c1c';
+              ctx.beginPath();
+              ctx.moveTo(2, -32); ctx.lineTo(24 + sway, -27); ctx.lineTo(18 + sway * 0.7, -20);
+              ctx.lineTo(23 + sway, -13); ctx.lineTo(13 + sway * 0.4, -15); ctx.lineTo(2, -10);
+              ctx.closePath(); ctx.fill(); ctx.stroke();
+              ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(10 + sway * 0.3, -21, 2.5, 0, Math.PI * 2); ctx.fill();
+            } else {
+              // Smashed wooden supply crate with splinters
+              ctx.fillStyle = '#92400e'; ctx.beginPath(); ctx.roundRect(-14, -8, 26, 18, 3); ctx.fill(); ctx.stroke();
+              ctx.fillStyle = '#b45309'; ctx.fillRect(-11, -5, 20, 5);
+              ctx.strokeStyle = INK; ctx.lineWidth = 1.8;
+              ctx.beginPath(); ctx.moveTo(-14, -8); ctx.lineTo(4, 9); ctx.moveTo(12, -8); ctx.lineTo(-5, 9); ctx.stroke();
+              ctx.fillStyle = '#78350f';
+              ctx.beginPath(); ctx.moveTo(10, 4); ctx.lineTo(22, 10); ctx.lineTo(18, 14); ctx.lineTo(7, 9); ctx.closePath(); ctx.fill(); ctx.stroke();
+            }
+            ctx.restore();
+          }
+        });
+      }
+    }
+
+    // 11b. Goblin Commander Tent (north edge — Warlord leaps out from here!)
+    if (gc.tentPos) {
+      const tx = gc.tentPos.x, ty = gc.tentPos.y;
+      if (!viewRect || !(tx + 120 < viewRect.left || tx - 120 > viewRect.right || ty + 110 < viewRect.top || ty - 110 > viewRect.bottom)) {
+        renderList.push({
+          y: ty + 18,
+          fn: () => {
+            ctx.save(); ctx.translate(tx, ty);
+            ctx.fillStyle = 'rgba(10,7,20,0.42)'; ctx.beginPath(); ctx.ellipse(0, 20, 68, 20, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = INK; ctx.lineWidth = 2.8; ctx.lineJoin = 'round';
+            // Tent body (crimson patched hide)
+            ctx.fillStyle = '#7f1d1d';
+            ctx.beginPath(); ctx.moveTo(-64, 18); ctx.lineTo(-42, -34); ctx.lineTo(0, -54); ctx.lineTo(42, -34); ctx.lineTo(64, 18); ctx.closePath();
+            ctx.fill(); ctx.stroke();
+            ctx.fillStyle = '#991b1b';
+            ctx.beginPath(); ctx.moveTo(-42, -34); ctx.lineTo(0, -54); ctx.lineTo(42, -34); ctx.lineTo(22, 16); ctx.lineTo(-22, 16); ctx.closePath();
+            ctx.fill(); ctx.stroke();
+            // Dark entrance arch
+            ctx.fillStyle = '#140f1e';
+            ctx.beginPath(); ctx.moveTo(-18, 18); ctx.lineTo(-10, -14); ctx.lineTo(0, -22); ctx.lineTo(10, -14); ctx.lineTo(18, 18); ctx.closePath();
+            ctx.fill(); ctx.stroke();
+            // Crossed bone spikes & orange skull crest on top
+            ctx.fillStyle = '#e2e8f0';
+            ctx.beginPath(); ctx.moveTo(-16, -64); ctx.lineTo(16, -42); ctx.moveTo(16, -64); ctx.lineTo(-16, -42); ctx.stroke();
+            ctx.fillStyle = '#fb923c'; ctx.beginPath(); ctx.arc(0, -54, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            ctx.restore();
+          }
+        });
+      }
+    }
+
+    // 11c. Pile of Looted Chests beside War Drum
+    if (gc.lootPilePos) {
+      const lx = gc.lootPilePos.x, ly = gc.lootPilePos.y;
+      if (!viewRect || !(lx + 70 < viewRect.left || lx - 70 > viewRect.right || ly + 70 < viewRect.top || ly - 70 > viewRect.bottom)) {
+        renderList.push({
+          y: ly + 12,
+          fn: () => {
+            ctx.save(); ctx.translate(lx, ly);
+            ctx.fillStyle = 'rgba(10,7,20,0.36)'; ctx.beginPath(); ctx.ellipse(0, 14, 34, 11, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = INK; ctx.lineWidth = 2.2; ctx.lineJoin = 'round';
+            // Bottom crate & golden chest
+            ctx.fillStyle = '#78350f'; ctx.beginPath(); ctx.roundRect(-26, -4, 30, 20, 4); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = '#b45309'; ctx.beginPath(); ctx.roundRect(-4, -10, 32, 24, 5); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = '#facc15'; ctx.fillRect(-4, -2, 32, 4); ctx.strokeRect(-4, -2, 32, 4);
+            ctx.fillStyle = '#fde047';
+            for (const [cx, cy] of [[-18, 14], [-8, 16], [6, 16], [22, 13], [14, -12], [2, -13]]) {
+              ctx.beginPath(); ctx.arc(cx, cy, 3.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            }
+            ctx.restore();
+          }
+        });
+      }
+    }
+
+    // 11d. Wooden Palisade Arena Gates (locked while fighting Goblin Warlord!)
+    if (ds.goblinCampState === 'active' && gc.gates) {
+      for (const g of gc.gates) {
+        if (viewRect && (g.x + g.w + 40 < viewRect.left || g.x - 40 > viewRect.right || g.y + g.h + 40 < viewRect.top || g.y - 40 > viewRect.bottom)) continue;
+        renderList.push({
+          y: g.y + g.h,
+          fn: () => {
+            ctx.save();
+            ctx.strokeStyle = INK; ctx.lineWidth = 2.4; ctx.lineJoin = 'round';
+            const horizontal = g.w >= g.h;
+            const count = Math.max(4, Math.floor((horizontal ? g.w : g.h) / 22));
+            for (let si = 0; si < count; si++) {
+              const frac = (si + 0.5) / count;
+              const sx0 = horizontal ? g.x + g.w * frac : g.x + g.w * 0.5;
+              const sy0 = horizontal ? g.y + g.h * 0.5 : g.y + g.h * frac;
+              ctx.fillStyle = si % 2 === 0 ? '#78350f' : '#92400e';
+              ctx.beginPath();
+              ctx.moveTo(sx0 - 8, sy0 + 14); ctx.lineTo(sx0 - 7, sy0 - 24); ctx.lineTo(sx0, sy0 - 34);
+              ctx.lineTo(sx0 + 7, sy0 - 24); ctx.lineTo(sx0 + 8, sy0 + 14); ctx.closePath();
+              ctx.fill(); ctx.stroke();
+            }
+            // Horizontal rope/wood crossbar
+            ctx.fillStyle = '#b45309';
+            if (horizontal) { ctx.fillRect(g.x + 2, g.y + g.h * 0.5 - 10, g.w - 4, 8); ctx.strokeRect(g.x + 2, g.y + g.h * 0.5 - 10, g.w - 4, 8); }
+            else { ctx.fillRect(g.x + g.w * 0.5 - 5, g.y + 2, 10, g.h - 4); ctx.strokeRect(g.x + g.w * 0.5 - 5, g.y + 2, 10, g.h - 4); }
+            ctx.restore();
+          }
+        });
+      }
+    }
+
+    // 11e. Interactive Goblin War Drum (`goblin_war_drum.png` + fallback + 10-min respawn countdown!)
+    if (gc.drumPos && ds.goblinCampState !== 'active') {
+      const dp = gc.drumPos;
+      const isCooling = mbCd > 0;
+      const aliveGuards = (game && game.getGoblinCampAliveGuards) ? game.getGoblinCampAliveGuards() : 0;
+      const dImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.propSprites) ? SpriteMgr.propSprites.goblin_war_drum : null;
+      renderList.push({
+        y: dp.y + 14,
+        fn: () => {
+          ctx.save(); ctx.translate(dp.x, dp.y);
+          ctx.fillStyle = 'rgba(10,7,20,0.42)'; ctx.beginPath(); ctx.ellipse(0, 18, 36, 12, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.save();
+          if (isCooling) ctx.globalAlpha = 0.52;
+          if (!isCooling && aliveGuards === 0) {
+            drawGlowSprite(ctx, 0, -14, 52, '#fb923c', 0.34);
+          }
+          if (dImg && dImg.complete && dImg.naturalWidth > 0) {
+            const targetH = 82;
+            const targetW = targetH * (dImg.naturalWidth / Math.max(1, dImg.naturalHeight));
+            ctx.drawImage(getFastSprite(dImg), -targetW * 0.5, -targetH + 22, targetW, targetH);
+          } else {
+            ctx.strokeStyle = INK; ctx.lineWidth = 2.6; ctx.lineJoin = 'round';
+            ctx.fillStyle = '#78350f'; ctx.beginPath(); ctx.roundRect(-24, -18, 48, 34, 8); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = '#fde68a'; ctx.beginPath(); ctx.ellipse(0, -18, 24, 10, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = '#b91c1c'; ctx.beginPath(); ctx.arc(0, -18, 6, 0, Math.PI * 2); ctx.fill();
+          }
+          if (isCooling) {
+            // Broken/cracked drumhead lines while cooling down
+            ctx.strokeStyle = INK; ctx.lineWidth = 2.6;
+            ctx.beginPath(); ctx.moveTo(-14, -22); ctx.lineTo(2, -12); ctx.lineTo(15, -20); ctx.moveTo(2, -12); ctx.lineTo(-4, 2); ctx.stroke();
+          }
+          ctx.restore();
+          if (!isCooling && aliveGuards === 0) {
+            ctx.save(); ctx.translate(0, -20 + Math.sin(time * 4) * 3);
+            ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 2.4; ctx.globalAlpha = 0.72;
+            ctx.beginPath(); ctx.arc(0, 0, 32 + Math.sin(time * 5) * 3, 0, Math.PI * 2); ctx.stroke();
+            ctx.restore();
+          }
+          ctx.textAlign = 'center'; ctx.font = '900 12px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.8;
+          if (isCooling) {
+            const mm = String(Math.floor(mbCd / 60)).padStart(2, '0');
+            const ss = String(mbCd % 60).padStart(2, '0');
+            const cdLbl = `⏳ Hồi sinh: ${mm}:${ss}`;
+            ctx.strokeText(cdLbl, 0, 40); ctx.fillStyle = '#fde047'; ctx.fillText(cdLbl, 0, 40);
+            const tokCnt = (typeof Account !== 'undefined' && Account.getMaterialCount) ? Account.getMaterialCount('boss_reset_token') : 0;
+            if (tokCnt > 0) {
+              ctx.font = '800 11px Nunito'; ctx.lineWidth = 3.2;
+              const tLbl = `[T] Dùng Lệnh Bài Tái Chiến (Có x${tokCnt})`;
+              ctx.strokeText(tLbl, 0, 56); ctx.fillStyle = '#fda4af'; ctx.fillText(tLbl, 0, 56);
+            }
+          } else if (aliveGuards > 0) {
+            const gLbl = `🥁 Trống Chiến (Còn ${aliveGuards} lính gác)`;
+            ctx.strokeText(gLbl, 0, 40); ctx.fillStyle = '#fed7aa'; ctx.fillText(gLbl, 0, 40);
+          } else {
+            const rLbl = '🥁 Trống Chiến Goblin [F] / Đánh Trống!';
+            ctx.strokeText(rLbl, 0, 40); ctx.fillStyle = '#fdba74'; ctx.fillText(rLbl, 0, 40);
+          }
+          ctx.restore();
+        }
+      });
+    }
+  }
 }
 
 /** Standalone helper preserved for compatibility / non-sorted quick draws */
@@ -3214,7 +3472,38 @@ function drawDungeonMinimap(mc, game) {
     }
   }
   if (dg.campfire) { mc.fillStyle = dg.campfire.lit ? '#f97316' : '#fdba74'; mc.fillRect(dg.campfire.x * sx - 2, dg.campfire.y * sy - 2, 4, 4); }
-  if (dg.bossPos) { mc.fillStyle = '#ef4444'; mc.beginPath(); mc.arc(dg.bossPos.x * sx, dg.bossPos.y * sy, 3.8, 0, Math.PI * 2); mc.fill(); }
+  // Ch.I Mini-Boss Goblin Camp Orange Skull Icon (+ countdown if cooling down)
+  if (dg.goblinCamp && dg.goblinCamp.drumPos) {
+    const gx = dg.goblinCamp.drumPos.x * sx, gy = dg.goblinCamp.drumPos.y * sy;
+    const snapMbc = (typeof NetMgr !== 'undefined' && NetMgr.isClient && NetMgr.isClient() && typeof NetInterpolator !== 'undefined' && NetInterpolator.getLastSnapshot && NetInterpolator.getLastSnapshot())
+      ? (NetInterpolator.getLastSnapshot().mbc || 0) : 0;
+    const mbCd = (typeof NetMgr !== 'undefined' && NetMgr.isClient && NetMgr.isClient())
+      ? snapMbc : (game && game.getMiniBossCooldownSec ? Math.ceil(game.getMiniBossCooldownSec('goblin_warlord')) : 0);
+    mc.fillStyle = mbCd > 0 ? 'rgba(251, 146, 60, 0.55)' : '#f97316';
+    mc.beginPath(); mc.arc(gx, gy, 5.2, 0, Math.PI * 2); mc.fill();
+    mc.strokeStyle = '#14101f'; mc.lineWidth = 1.2; mc.stroke();
+    mc.font = 'bold 8px sans-serif'; mc.textAlign = 'center'; mc.fillStyle = '#fff7ed';
+    mc.fillText('💀', gx, gy + 3);
+    if (mbCd > 0) {
+      const mm = String(Math.floor(mbCd / 60)).padStart(2, '0'), ss = String(mbCd % 60).padStart(2, '0');
+      mc.font = 'bold 7.5px monospace'; mc.fillStyle = '#fdba74';
+      mc.fillText(`${mm}:${ss}`, gx, gy + 12);
+    }
+  }
+  if (dg.bossPos) {
+    const bx = dg.bossPos.x * sx, by = dg.bossPos.y * sy;
+    const snapBc = (typeof NetMgr !== 'undefined' && NetMgr.isClient && NetMgr.isClient() && typeof NetInterpolator !== 'undefined' && NetInterpolator.getLastSnapshot && NetInterpolator.getLastSnapshot())
+      ? (NetInterpolator.getLastSnapshot().bc || 0) : 0;
+    const bCd = (typeof NetMgr !== 'undefined' && NetMgr.isClient && NetMgr.isClient())
+      ? snapBc : (game && game.getBossCooldownSec ? Math.ceil(game.getBossCooldownSec(dg.mapId)) : 0);
+    mc.fillStyle = bCd > 0 ? 'rgba(239, 68, 68, 0.55)' : '#ef4444';
+    mc.beginPath(); mc.arc(bx, by, 4.2, 0, Math.PI * 2); mc.fill();
+    if (bCd > 0) {
+      const mm = String(Math.floor(bCd / 60)).padStart(2, '0'), ss = String(bCd % 60).padStart(2, '0');
+      mc.font = 'bold 7.5px monospace'; mc.textAlign = 'center'; mc.fillStyle = '#fde047';
+      mc.fillText(`${mm}:${ss}`, bx, by + 11);
+    }
+  }
 
   if (NetMgr.isCoop()) {
     const mates = NetMgr.isHost()
@@ -3250,6 +3539,92 @@ function drawZoneVfx(ctx, z, time) {
   ctx.translate(z.x, z.y);
 
   // Angled directional zones (Nova Mega Laser, Ryujin Flame Cone, Ryujin Smolder Dragon Lane) draw custom geometry without circular base!
+  if (z.type === 'goblin_fire_patch') {
+    const fade = clamp((z.life || 0.5) / 0.65, 0.15, 1);
+    ctx.globalAlpha = fade;
+    ctx.fillStyle = 'rgba(28, 12, 8, 0.52)';
+    ctx.beginPath(); ctx.ellipse(0, 0, r, r * 0.72, 0, 0, Math.PI * 2); ctx.fill();
+    drawGlowSprite(ctx, 0, 0, r * 0.92, '#f97316', 0.38 * fade, true);
+    ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 2.4; ctx.setLineDash([8, 6]);
+    ctx.beginPath(); ctx.ellipse(0, 0, r * 0.94, r * 0.68, 0, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    // Smoldering fire embers
+    for (let k = 0; k < 7; k++) {
+      const a = k * 0.95 + time * 1.4;
+      const d = r * (0.25 + (k % 3) * 0.22);
+      const lift = ((time * 2.4 + k * 0.41) % 1) * 18;
+      ctx.fillStyle = k % 2 === 0 ? '#fde047' : '#f97316';
+      ctx.beginPath(); ctx.arc(Math.cos(a) * d, Math.sin(a) * d * 0.68 - lift, 3.2 - lift * 0.1, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+  if (z.type === 'slime_puddle') {
+    // Vũng Nhớt Hoàng Kim (R=115px, 6s, 40% slow) — glossy golden-amber jelly pool with rising bubbles!
+    const fade = clamp((z.life || 0.6) / 0.85, 0.15, 1);
+    ctx.globalAlpha = fade;
+    ctx.fillStyle = 'rgba(217, 119, 6, 0.52)';
+    ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 2.8;
+    ctx.beginPath(); ctx.ellipse(0, 0, r, r * 0.72, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.28)';
+    ctx.beginPath(); ctx.ellipse(-r * 0.16, -r * 0.10, r * 0.66, r * 0.44, 0, 0, Math.PI * 2); ctx.fill();
+    // Smooth bubbling golden jelly bubbles
+    for (let b = 0; b < 6; b++) {
+      const prog = (time * 1.35 + b * 0.37) % 1;
+      const ba = b * 1.15 + 0.4;
+      const bd = r * (0.24 + (b % 3) * 0.22);
+      const bx = Math.cos(ba) * bd, by = Math.sin(ba) * bd * 0.68;
+      const br = 3 + Math.sin(prog * Math.PI) * 5.5;
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.72)'; ctx.strokeStyle = '#b45309'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+  if (z.type === 'slime_shockwave') {
+    const fade = clamp(1 - (r / Math.max(1, z.maxR || 280)) * 0.65, 0.22, 1);
+    if (hasVfx && SpriteMgr.drawVfx(ctx, 'boss_ult_shockwave', 0, 0, r * 2.18, r * 2.18, time * 2.5, 0.88 * fade, true, 0.72)) {
+      ctx.strokeStyle = '#fef08a'; ctx.lineWidth = 4; ctx.globalAlpha = 0.85 * fade;
+      ctx.beginPath(); ctx.ellipse(0, 0, r, r * 0.72, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    ctx.strokeStyle = '#facc15'; ctx.lineWidth = 8 * fade; ctx.globalAlpha = 0.88 * fade;
+    ctx.beginPath(); ctx.ellipse(0, 0, r, r * 0.72, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.ellipse(0, 0, r * 0.96, r * 0.69, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+    return;
+  }
+  if (z.type === 'slime_vortex') {
+    const fade = clamp((z.life || 0.4) / 0.35, 0.2, 1);
+    ctx.globalAlpha = 0.88 * fade;
+    ctx.save(); ctx.scale(1, 0.72);
+    // Counter-rotating golden swirl rings pulling inward
+    for (let ring = 0; ring < 3; ring++) {
+      const rr = r * (0.38 + ring * 0.28);
+      ctx.save(); ctx.rotate((ring % 2 === 0 ? -1 : 1) * time * (3.2 + ring * 0.9));
+      ctx.strokeStyle = ring === 0 ? '#fef08a' : ring === 1 ? '#facc15' : '#f59e0b';
+      ctx.lineWidth = 3.2 - ring * 0.5;
+      ctx.setLineDash([28, 22]);
+      ctx.beginPath(); ctx.arc(0, 0, rr, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+    // 8 inward-pulling golden energy arcs
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.65)'; ctx.lineWidth = 2.4;
+    for (let s = 0; s < 8; s++) {
+      const phase = (time * 1.9 + s * 0.125) % 1;
+      const distOut = r * (1 - phase * 0.78);
+      const sa = s * (Math.PI / 4) - time * 2.6 + phase * 0.9;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(sa) * distOut, Math.sin(sa) * distOut);
+      ctx.lineTo(Math.cos(sa + 0.18) * (distOut - 28), Math.sin(sa + 0.18) * (distOut - 28));
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
   if (z.type === 'mega_laser') {
     const ch = z.chargeDur || 0.35;
     const len = z.len || 900;
@@ -3556,8 +3931,82 @@ function drawZoneVfx(ctx, z, time) {
 
 function drawTelegraphVfx(ctx, tg, time) {
   const prog = clamp((tg.t || 0) / (tg.dur || 1), 0, 1);
-  const fillProg = tg.rootSand ? 'rgba(250,204,21,0.34)' : tg.iceRing ? 'rgba(125,211,252,0.34)' : tg.friendlyFire ? 'rgba(232,121,249,0.34)' : 'rgba(239,68,68,0.30)';
   const hasVfx = typeof SpriteMgr !== 'undefined' && typeof SpriteMgr.drawVfx === 'function';
+
+  // 1) Red Cone Warning (Goblin Warlord 130° Mace Slam)
+  if (tg.shape === 'cone') {
+    const ang = tg.angle || 0;
+    const halfArc = (tg.arc || 2.27) * 0.5;
+    const r = tg.r || 165;
+    ctx.save(); ctx.translate(tg.x, tg.y);
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
+    ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r, ang - halfArc, ang + halfArc); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    // Expanding inner fill showing exact impact timing
+    ctx.fillStyle = 'rgba(248, 113, 113, 0.44)';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r * prog, ang - halfArc, ang + halfArc); ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#fecaca'; ctx.lineWidth = 2; ctx.setLineDash([8, 6]);
+    ctx.beginPath(); ctx.arc(0, 0, r - 4, ang - halfArc, ang + halfArc); ctx.stroke(); ctx.setLineDash([]);
+    ctx.restore();
+    return;
+  }
+
+  // 2) Flashing Straight Charge Lane (Goblin Warlord 420px Double Shield Rush)
+  if (tg.shape === 'line') {
+    const ang = tg.angle || 0;
+    const len = tg.len || 420;
+    const w = tg.width || 64;
+    const flash = 0.65 + Math.sin(time * 32) * 0.35;
+    ctx.save(); ctx.translate(tg.x, tg.y); ctx.rotate(ang);
+    ctx.fillStyle = `rgba(239, 68, 68, ${(0.20 * flash).toFixed(2)})`;
+    ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2.8;
+    ctx.fillRect(0, -w * 0.5, len, w);
+    ctx.strokeRect(0, -w * 0.5, len, w);
+    // Progress charge bar sweeping along lane
+    ctx.fillStyle = 'rgba(251, 146, 60, 0.36)';
+    ctx.fillRect(0, -w * 0.5, len * prog, w);
+    // Animated chevrons indicating rush direction
+    ctx.strokeStyle = '#fef08a'; ctx.lineWidth = 2.6;
+    const shift = (time * 240) % 52;
+    for (let cx = shift; cx < len - 16; cx += 52) {
+      ctx.beginPath(); ctx.moveTo(cx - 10, -w * 0.28); ctx.lineTo(cx + 8, 0); ctx.lineTo(cx - 10, w * 0.28); ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  // 3) Parabolic Golden Bomb (Goblin Warlord Golden Bomb Barrage: shrinking boss_telegraph_ring + flying bomb + sparks)
+  if (tg.shape === 'bomb') {
+    const r = tg.r || 85;
+    const shrinkR = r * (1.15 - prog * 0.35);
+    if (hasVfx) {
+      SpriteMgr.drawVfx(ctx, 'boss_telegraph_ring', tg.x, tg.y, shrinkR * 2.15, shrinkR * 2.15, time * 5.2, 0.72 + prog * 0.25, true, 0.72);
+    }
+    ctx.save(); ctx.translate(tg.x, tg.y);
+    ctx.fillStyle = `rgba(249, 115, 22, ${(0.18 + prog * 0.28).toFixed(2)})`;
+    ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.ellipse(0, 0, r * prog, r * prog * 0.72, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.restore();
+    // Parabolic spinning golden bomb mid-flight!
+    const fx = tg.fromX ?? tg.x, fy = tg.fromY ?? (tg.y - 120);
+    const bx = fx + (tg.x - fx) * prog;
+    const by = fy + (tg.y - fy) * prog - Math.sin(prog * Math.PI) * 115;
+    ctx.save(); ctx.translate(bx, by); ctx.rotate(time * 14);
+    ctx.fillStyle = '#ca8a04'; ctx.strokeStyle = INK; ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.arc(0, 0, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(-3, -3, 3.5, 0, Math.PI * 2); ctx.fill();
+    // Fuse & sparkling flame tip
+    ctx.strokeStyle = '#78350f'; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(0, -10); ctx.quadraticCurveTo(6, -18, 12, -16); ctx.stroke();
+    ctx.fillStyle = Math.floor(time * 24) % 2 === 0 ? '#fde047' : '#ef4444';
+    ctx.beginPath(); ctx.arc(12, -16, 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  const fillProg = tg.goldTint ? 'rgba(250, 204, 21, 0.36)' : tg.rootSand ? 'rgba(250,204,21,0.34)' : tg.iceRing ? 'rgba(125,211,252,0.34)' : tg.friendlyFire ? 'rgba(232,121,249,0.34)' : 'rgba(239,68,68,0.30)';
   if (hasVfx) {
     const tKey = tg.rootSand ? 'mob_sand_vortex' : tg.iceRing ? 'mob_ice_ring' : 'boss_telegraph_ring';
     const tAdd = !(tg.rootSand || tg.iceRing);
@@ -3568,6 +4017,10 @@ function drawTelegraphVfx(ctx, tg, time) {
       ctx.translate(tg.x, tg.y);
       ctx.fillStyle = fillProg;
       ctx.beginPath(); ctx.ellipse(0, 0, tg.r * prog, tg.r * prog * 0.72, 0, 0, Math.PI * 2); ctx.fill();
+      if (tg.goldTint) {
+        ctx.strokeStyle = '#fde047'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.ellipse(0, 0, tg.r, tg.r * 0.72, 0, 0, Math.PI * 2); ctx.stroke();
+      }
       ctx.restore();
       return;
     }
@@ -3839,11 +4292,13 @@ function drawEnemyProjectileVfx(ctx, ep, time) {
   if (img) {
     const r = ep.r || 8;
     const natRatio = img.naturalWidth / Math.max(1, img.naturalHeight);
-    const maxDim = Math.max(26, r * meta.scale);
+    const multSc = ep.vfxScale || 1.0;
+    const maxDim = Math.max(20, r * meta.scale * multSc);
     const drawW = natRatio >= 1 ? maxDim : maxDim * natRatio;
     const drawH = natRatio >= 1 ? maxDim / natRatio : maxDim;
     const ang = (ep.vx || ep.vy) ? Math.atan2(ep.vy, ep.vx) : (time * 4);
-    SpriteMgr.drawVfx(ctx, key, ep.x, ep.y, drawW, drawH, ang, 1, meta.additive, 1);
+    const isAdd = ep.additive !== undefined ? (ep.additive || meta.additive) : meta.additive;
+    SpriteMgr.drawVfx(ctx, key, ep.x, ep.y, drawW, drawH, ang, 1, isAdd, 1);
     return;
   }
   ctx.fillStyle = ep.color || ep.c || '#f43f5e';
