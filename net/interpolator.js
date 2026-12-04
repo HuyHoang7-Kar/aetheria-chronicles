@@ -89,6 +89,7 @@ const NetInterpolator = (() => {
       const mobMeta = SyncProtocol.typeIdxToMob(row[1]);
       const x = row[2], y = row[3], vx = row[4], vy = row[5];
       const hp = row[6], maxHp = row[7], flags = row[8];
+      const isEventBoss = !!(row[9]) || mobMeta.bossSprite === 'mimic_king' || mobMeta.bossSprite === 'bloodwolf';
       seenE.add(netId);
 
       let cur = remoteEnemies.get(netId);
@@ -98,9 +99,10 @@ const NetInterpolator = (() => {
           mType: mobMeta.mType, bossSprite: mobMeta.bossSprite || null,
           name: '', x, y, tx: x, ty: y, vx, vy, extrapAge: 0,
           r: 18, hp, maxHp, level: 1,
-          isBoss: false, isElite: false, isCaravan: false, facing: 1, phase: 1
+          isBoss: false, isEventBoss, isElite: false, isCaravan: false, facing: 1, phase: 1
         };
         SyncProtocol.unpackEnemyFlags(flags, cur);
+        cur.isEventBoss = isEventBoss;
         cur.r = cur.isBoss ? 52 : cur.isElite ? 22 : 16;
         if (cur.isBoss) {
           cur.name = mobMeta.bossSprite === 'mimic_king' ? 'Vua Rương Quái Vật'
@@ -116,6 +118,7 @@ const NetInterpolator = (() => {
       } else {
         cur.mType = mobMeta.mType;
         cur.bossSprite = mobMeta.bossSprite || null;
+        cur.isEventBoss = isEventBoss;
         cur.tx = x; cur.ty = y; cur.vx = vx; cur.vy = vy; cur.extrapAge = 0;
         cur.hp = hp; cur.maxHp = maxHp;
         SyncProtocol.unpackEnemyFlags(flags, cur);

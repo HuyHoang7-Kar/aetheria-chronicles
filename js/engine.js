@@ -2489,7 +2489,11 @@ const Game = {
     } else if (it.kind === 'use_boss_reset_token') {
       this.tryUseBossResetToken(it.bossKey);
     } else if (it.kind === 'monolith') {
-      this.startMonolithEvent();
+      if (NetMgr.isClient()) {
+        NetMgr.sendClientAction({ type: 'INTERACT', kind: 'monolith' });
+      } else {
+        this.startMonolithEvent();
+      }
     } else if (it.kind === 'devil') {
       UI.openDevilPactModal();
     } else if (it.kind === 'caravan_chest') {
@@ -4709,7 +4713,7 @@ const Game = {
 
     const dropCh = m.isRift ? (((this.riftState ? this.riftState.floor : 1) - 1) % 7) + 1 : clamp(m.id || 1, 1, 7);
     const isMiniBoss = !!(e.isMiniBoss || e.mType === 'goblin_warlord' || e.mType === 'swamp_hydra' || e.mType === 'swamp_scorpion_boss');
-    const isChapterBoss = !!(e.isBoss && !isMiniBoss && !e.isRiftGuardian && e.mType !== 'bloodwolf' && e.mType !== 'mimic' && !m.isRift);
+    const isChapterBoss = !!(e.isBoss && !isMiniBoss && !e.isEventBoss && !e.isRiftGuardian && e.mType !== 'bloodwolf' && e.mType !== 'mimic' && !m.isRift);
     const coopScale = this.getCoopScaling();
     // Bonus Rare Furniture Drop (11 Chapter 1..7 items — NEVER replaces combat equipment drops!)
     let furnDropItem = null;
@@ -4787,7 +4791,7 @@ const Game = {
       if (e.isElite && !e.isBoss && !m.isHub && typeof getMiniBossTierForChapter === 'function' && Math.random() < 0.15 * greedDropMult) {
         coopExtra.mbMatId = getMiniBossMaterialId(getMiniBossTierForChapter(dropCh));
       }
-      NetMgr.emitPersonalLoot(e, expGain, goldGain, essGain, e.isBoss && !isChapterBoss && !isMiniBoss && e.mType !== 'mimic', furnDropItem ? furnDropItem.id : null, coopExtra);
+      NetMgr.emitPersonalLoot(e, expGain, goldGain, essGain, e.isBoss && !isChapterBoss && !isMiniBoss && !e.isEventBoss && e.mType !== 'mimic', furnDropItem ? furnDropItem.id : null, coopExtra);
     }
 
     // Quái Tinh Anh (Elite Mob) rơi 15% Hạch Tinh Mini-Boss tương ứng Chương
@@ -4958,7 +4962,7 @@ const Game = {
         const mDef = bossDrop.matDef;
         UI.toast(`${mDef ? mDef.icon : '💎'} [Boss Cấp ${bossDrop.tier} — ${bossDrop.tier === 3 ? '10%' : '40%'}] Hạ ${e.name}! Rơi [${mDef ? mDef.name : bossDrop.matId}]!`, bossDrop.tier === 3 ? 'text-amber-300' : 'text-purple-300');
       }
-    } else if (e.isBoss && e.mType !== 'mimic' && e.mType !== 'bloodwolf') {
+    } else if (e.isBoss && !e.isEventBoss && e.mType !== 'mimic' && e.mType !== 'bloodwolf') {
       // Non-chapter bosses (Rift Guardian / Event Bosses): drop weapons / Boss Materials (not widespread Artifacts!)
       const bossDrop = LootSys.rollBossDropTier(dropCh);
       if (bossDrop.kind === 'weapon' && bossDrop.item) {
@@ -4982,7 +4986,9 @@ const Game = {
     }
 
     if (e.isBoss) {
-      if (this.activeBoss === e) this.activeBoss = null;
+      if (this.activeBoss === e) {
+        this.activeBoss = this.enemies.find(rem => rem && rem !== e && rem.isBoss && rem.hp > 0) || null;
+      }
       Account.progress.bossKills++;
 
       if (e.mType === 'bloodwolf') {
@@ -5008,6 +5014,10 @@ const Game = {
         }
         if (gotMythic) SFX.play('lvl');
         this.activeEvent = null;
+        return;
+      }
+      if (e.isEventBoss) {
+        if (this.activeEvent && (!e.eventType || this.activeEvent.type === e.eventType)) this.activeEvent = null;
         return;
       }
       if (e.isRiftGuardian && this.riftState) {
@@ -5610,6 +5620,10 @@ const Game = {
       }
       if (data.kind === 'caravan_chest') {
         this.openCaravanChest();
+        return;
+      }
+      if (data.kind === 'monolith') {
+        this.startMonolithEvent();
         return;
       }
       if (this.executeDungeonInteract) this.executeDungeonInteract(data.kind || '', data, cp);
@@ -6262,6 +6276,164 @@ const Game = {
     };
   },
 
+  resolveEventSpawnPoint(tx, ty, rad = 24, maxSearchR = 60, restrictRm = null) {
+    const m = this.currentMap;
+    const pad = ((m && m.border) || 60) + rad + 4;
+    let cx = m ? clamp(isFinite(tx) ? tx : m.spawn.x, pad, m.w - pad) : tx;
+    let cy = m ? clamp(isFinite(ty) ? ty : m.spawn.y, pad, m.h - pad) : ty;
+    if (restrictRm) {
+      cx = clamp(cx, restrictRm.x + rad + 12, restrictRm.x + restrictRm.w - rad - 12);
+      cy = clamp(cy, restrictRm.y + rad + 12, restrictRm.y + restrictRm.h - rad - 12);
+    }
+    if (!this.dungeon || typeof DungeonGen === 'undefined') return { x: Math.round(cx), y: Math.round(cy) };
+    const dg = this.dungeon, ds = this.dungeonState;
+    const checkR = Math.max(10, rad - 4);
+    const fitsBound = (x, y) => !restrictRm || (x >= restrictRm.x + rad + 8 && x <= restrictRm.x + restrictRm.w - rad - 8 && y >= restrictRm.y + rad + 8 && y <= restrictRm.y + restrictRm.h - rad - 8);
+    if (!DungeonGen.isPointStuckInWall(dg, ds, cx, cy, checkR) && fitsBound(cx, cy)) {
+      return { x: Math.round(cx), y: Math.round(cy) };
+    }
+    const maxR2 = maxSearchR * maxSearchR;
+    const pushed = DungeonGen.resolveCircleCollision(dg, ds, cx, cy, rad, true);
+    if (!DungeonGen.isPointStuckInWall(dg, ds, pushed.x, pushed.y, checkR) && fitsBound(pushed.x, pushed.y) && distSq(cx, cy, pushed.x, pushed.y) <= maxR2) {
+      return { x: Math.round(pushed.x), y: Math.round(pushed.y) };
+    }
+    for (let ring = 12; ring <= maxSearchR; ring += 12) {
+      let best = null, bestD2 = 1e12;
+      for (let ai = 0; ai < 16; ai++) {
+        const ang = (Math.PI * 2 / 16) * ai;
+        const px = cx + Math.cos(ang) * ring;
+        const py = cy + Math.sin(ang) * ring;
+        if (m && (px < pad || px > m.w - pad || py < pad || py > m.h - pad)) continue;
+        if (!fitsBound(px, py)) continue;
+        if (!DungeonGen.isPointStuckInWall(dg, ds, px, py, checkR)) {
+          const d2 = distSq(cx, cy, px, py);
+          if (d2 < bestD2) { bestD2 = d2; best = { x: Math.round(px), y: Math.round(py) }; }
+        }
+      }
+      if (best) return best;
+    }
+    const soft = DungeonGen.resolveCircleCollision(dg, ds, cx, cy, Math.min(rad, 24), true);
+    return { x: Math.round(soft.x), y: Math.round(soft.y) };
+  },
+
+  findEventFloorPointNearPlayer(minDist = 190, maxDist = 250, rad = 40) {
+    const m = this.currentMap, p = this.p;
+    if (!m || !p) return { x: 1000, y: 1000 };
+    const dg = this.dungeon, ds = this.dungeonState;
+    const pRm = (dg && typeof DungeonGen !== 'undefined') ? DungeonGen.findRoomAt(dg, p.x, p.y) : null;
+    const pad = (m.border || 60) + rad + 6;
+    const avoidBossRoom = dg && dg.bossRoom && (!pRm || pRm.id !== dg.bossRoom.id);
+    const radii = [220, 200, 240, minDist, maxDist];
+    const baseAng = rand(0, Math.PI * 2);
+
+    const testCandidate = (cx, cy, rCheck, clr, roomLock) => {
+      if (cx < pad || cx > m.w - pad || cy < pad || cy > m.h - pad) return false;
+      if (dg && typeof DungeonGen !== 'undefined') {
+        if (avoidBossRoom && DungeonGen.isPointInsideRect(cx, cy, dg.bossRoom, 24)) return false;
+        return DungeonGen.isPointWalkable(dg, ds, cx, cy, rCheck, clr, roomLock, true);
+      }
+      return true;
+    };
+
+    for (const clr of [12, 4]) {
+      for (const rRing of radii) {
+        for (let ai = 0; ai < 24; ai++) {
+          const ang = baseAng + (Math.PI * 2 / 24) * ai;
+          const cx = p.x + Math.cos(ang) * rRing;
+          const cy = p.y + Math.sin(ang) * rRing;
+          if (testCandidate(cx, cy, clr >= 10 ? rad : Math.max(24, rad - 10), clr, pRm)) {
+            return { x: Math.round(cx), y: Math.round(cy) };
+          }
+        }
+      }
+    }
+    if (pRm) return this.resolveEventSpawnPoint(pRm.cx, pRm.cy, rad, 60, pRm);
+    return this.resolveEventSpawnPoint(clamp(p.x + Math.cos(baseAng) * 210, pad, m.w - pad), clamp(p.y + Math.sin(baseAng) * 210, pad, m.h - pad), rad, 60);
+  },
+
+  spawnBoss(cfg = {}) {
+    const m = this.currentMap;
+    if (!m) return null;
+    const isEventBoss = !!cfg.isEventBoss;
+    const mType = cfg.mType || (isEventBoss ? 'mimic' : m.bossType);
+    const bossSprite = cfg.bossSprite !== undefined
+      ? cfg.bossSprite
+      : (mType === 'mimic' ? 'mimic_king' : mType === 'bloodwolf' ? 'bloodwolf' : (m.bossSprite || null));
+    const name = cfg.name || (mType === 'mimic' ? 'Vua Rương Quái Vật (Mimic King)' : mType === 'bloodwolf' ? 'Huyết Lang Ma Vương' : (m.bossName || 'BOSS'));
+    const rBoss = cfg.r || (mType === 'mimic' ? 44 : mType === 'bloodwolf' ? 46 : 52);
+    const heroLv = (this.p && Account.heroes[this.p.id]) ? Account.heroes[this.p.id].level : (m.lvMax || 10);
+    const lv = cfg.level ?? (mType === 'mimic'
+      ? Math.max(m.lvMin || 1, heroLv) + 4
+      : mType === 'bloodwolf'
+        ? Math.max(m.lvMax || 10, heroLv + 2)
+        : ((m.lvMax || 10) + ((Account.worldTier || 1) - 1) * 18));
+
+    let bx, by;
+    if (isEventBoss) {
+      // TUYỆT ĐỐI KHÔNG ghi đè tọa độ về tâm phòng Boss chính (bossRoom)!
+      const rawX = isFinite(cfg.spawnX) ? cfg.spawnX : (this.p ? this.p.x : m.spawn.x);
+      const rawY = isFinite(cfg.spawnY) ? cfg.spawnY : (this.p ? this.p.y : m.spawn.y);
+      const safePt = this.resolveEventSpawnPoint(rawX, rawY, rBoss, 60, cfg.room || null);
+      bx = safePt.x;
+      by = safePt.y;
+    } else if (isFinite(cfg.spawnX) && isFinite(cfg.spawnY)) {
+      const safePt = (this.dungeon && typeof DungeonGen !== 'undefined')
+        ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, cfg.spawnX, cfg.spawnY, rBoss, cfg.room || null, { clearance: cfg.clearance ?? 24 })
+        : { x: cfg.spawnX, y: cfg.spawnY };
+      bx = safePt.x;
+      by = safePt.y;
+    } else {
+      const dg = this.dungeon, ds = this.dungeonState;
+      const defPos = (dg && dg.bossPos) ? dg.bossPos : (m.bossPos || m.spawn);
+      const safePt = (dg && typeof DungeonGen !== 'undefined')
+        ? DungeonGen.findSafeSpawnPoint(dg, ds, defPos.x, defPos.y, rBoss, dg.bossRoom, { clearance: 28 })
+        : { x: defPos.x, y: defPos.y };
+      bx = safePt.x;
+      by = safePt.y;
+    }
+
+    const coopScale = this.getCoopScaling();
+    const wtM = Math.pow(1.48, (Account.worldTier || 1) - 1);
+    const bossHpMult = typeof BOSS_QUALITY_HP_MULT !== 'undefined' ? BOSS_QUALITY_HP_MULT : 2.15;
+    const bossAtkMult = typeof BOSS_QUALITY_ATK_MULT !== 'undefined' ? BOSS_QUALITY_ATK_MULT : 1.45;
+    const hp = cfg.hp ?? Math.round((mType === 'bloodwolf' ? (1900 + lv * 180) : mType === 'mimic' ? (1300 + lv * 145) : (1850 + lv * 195)) * wtM * (isEventBoss ? 1 : coopScale.hpMult) * bossHpMult);
+    const atk = cfg.atk ?? Math.round((mType === 'bloodwolf' ? (24 + lv * 3.5) : mType === 'mimic' ? (20 + lv * 3.1) : (22 + lv * 3.5)) * wtM * (isEventBoss ? 1 : coopScale.atkMult) * bossAtkMult);
+    const boss = {
+      id: Math.random(),
+      netId: this.allocNetId(),
+      name,
+      mType,
+      bossSprite,
+      mapId: cfg.mapId ?? m.id,
+      x: bx, y: by,
+      lastSafeX: bx, lastSafeY: by,
+      r: rBoss,
+      level: lv,
+      hp, maxHp: hp,
+      atk,
+      def: cfg.def ?? Math.round(lv * 2.0),
+      spd: cfg.spd ?? (mType === 'bloodwolf' ? 124 : mType === 'mimic' ? 112 : 96),
+      isBoss: true,
+      isEventBoss,
+      isMiniBoss: !!cfg.isMiniBoss,
+      isRiftGuardian: !!cfg.isRiftGuardian,
+      eventType: cfg.eventType || null,
+      phase: 1,
+      atkCd: cfg.atkCd ?? 1.5,
+      pat: 0,
+      hitFlash: 0, stun: 0, freeze: 0, slow: 0, root: 0, heavySlow: 0, armorBreak: 0
+    };
+    if (!isEventBoss && cfg.nextUltTimer !== undefined) boss.nextUltTimer = cfg.nextUltTimer;
+
+    this.enemies.push(boss);
+    this.activeBoss = boss;
+    SFX.play('boss');
+    if (NetMgr.isHost()) {
+      NetMgr.emitBossSpawn(boss.name, lv, m.id, boss.x, boss.y, isEventBoss, boss.mType);
+    }
+    return boss;
+  },
+
   spawnMonolithWave() {
     const ml = this.monolith, m = this.currentMap;
     ml.wave++;
@@ -6270,17 +6442,25 @@ const Game = {
     const activeReg = this.countActiveRegularMobs();
     const desiredCnt = ml.wave === 1 ? 8 : 10;
     const cnt = Math.min(desiredCnt, Math.max(6, activeCap - activeReg));
+    const mlRm = (this.dungeon && typeof DungeonGen !== 'undefined') ? DungeonGen.findRoomAt(this.dungeon, ml.x, ml.y) : null;
+    const maxSafeR = mlRm ? Math.max(70, Math.min(mlRm.w, mlRm.h) * 0.36) : 340;
     const squad = this.buildSquadComposition(m.id, cnt, { forceElite: ml.wave >= 2 ? true : (Math.random() < SQUAD_ELITE_CHANCE) });
     for (let i = 0; i < squad.length; i++) {
       const sq = squad[i];
       const a = (Math.PI * 2 / squad.length) * i;
-      const distR = sq.role === 'back' ? 340 : 285;
+      const distR = mlRm
+        ? (sq.role === 'back' ? Math.min(250, maxSafeR) : Math.min(180, maxSafeR * 0.72))
+        : (sq.role === 'back' ? 340 : 285);
       const rawX = ml.x + Math.cos(a) * distR, rawY = ml.y + Math.sin(a) * distR;
       const mPos = (this.dungeon && typeof DungeonGen !== 'undefined')
-        ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, rawX, rawY, 17, null, { clearance: 22 })
+        ? (mlRm
+            ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, rawX, rawY, 17, mlRm, { clearance: 20 })
+            : this.resolveEventSpawnPoint(rawX, rawY, 17, 60))
         : { x: rawX, y: rawY };
       const lv = randInt(m.lvMin, m.lvMax) + (Account.worldTier - 1) * 14;
-      this.enemies.push(this.createMonster(sq.mType, lv, mPos.x, mPos.y, { mapId: m.id, isElite: sq.isElite, squadRole: sq.role, wtM }));
+      const mob = this.createMonster(sq.mType, lv, mPos.x, mPos.y, { mapId: m.id, isElite: sq.isElite, squadRole: sq.role, wtM });
+      mob.isEventMob = true;
+      this.enemies.push(mob);
     }
     UI.toast(`⛓️ Đấu Trường Phong Ấn — Đợt quái ${ml.wave}/3!`, 'text-fuchsia-300');
   },
@@ -6288,23 +6468,30 @@ const Game = {
   triggerRandomEvent() {
     if (this.currentMap.isHub || this.currentMap.isDomain || this.activeEvent || (this.monolith && this.monolith.active)) return;
     const m = this.currentMap, p = this.p;
+    const pRm = (this.dungeon && typeof DungeonGen !== 'undefined') ? DungeonGen.findRoomAt(this.dungeon, p.x, p.y) : null;
     const pool = ['bloodmoon', 'meteor_storm', 'caravan'];
     const type = pool[randInt(0, pool.length - 1)];
-    const safePt = (tx, ty, rad = 20) => {
+    const safePt = (tx, ty, rad = 20, rmLock = null) => {
       if (this.dungeon && typeof DungeonGen !== 'undefined') {
-        const sp = DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, tx, ty, rad, null, { clearance: 22 });
-        const outBuf = this.findSafePosOutsidePortalBuffer(sp.x, sp.y, rad, null, 220);
+        const sp = DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, tx, ty, rad, rmLock, { clearance: 22 });
+        const outBuf = this.findSafePosOutsidePortalBuffer(sp.x, sp.y, rad, rmLock, 220);
         return outBuf || sp;
       }
       return { x: tx, y: ty };
     };
 
     if (type === 'bloodmoon') {
-      const altarPos = safePt(clamp(p.x + rand(-240, 240), m.border + 220, m.w - m.border - 220), clamp(p.y + rand(-240, 240), m.border + 220, m.h - m.border - 220), 26);
+      let altarPos;
+      if (this.dungeon && pRm && !pRm.secret && pRm.type !== 'boss') {
+        const ba = rand(0, Math.PI * 2), br = rand(140, 220);
+        altarPos = safePt(clamp(p.x + Math.cos(ba) * br, pRm.x + 64, pRm.x + pRm.w - 64), clamp(p.y + Math.sin(ba) * br, pRm.y + 64, pRm.y + pRm.h - 64), 26, pRm);
+      } else {
+        altarPos = safePt(clamp(p.x + rand(-240, 240), m.border + 220, m.w - m.border - 220), clamp(p.y + rand(-240, 240), m.border + 220, m.h - m.border - 220), 26);
+      }
       this.activeEvent = {
         type: 'bloodmoon', title: '🩸 HUYẾT NGUYỆT GIÁNG LÂM',
         desc: 'Tầm nhìn thu hẹp! Gom 20 Huyết Ngọc về Bàn Thờ Máu triệu hồi Huyết Lang Ma Vương!',
-        timer: 65, altar: { x: altarPos.x, y: altarPos.y }, gems: 0, bossSpawned: false
+        timer: 65, x: altarPos.x, y: altarPos.y, altar: { x: altarPos.x, y: altarPos.y }, gems: 0, bossSpawned: false
       };
       SFX.play('curse');
     } else if (type === 'meteor_storm') {
@@ -6324,14 +6511,34 @@ const Game = {
       };
       SFX.play('boss');
     } else { // Treasure Caravan
-      const exitPos = safePt(clamp(p.x + (p.x > m.w / 2 ? -950 : 950), m.border + 220, m.w - m.border - 220), clamp(p.y + rand(-300, 300), m.border + 220, m.h - m.border - 220), 28);
+      let exitPos = null;
+      if (this.dungeon && this.dungeon.rooms && this.dungeon.rooms.length > 0) {
+        const validExitRooms = this.dungeon.rooms.filter(rm =>
+          rm && !rm.secret && !rm.isAlcove &&
+          rm.type !== 'boss' && rm.type !== 'goblin_camp' && rm.type !== 'hydra_den' && rm.type !== 'scorpion_den' &&
+          rm.roomTag !== 'BOSS_MAIN' && rm.roomTag !== 'MINIBOSS' && rm.roomTag !== 'DOMAIN_PORTAL' &&
+          distSq(p.x, p.y, rm.cx, rm.cy) >= 420 * 420 &&
+          !this.isInDomainPortalSafeZone(rm.cx, rm.cy, 220)
+        );
+        if (validExitRooms.length > 0) {
+          validExitRooms.sort((a, b) => Math.abs(dist(p.x, p.y, a.cx, a.cy) - 850) - Math.abs(dist(p.x, p.y, b.cx, b.cy) - 850));
+          const targetRm = validExitRooms[0];
+          exitPos = safePt(targetRm.cx, targetRm.cy, 28, targetRm);
+        }
+      }
+      if (!exitPos) {
+        exitPos = safePt(clamp(p.x + (p.x > m.w / 2 ? -950 : 950), m.border + 220, m.w - m.border - 220), clamp(p.y + rand(-300, 300), m.border + 220, m.h - m.border - 220), 28);
+      }
       const lv = Math.max(m.lvMin, Account.heroes[p.id].level);
       const wtM = Math.pow(1.4, Account.worldTier - 1);
+      const mobRmLock = (pRm && !pRm.secret && pRm.type !== 'boss') ? pRm : null;
       for (let i = 0; i < 3; i++) {
-        const gPos = safePt(p.x + rand(-140, 140), p.y + rand(-140, 140), 17);
+        const gPos = mobRmLock
+          ? this.resolveEventSpawnPoint(p.x + rand(-110, 110), p.y + rand(-110, 110), 17, 60, mobRmLock)
+          : safePt(p.x + rand(-140, 140), p.y + rand(-140, 140), 17);
         const hp = Math.round((150 + lv * 34) * wtM);
         this.enemies.push({
-          id: Math.random(), mType: 'goblin', isCaravan: true, mapId: m.id,
+          id: Math.random(), mType: 'goblin', isCaravan: true, isEventMob: true, mapId: m.id,
           x: gPos.x, y: gPos.y, lastSafeX: gPos.x, lastSafeY: gPos.y, r: 17, level: lv,
           hp, maxHp: hp, atk: 5, def: 8, spd: 138, isElite: false, isBoss: false,
           coinCd: 0.4, atkCd: 99, hitFlash: 0, stun: 0, freeze: 0, slow: 0
@@ -6340,7 +6547,7 @@ const Game = {
       this.activeEvent = {
         type: 'caravan', title: '💰 ĐOÀN QUÁI KHO BÁU & BẪY MIMIC',
         desc: 'Hạ 3 Goblin Kho Báu trước khi chúng chui vào Cổng Thoát! Rương Khổng Lồ sẽ hiện ở cuối đường!',
-        timer: 42, exitPortal: { x: exitPos.x, y: exitPos.y }, chest: null
+        timer: 42, x: p.x, y: p.y, exitPortal: { x: exitPos.x, y: exitPos.y }, chest: null
       };
       SFX.play('loot', 4);
     }
@@ -6392,22 +6599,45 @@ const Game = {
       UI.toast('✨ RƯƠNG THẬT 1%! Kho báu đã mở!', 'text-amber-300');
       this.activeEvent = null;
     } else {
-      // 99.0% Bẫy Boss Rương Giả (Mimic King)!
-      SFX.play('boss');
-      const wtM = Math.pow(1.45, Account.worldTier - 1);
-      const bossHpMult = typeof BOSS_QUALITY_HP_MULT !== 'undefined' ? BOSS_QUALITY_HP_MULT : 2.15;
-      const bossAtkMult = typeof BOSS_QUALITY_ATK_MULT !== 'undefined' ? BOSS_QUALITY_ATK_MULT : 1.45;
-      const hp = Math.round((1300 + lv * 145) * wtM * bossHpMult);
-      const mPos = (this.dungeon && typeof DungeonGen !== 'undefined')
-        ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, cx, cy, 44, null, { clearance: 24 })
-        : { x: cx, y: cy };
-      const mimic = {
-        id: Math.random(), name: 'Vua Rương Quái Vật (Mimic King)', mType: 'mimic', bossSprite: 'mimic_king', mapId: this.currentMap.id,
-        x: mPos.x, y: mPos.y, lastSafeX: mPos.x, lastSafeY: mPos.y, r: 44, level: lv + 4, hp, maxHp: hp,
-        atk: Math.round((20 + lv * 3.1) * wtM * bossAtkMult), def: Math.round(lv * 1.8),
-        spd: 112, isBoss: true, phase: 1, atkCd: 1.5, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0
-      };
-      this.enemies.push(mimic); this.activeBoss = mimic;
+      // 99.0% Bẫy Boss Rương Giả (Mimic King) — spawn ngay tại chính xác (chest.x, chest.y)!
+      const mimic = this.spawnBoss({
+        name: 'Vua Rương Quái Vật (Mimic King)',
+        mType: 'mimic',
+        bossSprite: 'mimic_king',
+        spawnX: cx,
+        spawnY: cy,
+        isEventBoss: true,
+        eventType: 'caravan',
+        r: 44,
+        level: lv + 4,
+        spd: 112
+      });
+      if (mimic) {
+        Pools.spawnHitVfx('fx_explosion_fire', mimic.x, mimic.y, 190, 0.36, { additive: false, scaleFrom: 0.55, scaleTo: 1.25, color: '#f97316' });
+        this.slashArcs.push({ x: mimic.x, y: mimic.y, angle: 0, r: 120, life: 0.30, maxLife: 0.30, color: '#f97316', full: true });
+        for (let k = 0; k < 14; k++) {
+          const pa = (Math.PI * 2 / 14) * k;
+          Pools.spawnParticle(mimic.x, mimic.y, Math.cos(pa) * rand(90, 210), Math.sin(pa) * rand(90, 210), 0.42, k % 2 === 0 ? '#f97316' : '#fde047', rand(4, 7));
+        }
+        if (NetMgr.isHost()) NetMgr.emitVfxAoe(mimic.x, mimic.y, 125, '#f97316');
+        // Đẩy nhẹ người chơi lùi 65px để không bị kẹt chồng hitbox ngay frame đầu
+        const actors = this.getActiveActors();
+        for (let ai = 0; ai < actors.length; ai++) {
+          const act = actors[ai];
+          if (!act || act.downed) continue;
+          const dxA = act.x - mimic.x, dyA = act.y - mimic.y;
+          const dA = Math.hypot(dxA, dyA);
+          if (dA < 135) {
+            const ang = dA > 1 ? Math.atan2(dyA, dxA) : (Math.PI * 0.5 + ai * 0.8);
+            const pushDist = dA < (mimic.r + (act.r || 18) + 8 - 65) ? (mimic.r + (act.r || 18) + 8 - dA) : 65;
+            this.moveActorClamped(act, act.x + Math.cos(ang) * pushDist, act.y + Math.sin(ang) * pushDist);
+            if (act === this.p) act.iFrame = Math.max(act.iFrame || 0, 0.4);
+            if (NetMgr.isHost() && act !== this.p && act.id) {
+              NetMgr.emitPlayerTeleport(act.id, this.currentMap.id, act.x, act.y);
+            }
+          }
+        }
+      }
       ev.desc = 'BẪY MIMIC 99%! Tiêu diệt Vua Rương Quái Vật để đoạt kho báu!';
       ev.timer = 60;
       UI.toast('🧰 CẨN THẬN! Rương Khổng Lồ (99%) biến hình thành VUA RƯƠNG QUÁI VẬT!', 'text-rose-400');
@@ -7026,21 +7256,26 @@ const Game = {
           const bossHpMult = typeof BOSS_QUALITY_HP_MULT !== 'undefined' ? BOSS_QUALITY_HP_MULT : 2.15;
           const bossAtkMult = typeof BOSS_QUALITY_ATK_MULT !== 'undefined' ? BOSS_QUALITY_ATK_MULT : 1.45;
           const hp = Math.round((1850 + lv * 195) * wtM * coopScale.hpMult * (isTreantGatekeeper ? 1.38 : 1.0) * bossHpMult);
-          const bPos = (typeof DungeonGen !== 'undefined')
-            ? DungeonGen.findSafeSpawnPoint(dg, ds, dg.bossPos.x, dg.bossPos.y, 52, dg.bossRoom, { clearance: 28 })
-            : { x: dg.bossPos.x, y: dg.bossPos.y };
-          const boss = {
-            id: Math.random(), name: m.bossName, mType: m.bossType, bossSprite: m.bossSprite || null, mapId: m.id,
-            x: bPos.x, y: bPos.y, lastSafeX: bPos.x, lastSafeY: bPos.y, r: 52, level: lv, hp, maxHp: hp,
-            atk: Math.round((22 + lv * 3.5) * wtM * coopScale.atkMult * (isTreantGatekeeper ? 1.22 : 1.0) * bossAtkMult), def: Math.round(lv * (isTreantGatekeeper ? 2.4 : 2.0)),
-            spd: isTreantGatekeeper ? 108 : 96, isBoss: true, phase: 1, atkCd: 1.5, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0,
+          const boss = this.spawnBoss({
+            name: m.bossName,
+            mType: m.bossType,
+            bossSprite: m.bossSprite || null,
+            mapId: m.id,
+            spawnX: dg.bossPos.x,
+            spawnY: dg.bossPos.y,
+            room: dg.bossRoom,
+            clearance: 28,
+            isEventBoss: false,
+            r: 52,
+            level: lv,
+            hp,
+            atk: Math.round((22 + lv * 3.5) * wtM * coopScale.atkMult * (isTreantGatekeeper ? 1.22 : 1.0) * bossAtkMult),
+            def: Math.round(lv * (isTreantGatekeeper ? 2.4 : 2.0)),
+            spd: isTreantGatekeeper ? 108 : 96,
             nextUltTimer: 16
-          };
-          this.enemies.push(boss); this.activeBoss = boss;
-          SFX.play('boss');
+          });
           if (NetMgr.isHost()) {
             NetMgr.emitBossRitual(m.id, 'end', m.bossName, dg.bossPos.x, dg.bossPos.y);
-            NetMgr.emitBossSpawn(boss.name, lv, m.id);
             NetMgr.emitDungeonState(this.getSerializableDungeonState());
           }
           UI.toast(`☠️ ${boss.name} (Lv.${lv}) ĐÃ THỨC TỈNH! Hãy tận dụng 4 Cột Đá để né Tuyệt Kỹ!`, 'text-rose-400');
@@ -7310,9 +7545,12 @@ const Game = {
   },
 
   updateBossArena(dt) {
-    const boss = this.activeBoss;
+    const boss = (this.activeBoss && !this.activeBoss.isEventBoss && this.activeBoss.mType !== 'mimic' && this.activeBoss.mType !== 'bloodwolf')
+      ? this.activeBoss
+      : (this.enemies ? this.enemies.find(e => e && e.isBoss && e.hp > 0 && !e.isMiniBoss && !e.isEventBoss && e.mType !== 'mimic' && e.mType !== 'bloodwolf') : null);
     const warnEl = document.getElementById('bossArenaWarning');
-    if (!boss || boss.hp <= 0 || !this.dungeon || !this.dungeonState) {
+    // Tắt Tuyệt Kỹ bossUlt (4 Cột Đá), khiên pha lê & vùng đấu trường đối với Boss sự kiện (isEventBoss)!
+    if (!boss || boss.hp <= 0 || boss.isEventBoss || boss.mType === 'mimic' || boss.mType === 'bloodwolf' || !this.dungeon || !this.dungeonState) {
       this.bossUlt = null;
       if (warnEl) warnEl.classList.add('hidden');
       return;
@@ -7468,15 +7706,22 @@ const Game = {
           const bossHpMult = typeof BOSS_QUALITY_HP_MULT !== 'undefined' ? BOSS_QUALITY_HP_MULT : 2.15;
           const bossAtkMult = typeof BOSS_QUALITY_ATK_MULT !== 'undefined' ? BOSS_QUALITY_ATK_MULT : 1.45;
           const hp = Math.round((1650 + lv * 185) * wtM * coopScale.hpMult * bossHpMult);
-          const boss = {
-            id: Math.random(), name: m.bossName, mType: m.bossType, bossSprite: m.bossSprite || null, mapId: m.id,
-            x: m.bossPos.x, y: m.bossPos.y, r: 52, level: lv, hp, maxHp: hp,
-            atk: Math.round((22 + lv * 3.5) * wtM * coopScale.atkMult * bossAtkMult), def: Math.round(lv * 2),
-            spd: 92, isBoss: true, phase: 1, atkCd: 1.6, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0, root: 0, heavySlow: 0, armorBreak: 0
-          };
-          this.enemies.push(boss); this.activeBoss = boss;
-          SFX.play('boss');
-          if (NetMgr.isHost()) NetMgr.emitBossSpawn(boss.name, lv, m.id);
+          this.spawnBoss({
+            name: m.bossName,
+            mType: m.bossType,
+            bossSprite: m.bossSprite || null,
+            mapId: m.id,
+            spawnX: m.bossPos.x,
+            spawnY: m.bossPos.y,
+            isEventBoss: false,
+            r: 52,
+            level: lv,
+            hp,
+            atk: Math.round((22 + lv * 3.5) * wtM * coopScale.atkMult * bossAtkMult),
+            def: Math.round(lv * 2),
+            spd: 92,
+            atkCd: 1.6
+          });
         }
       }
     }
@@ -8979,7 +9224,11 @@ const Game = {
     for (let i = this.telegraphs.length - 1; i >= 0; i--) {
       const tg = this.telegraphs[i]; tg.t += dt;
       if (tg.t >= tg.dur) {
-        if (tg.visualOnly) { Pools.swapPop(this.telegraphs, i); continue; }
+        if (tg.visualOnly) {
+          if (typeof tg.onComplete === 'function') tg.onComplete();
+          Pools.swapPop(this.telegraphs, i);
+          continue;
+        }
         const applyTgHit = (act) => {
           this.damageActor(act, tg.dmg, false, tg.armorPen || 0);
           if (tg.rootSand) {
@@ -9404,7 +9653,7 @@ const Game = {
           }
         }
       }
-      if (e.isBoss && this.dungeon) {
+      if (e.isBoss && this.dungeon && !e.isEventBoss && e.mType !== 'mimic' && e.mType !== 'bloodwolf') {
         const clampRm = (e.mType === 'goblin_warlord' && this.dungeon.goblinCamp)
           ? this.dungeon.goblinCamp.room
           : (e.mType === 'swamp_hydra' && this.dungeon.hydraDen)
@@ -9626,23 +9875,68 @@ const Game = {
     UI.updateHUD();
   },
 
-  summonBloodwolfBoss() {
+  summonBloodwolfBoss(opts = {}) {
     const ev = this.activeEvent, m = this.currentMap;
-    ev.bossSpawned = true; ev.timer = 90;
-    const lv = Math.max(m.lvMax, Account.heroes[this.p.id].level + 2);
+    if (!m) return null;
+    if (ev) { ev.bossSpawned = true; ev.timer = 90; }
+    const lv = Math.max(m.lvMax, (this.p && Account.heroes[this.p.id] ? Account.heroes[this.p.id].level : m.lvMax) + 2);
     const wtM = Math.pow(1.48, Account.worldTier - 1);
     const bossHpMult = typeof BOSS_QUALITY_HP_MULT !== 'undefined' ? BOSS_QUALITY_HP_MULT : 2.15;
     const bossAtkMult = typeof BOSS_QUALITY_ATK_MULT !== 'undefined' ? BOSS_QUALITY_ATK_MULT : 1.45;
     const hp = Math.round((1900 + lv * 180) * wtM * bossHpMult);
-    const wolf = {
-      id: Math.random(), name: 'Huyết Lang Ma Vương', mType: 'bloodwolf', bossSprite: 'bloodwolf', mapId: m.id,
-      x: ev.altar.x, y: ev.altar.y, r: 46, level: lv, hp, maxHp: hp,
-      atk: Math.round((24 + lv * 3.5) * wtM * bossAtkMult), def: Math.round(lv * 1.9),
-      spd: 124, isBoss: true, phase: 1, atkCd: 1.4, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0
+    const atk = Math.round((24 + lv * 3.5) * wtM * bossAtkMult);
+
+    const hasMapCenter = !opts.aroundPlayer && ev && (
+      (ev.altar && isFinite(ev.altar.x) && isFinite(ev.altar.y)) ||
+      (isFinite(ev.x) && isFinite(ev.y))
+    );
+
+    const doSpawnWolf = (sx, sy, isAmbush = false) => {
+      const wolf = this.spawnBoss({
+        name: 'Huyết Lang Ma Vương',
+        mType: 'bloodwolf',
+        bossSprite: 'bloodwolf',
+        spawnX: sx,
+        spawnY: sy,
+        isEventBoss: true,
+        eventType: 'bloodmoon',
+        r: 46,
+        level: lv,
+        hp,
+        atk,
+        def: Math.round(lv * 1.9),
+        spd: 124,
+        atkCd: 1.4
+      });
+      if (wolf) {
+        this.slashArcs.push({ x: wolf.x, y: wolf.y, angle: 0, r: 120, life: 0.34, maxLife: 0.34, color: '#f43f5e', full: true });
+        Pools.spawnHitVfx('fx_explosion_void', wolf.x, wolf.y, 170, 0.32, { additive: true, scaleFrom: 0.55, scaleTo: 1.25, color: '#f43f5e' });
+        UI.toast(
+          isAmbush
+            ? '🐺 HUYẾT LANG MA VƯƠNG ĐÃ NHẢY RA TỪ VÒNG HUYẾT NGUYỆT!'
+            : '🐺 ĐỦ 20 HUYẾT NGỌC! BOSS ẨN HUYẾT LANG MA VƯƠNG ĐÃ GIÁNG LÂM!',
+          'text-rose-400'
+        );
+      }
+      return wolf;
     };
-    this.enemies.push(wolf); this.activeBoss = wolf;
-    SFX.play('boss');
-    UI.toast('🐺 ĐỦ 20 HUYẾT NGỌC! BOSS ẨN HUYẾT LANG MA VƯƠNG ĐÃ GIÁNG LÂM!', 'text-rose-400');
+
+    if (hasMapCenter) {
+      const rawX = ev.altar ? ev.altar.x : ev.x;
+      const rawY = ev.altar ? ev.altar.y : ev.y;
+      return doSpawnWolf(rawX, rawY, false);
+    }
+
+    // Sự kiện Huyết Nguyệt kích hoạt theo thời gian/trạng thái quanh người chơi -> ô sàn trống cách người chơi 190–250px + vòng cảnh báo đỏ 0.6s!
+    const spot = this.findEventFloorPointNearPlayer(190, 250, 40);
+    SFX.play('curse');
+    UI.toast('🩸 ÁC THÚ HUYẾT NGUYỆT SẮP GIÁNG LÂM! Tránh vòng cảnh báo đỏ (0.6s)!', 'text-rose-400');
+    this.telegraphs.push({
+      x: spot.x, y: spot.y, r: 74, t: 0, dur: 0.6, dmg: 0,
+      visualOnly: true,
+      onComplete: () => doSpawnWolf(spot.x, spot.y, true)
+    });
+    return null;
   },
 
   /* ==================== RENDER WORLD (FRUSTUM CULLING + 2-PASS ADDITIVE BATCHING) ==================== */
@@ -9730,7 +10024,7 @@ const Game = {
       if (cEvView.k === 'ml') {
         drawSpecialEventObjects(ctx, { monolith: { x: cEvView.x, y: cEvView.y, radius: 500, active: true, done: false, timer: cEvView.t, wave: cEvView.w, laserAngle: cEvView.la / 100 }, pickups: [] }, this.time);
       } else if (cEvView.k === 'bloodmoon') {
-        drawSpecialEventObjects(ctx, { activeEvent: { type: 'bloodmoon', altar: { x: cEvView.ax, y: cEvView.ay }, gems: cEvView.g, bossSpawned: !!cEvView.bs }, pickups: [] }, this.time);
+        drawSpecialEventObjects(ctx, { activeEvent: { type: 'bloodmoon', altar: (cEvView.ax || cEvView.ay) ? { x: cEvView.ax, y: cEvView.ay } : null, gems: cEvView.g, bossSpawned: !!cEvView.bs }, pickups: [] }, this.time);
       } else if (cEvView.k === 'meteor_storm' && cEvView.cr) {
         const crList = [];
         for (let ci = 0; ci < cEvView.cr.length; ci++) {
@@ -10100,6 +10394,14 @@ const Game = {
         mc.fillStyle = e.isBoss ? '#ef4444' : '#fb7185';
         mc.fillRect(e.x * sx - 2, e.y * sy - 2, e.isBoss ? 5 : 3.5, e.isBoss ? 5 : 3.5);
       }
+    } else {
+      const mIter = NetMgr.isClient() ? NetInterpolator.getRemoteEnemies().values() : this.enemies;
+      for (const e of mIter) {
+        if (!e || !e.isBoss || e.hp <= 0) continue;
+        mc.fillStyle = '#ef4444';
+        mc.beginPath(); mc.arc(e.x * sx, e.y * sy, 4.5, 0, Math.PI * 2); mc.fill();
+        mc.strokeStyle = '#fecaca'; mc.lineWidth = 1.2; mc.stroke();
+      }
     }
     for (const npc of this.mapNpcs) { mc.fillStyle = npc.color; mc.fillRect(npc.x * sx - 2.5, npc.y * sy - 2.5, 5, 5); }
     if (NetMgr.isCoop()) {
@@ -10440,7 +10742,7 @@ const Game = {
     e.crownGlow = false;
 
     const activeActors = this.getActiveActors();
-    const bossRm = (this.dungeon && this.dungeon.bossRoom) ? this.dungeon.bossRoom : null;
+    const bossRm = (!e.isEventBoss && this.dungeon && this.dungeon.bossRoom) ? this.dungeon.bossRoom : null;
     const isP2 = e.phase >= 2;
     const restCd = e.phase === 3 ? 1.05 : e.phase === 2 ? 1.25 : 1.55;
 
@@ -10991,7 +11293,7 @@ const Game = {
       UI.toast(`🔥 ${e.name} bước vào GIAI ĐOẠN ${e.phase}/3${e.phase === 3 ? ' (CUỒNG NỘ)!' : '!'}`, 'text-emerald-300');
     }
     const isP2 = e.phase >= 2;
-    const bossRm = (this.dungeon && this.dungeon.bossRoom) ? this.dungeon.bossRoom : null;
+    const bossRm = (!e.isEventBoss && this.dungeon && this.dungeon.bossRoom) ? this.dungeon.bossRoom : null;
     const clampBoss = (bx, by) => bossRm
       ? { x: clamp(bx, bossRm.x + 68, bossRm.x + bossRm.w - 68), y: clamp(by, bossRm.y + 68, bossRm.y + bossRm.h - 68) }
       : { x: bx, y: by };

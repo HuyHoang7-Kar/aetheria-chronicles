@@ -1111,7 +1111,16 @@ const NetMgr = (() => {
       }
     } else if (evName === 'BOSS_SPAWN') {
       if (typeof SFX !== 'undefined') SFX.play('boss');
-      if (typeof UI !== 'undefined') UI.toast(`☠️ BOSS XUẤT HIỆN: ${d.nm || 'BOSS'} (Lv.${d.lv || 1})!`, 'text-rose-400');
+      if (typeof UI !== 'undefined') {
+        const prefix = d.eb ? '⚡ BOSS SỰ KIỆN XUẤT HIỆN' : '☠️ BOSS XUẤT HIỆN';
+        UI.toast(`${prefix}: ${d.nm || 'BOSS'} (Lv.${d.lv || 1})!`, 'text-rose-400');
+      }
+      if (d.eb && isFinite(d.x) && isFinite(d.y) && typeof Pools !== 'undefined' && Pools.spawnHitVfx) {
+        const isMimic = d.bt === 'mimic' || d.bt === 'mimic_king';
+        Pools.spawnHitVfx(isMimic ? 'fx_explosion_fire' : 'fx_explosion_void', d.x, d.y, 185, 0.36, {
+          additive: !isMimic, scaleFrom: 0.55, scaleTo: 1.25, color: isMimic ? '#f97316' : '#f43f5e'
+        });
+      }
     } else if (evName === 'COMBAT_VFX') {
       if (typeof Game !== 'undefined' && Game.onNetCombatVfx) {
         Game.onNetCombatVfx(d);
@@ -1480,9 +1489,16 @@ const NetMgr = (() => {
     sendChat(`🌀 Xin vào Bí Cảnh ${dom ? dom.name : domainId}!`);
   }
 
-  function emitBossSpawn(name, level, mapId) {
+  function emitBossSpawn(name, level, mapId, spawnX = null, spawnY = null, isEventBoss = false, mType = '') {
     if (!isHost() || peers.size === 0) return;
-    hostSend(SyncProtocol.encodeEvent('BOSS_SPAWN', { nm: name, lv: level, m: mapId }));
+    const payload = { nm: name, lv: level, m: mapId };
+    if (spawnX !== null && spawnY !== null && isFinite(spawnX) && isFinite(spawnY)) {
+      payload.x = Math.round(spawnX);
+      payload.y = Math.round(spawnY);
+    }
+    if (isEventBoss) payload.eb = 1;
+    if (mType) payload.bt = mType;
+    hostSend(SyncProtocol.encodeEvent('BOSS_SPAWN', payload));
   }
 
   function emitCombatVfx(actorId, action, slot, x, y, aim, weaponType, heroId, branch = null, lv = 0) {

@@ -755,10 +755,13 @@ const UI = {
       this._setHidden('hudEvent', true);
     }
 
-    // Boss HP Bar (Host & Co-op Client!)
+    // Boss HP Bar (Host & Co-op Client — includes Event Bosses!)
     const bossEntity = NetMgr.isClient()
-      ? [...NetInterpolator.getRemoteEnemies().values()].find(e => e.isBoss && e.hp > 0)
-      : (Game.activeBoss && Game.activeBoss.hp > 0 ? Game.activeBoss : null);
+      ? ([...NetInterpolator.getRemoteEnemies().values()].find(e => e.isBoss && e.hp > 0 && (e.isEventBoss || e.mType === 'mimic' || e.mType === 'bloodwolf'))
+        || [...NetInterpolator.getRemoteEnemies().values()].find(e => e.isBoss && e.hp > 0))
+      : ((Game.activeBoss && Game.activeBoss.hp > 0)
+        ? Game.activeBoss
+        : (Game.enemies ? Game.enemies.find(e => e && e.isBoss && e.hp > 0) : null));
     if (bossEntity) {
       this._setHidden('hudBoss', false);
       this._setText('hudBossName', `☠️ ${bossEntity.name || m.bossName} (Lv.${bossEntity.level || 1})`);

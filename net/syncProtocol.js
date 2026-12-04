@@ -314,7 +314,8 @@ const SyncProtocol = (() => {
         Math.round(e.vy || 0),
         Math.round(e.hp),
         Math.round(e.maxHp),
-        packEnemyFlags(e)
+        packEnemyFlags(e),
+        ...(e.isEventBoss ? [1] : [])
       ]);
     }
 

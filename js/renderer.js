@@ -4070,6 +4070,19 @@ function drawDungeonMinimap(mc, game) {
       mc.fillText(`${mm}:${ss}`, bx, by + 11);
     }
   }
+  // Live Boss & Event Boss Red Dot(s) tracking actual world coordinates (Solo, Host & Co-op Client)
+  const bossIter = (typeof NetMgr !== 'undefined' && NetMgr.isClient && NetMgr.isClient() && typeof NetInterpolator !== 'undefined')
+    ? NetInterpolator.getRemoteEnemies().values()
+    : ((game && game.enemies) ? game.enemies : []);
+  for (const be of bossIter) {
+    if (!be || !be.isBoss || be.hp <= 0) continue;
+    const ex = be.x * sx, ey = be.y * sy;
+    mc.fillStyle = '#ef4444';
+    mc.beginPath(); mc.arc(ex, ey, 4.6, 0, Math.PI * 2); mc.fill();
+    mc.strokeStyle = '#fecaca';
+    mc.lineWidth = 1.2;
+    mc.stroke();
+  }
 
   if (NetMgr.isCoop()) {
     const mates = NetMgr.isHost()
