@@ -3557,7 +3557,7 @@ const Game = {
     dmg = Math.max(1, Math.round(dmg * (100 / (100 + effDef)) * shellScale));
 
     e.hp -= dmg; e.hitFlash = 0.1; e.noHitTimer = 0;
-    if (e.hyState && e.hyState.kind === 'coil_heal' && e.hyState.stage === 'coiling') {
+    if (e.hyState && e.hyState.kind === 'coil_heal') {
       e.hyState.dmgTaken = (e.hyState.dmgTaken || 0) + dmg;
     }
 
@@ -9840,9 +9840,11 @@ const Game = {
         }
         if (!st.wave2 && st.t >= 0.74) {
           st.wave2 = true;
-          const halfStep = (halfArc * 2 / 4) * 0.5;
+          const step = (halfArc * 2) / 4;
+          const halfStep = step * 0.5;
+          const shiftDir = ((e.pat || 0) % 2 === 0) ? 1 : -1;
           for (let k = 0; k < 5; k++) {
-            const ang = st.angle - halfArc + (halfArc * 2) * (k / 4) + halfStep * (k % 2 === 0 ? 1 : -1);
+            const ang = st.angle - halfArc + step * k + halfStep * shiftDir;
             this.addEProj(Pools.allocEProj(e.x, e.y - 16, Math.cos(ang) * 360, Math.sin(ang) * 360, 10, 2.2, e.atk * 0.92, '#a855f7', 'boss_proj_treant', { poisonStacks: 1 }));
           }
           SFX.play('shoot');
@@ -9919,7 +9921,8 @@ const Game = {
         Pools.spawnFloat(e.x, e.y - 54, '🐍 NGŨ ĐẦU PHUN NỌC!', '#a3e635', 15, 0.85, true);
       } else if (skillIdx === 1) {
         const sweepRad = 75 * Math.PI / 180;
-        const dirSign = (Math.random() < 0.5 ? 1 : -1);
+        const crossMove = Math.cos(aimA) * (tp.vy || 0) - Math.sin(aimA) * (tp.vx || 0);
+        const dirSign = Math.abs(crossMove) > 8 ? (crossMove >= 0 ? 1 : -1) : (Math.random() < 0.5 ? 1 : -1);
         const startA = aimA - sweepRad * 0.5 * dirSign;
         const endA = aimA + sweepRad * 0.5 * dirSign;
         e.hyState = { kind: 'venom_beam', t: 0 };
@@ -9934,7 +9937,7 @@ const Game = {
         SFX.play('boss');
       } else {
         e.coiling = true;
-        e.hyState = { kind: 'coil_heal', t: 0, dmgTaken: 0, interruptNeed: Math.max(100, Math.round(e.maxHp * 0.08)), ringsFired: 0 };
+        e.hyState = { kind: 'coil_heal', stage: 'coiling', t: 0, dmgTaken: 0, interruptNeed: Math.max(100, Math.round(e.maxHp * 0.08)), ringsFired: 0 };
         Pools.spawnFloat(e.x, e.y - 54, '🐍 CUỘN THÂN HỒI MÁU (ĐÁNH ĐỂ NGẮT)!', '#4ade80', 15, 1.0, true);
       }
       return true;
