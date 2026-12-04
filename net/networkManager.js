@@ -420,6 +420,8 @@ const NetMgr = (() => {
       wr: wep ? wep.rarity : 0,
       ws: wep ? (wep.customSprite || '') : '',
       wu: wep ? (wep.uniqueEffect || '') : '',
+      wepRune: wep ? (wep.socketRune || '') : '',
+      weaponArmorPenPct: st.weaponArmorPenPct || 0,
       sets: st.sets || {},
       artFlags: st.artFlags || {},
       skillLevels: hd && hd.skillLevels ? { ...hd.skillLevels } : { BASIC: 0, Q: 1, E: 1, R: 1, DASH: 0 },
@@ -604,6 +606,8 @@ const NetMgr = (() => {
     if (msg.weaponSprite !== undefined) p.weaponSprite = msg.weaponSprite;
     if (msg.wu !== undefined) p.weaponUnique = msg.wu;
     if (msg.weaponUnique !== undefined) p.weaponUnique = msg.weaponUnique;
+    if (msg.wepRune !== undefined) p.wepRune = msg.wepRune;
+    if (msg.weaponArmorPenPct !== undefined) p.weaponArmorPenPct = msg.weaponArmorPenPct;
     if (msg.sets) p.sets = msg.sets;
     if (msg.artFlags) p.artFlags = msg.artFlags;
     if (msg.skillLevels) {
@@ -1325,6 +1329,20 @@ const NetMgr = (() => {
           UI.toast(`💧 Nhận +${d.oasisQty} Bình Cam Lộ Ốc Đảo (Phím [6] giải Bão Cát)!`, 'text-cyan-300');
         }
       }
+      if (d.runeId && Account.addRune) {
+        Account.addRune(d.runeId, 1);
+        Account.save(false);
+        const rDef = (typeof getWeaponRuneDef === 'function') ? getWeaponRuneDef(d.runeId) : null;
+        if (rDef) {
+          if (typeof Pools !== 'undefined' && typeof Game !== 'undefined' && Game.p) {
+            Pools.spawnFloat(Game.p.x, Game.p.y - 60, `+1 ${rDef.icon} ${rDef.name}`, rDef.color, 18, 1.4, true);
+          }
+          if (typeof UI !== 'undefined' && UI.toast) {
+            UI.toast(`💎 RƠI ẤN VŨ KHÍ! Nhận [${rDef.icon} ${rDef.name}] (Khảm tại Lò Rèn)!`, 'text-fuchsia-300');
+          }
+          SFX.play('lvl');
+        }
+      }
       if (d.specialId && Account.addMaterial) {
         Account.addMaterial(d.specialId, 1);
         const spDef = (typeof SPECIAL_ITEMS !== 'undefined') ? SPECIAL_ITEMS[d.specialId] : null;
@@ -1820,7 +1838,7 @@ const NetMgr = (() => {
     SNAP_INTERVAL_MS,
     isCoop, isHost, isClient,
     createRoom, joinRoom, hostStartGame, markHostStartedFromBattle,
-    clientSetReady, reenterClientBattle, syncMyProfile, syncHeroStats, sendClientAction, notifyClientHeal, notifyMapReady, requestMapChange, requestDomainChange,
+    clientSetReady, reenterClientBattle, syncMyProfile, syncHeroStats, getMyProfile, applyPeerProfileFields, sendClientAction, notifyClientHeal, notifyMapReady, requestMapChange, requestDomainChange,
     disconnect, tick, recordFrameForFps, sendChat, showChatBubble, queueClientAction,
     emitChangeMap, emitMapChange, emitEnterDomain, emitExitDomain, emitDomainState, emitBossSpawn, emitSkillCast, emitCombatVfx, emitDmgPopup, emitVfxHit, emitVfxAoe,
     emitDungeonState, emitBossForeshadow, emitBossRitual, emitBossDefeated, emitSandstormStatus, emitPlayerTeleport,

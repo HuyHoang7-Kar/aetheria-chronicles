@@ -7,23 +7,19 @@ const LootSys = {
   uid: 1,
   PREFIX: ['Thánh Quang', 'Bóng Đêm', 'Tinh Tú', 'Rừng Xanh', 'Tử Linh', 'Cuồng Nộ', 'Băng Giá', 'Hư Không', 'Long Tộc', 'Pharaoh'],
 
-  /** Roll normal mob weapon rarity strictly matching 90.0 / 6.8 / 2.5 / 0.4 / 0.2 / 0.1 = 100% */
+  /** Roll normal mob weapon rarity strictly matching 90.05 / 6.8 / 2.5 / 0.4 / 0.2 / 0.05 = 100% (<=0.05% Mythic) */
   rollMobWeaponRarity() {
-    const roll = Math.random() * 100;
-    let acc = 0;
-    for (const w of MOB_WEAPON_RARITY_WEIGHTS) {
-      acc += w.chance;
-      if (roll < acc) return w.rarity;
-    }
-    return 0;
+    return this._rollWeightedRarity(MOB_WEAPON_RARITY_WEIGHTS);
   },
 
-  /** Roll weight table helper (expects percentages summing to 100) */
-  _rollWeightedRarity(table) {
+  /** Roll weight table helper (expects percentages summing to 100, with hard mythic <= 1.0% ceiling guard) */
+  _rollWeightedRarity(table, capMythic = MAX_MYTHIC_DROP_CHANCE) {
     const roll = Math.random() * 100;
     let acc = 0;
+    const maxMythPct = Math.max(0, Math.min(100, (capMythic || 0.01) * 100));
     for (let i = 0; i < table.length; i++) {
-      acc += table[i].chance;
+      const ch = table[i].rarity >= 5 ? Math.min(table[i].chance, maxMythPct) : table[i].chance;
+      acc += ch;
       if (roll < acc) return table[i].rarity;
     }
     return 0;
@@ -31,12 +27,12 @@ const LootSys = {
 
   /** Roll Treasure Chest rarity strictly matching 38.9 / 30.0 / 20.0 / 10.0 / 1.0 / 0.1 = 100.0% */
   rollTreasureChestRarity() {
-    return this._rollWeightedRarity(TREASURE_CHEST_RARITY_WEIGHTS);
+    return this._rollWeightedRarity(TREASURE_CHEST_RARITY_WEIGHTS, 0.001);
   },
 
-  /** Roll Mimic Chest / Mimic King rarity strictly matching 10.0 / 20.0 / 35.0 / 25.0 / 8.0 / 2.0 = 100.0% */
+  /** Roll Mimic Chest / Mimic King rarity strictly matching 10.0 / 20.0 / 36.0 / 25.0 / 8.0 / 1.0 = 100.0% */
   rollMimicChestRarity() {
-    return this._rollWeightedRarity(MIMIC_CHEST_RARITY_WEIGHTS);
+    return this._rollWeightedRarity(MIMIC_CHEST_RARITY_WEIGHTS, 0.01);
   },
 
   /** Build a +0 Treasure / Mimic equipment or weapon item (Red weapon binds current Chapter Boss theme & Red Passive) */
@@ -73,7 +69,7 @@ const LootSys = {
     return this._buildChestRewardItem(chapter, activeHeroId, forcedSlot, this.rollTreasureChestRarity());
   },
 
-  /** Generate Mimic Chest / Mimic King item (+0 always; 2% Mythic Red, 8% Legendary, 25% Epic, 35% Rare, 20% Uncommon, 10% Common) */
+  /** Generate Mimic Chest / Mimic King item (+0 always; 1.0% Mythic Red cap, 8% Legendary, 25% Epic, 36% Rare, 20% Uncommon, 10% Common) */
   generateMimicChestItem(chapter = 1, activeHeroId = null, forcedSlot = null) {
     return this._buildChestRewardItem(chapter, activeHeroId, forcedSlot, this.rollMimicChestRarity());
   },
@@ -333,6 +329,7 @@ const LootSys = {
       setId,
       sockets,
       gems: [],
+      socketRune: opts.socketRune || null,
       mainStat: { key: 'atk', label: 'Công (ATK)', val: 20, sfx: '' },
       substats
     };
@@ -340,7 +337,7 @@ const LootSys = {
     return item;
   },
 
-  /** Roll a Normal Monster Weapon Drop (always +0, random among 8 weapon types, exact 90/6.8/2.5/0.4/0.2/0.1%) */
+  /** Roll a Normal Monster Weapon Drop (always +0, random among 8 weapon types, 90.05/6.8/2.5/0.4/0.2/0.05%) */
   generateMobWeaponDrop(chapter = 1) {
     const ch = clamp(Math.floor(Number(chapter) || 1), 1, 7);
     const r = this.rollMobWeaponRarity();
@@ -349,7 +346,7 @@ const LootSys = {
       weaponType: wt.id,
       rarity: r,
       chapter: ch,
-      coreChapter: r >= 5 ? ch : null // 0.1% Đỏ từ quái thường tự gán Hệ Phẩm & Nội Tại Đỏ của Boss Chương hiện tại!
+      coreChapter: r >= 5 ? ch : null // 0.05% Đỏ từ quái thường tự gán Hệ Phẩm & Nội Tại Đỏ của Boss Chương hiện tại!
     });
   },
 
@@ -437,15 +434,9 @@ const LootSys = {
     return { ok: true, item, preview: prev };
   },
 
-  /** Roll Artifact Domain rarity strictly matching 40 / 30 / 20 / 7 / 2 / 1 = 100% */
+  /** Roll Artifact Domain rarity strictly matching 40 / 30 / 20 / 7 / 2 / 1 = 100% (hard <=1.0% Mythic cap) */
   rollArtifactRarity() {
-    const roll = Math.random() * 100;
-    let acc = 0;
-    for (const w of ARTIFACT_RARITY_WEIGHTS) {
-      acc += w.chance;
-      if (roll < acc) return w.rarity;
-    }
-    return 0;
+    return this._rollWeightedRarity(ARTIFACT_RARITY_WEIGHTS, 0.01);
   },
 
   /** Calculate Artifact Main Stat (+0 -> +20, scales by RARITY_STAT_MULT * chapterMult * (1 + enh*0.11), +20 = 3.20x!) */
@@ -556,20 +547,26 @@ const LootSys = {
 
   /**
    * General Equipment Generator:
+   * - Hard-capped Mythic chance strictly <= 1.0% (ignores MF, Devil Pact, Fortune, Co-op luck).
    * - Weapons delegate strictly to createWeapon (+0, balanced base ATK, exact rarity lines).
-   * - Artifacts (5 slots: armor/helmet/boots/ring/amulet|relic) delegate strictly to createArtifact (+0, 28 Sets!).
+   * - Artifacts delegate strictly to createArtifact (+0, 28 Sets!).
    */
   generate(level, forcedSlot = null, minRar = 0, mf = 0, forcedWeaponType = null, activeHeroId = null, chapterOverride = null, forcedSetId = null) {
     const devilMult = (Account.devilPact && Account.devilPact.id === 'glass_loot' && Account.devilPact.rem > 0) ? 3.0 : 1.0;
     const blessMf = (Account.blessing && Account.blessing.id === 'fortune' && Account.blessing.rem > 0) ? 35 : 0;
     const effMf = mf + blessMf;
 
-    const roll = Math.random() * 100 - effMf * 0.08;
-    const legThresh = 10 * devilMult;
-    const mythThresh = 2.6 * Math.min(2.2, devilMult);
-
-    let r = roll < mythThresh ? 5 : roll < legThresh ? 4 : roll < 24 ? 3 : roll < 47 ? 2 : roll < 73 ? 1 : 0;
-    r = clamp(Math.max(r, getRarityId(minRar)), 0, 5);
+    const mythCeiling = typeof MAX_MYTHIC_DROP_CHANCE !== 'undefined' ? MAX_MYTHIC_DROP_CHANCE : 0.01;
+    let r;
+    if (Math.random() < mythCeiling) {
+      r = 5;
+    } else {
+      const roll = Math.random() * 100 - effMf * 0.08;
+      const legThresh = 10 * devilMult;
+      r = roll < legThresh ? 4 : roll < 24 ? 3 : roll < 47 ? 2 : roll < 73 ? 1 : 0;
+      const safeMin = Math.min(4, getRarityId(minRar));
+      r = clamp(Math.max(r, safeMin), 0, 4);
+    }
     const normSlot = forcedSlot ? normalizeArtifactSlot(forcedSlot) : null;
     const slotObj = normSlot ? EQUIP_SLOTS.find(s => s.key === normSlot) : EQUIP_SLOTS[randInt(0, EQUIP_SLOTS.length - 1)];
     const slot = slotObj ? slotObj.key : 'weapon';
@@ -1034,6 +1031,14 @@ function createEmptyAlchemyBuffs() {
   return { patk: 0, matk: 0, aspd: 0, greed: 0, hydraVenom: 0, scorpionCarapace: 0, mirageCloak: 0 };
 }
 
+function createEmptyRunesMap() {
+  const out = {};
+  if (typeof WEAPON_RUNES !== 'undefined') {
+    for (const k of Object.keys(WEAPON_RUNES)) out[k] = 0;
+  }
+  return out;
+}
+
 const Account = {
   KEY: 'aetheria_save_v3',
   schemaVersion: SAVE_SCHEMA_VERSION,
@@ -1060,7 +1065,7 @@ const Account = {
   worldTier: 1,
   maxWorldTier: 1,
   bag: [],
-  inventory: { materials: createEmptyMaterialsMap() },
+  inventory: { materials: createEmptyMaterialsMap(), runes: createEmptyRunesMap() },
   heroes: {},
   bossMats: { mat_slime: 0, mat_treant: 0, mat_bone: 0, mat_vampire: 0, mat_magma: 0, mat_frost: 0, mat_void: 0 },
   bestiary: {},
@@ -1197,6 +1202,48 @@ const Account = {
     const next = Math.max(0, Math.floor((this.inventory.materials[matId] || 0) + delta));
     this.inventory.materials[matId] = next;
     return next;
+  },
+
+  /* ==================== WEAPON RUNE INFUSION STORAGE & INFUSER ==================== */
+  getRuneCount(runeId) {
+    if (!this.inventory || !this.inventory.runes) return 0;
+    return Math.max(0, Math.floor(this.inventory.runes[runeId] || 0));
+  },
+
+  addRune(runeId, delta = 1) {
+    if (!runeId || typeof WEAPON_RUNES === 'undefined' || !WEAPON_RUNES[runeId]) return 0;
+    if (!this.inventory) this.inventory = { materials: createEmptyMaterialsMap(), runes: createEmptyRunesMap() };
+    if (!this.inventory.runes) this.inventory.runes = createEmptyRunesMap();
+    const next = Math.max(0, Math.floor((this.inventory.runes[runeId] || 0) + delta));
+    this.inventory.runes[runeId] = next;
+    return next;
+  },
+
+  infuseWeaponRune(item, runeId) {
+    if (!item || item.slot !== 'weapon') return { ok: false, msg: 'Chỉ có thể khảm Ấn lên Vũ Khí!' };
+    const rDef = (typeof getWeaponRuneDef === 'function') ? getWeaponRuneDef(runeId) : null;
+    if (!rDef) return { ok: false, msg: 'Ấn Nguyên Tố không tồn tại!' };
+    if (item.socketRune === runeId) return { ok: false, msg: `Vũ khí này đang mang [${rDef.name}] rồi!` };
+    if (this.getRuneCount(runeId) <= 0) return { ok: false, msg: `Bạn chưa có ${rDef.name}!` };
+    const goldCost = rDef.infuseGoldCost || 200;
+    if ((this.gold || 0) < goldCost) return { ok: false, msg: `Cần 🪙 ${fmt(goldCost)} Vàng để khảm Ấn!` };
+
+    this.addRune(runeId, -1);
+    this.gold -= goldCost;
+    const prevRune = item.socketRune || null;
+    item.socketRune = runeId;
+
+    for (const h of HEROES) {
+      const hd = this.heroes[h.id];
+      if (hd && hd.equip && hd.equip.weapon && hd.equip.weapon.uid === item.uid) {
+        this.computeHeroStats(h.id);
+      }
+    }
+    this.save(false);
+    if (typeof NetMgr !== 'undefined' && NetMgr.isCoop && NetMgr.isCoop() && NetMgr.isStarted && NetMgr.isStarted() && NetMgr.syncMyProfile) {
+      NetMgr.syncMyProfile();
+    }
+    return { ok: true, item, runeDef: rDef, replaced: !!prevRune, goldCost };
   },
 
   /* ==================== REAL-TIME BOSS (20m) & MINI-BOSS (10m) RESPAWN TIMERS ==================== */
@@ -1426,7 +1473,7 @@ const Account = {
     this.worldTier = 1;
     this.maxWorldTier = 1;
     this.bag = [];
-    this.inventory = { materials: createEmptyMaterialsMap() };
+    this.inventory = { materials: createEmptyMaterialsMap(), runes: createEmptyRunesMap() };
     this.heroes = {};
     this.bossMats = { mat_slime: 0, mat_treant: 0, mat_bone: 0, mat_vampire: 0, mat_magma: 0, mat_frost: 0, mat_void: 0 };
     this.bestiary = {};
@@ -1618,6 +1665,8 @@ const Account = {
     let weaponMeta = getWeaponMeta(def.weaponType);
     let wepThemePoison = 0;
     let redPassive = null;
+    let socketRune = null;
+    let weaponArmorPenPct = 0;
 
     for (const sl of EQUIP_SLOTS) {
       const it = hd.equip[sl.key];
@@ -1627,6 +1676,14 @@ const Account = {
         if (it.themeBonus && it.themeBonus.poisonHitPct) wepThemePoison += it.themeBonus.poisonHitPct;
         if (it.catalystBonus && it.catalystBonus.poisonHitPct) wepThemePoison += it.catalystBonus.poisonHitPct;
         if (it.redPassive) redPassive = it.redPassive;
+        if (it.socketRune && typeof getWeaponRuneDef === 'function') {
+          const rDef = getWeaponRuneDef(it.socketRune);
+          if (rDef) {
+            socketRune = it.socketRune;
+            if (rDef.atkSpdBonus) atkSpdPct += rDef.atkSpdBonus;
+            if (rDef.armorPenPct) weaponArmorPenPct += rDef.armorPenPct;
+          }
+        }
       }
       const m = LootSys.itemStatsMap(it);
       hp += m.hp; atk += m.atk; defVal += m.def;
@@ -1825,6 +1882,8 @@ const Account = {
       hasMirageCloak,
       evasionPct: hasMirageCloak ? 15 : 0,
       wepThemePoison: Math.round(wepThemePoison * 100) / 100,
+      socketRune,
+      weaponArmorPenPct,
       redPassive,
       spd: Math.min(560, Math.round(spd * (hasMirageCloak ? 1.20 : 1))),
       lifesteal: Math.min(20, Math.round(lifesteal * 10) / 10),
@@ -1888,7 +1947,9 @@ const Account = {
       this.bag.push(it);
       UI.toast(`🔥 Nhận Vũ Khí Đỏ: ${it.name}${q.rewardCondensedResin ? ` + 🌙${q.rewardCondensedResin} Nhựa Cô Đặc` : ''}!`, 'text-orange-300');
     } else if (q.rewardWeapon) {
-      const it = LootSys.generate(Math.max(lv, q.chapter * 12), 'weapon', q.rewardWeapon, 80, hDef.weaponType, this.activeHeroId, q.chapter);
+      const it = q.rewardWeapon >= 5
+        ? LootSys.createWeapon({ weaponType: hDef.weaponType, rarity: 5, chapter: q.chapter, coreChapter: q.chapter, locked: true })
+        : LootSys.generate(Math.max(lv, q.chapter * 12), 'weapon', q.rewardWeapon, 80, hDef.weaponType, this.activeHeroId, q.chapter);
       this.bag.push(it);
       UI.toast(`⚔️ Nhận Vũ Khí thưởng: ${it.name}${q.rewardCondensedResin ? ` + 🌙${q.rewardCondensedResin} Nhựa Cô Đặc` : ''}!`, 'text-amber-300');
     } else if (q.rewardItem) {
@@ -1938,6 +1999,7 @@ const Account = {
         it.uniqueDesc = `${rpDef.icon} Nội Tại Đỏ [${rpDef.name}${rpPow > 1 ? ' +15% Thuần Khiết' : ''}]: ${rpDef.desc}`;
       }
       it.mainStat = { key: 'atk', label: 'Công (ATK)', val: LootSys.calcWeaponAtk(it, 0), sfx: '' };
+      it.socketRune = (typeof it.socketRune === 'string' && typeof WEAPON_RUNES !== 'undefined' && WEAPON_RUNES[it.socketRune]) ? it.socketRune : null;
       if (it.isDefault) it.locked = true;
     } else if (isArtifactSlot(it.slot)) {
       it.slot = normalizeArtifactSlot(it.slot);
@@ -2178,7 +2240,7 @@ const Account = {
         condensedResin: this.condensedResin, lastDailyResinDay: this.lastDailyResinDay,
         worldTier: this.worldTier, maxWorldTier: this.maxWorldTier,
         bag: this.bag,
-        inventory: this.inventory || { materials: createEmptyMaterialsMap() },
+        inventory: this.inventory || { materials: createEmptyMaterialsMap(), runes: createEmptyRunesMap() },
         bossMats: this.bossMats, bestiary: this.bestiary,
         storyClaimed: this.storyClaimed, storyAccepted: this.storyAccepted,
         rescuedLore: this.rescuedLore, blessing: this.blessing, devilPact: this.devilPact,
@@ -2327,7 +2389,7 @@ const Account = {
       this.maxWorldTier = d.maxWorldTier ?? 1;
       const resetArts = isMigratingFromV3 || isMigratingFromV4;
       if (Array.isArray(d.bag)) this.bag = d.bag.map(it => this.normalizeItem(it, isMigratingFromV3, resetArts)).filter(Boolean);
-      this.inventory = { materials: createEmptyMaterialsMap() };
+      this.inventory = { materials: createEmptyMaterialsMap(), runes: createEmptyRunesMap() };
       if (d.inventory && d.inventory.materials) {
         for (const k of Object.keys(BOSS_CRAFT_MATERIALS)) {
           this.inventory.materials[k] = Math.max(0, Math.floor(d.inventory.materials[k] || 0));
@@ -2346,6 +2408,11 @@ const Account = {
           for (const k of Object.keys(SPECIAL_ITEMS)) {
             this.inventory.materials[k] = Math.max(0, Math.floor(d.inventory.materials[k] || 0));
           }
+        }
+      }
+      if (d.inventory && d.inventory.runes && typeof WEAPON_RUNES !== 'undefined') {
+        for (const k of Object.keys(WEAPON_RUNES)) {
+          this.inventory.runes[k] = Math.max(0, Math.floor(d.inventory.runes[k] || 0));
         }
       }
       if (d.bossMats) {

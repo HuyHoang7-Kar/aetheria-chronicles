@@ -14,9 +14,11 @@ const UI = {
   invSort: 'cp',
   selectedItemRef: null,
   selectedFodderUids: [],
+  forgeTab: 'forge',  // 'forge' | 'rune'
   forgeTier: 2,       // 2 | 3
   forgeCoreCh: 1,     // 1..7
   forgeCatCh: 1,      // 1..7
+  runeTargetUid: null,
   lastForgedItem: null,
   typeTimer: null,
   typeFullText: '',
@@ -301,6 +303,7 @@ const UI = {
                 return `<div onclick="UI.openInventory('${h.id}')" class="bg-slate-950/70 border-2 border-dashed border-slate-700 rounded-xl p-2 flex flex-col items-center justify-center min-h-[78px] text-slate-500 cursor-pointer hover:border-amber-400">
                   ${getSlotVisualHTML(sl.key, '#475569', 24)}<span class="text-[10px] font-bold mt-1">${sl.label} (Trống)</span></div>`;
               }
+              const rn = (it.socketRune && typeof getWeaponRuneDef === 'function') ? getWeaponRuneDef(it.socketRune) : null;
               return `
                 <div onclick="UI.openInventory('${h.id}')" class="bg-slate-950/90 border-2 rar-${it.rarity} rounded-xl p-2 flex flex-col items-center justify-between min-h-[78px] cursor-pointer hover:brightness-110">
                   <div class="w-full flex items-center justify-between text-[9px] font-black">
@@ -309,6 +312,7 @@ const UI = {
                   </div>
                   ${getSlotVisualHTML(it, RARITIES[it.rarity].color, 26)}
                   <div class="text-[10px] font-extrabold truncate w-full text-center">${it.name}</div>
+                  ${rn ? `<div class="text-[8.5px] font-black truncate w-full text-center" style="color:${rn.color}">[${rn.icon} Khảm: ${rn.shortName}]</div>` : ''}
                 </div>`;
             }).join('')}
           </div>
@@ -1174,7 +1178,8 @@ const UI = {
       actions.push({ label: '📖 Mở Sổ Tay Quái Vật (Bestiary)', cls: 'bg-emerald-400 text-slate-950', fn: () => { UI.closeDialogue(); UI.openBestiaryModal(); } });
       actions.push({ label: '💬 Hỏi về nguồn gốc Hư Không', cls: 'bg-indigo-600 text-white', fn: () => UI.startTypewriter('Hàng trăm năm trước, 6 Thánh Vực nối liền quanh Thánh Địa. Khi Chúa Tể Hư Không xé rách không gian, mỗi vùng đất bị cô lập thành một chiều không gian riêng, khóa kín bởi Cổng Cổ Ngữ. Chỉ khi hạ gục Boss của từng chương, xiềng xích mới tan rã!') });
     } else if (npcId === 'borin') {
-      actions.push({ label: '🔥 Mở Lò Rèn & Chế Tạo Đồ Boss', cls: 'bg-orange-400 text-slate-950', fn: () => { UI.closeDialogue(); UI.openForgeModal(); } });
+      actions.push({ label: '🔥 Mở Lò Rèn, Phối Trộn & Khảm Ấn', cls: 'bg-orange-400 text-slate-950', fn: () => { UI.closeDialogue(); UI.openForgeModal('forge'); } });
+      actions.push({ label: '💎 Khảm Ấn Nguyên Tố Vũ Khí', cls: 'bg-amber-400 text-slate-950', fn: () => { UI.closeDialogue(); UI.openForgeModal('rune'); } });
       actions.push({ label: '🎒 Mở Kho Đồ (Cường Hóa / Tẩy Dòng)', cls: 'bg-purple-500 text-white', fn: () => { UI.closeDialogue(); UI.openInventory(Account.activeHeroId); } });
       actions.push({ label: '💬 Hỏi về Vũ Khí Theo Tướng', cls: 'bg-slate-700 text-slate-100', fn: () => UI.startTypewriter('Mỗi anh hùng chỉ tinh thông duy nhất 1 loại vũ khí cố định trong 8 dòng: Đại Kiếm, Dao Găm, Trượng, Cung, Sách, Rìu, Súng và Găng Tay Đấm Bốc. Toàn bộ hiệu ứng đánh thường độc quyền của tướng đều được mở sẵn tự nhiên!') });
     } else if (npcId === 'seraphina') {
@@ -1371,6 +1376,7 @@ const UI = {
                   return `<div class="bg-slate-950/75 border-2 border-dashed border-slate-700 rounded-xl p-2 flex flex-col items-center justify-center min-h-[76px] text-slate-500">
                     ${getSlotVisualHTML(sl.key, '#475569', 24)}<span class="text-[10px] font-bold mt-0.5">${sl.label}</span><span class="text-[9px]">(Trống)</span></div>`;
                 }
+                const itRune = (it.socketRune && typeof getWeaponRuneDef === 'function') ? getWeaponRuneDef(it.socketRune) : null;
                 return `
                   <div onclick="UI.selectItem('equip','${it.uid}','${sl.key}')"
                        class="inv-slot-tile bg-slate-950/90 border-2 rar-${it.rarity} rounded-xl p-1.5 cursor-pointer flex flex-col items-center justify-between min-h-[76px] transition ${isSel ? 'ring-2 ring-white scale-[1.02]' : 'hover:brightness-110'}">
@@ -1380,6 +1386,7 @@ const UI = {
                     </div>
                     ${getSlotVisualHTML(it, RARITIES[it.rarity].color, 26)}
                     <div class="text-[10px] font-extrabold truncate w-full text-center">${it.name}</div>
+                    ${itRune ? `<div class="text-[8.5px] font-black truncate w-full text-center" style="color:${itRune.color}">[${itRune.icon} Khảm: ${itRune.shortName}]</div>` : ''}
                   </div>`;
               }).join('')}
             </div>
@@ -1523,6 +1530,33 @@ const UI = {
                   </div>
                 ` : ''}
 
+                <!-- Weapon Runes (35% Drop from Mini-Boss Ch.I-III) -->
+                ${typeof WEAPON_RUNE_LIST !== 'undefined' ? `
+                  <div class="bg-slate-950/90 border border-orange-400/65 rounded-xl p-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                      <span class="font-cartoon text-xs font-extrabold text-orange-300">💎 ẤN NGUYÊN TỐ VŨ KHÍ (RƠI 35% TỪ MINI-BOSS)</span>
+                      <button onclick="UI.openForgeModal('rune')" class="rpg-btn px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[10px] font-black">🔨 Khảm Tại Lò Rèn</button>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                      ${WEAPON_RUNE_LIST.map(rn => {
+                        const cnt = Account.getRuneCount ? Account.getRuneCount(rn.id) : 0;
+                        return `
+                          <div class="flex items-start gap-2 p-2 rounded-lg border border-slate-700 bg-slate-900/85 ${cnt === 0 ? 'opacity-75' : ''}">
+                            ${getWeaponRuneVisualHTML(rn.id, 36)}
+                            <div class="min-w-0 flex-1">
+                              <div class="flex items-center justify-between gap-1">
+                                <span class="text-[11px] font-extrabold truncate" style="color:${rn.color}">${rn.name}</span>
+                                <span class="px-1.5 py-0.5 rounded text-[10px] font-black shrink-0 ${cnt > 0 ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-400'}">x${cnt}</span>
+                              </div>
+                              <p class="text-[9.5px] text-slate-200 mt-0.5 leading-snug">${rn.desc}</p>
+                              <p class="text-[9px] text-slate-400 mt-0.5">${rn.source}</p>
+                            </div>
+                          </div>`;
+                      }).join('')}
+                    </div>
+                  </div>
+                ` : ''}
+
                 <!-- 5 Alchemy Mob Materials (25–32% Drop from Normal Mobs) -->
                 ${typeof ALCHEMY_MATERIAL_LIST !== 'undefined' ? `
                   <div class="bg-slate-950/90 border border-emerald-500/50 rounded-xl p-2">
@@ -1634,6 +1668,7 @@ const UI = {
                     const better = compat && LootSys.itemCP(it) > LootSys.itemCP(hd.equip[it.slot]);
                     const heroWepLabel = getWeaponTypeName(hDef.weaponType);
                     const tagLeft = it.isDefault || it.locked ? '🔒' : ('Ch.' + (it.chapter || 1));
+                    const bagRune = (it.socketRune && typeof getWeaponRuneDef === 'function') ? getWeaponRuneDef(it.socketRune) : null;
                     return `
                       <div onclick="UI.selectItem('bag','${it.uid}','${it.slot}')"
                            ondblclick="UI.quickEquipFromBag('${it.uid}')"
@@ -1645,6 +1680,7 @@ const UI = {
                         </div>
                         ${getSlotVisualHTML(it, RARITIES[it.rarity].color, 26)}
                         <div class="text-[10px] font-extrabold truncate w-full text-center">${it.name}</div>
+                        ${bagRune ? `<div class="text-[8.5px] font-black truncate w-full text-center" style="color:${bagRune.color}">[${bagRune.icon} ${bagRune.shortName}]</div>` : ''}
                         ${!compat ? `<div class="text-[8px] font-black text-rose-400 truncate w-full text-center">🔒 Chỉ ${heroWepLabel}</div>` : ''}
                       </div>`;
                   }).join('')}
@@ -1894,6 +1930,14 @@ const UI = {
             <div class="mt-1.5 p-2 rounded-lg bg-rose-950/85 border border-rose-500/80 text-xs font-extrabold text-rose-200">
               ${item.redPassive.icon} Nội Tại Đỏ [${item.redPassive.name}${item.redPassive.power > 1 ? ' • +15% Thuần Khiết' : ''}]: <span class="text-amber-200 font-bold">${item.redPassive.desc}</span>
             </div>` : (item.uniqueDesc ? `<div class="mt-1.5 p-2 rounded-lg bg-orange-950/75 border border-orange-500/60 text-xs font-extrabold text-orange-300">${item.uniqueDesc}</div>` : '')}
+          ${(() => {
+            if (!isWep || !item.socketRune || typeof getWeaponRuneDef !== 'function') return '';
+            const rDef = getWeaponRuneDef(item.socketRune);
+            if (!rDef) return '';
+            return `<div class="mt-1.5 px-2.5 py-1.5 rounded-lg bg-slate-950/90 border-2 text-xs font-extrabold" style="border-color:${rDef.color};color:${rDef.color}">
+              [${rDef.icon} Khảm: ${rDef.name}] <span class="text-slate-200 font-bold">— ${rDef.desc}</span>
+            </div>`;
+          })()}
 
           <div class="mt-2 text-sm font-extrabold text-amber-300">★ ${item.mainStat.label}: +${LootSys.effMain(item)}${item.mainStat.sfx}</div>
           <div class="mt-1 grid grid-cols-2 gap-x-2 gap-y-1 text-xs text-slate-200">
@@ -1956,6 +2000,7 @@ const UI = {
               </button>`
             : `<button onclick="UI.unequipSelected()" class="rpg-btn py-2.5 px-3.5 min-h-[44px] rounded-xl bg-slate-600 text-white text-xs font-extrabold">📤 Tháo Về Túi</button>`
           }
+          ${isWep ? `<button onclick="UI.openRuneInfuseFor('${item.uid}')" class="rpg-btn py-2 px-3.5 min-h-[44px] rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 text-[11px] font-black">${item.socketRune ? '💎 Đổi / Khảm Ấn' : '💎 Khảm Ấn'}</button>` : ''}
           <button onclick="UI.rerollSelected()" ${(isWep && item.rarity <= 0) ? 'disabled' : ''} class="rpg-btn py-2 px-3.5 min-h-[44px] rounded-xl bg-cyan-400 text-slate-950 text-[11px] font-extrabold ${(isWep && item.rarity <= 0) ? 'opacity-45 cursor-not-allowed' : ''}">🎲 Tẩy Dòng (✨35)</button>
           <div class="flex gap-1.5 flex-1 sm:flex-initial">
             <button onclick="UI.toggleLockSelected()" ${item.isDefault ? 'disabled' : ''} class="rpg-btn flex-1 py-2 px-2.5 min-h-[42px] rounded-xl bg-slate-700 text-slate-100 text-[11px] font-extrabold ${item.isDefault ? 'opacity-60 cursor-not-allowed' : ''}">${item.isDefault ? '🔒 Mặc định' : item.locked ? '🔓 Mở' : '🔒 Khóa'}</button>
@@ -2439,19 +2484,171 @@ const UI = {
     this.openForgeModal();
   },
 
+  setForgeTab(tab) {
+    this.forgeTab = (tab === 'rune') ? 'rune' : 'forge';
+    this.openForgeModal();
+  },
+
+  selectRuneTarget(uid) {
+    this.runeTargetUid = uid;
+    this.forgeTab = 'rune';
+    this.openForgeModal('rune');
+  },
+
+  openRuneInfuseFor(uid) {
+    this.runeTargetUid = uid || null;
+    this.openForgeModal('rune');
+  },
+
+  getAllPlayerWeapons() {
+    const out = [];
+    const seen = new Set();
+    const activeId = Account.activeHeroId;
+    const order = [activeId, ...HEROES.map(h => h.id).filter(id => id !== activeId)];
+    for (const hid of order) {
+      const hd = Account.heroes && Account.heroes[hid];
+      const w = hd && hd.equip && hd.equip.weapon;
+      if (w && !seen.has(w.uid)) {
+        seen.add(w.uid);
+        out.push({ item: w, source: 'equip', heroId: hid, label: `Đang mặc (${getHeroDef(hid).name})` });
+      }
+    }
+    for (const it of (Account.bag || [])) {
+      if (it && it.slot === 'weapon' && !seen.has(it.uid)) {
+        seen.add(it.uid);
+        out.push({ item: it, source: 'bag', heroId: null, label: 'Trong Túi' });
+      }
+    }
+    return out;
+  },
+
+  renderWeaponRuneInfusionHTML() {
+    const weapons = this.getAllPlayerWeapons();
+    if (!weapons.length) {
+      return `<div class="rpg-card p-6 text-center text-slate-300 font-bold">Chưa có Vũ Khí nào để khảm Ấn!</div>`;
+    }
+    let selEntry = weapons.find(e => e.item.uid === this.runeTargetUid) || weapons[0];
+    this.runeTargetUid = selEntry.item.uid;
+    const selItem = selEntry.item;
+    const selRar = RARITIES[selItem.rarity] || RARITIES[0];
+    const selRune = (selItem.socketRune && typeof getWeaponRuneDef === 'function') ? getWeaponRuneDef(selItem.socketRune) : null;
+    const runes = typeof WEAPON_RUNE_LIST !== 'undefined' ? WEAPON_RUNE_LIST : [];
+
+    return `
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 text-xs">
+        <div class="lg:col-span-5 rpg-card p-3 border-amber-400/50">
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <div class="font-cartoon text-sm font-extrabold text-amber-300">1️⃣ CHỌN VŨ KHÍ CẦN KHẢM (${weapons.length})</div>
+            <span class="text-[10px] text-slate-400 font-bold">Đang mặc &amp; Túi</span>
+          </div>
+          <div class="touch-scroll max-h-[380px] overflow-y-auto space-y-1.5 pr-1">
+            ${weapons.map(entry => {
+              const w = entry.item;
+              const wr = RARITIES[w.rarity] || RARITIES[0];
+              const isActive = w.uid === selItem.uid;
+              const rn = (w.socketRune && typeof getWeaponRuneDef === 'function') ? getWeaponRuneDef(w.socketRune) : null;
+              return `
+                <button onclick="UI.selectRuneTarget('${w.uid}')"
+                        class="w-full min-h-[54px] p-2 rounded-xl border-2 text-left flex items-center gap-2 transition ${isActive ? 'bg-amber-950/55 border-amber-400 ring-2 ring-amber-300' : 'bg-slate-950/85 border-slate-700 hover:border-slate-500'}">
+                  <div class="p-1 rounded-lg bg-slate-900 border rar-${w.rarity} shrink-0">${getSlotVisualHTML(w, wr.color, 26)}</div>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center justify-between gap-1">
+                      <span class="font-extrabold truncate" style="color:${wr.color}">${w.name} ${w.enhance > 0 ? '+' + w.enhance : ''}</span>
+                      <span class="text-[9.5px] font-black text-slate-400 shrink-0">${entry.label}</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px]">
+                      <span class="text-amber-300 font-bold">ATK +${LootSys.effMain(w)}</span>
+                      ${rn ? `<span class="px-1.5 py-0.2 rounded font-black" style="color:${rn.color};background:rgba(15,23,42,0.9);border:1px solid ${rn.color}">[${rn.icon} Khảm: ${rn.shortName}]</span>`
+                           : `<span class="text-slate-500">Chưa khảm Ấn</span>`}
+                    </div>
+                  </div>
+                </button>`;
+            }).join('')}
+          </div>
+        </div>
+
+        <div class="lg:col-span-7 flex flex-col gap-3">
+          <div class="rpg-card p-3 border-2 rar-${selItem.rarity} bg-slate-950/90">
+            <div class="flex items-center gap-3">
+              <div class="p-2 rounded-xl bg-slate-900 border-2 rar-${selItem.rarity} shrink-0">${getSlotVisualHTML(selItem, selRar.color, 38)}</div>
+              <div class="min-w-0 flex-1">
+                <div class="font-cartoon text-base font-extrabold truncate" style="color:${selRar.color}">${selItem.name} ${selItem.enhance > 0 ? '+' + selItem.enhance : ''}</div>
+                <div class="text-[11px] text-slate-300 font-bold">${selRar.name} • ${selEntry.label} • ATK +${LootSys.effMain(selItem)}</div>
+                ${selRune
+                  ? `<div class="mt-1 inline-block px-2 py-0.5 rounded-lg bg-slate-900 border text-[11px] font-black" style="border-color:${selRune.color};color:${selRune.color}">[${selRune.icon} Khảm: ${selRune.name}] — ${selRune.desc}</div>`
+                  : `<div class="mt-1 text-[11px] text-slate-400 font-bold">Chưa có Ấn Nguyên Tố (Chọn Ấn bên dưới để khảm • Cho phép khảm đè Ấn cũ)</div>`}
+              </div>
+            </div>
+          </div>
+
+          <div class="rpg-card p-3 border-orange-400/55">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <div class="font-cartoon text-sm font-extrabold text-orange-300">2️⃣ CHỌN ẤN NGUYÊN TỐ ĐỂ KHẢM</div>
+              <span class="text-[10px] font-bold text-slate-300">🪙 Hiện có: <b class="text-amber-300">${fmt(Account.gold)}</b></span>
+            </div>
+            <div class="space-y-2">
+              ${runes.map(rn => {
+                const count = Account.getRuneCount ? Account.getRuneCount(rn.id) : 0;
+                const cost = rn.infuseGoldCost || 200;
+                const sameRune = selItem.socketRune === rn.id;
+                const enoughGold = (Account.gold || 0) >= cost;
+                const canInfuse = !sameRune && count > 0 && enoughGold;
+                const btnLabel = sameRune
+                  ? '✓ Đang Khảm Ấn Này'
+                  : count <= 0
+                    ? 'Thiếu Ấn (Săn Mini-Boss)'
+                    : !enoughGold
+                      ? `Thiếu Vàng (🪙 ${fmt(cost)})`
+                      : (selItem.socketRune ? `🔄 Khảm Đè • 🪙 ${fmt(cost)}` : `💎 Khảm Ngay • 🪙 ${fmt(cost)}`);
+                return `
+                  <div class="p-2.5 rounded-xl border-2 bg-slate-950/90 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5" style="border-color:${sameRune ? rn.color : '#334155'}">
+                    <div class="flex items-start gap-2.5 min-w-0 flex-1">
+                      ${getWeaponRuneVisualHTML(rn.id, 40)}
+                      <div class="min-w-0 flex-1">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          <span class="font-cartoon text-sm font-extrabold" style="color:${rn.color}">${rn.name}</span>
+                          <span class="px-1.5 py-0.5 rounded text-[10px] font-black ${count > 0 ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-rose-300'}">Trong kho: x${count}</span>
+                        </div>
+                        <div class="text-[11px] font-bold text-slate-100 mt-0.5">${rn.desc}</div>
+                        <div class="text-[9.5px] text-slate-400 mt-0.5">${rn.source}</div>
+                      </div>
+                    </div>
+                    <button onclick="UI.executeInfuseRune('${rn.id}')" ${!canInfuse ? 'disabled' : ''}
+                            class="rpg-btn px-3.5 py-2.5 min-h-[44px] rounded-xl text-[11px] font-black shrink-0 ${canInfuse ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950' : 'bg-slate-800 text-slate-400 opacity-60 cursor-not-allowed'}">
+                      ${btnLabel}
+                    </button>
+                  </div>`;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+      </div>`;
+  },
+
+  executeInfuseRune(runeId) {
+    const weapons = this.getAllPlayerWeapons();
+    const targetEntry = weapons.find(e => e.item.uid === this.runeTargetUid) || weapons[0];
+    if (!targetEntry) return this.toast('Không tìm thấy Vũ Khí để khảm!', 'text-rose-400');
+    const res = Account.infuseWeaponRune(targetEntry.item, runeId);
+    if (!res.ok) return this.toast(res.msg || 'Không thể khảm Ấn!', 'text-rose-400');
+    SFX.play('lvl');
+    this.toast(`${res.runeDef.icon} ${res.replaced ? 'Đã khảm đè' : 'Đã khảm'} [${res.runeDef.name}] lên ${res.item.name}!`, 'text-amber-300');
+    this.openForgeModal('rune');
+  },
+
   setForgeTier(tier) {
     this.forgeTier = tier === 3 ? 3 : 2;
-    this.openForgeModal();
+    this.openForgeModal('forge');
   },
 
   setForgeCore(ch) {
     this.forgeCoreCh = clamp(Math.floor(ch || 1), 1, 7);
-    this.openForgeModal();
+    this.openForgeModal('forge');
   },
 
   setForgeCatalyst(ch) {
     this.forgeCatCh = clamp(Math.floor(ch || 1), 1, 7);
-    this.openForgeModal();
+    this.openForgeModal('forge');
   },
 
   inspectLastForged() {
@@ -2467,14 +2664,40 @@ const UI = {
     }
   },
 
-  openForgeModal() {
+  openForgeModal(forceTab) {
+    if (forceTab === 'forge' || forceTab === 'rune') this.forgeTab = forceTab;
+    const totalRunes = (typeof WEAPON_RUNE_LIST !== 'undefined' && Account.getRuneCount)
+      ? WEAPON_RUNE_LIST.reduce((s, r) => s + Account.getRuneCount(r.id), 0) : 0;
+    const tabBarHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3 pb-2 border-b border-slate-700/80">
+        <div class="flex flex-wrap gap-2">
+          <button onclick="UI.setForgeTab('forge')" class="rpg-btn px-4 py-2 min-h-[42px] rounded-xl text-xs font-black ${this.forgeTab !== 'rune' ? 'bg-gradient-to-r from-orange-400 to-amber-400 text-slate-950 ring-2 ring-white' : 'bg-slate-800 text-slate-200'}">
+            🔥 Rèn Phối Trộn (3 Tầng)
+          </button>
+          <button onclick="UI.setForgeTab('rune')" class="rpg-btn px-4 py-2 min-h-[42px] rounded-xl text-xs font-black ${this.forgeTab === 'rune' ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 ring-2 ring-white' : 'bg-slate-800 text-amber-200'}">
+            💎 Khảm Ấn Nguyên Tố ${totalRunes > 0 ? `<span class="ml-1 px-1.5 py-0.2 rounded-full bg-emerald-500 text-slate-950 text-[10px]">${totalRunes}</span>` : ''}
+          </button>
+        </div>
+        <button onclick="UI.invBagTab='equip'; UI.invFilter='weapon'; UI.openInventory(Account.activeHeroId)" class="rpg-btn px-3 py-1.5 min-h-[40px] rounded-xl bg-purple-600 text-white text-xs font-extrabold">
+          🔨 Cường Hóa Phôi / Kho Đồ
+        </button>
+      </div>`;
+
+    if (this.forgeTab === 'rune') {
+      this.openModalShell('forge', `💎 LÒ RÈN BORIN — KHẢM ẤN NGUYÊN TỐ VŨ KHÍ | 🪙 ${fmt(Account.gold)}`, 'max-w-6xl');
+      document.getElementById('modalBody').innerHTML = tabBarHTML + this.renderWeaponRuneInfusionHTML();
+      return;
+    }
+
     this.openModalShell('forge', `🔥 LÒ RÈN BORIN — PHỐI TRỘN 3 TẦNG | 🪙 ${fmt(Account.gold)}`, 'max-w-6xl');
     const prev = LootSys.getForgePreview(this.forgeTier, this.forgeCoreCh, this.forgeCatCh);
     const t = prev.tier;
     const lastIt = this.lastForgedItem;
     const lastRar = lastIt ? RARITIES[lastIt.rarity] : null;
+    const lastRune = (lastIt && lastIt.socketRune && typeof getWeaponRuneDef === 'function') ? getWeaponRuneDef(lastIt.socketRune) : null;
 
     document.getElementById('modalBody').innerHTML = `
+      ${tabBarHTML}
       <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div class="flex flex-wrap gap-2">
           <button onclick="UI.setForgeTier(2)" class="rpg-btn px-4 py-2 rounded-xl text-xs font-black ${t === 2 ? 'bg-gradient-to-r from-sky-400 to-blue-500 text-slate-950 ring-2 ring-white' : 'bg-slate-800 text-sky-200'}">
@@ -2484,9 +2707,6 @@ const UI = {
             👑 Rèn Cấp 3 (3 Lõi + 1 Xúc Tác • 80% Tím / 19% Vàng / 1% Đỏ)
           </button>
         </div>
-        <button onclick="UI.invBagTab='equip'; UI.invFilter='weapon'; UI.openInventory(Account.activeHeroId)" class="rpg-btn px-3 py-1.5 rounded-xl bg-purple-600 text-white text-xs font-extrabold">
-          🔨 Cường Hóa Phôi / Kho Đồ
-        </button>
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 text-xs">
@@ -2662,6 +2882,7 @@ const UI = {
                   <div class="font-cartoon text-sm font-extrabold truncate" style="color:${lastRar.color}">${lastIt.name} +0</div>
                   <div class="text-[10px] text-slate-300 font-bold">${lastRar.name} • ATK +${LootSys.effMain(lastIt)} • Ch.${lastIt.chapter}</div>
                   ${lastIt.redPassive ? `<div class="text-[10px] text-rose-300 font-extrabold mt-0.5">${lastIt.redPassive.icon} ${lastIt.redPassive.name}!</div>` : ''}
+                  ${lastRune ? `<div class="text-[10px] font-extrabold mt-0.5" style="color:${lastRune.color}">[${lastRune.icon} Khảm: ${lastRune.name}]</div>` : ''}
                 </div>
               </div>
             </div>` : ''}

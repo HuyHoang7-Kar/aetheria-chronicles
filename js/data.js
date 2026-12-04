@@ -502,14 +502,15 @@ function getRarityId(r) {
 
 /* ==================== BALANCED STAT SCALING, 2x ENHANCE COST & DROP ECONOMY ==================== */
 const GOLD_DROP_MULT = 0.33; // Siết lượng Vàng rơi xuống 33% (trong khoảng 30%–35%)
+const MAX_MYTHIC_DROP_CHANCE = 0.01; // Trần cứng toàn game cho mọi nguồn rơi đồ Đỏ (Mythic) <= 1.0%
 const MOB_WEAPON_DROP_CHANCE = 0.10; // Quái thường rơi vũ khí đúng 10%
 const MOB_WEAPON_RARITY_WEIGHTS = [
-  { rarity: 0, key: 'common',    chance: 90.0 },
-  { rarity: 1, key: 'uncommon',  chance: 6.8  },
-  { rarity: 2, key: 'rare',      chance: 2.5  },
-  { rarity: 3, key: 'epic',      chance: 0.4  },
-  { rarity: 4, key: 'legendary', chance: 0.2  },
-  { rarity: 5, key: 'mythic',    chance: 0.1  }
+  { rarity: 0, key: 'common',    chance: 90.05 },
+  { rarity: 1, key: 'uncommon',  chance: 6.8   },
+  { rarity: 2, key: 'rare',      chance: 2.5   },
+  { rarity: 3, key: 'epic',      chance: 0.4   },
+  { rarity: 4, key: 'legendary', chance: 0.2   },
+  { rarity: 5, key: 'mythic',    chance: 0.05  }
 ];
 // Tỷ lệ độ hiếm Rương Kho Báu (treasure_chest & rương thường/thưởng) chính xác 100.0%
 const TREASURE_CHEST_RARITY_WEIGHTS = [
@@ -522,14 +523,14 @@ const TREASURE_CHEST_RARITY_WEIGHTS = [
 ];
 // Rương Mimic / Rương Khổng Lồ: 99.0% biến hình Boss Mimic King | 1.0% Rương Kho Báu Đặc Biệt
 const MIMIC_CHEST_REAL_CHANCE = 0.01;
-// Bảng tỷ lệ rơi trang bị/vũ khí (+0) của Rương Mimic / Vua Mimic chính xác 100.0%
+// Bảng tỷ lệ rơi trang bị/vũ khí (+0) của Rương Mimic / Vua Mimic chính xác 100.0% (Trần Đỏ 1.0%)
 const MIMIC_CHEST_RARITY_WEIGHTS = [
   { rarity: 0, key: 'common',    chance: 10.0 },
   { rarity: 1, key: 'uncommon',  chance: 20.0 },
-  { rarity: 2, key: 'rare',      chance: 35.0 },
+  { rarity: 2, key: 'rare',      chance: 36.0 },
   { rarity: 3, key: 'epic',      chance: 25.0 },
   { rarity: 4, key: 'legendary', chance: 8.0  },
-  { rarity: 5, key: 'mythic',    chance: 2.0  }
+  { rarity: 5, key: 'mythic',    chance: 1.0  }
 ];
 // Hằng số Tổ Đội Quái (Squads), Room Pack Respawn & Chất Lượng Quái / Boss (KHÔNG đổi Drop/EXP/Vàng)
 const ACTIVE_MOB_CAP_SOLO = 28;         // Trần cứng tối đa 28 quái thường hoạt động đồng thời (Solo — x2)
@@ -1543,6 +1544,67 @@ const SPECIAL_ITEMS = {
   }
 };
 const SPECIAL_ITEM_LIST = Object.values(SPECIAL_ITEMS);
+
+/** Hệ Thống Ấn Nguyên Tố Vũ Khí (rơi 35% từ Mini-Boss Ch.I–III, khảm tại Lò Rèn / Chi Tiết Vũ Khí) */
+const WEAPON_RUNES = {
+  rune_goblin_fury: {
+    id: 'rune_goblin_fury',
+    name: 'Ấn Cuồng Bạo Goblin',
+    shortName: 'Cuồng Bạo Goblin',
+    icon: '🔥',
+    color: '#fb923c',
+    rarity: 3,
+    chapter: 1,
+    atkSpdBonus: 6,
+    bleedChance: 0.15,
+    infuseGoldCost: 150,
+    dropRatePct: 35,
+    source: '35% rơi từ Thủ Lĩnh Goblin Bạo Chúa (Boss Phụ Ch.I)',
+    desc: '+6% Tốc đánh & 15% xác suất đòn đánh thường gây Xuất Huyết (4s).'
+  },
+  rune_swamp_venom: {
+    id: 'rune_swamp_venom',
+    name: 'Ấn Độc Đầm Lầy',
+    shortName: 'Độc Đầm Lầy',
+    icon: '☠️',
+    color: '#84cc16',
+    rarity: 3,
+    chapter: 2,
+    poisonOnHit: true,
+    infuseGoldCost: 250,
+    dropRatePct: 35,
+    source: '35% rơi từ Mãng Xà 5 Đầu & Bọ Cạp Chúa Đầm Lầy (Boss Phụ Ch.II)',
+    desc: 'Mọi đòn đánh gắn hiệu ứng Trúng Độc (4s, rút máu theo giây).'
+  },
+  rune_desert_pierce: {
+    id: 'rune_desert_pierce',
+    name: 'Ấn Cát Xuyên Giáp',
+    shortName: 'Cát Xuyên Giáp',
+    icon: '🔱',
+    color: '#f59e0b',
+    rarity: 3,
+    chapter: 3,
+    armorPenPct: 10,
+    slowChance: 0.12,
+    slowPct: 0.20,
+    slowDur: 2.0,
+    infuseGoldCost: 400,
+    dropRatePct: 35,
+    source: '35% rơi từ Rồng Xương Sa Mạc & Sát Thủ Báo Tử (Boss Phụ Ch.III)',
+    desc: '+10% Xuyên Giáp & 12% xác suất làm chậm mục tiêu -20% tốc chạy trong 2s.'
+  }
+};
+const WEAPON_RUNE_LIST = Object.values(WEAPON_RUNES);
+
+function getWeaponRuneDef(runeId) {
+  return (runeId && WEAPON_RUNES[runeId]) ? WEAPON_RUNES[runeId] : null;
+}
+
+function getWeaponRuneVisualHTML(runeId, size = 32) {
+  const r = getWeaponRuneDef(runeId);
+  if (!r) return '';
+  return `<div class="inline-flex items-center justify-center rounded-xl border-2 shrink-0" style="width:${size}px;height:${size}px;border-color:${r.color};background:rgba(15,23,42,0.92);font-size:${Math.round(size * 0.56)}px">${r.icon}</div>`;
+}
 
 const ALCHEMY_POTIONS = {
   potion_hp: {

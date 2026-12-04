@@ -4048,6 +4048,22 @@ const Game = {
     return drop;
   },
 
+  safeRuneDrop(x, y, runeId, life = 150, radius = 15) {
+    const runeDef = typeof getWeaponRuneDef === 'function' ? getWeaponRuneDef(runeId) : null;
+    if (!runeDef || !this.currentMap) return null;
+    const m = this.currentMap, pad = (m.border || 55) + radius + 4;
+    let sx = clamp(isFinite(x) ? x : m.spawn.x, pad, m.w - pad);
+    let sy = clamp(isFinite(y) ? y : m.spawn.y, pad, m.h - pad);
+    if (this.dungeon && typeof DungeonGen !== 'undefined') {
+      const safe = DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, sx, sy, radius, null, { clearance: 18, skipObjects: true });
+      sx = clamp(safe.x, pad, m.w - pad);
+      sy = clamp(safe.y, pad, m.h - pad);
+    }
+    const drop = { x: sx, y: sy, kind: 'rune', runeId, runeDef, life };
+    this.loots.push(drop);
+    return drop;
+  },
+
   /** Standard reusable hook for Mini-Boss encounters to drop Tier 1..5 Breakthrough Materials at (x, y) */
   dropMiniBossMaterial(tier, x, y, life = 120) {
     const t = clamp(Math.floor(Number(tier) || 1), 1, 5);
@@ -4183,7 +4199,7 @@ const Game = {
 
     if (st.sets && st.sets.holy6 && Math.random() < 0.2) e.armorBreak = 4.0;
 
-    let defMult = 1.0 - (extraPen || 0) - ((af.armorPenPct || 0) / 100); // Ch.III #2 Bóng Ma Cát Bụi & Ch.VII #1 Chúa Tể Hư Không
+    let defMult = 1.0 - (extraPen || 0) - ((af.armorPenPct || 0) / 100) - ((st.weaponArmorPenPct || 0) / 100); // Ch.III #2 Bóng Ma Cát Bụi, Ch.VII #1 Chúa Tể Hư Không & Ấn Vũ Khí
     if (heroId === 'nyx') defMult -= 0.15;
     if (st.sets && st.sets.void4) defMult -= 0.20;
     if (e.armorBreak > 0) defMult -= 0.35;
@@ -4259,6 +4275,22 @@ const Game = {
     if (!fromRedPassive && st.hasHydraVenom && e.hp > 0) {
       e.poison = Math.max(e.poison || 0, 3.6);
       e.poisonDmg = Math.max(e.poisonDmg || 0, Math.max(5, Math.round((flatAtk ?? st.atk) * 0.38 * poisonAmp)));
+    }
+    // Ấn Nguyên Tố Vũ Khí (Khảm tại Lò Rèn — KHÔNG gây Choáng/Đóng Băng ở đánh thường)
+    const socketRuneDef = (!fromRedPassive && st.socketRune && e.hp > 0 && typeof getWeaponRuneDef === 'function')
+      ? getWeaponRuneDef(st.socketRune) : null;
+    if (socketRuneDef) {
+      if (socketRuneDef.bleedChance && isBasicHit && Math.random() < socketRuneDef.bleedChance) {
+        e.bleed = Math.max(e.bleed || 0, 4.0);
+        e.bleedDmg = Math.max(e.bleedDmg || 0, Math.max(5, Math.round((flatAtk ?? st.atk) * 0.42)));
+      }
+      if (socketRuneDef.poisonOnHit) {
+        e.poison = Math.max(e.poison || 0, 4.0);
+        e.poisonDmg = Math.max(e.poisonDmg || 0, Math.max(4, Math.round((flatAtk ?? st.atk) * 0.35 * poisonAmp)));
+      }
+      if (socketRuneDef.slowChance && Math.random() < socketRuneDef.slowChance) {
+        e.runeSlow = Math.max(e.runeSlow || 0, socketRuneDef.slowDur || 2.0);
+      }
     }
 
     // ==================== 7 BOSS RED WEAPON PASSIVES (ACTIVE IN SOLO & CO-OP HOST) ====================
@@ -4855,6 +4887,7 @@ const Game = {
         coopExtra.mbMatQty = randInt(1, 2);
         if (Math.random() < 0.06 * greedDropMult) coopExtra.specialId = 'goblin_greed_charm';
         else if (Math.random() < 0.04 * greedDropMult) coopExtra.specialId = 'boss_reset_token';
+        if (Math.random() < 0.35) coopExtra.runeId = 'rune_goblin_fury';
         if (Math.random() < 0.30 * greedDropMult) {
           const gw = LootSys.createWeapon({ rarity: Math.random() < 0.35 ? 2 : 1, chapter: 1 });
           coopExtra.mobWepRar = gw.rarity;
@@ -4869,6 +4902,7 @@ const Game = {
         } else if (Math.random() < 0.04 * greedDropMult) {
           coopExtra.specialId = 'boss_reset_token';
         }
+        if (Math.random() < 0.35) coopExtra.runeId = 'rune_swamp_venom';
         if (Math.random() < 0.30 * greedDropMult) {
           const cw = LootSys.createWeapon({ rarity: Math.random() < 0.35 ? 2 : 1, chapter: 2 });
           coopExtra.mobWepRar = cw.rarity;
@@ -4880,10 +4914,22 @@ const Game = {
         coopExtra.mbMatQty = randInt(1, 2);
         coopExtra.oasisQty = randInt(1, 2);
         if (Math.random() < 0.04 * greedDropMult) coopExtra.specialId = 'boss_reset_token';
+        if (Math.random() < 0.35) coopExtra.runeId = 'rune_desert_pierce';
         if (Math.random() < 0.30 * greedDropMult) {
           const bw = LootSys.createWeapon({ rarity: Math.random() < 0.35 ? 3 : 2, chapter: 3 });
           coopExtra.mobWepRar = bw.rarity;
           coopExtra.wepType = bw.weaponType;
+        }
+      } else if (isMiniBoss && e.mType === 'desert_stalker') {
+        coopExtra.isCh3MiniBoss = true;
+        coopExtra.mbMatId = 'miniboss_mat_2';
+        coopExtra.mbMatQty = randInt(1, 2);
+        if (Math.random() < 0.04 * greedDropMult) coopExtra.specialId = 'boss_reset_token';
+        if (Math.random() < 0.35) coopExtra.runeId = 'rune_desert_pierce';
+        if (Math.random() < 0.30 * greedDropMult) {
+          const sw = LootSys.createWeapon({ rarity: Math.random() < 0.35 ? 3 : 2, chapter: 3 });
+          coopExtra.mobWepRar = sw.rarity;
+          coopExtra.wepType = sw.weaponType;
         }
       } else if (isChapterBoss) {
         const clientBossRoll = LootSys.rollBossDropTier(dropCh);
@@ -4980,12 +5026,22 @@ const Game = {
         Pools.spawnFloat(e.x, e.y - 74, '⏳ RƠI LỆNH BÀI TÁI CHIẾN!', '#f43f5e', 19, 1.6, true);
         UI.toast('🔥 SIÊU HIẾM (4%)! Thủ Lĩnh Goblin rơi [⏳ Lệnh Bài Tái Chiến] (Xóa CD Boss ngay)!', 'text-rose-300');
       }
-      // 4) 30% extra Uncommon (1) / Rare (2) +0 Weapon
+      // 4) 30% extra Uncommon (1) / Rare (2) +0 Weapon (0% Mythic)
       if (Math.random() < 0.30 * greedDropMult) {
         const wRar = Math.random() < 0.35 ? 2 : 1;
         const wItem = LootSys.createWeapon({ rarity: wRar, chapter: 1 });
         this.safeLootDrop(e.x + rand(-24, 24), e.y + 18, wItem, 130);
         SFX.play('loot', wRar);
+      }
+      // 5) 35% rơi Ấn Cuồng Bạo Goblin
+      if (Math.random() < 0.35) {
+        const rDef = (typeof getWeaponRuneDef === 'function') ? getWeaponRuneDef('rune_goblin_fury') : null;
+        this.safeRuneDrop(e.x + rand(-22, 22), e.y - 18, 'rune_goblin_fury', 160, 15);
+        SFX.play('lvl');
+        if (rDef) {
+          Pools.spawnFloat(e.x, e.y - 86, `${rDef.icon} RƠI ${rDef.name.toUpperCase()}!`, rDef.color, 18, 1.5, true);
+          UI.toast(`💎 RƠI ẤN VŨ KHÍ (35%)! [${rDef.icon} ${rDef.name}] (Khảm tại Lò Rèn)!`, 'text-orange-300');
+        }
       }
       // Unlock Goblin Camp Palisades + Start 10-minute Real-Time Respawn Timer!
       if (this.activeBoss === e) this.activeBoss = null;
@@ -5025,6 +5081,15 @@ const Game = {
         const wItem = LootSys.createWeapon({ rarity: wRar, chapter: 2 });
         this.safeLootDrop(e.x + rand(-24, 24), e.y + 18, wItem, 130);
         SFX.play('loot', wRar);
+      }
+      if (Math.random() < 0.35) {
+        const rDef = (typeof getWeaponRuneDef === 'function') ? getWeaponRuneDef('rune_swamp_venom') : null;
+        this.safeRuneDrop(e.x + rand(-22, 22), e.y - 18, 'rune_swamp_venom', 160, 15);
+        SFX.play('lvl');
+        if (rDef) {
+          Pools.spawnFloat(e.x, e.y - 86, `${rDef.icon} RƠI ${rDef.name.toUpperCase()}!`, rDef.color, 18, 1.5, true);
+          UI.toast(`💎 RƠI ẤN VŨ KHÍ (35%)! [${rDef.icon} ${rDef.name}] (Khảm tại Lò Rèn)!`, 'text-lime-300');
+        }
       }
       if (this.activeBoss === e) this.activeBoss = null;
       Account.progress.bossKills++;
@@ -5091,6 +5156,15 @@ const Game = {
         this.safeLootDrop(e.x + rand(-24, 24), e.y + 18, wItem, 130);
         SFX.play('loot', wRar);
       }
+      if (Math.random() < 0.35) {
+        const rDef = (typeof getWeaponRuneDef === 'function') ? getWeaponRuneDef('rune_desert_pierce') : null;
+        this.safeRuneDrop(e.x + rand(-22, 22), e.y - 18, 'rune_desert_pierce', 160, 15);
+        SFX.play('lvl');
+        if (rDef) {
+          Pools.spawnFloat(e.x, e.y - 86, `${rDef.icon} RƠI ${rDef.name.toUpperCase()}!`, rDef.color, 18, 1.5, true);
+          UI.toast(`💎 RƠI ẤN VŨ KHÍ (35%)! [${rDef.icon} ${rDef.name}] (Khảm tại Lò Rèn)!`, 'text-amber-300');
+        }
+      }
       if (this.activeBoss === e) this.activeBoss = null;
       Account.progress.bossKills++;
       Account.setBossRespawn('bone_dragon', MINIBOSS_RESPAWN_MS);
@@ -5103,6 +5177,25 @@ const Game = {
       Account.save(false);
       return;
     } else if (isMiniBoss && e.mType === 'desert_stalker') {
+      const matQty = randInt(1, 2);
+      for (let q = 0; q < matQty; q++) {
+        this.safeMaterialDrop(e.x + rand(-26, 26), e.y + rand(-22, 22), 'miniboss_mat_2', 150, 15);
+      }
+      if (Math.random() < 0.30 * greedDropMult) {
+        const wRar = Math.random() < 0.35 ? 3 : 2;
+        const wItem = LootSys.createWeapon({ rarity: wRar, chapter: 3 });
+        this.safeLootDrop(e.x + rand(-24, 24), e.y + 18, wItem, 130);
+        SFX.play('loot', wRar);
+      }
+      if (Math.random() < 0.35) {
+        const rDef = (typeof getWeaponRuneDef === 'function') ? getWeaponRuneDef('rune_desert_pierce') : null;
+        this.safeRuneDrop(e.x + rand(-22, 22), e.y - 18, 'rune_desert_pierce', 160, 15);
+        SFX.play('lvl');
+        if (rDef) {
+          Pools.spawnFloat(e.x, e.y - 86, `${rDef.icon} RƠI ${rDef.name.toUpperCase()}!`, rDef.color, 18, 1.5, true);
+          UI.toast(`💎 RƠI ẤN VŨ KHÍ (35%)! [${rDef.icon} ${rDef.name}] (Khảm tại Lò Rèn)!`, 'text-amber-300');
+        }
+      }
       if (this.activeBoss === e) this.activeBoss = null;
       Account.progress.bossKills++;
       Account.setBossRespawn('desert_stalker', MINIBOSS_RESPAWN_MS);
@@ -5138,13 +5231,13 @@ const Game = {
         SFX.play('loot', 4);
       }
     } else if (!m.isDomain && Math.random() < Math.min(0.35, MOB_WEAPON_DROP_CHANCE * greedDropMult)) {
-      // STRICT NORMAL MOB WEAPON DROP (outside Artifact Domains): 10% chance, always +0, 90.0 / 6.8 / 2.5 / 0.4 / 0.2 / 0.1%
+      // STRICT NORMAL MOB WEAPON DROP (outside Artifact Domains): 10% chance, always +0, 90.05 / 6.8 / 2.5 / 0.4 / 0.2 / 0.05%
       const wep = LootSys.generateMobWeaponDrop(dropCh);
       this.safeLootDrop(e.x + rand(-20, 20), e.y + rand(-20, 20), wep, 110);
       if (wep.rarity >= 3) SFX.play('loot', wep.rarity);
       if (wep.rarity >= 5) {
         SFX.play('lvl');
-        UI.toast(`🌟 KỲ TÍCH 0.1%! Quái thường vừa đánh rơi Vũ Khí ĐỎ [${wep.name}] (+0)!`, 'text-rose-300');
+        UI.toast(`🌟 KỲ TÍCH 0.05%! Quái thường vừa đánh rơi Vũ Khí ĐỎ [${wep.name}] (+0)!`, 'text-rose-300');
       } else if (wep.rarity >= 4) {
         UI.toast(`✨ HIẾM 0.2%! Quái thường rơi Vũ Khí VÀNG [${wep.name}] (+0)!`, 'text-amber-300');
       }
@@ -5158,8 +5251,16 @@ const Game = {
 
       if (e.mType === 'bloodwolf') {
         Account.condensedResin = (Account.condensedResin || 0) + 1;
-        UI.toast('🐺 Đã hạ gục Boss ẩn HUYẾT LANG MA VƯƠNG! Nhận +1 🌙 Nhựa Cô Đặc (+40) & Vũ Khí Đỏ!', 'text-rose-400');
-        this.safeLootDrop(e.x, e.y, LootSys.createWeapon({ rarity: 5, chapter: dropCh, coreChapter: dropCh }), 120);
+        const wolfRedCap = (typeof MAX_MYTHIC_DROP_CHANCE !== 'undefined') ? MAX_MYTHIC_DROP_CHANCE : 0.01;
+        const wolfRar = Math.random() < wolfRedCap ? 5 : (Math.random() < 0.25 ? 4 : 3);
+        const wolfWep = LootSys.createWeapon({ rarity: wolfRar, chapter: dropCh, coreChapter: wolfRar >= 5 ? dropCh : null });
+        this.safeLootDrop(e.x, e.y, wolfWep, 120);
+        if (wolfRar >= 5) {
+          SFX.play('lvl');
+          UI.toast(`🐺 🌟 KỲ TÍCH 1%! HUYẾT LANG MA VƯƠNG rơi Vũ Khí ĐỎ [${wolfWep.name}] (+0) & +1 🌙 Nhựa Cô Đặc!`, 'text-rose-400');
+        } else {
+          UI.toast(`🐺 Hạ gục HUYẾT LANG MA VƯƠNG! Nhận +1 🌙 Nhựa Cô Đặc (+40) & [${RARITIES[wolfRar].shortName}] ${wolfWep.name}!`, wolfRar >= 4 ? 'text-amber-300' : 'text-purple-300');
+        }
         this.activeEvent = null;
         return;
       }
@@ -5174,7 +5275,7 @@ const Game = {
           this.safeLootDrop(e.x + rand(-28, 28), e.y + rand(-28, 28), mDrop, 120);
           if (mDrop.rarity >= 5) {
             gotMythic = true;
-            UI.toast(`🌟 KỲ TÍCH 2% MIMIC! Rơi ĐỒ ĐỎ [${mDrop.name}] (+0)!`, 'text-rose-300');
+            UI.toast(`🌟 KỲ TÍCH 1% MIMIC! Rơi ĐỒ ĐỎ [${mDrop.name}] (+0)!`, 'text-rose-300');
           }
         }
         if (gotMythic) SFX.play('lvl');
@@ -5527,10 +5628,13 @@ const Game = {
     const rpObj = peerObj.rpId && RED_WEAPON_PASSIVES[peerObj.rpId]
       ? { ...RED_WEAPON_PASSIVES[peerObj.rpId], power: peerObj.rpPow || 1.0 }
       : null;
+    const peerRune = peerObj.wepRune || '';
+    const peerRuneDef = (peerRune && typeof getWeaponRuneDef === 'function') ? getWeaponRuneDef(peerRune) : null;
+    const peerRunePen = peerObj.weaponArmorPenPct ?? (peerRuneDef && peerRuneDef.armorPenPct ? peerRuneDef.armorPenPct : 0);
     const st = {
       atk, def: peerObj.def || hDef.base.def || 10, maxHp, maxMp, mpRegen: peerObj.mpRegen || 6.8,
       crit: peerObj.critRate ?? 14, critDmg: peerObj.critDmg ?? 170, atkSpd, skillDmg: peerObj.skillDmg || 0,
-      wepThemePoison: peerObj.wepThemePoison || 0, redPassive: rpObj, cdr: peerObj.cdr || 0,
+      wepThemePoison: peerObj.wepThemePoison || 0, redPassive: rpObj, socketRune: peerRune || null, weaponArmorPenPct: peerRunePen, cdr: peerObj.cdr || 0,
       spd, ranged: peerObj.ranged !== undefined ? !!peerObj.ranged : !!hDef.ranged,
       range: peerObj.range || hDef.range || 105, weaponShape: peerObj.weaponShape || hDef.weaponShape || 'arc',
       weaponType: peerObj.weaponType || hDef.weaponType, lifesteal: peerObj.lifesteal || 0,
@@ -5546,7 +5650,7 @@ const Game = {
       hp: maxHp, maxHp, mp: maxMp, maxMp, shield: 0,
       atk, spd, atkSpd, ranged: st.ranged, range: st.range, weaponShape: st.weaponShape,
       stats: st,
-      weapon: { id: peerObj.weaponId || '', type: st.weaponType, rarity: peerObj.weaponRarity || 1, customSprite: peerObj.weaponSprite || '', uniqueEffect: peerObj.wu || null, redPassive: rpObj },
+      weapon: { id: peerObj.weaponId || '', type: st.weaponType, rarity: peerObj.weaponRarity || 1, customSprite: peerObj.weaponSprite || '', uniqueEffect: peerObj.wu || null, redPassive: rpObj, socketRune: peerRune || null },
       atkCd: 0, attackCd: 0, comboStep: 0, atkCount: 0, combo: 0, comboTimer: 0, qiStacks: 0, qiTimer: 0,
       skillCds: [0, 0, 0], cd: { Q: 0, E: 0, R: 0 },
       dashCd: 0, dashT: 0, dashCharges: dashMod.maxCharges || 1, dashMaxCharges: dashMod.maxCharges || 1, dashChargeTimer: 0, dashTrailT: 0,
@@ -5599,14 +5703,17 @@ const Game = {
     const rpObj = peerObj.rpId && RED_WEAPON_PASSIVES[peerObj.rpId]
       ? { ...RED_WEAPON_PASSIVES[peerObj.rpId], power: peerObj.rpPow || 1.0 }
       : null;
-    cp.weapon = { id: peerObj.weaponId || (cp.weapon && cp.weapon.id) || '', type: cp.weaponType, rarity: cp.weaponRarity, customSprite: cp.weaponSprite, uniqueEffect: peerObj.wu || null, redPassive: rpObj };
+    const peerRune = peerObj.wepRune ?? (cp.stats && cp.stats.socketRune) ?? '';
+    const peerRuneDef = (peerRune && typeof getWeaponRuneDef === 'function') ? getWeaponRuneDef(peerRune) : null;
+    const peerRunePen = peerObj.weaponArmorPenPct ?? (peerRuneDef && peerRuneDef.armorPenPct ? peerRuneDef.armorPenPct : ((cp.stats && cp.stats.weaponArmorPenPct) || 0));
+    cp.weapon = { id: peerObj.weaponId || (cp.weapon && cp.weapon.id) || '', type: cp.weaponType, rarity: cp.weaponRarity, customSprite: cp.weaponSprite, uniqueEffect: peerObj.wu || null, redPassive: rpObj, socketRune: peerRune || null };
     cp.stats = {
       atk: cp.atk, def: peerObj.def || (cp.stats && cp.stats.def) || 10,
       maxHp: newMax, maxMp: cp.maxMp, mpRegen: peerObj.mpRegen || 6.8,
       crit: peerObj.critRate ?? (cp.stats && cp.stats.crit) ?? 14,
       critDmg: peerObj.critDmg ?? (cp.stats && cp.stats.critDmg) ?? 170,
       atkSpd: cp.atkSpd, skillDmg: peerObj.skillDmg ?? (cp.stats && cp.stats.skillDmg) ?? 0,
-      wepThemePoison: peerObj.wepThemePoison ?? 0, redPassive: rpObj,
+      wepThemePoison: peerObj.wepThemePoison ?? 0, redPassive: rpObj, socketRune: peerRune || null, weaponArmorPenPct: peerRunePen,
       cdr: peerObj.cdr ?? (cp.stats && cp.stats.cdr) ?? 0,
       spd: cp.spd, ranged: cp.ranged, range: cp.range, weaponShape: cp.weaponShape, weaponType: cp.weaponType,
       lifesteal: peerObj.lifesteal ?? (cp.stats && cp.stats.lifesteal) ?? 0,
@@ -9999,6 +10106,7 @@ const Game = {
 
       e.hitFlash = Math.max(0, e.hitFlash - dt);
       e.slow = Math.max(0, (e.slow || 0) - dt);
+      e.runeSlow = Math.max(0, (e.runeSlow || 0) - dt);
       e.heavySlow = Math.max(0, (e.heavySlow || 0) - dt);
       e.root = Math.max(0, (e.root || 0) - dt);
       e.rootedTimer = Math.max(0, (e.rootedTimer || 0) - dt);
@@ -10031,7 +10139,7 @@ const Game = {
         if (Math.random() < dt * 2.5) Pools.spawnParticle(e.x + rand(-14, 14), e.y - 12, 0, -30, 0.45, '#4ade80', 3.5);
       }
 
-      const slowMult = (e.heavySlow > 0 ? (e.isBoss ? 0.65 : 0.55) : (e.slow > 0 ? 0.65 : 1.0)) * (e.frostRedSlow > 0 ? 0.65 : 1.0) * (e.shellTimer > 0 ? 0.35 : 1.0);
+      const slowMult = (e.heavySlow > 0 ? (e.isBoss ? 0.65 : 0.55) : (e.slow > 0 ? 0.65 : 1.0)) * (e.runeSlow > 0 ? 0.80 : 1.0) * (e.frostRedSlow > 0 ? 0.65 : 1.0) * (e.shellTimer > 0 ? 0.35 : 1.0);
       const isRooted = e.root > 0;
 
       if (e.isCaravan && this.activeEvent && this.activeEvent.exitPortal) {
@@ -10383,6 +10491,21 @@ const Game = {
       if (l.life <= 0) { Pools.swapPop(this.loots, i); continue; }
       const ldx = p.x - l.x, ldy = p.y - l.y;
       const ld2 = ldx * ldx + ldy * ldy;
+      if (l.kind === 'rune' && l.runeId) {
+        if (ld2 < MAT_MAG_SQ && ld2 > 1) {
+          const inv = (360 * dt) / Math.sqrt(ld2);
+          l.x += ldx * inv; l.y += ldy * inv;
+        }
+        if (ld2 < LOOT_GET_SQ) {
+          const rDef = l.runeDef || (typeof getWeaponRuneDef === 'function' ? getWeaponRuneDef(l.runeId) : null);
+          if (Account.addRune) Account.addRune(l.runeId, 1);
+          Account.save(false);
+          SFX.play('lvl');
+          Pools.spawnFloat(p.x, p.y - 42, `+1 ${rDef ? rDef.icon : '💎'} ${rDef ? rDef.name : l.runeId}`, rDef ? rDef.color : '#fb923c', 17, 1.25, true);
+          Pools.swapPop(this.loots, i);
+        }
+        continue;
+      }
       if (l.kind === 'material' && l.matId) {
         if (ld2 < MAT_MAG_SQ && ld2 > 1) {
           const inv = (350 * dt) / Math.sqrt(ld2);
@@ -10592,6 +10715,28 @@ const Game = {
     for (let li = 0; li < this.loots.length; li++) {
       const l = this.loots[li];
       if (!isOnScreen(l.x, l.y, 160)) continue;
+      if (l.kind === 'rune' && l.runeId) {
+        const rDef = l.runeDef || (typeof getWeaponRuneDef === 'function' ? getWeaponRuneDef(l.runeId) : null);
+        const col = rDef ? rDef.color : '#fb923c';
+        const beamC = GradientSpriteCache.getLootBeam(col, true);
+        if (beamC) ctx.drawImage(beamC, l.x - 9, l.y - 135, 18, 135);
+        const bobY = l.y + Math.sin(this.time * 5.8 + l.x) * 4.5;
+        ctx.fillStyle = '#0f172a'; ctx.strokeStyle = col; ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(l.x, bobY - 16); ctx.lineTo(l.x + 15, bobY);
+        ctx.lineTo(l.x, bobY + 16); ctx.lineTo(l.x - 15, bobY);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.font = '900 15px Nunito';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(rDef ? rDef.icon : '💎', l.x, bobY + 1);
+        ctx.textBaseline = 'alphabetic';
+        ctx.font = '900 11px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
+        const lbl = `✦ ${rDef ? rDef.name : l.runeId}`;
+        ctx.strokeText(lbl, l.x, bobY - 23);
+        ctx.fillStyle = col; ctx.fillText(lbl, l.x, bobY - 23);
+        continue;
+      }
       if (l.kind === 'material' && l.matId) {
         const mDef = l.matDef || (typeof getAnyMaterialDef === 'function' ? getAnyMaterialDef(l.matId) : getBossMaterialDef(l.matId));
         const isMbMat = !!(l.isMiniBossMat || (typeof MINIBOSS_MATERIALS !== 'undefined' && MINIBOSS_MATERIALS[l.matId]));
@@ -12034,7 +12179,7 @@ const Game = {
   updateSandSorcererAI(e, tp, dt, m) {
     if (!tp || (e.stun || 0) > 0 || (e.freeze || 0) > 0) return false;
     const isRooted = (e.root || 0) > 0;
-    const slowMult = e.heavySlow > 0 ? 0.65 : e.frostRedSlow > 0 ? 0.72 : e.slow > 0 ? 0.62 : 1;
+    const slowMult = (e.heavySlow > 0 ? 0.65 : e.frostRedSlow > 0 ? 0.72 : e.slow > 0 ? 0.62 : 1) * (e.runeSlow > 0 ? 0.80 : 1.0);
     const hpPct = e.hp / Math.max(1, e.maxHp);
     const prevPhase = e.phase || 1;
     const isP2 = hpPct <= 0.55;
@@ -12235,7 +12380,7 @@ const Game = {
   updateBoneDragonAI(e, tp, dt, m) {
     if (!tp || (e.stun || 0) > 0 || (e.freeze || 0) > 0) return false;
     const isRooted = (e.root || 0) > 0;
-    const slowMult = e.heavySlow > 0 ? 0.65 : e.frostRedSlow > 0 ? 0.72 : e.slow > 0 ? 0.62 : 1;
+    const slowMult = (e.heavySlow > 0 ? 0.65 : e.frostRedSlow > 0 ? 0.72 : e.slow > 0 ? 0.62 : 1) * (e.runeSlow > 0 ? 0.80 : 1.0);
     const hpPct = e.hp / Math.max(1, e.maxHp);
     const prevPhase = e.phase || 1;
     const isP2 = hpPct < 0.55;
