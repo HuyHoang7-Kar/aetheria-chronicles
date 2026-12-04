@@ -26,7 +26,8 @@
 <input id="bulkSpriteInput" type="file" accept="image/png,image/webp,image/jpeg" multiple class="hidden" onchange="SpriteMgr.handleFiles(this.files, null); this.value='';">
 <input id="singleSpriteInput" type="file" accept="image/png,image/webp,image/jpeg" class="hidden" onchange="SpriteMgr.handleSingleInput(this.files); this.value='';">
 
-<!-- ==================== TOAST NOTIFICATIONS ==================== -->
+<!-- ==================== HERO UNLOCK BANNER & TOAST NOTIFICATIONS ==================== -->
+<div id="heroUnlockBannerBox" class="fixed top-14 md:top-16 left-1/2 -translate-x-1/2 z-[72] flex flex-col items-center gap-2 pointer-events-none w-full max-w-xl px-3"></div>
 <div id="toastBox" class="fixed top-20 left-1/2 -translate-x-1/2 z-[70] flex flex-col items-center gap-2 pointer-events-none w-full max-w-lg px-3"></div>
 
 <!-- ==================== MAIN MENU / TITLE SCREEN (v7.0) ==================== -->
@@ -150,6 +151,7 @@
     <!-- Column 1 (Left): 12 Playable Heroes Grid -->
     <div class="lg:col-span-4 flex flex-col min-h-0">
       <div id="heroGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-2 overflow-y-auto pr-1 flex-1"></div>
+      <div id="heroUnlockHintBar" class="hidden mt-2 p-2.5 rounded-xl bg-amber-950/85 border border-amber-400/70 text-[11px] font-extrabold text-amber-200 shrink-0"></div>
     </div>
 
     <!-- Column 2 (Center): Live Animated Hero Stage + 4 Visual Stat Bars -->
@@ -718,9 +720,9 @@
   </div>
 </div>
 
-<!-- ==================== MODULAR GAME SCRIPTS (CACHE-BUSTED v9.32) ==================== -->
+<!-- ==================== MODULAR GAME SCRIPTS (CACHE-BUSTED v9.33) ==================== -->
 <script src="js/security.js?v=9.3"></script>
-<script src="js/data.js?v=9.32"></script>
+<script src="js/data.js?v=9.33"></script>
 <script src="js/skillTrees.js?v=9.28"></script>
 <script src="js/dungeonGenerator.js?v=9.30"></script>
 <script src="js/audio.js?v=9.24"></script>
@@ -728,13 +730,13 @@
 <script src="js/sprites.js?v=9.30"></script>
 <script src="js/mobSprites.js?v=9.3"></script>
 <script src="js/housing.js?v=9.15"></script>
-<script src="js/state.js?v=9.32"></script>
+<script src="js/state.js?v=9.33"></script>
 <script src="net/syncProtocol.js?v=9.30"></script>
 <script src="net/interpolator.js?v=9.30"></script>
-<script src="net/networkManager.js?v=9.32"></script>
+<script src="net/networkManager.js?v=9.33"></script>
 <script src="js/renderer.js?v=9.31"></script>
-<script src="js/engine.js?v=9.32"></script>
+<script src="js/engine.js?v=9.33"></script>
 <script src="js/mobileControls.js?v=9.30"></script>
-<script src="js/ui.js?v=9.32"></script>
+<script src="js/ui.js?v=9.33"></script>
 </body>
 </html>

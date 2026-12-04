@@ -1610,6 +1610,17 @@ const Game = {
   },
 
   enterBattle(heroId, fromNetSync = false) {
+    if (typeof Account !== 'undefined' && Account.isHeroUnlocked && !Account.isHeroUnlocked(heroId)) {
+      if (fromNetSync) {
+        heroId = 'kael';
+        Account.activeHeroId = 'kael';
+      } else {
+        if (!Account.isHeroUnlocked(Account.activeHeroId)) Account.activeHeroId = 'kael';
+        const reason = Account.getHeroUnlockReason ? Account.getHeroUnlockReason(heroId) : 'Hoàn thành cốt truyện để mở khóa';
+        if (typeof UI !== 'undefined' && UI.toast) UI.toast(`🔒 ${getHeroDef(heroId).name} chưa mở khóa: ${reason}`, 'text-amber-300');
+        return false;
+      }
+    }
     // If Client is still waiting in Co-op Lobby before Host started, keep them cleanly in Lobby instead of an empty Solo hub!
     if (NetMgr.isClient() && !NetMgr.isStarted() && !fromNetSync) {
       Account.activeHeroId = heroId;
@@ -5167,6 +5178,7 @@ const Game = {
       }
       if (this.activeBoss === e) this.activeBoss = null;
       Account.progress.bossKills++;
+      if (Account.recordMiniBossDefeat) Account.recordMiniBossDefeat('bone_dragon');
       Account.setBossRespawn('bone_dragon', MINIBOSS_RESPAWN_MS);
       this.bossWaitingRespawn.bone_dragon = true;
       if (this.dungeon && this.dungeonState) {
@@ -5198,6 +5210,7 @@ const Game = {
       }
       if (this.activeBoss === e) this.activeBoss = null;
       Account.progress.bossKills++;
+      if (Account.recordMiniBossDefeat) Account.recordMiniBossDefeat('desert_stalker');
       Account.setBossRespawn('desert_stalker', MINIBOSS_RESPAWN_MS);
       this.bossWaitingRespawn.desert_stalker = true;
       if (this.dungeon && this.dungeonState) {

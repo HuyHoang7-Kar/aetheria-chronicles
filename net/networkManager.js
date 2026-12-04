@@ -378,6 +378,9 @@ const NetMgr = (() => {
   }
 
   function getMyProfile(includeAvatar = false) {
+    if (typeof Account !== 'undefined' && Account.isHeroUnlocked && !Account.isHeroUnlocked(Account.activeHeroId)) {
+      Account.activeHeroId = 'kael';
+    }
     const hId = Account.activeHeroId || 'kael';
     const hd = Account.heroes[hId];
     const st = hd ? (hd.stats || Account.computeHeroStats(hId)) : {
@@ -493,6 +496,9 @@ const NetMgr = (() => {
     connecting = true;
     try {
       disconnect(true);
+      if (typeof Account !== 'undefined' && Account.isHeroUnlocked && !Account.isHeroUnlocked(Account.activeHeroId)) {
+        Account.activeHeroId = 'kael';
+      }
       localId = genLocalId();
       localName = (playerName || '').trim() || getHeroDef(Account.activeHeroId).name;
       const suffix = SyncProtocol.generateRoomCode().replace(/^AETH-/, '');
@@ -957,6 +963,9 @@ const NetMgr = (() => {
     connecting = true;
     try {
       disconnect(true);
+      if (typeof Account !== 'undefined' && Account.isHeroUnlocked && !Account.isHeroUnlocked(Account.activeHeroId)) {
+        Account.activeHeroId = 'kael';
+      }
       localId = genLocalId();
       localName = (playerName || '').trim() || getHeroDef(Account.activeHeroId).name;
 
@@ -1312,6 +1321,9 @@ const NetMgr = (() => {
         const sr = Account.breakCh2Seal(d.mType === 'swamp_hydra' ? 'hydra' : 'scorpion');
         if (sr.newlyUnlocked && typeof Game !== 'undefined') Game.ch2GuideTimer = 22;
         Account.save(false);
+      }
+      if (d.isCh3MiniBoss && typeof Account !== 'undefined' && Account.recordMiniBossDefeat) {
+        Account.recordMiniBossDefeat(d.mType || 'bone_dragon');
       }
       if (d.alchMatId && Account.addMaterial) {
         Account.addMaterial(d.alchMatId, 1);

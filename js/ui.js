@@ -28,8 +28,61 @@ const UI = {
     const el = document.createElement('div');
     el.className = `toast-item rpg-panel px-4 py-2 text-xs md:text-sm font-extrabold ${col}`;
     el.textContent = msg;
-    document.getElementById('toastBox').appendChild(el);
-    setTimeout(() => el.remove(), 3600);
+    const box = document.getElementById('toastBox');
+    if (box) {
+      box.appendChild(el);
+      setTimeout(() => el.remove(), 3600);
+    }
+  },
+
+  showHeroUnlockBanner(hDef, reasonText = '') {
+    if (!hDef) return;
+    const box = document.getElementById('heroUnlockBannerBox') || document.getElementById('toastBox');
+    if (!box) {
+      this.toast(`🎉 CHIÊU MỘ THÀNH CÔNG: ${hDef.name} đã gia nhập đội hình!`, 'text-amber-300');
+      return;
+    }
+    const card = document.createElement('div');
+    card.className = 'rpg-panel w-full px-4 py-3 border-2 border-amber-400 bg-gradient-to-r from-indigo-950/95 via-amber-950/90 to-slate-950/95 text-center shadow-lg pointer-events-none transition';
+    card.innerHTML = `
+      <div class="text-[10px] font-black tracking-widest uppercase text-amber-300">🌟 CHIÊU MỘ ANH HÙNG MỚI • KHÔNG KHÓA TRẬN</div>
+      <div class="font-cartoon text-base sm:text-lg font-extrabold text-white mt-0.5">
+        🎉 CHIÊU MỘ THÀNH CÔNG: <span style="color:${hDef.accent || '#fde047'}">${hDef.name}</span> đã gia nhập đội hình!
+      </div>
+      <div class="text-[11px] font-bold text-slate-200 mt-0.5">
+        ${hDef.title} (${getWeaponTypeName(hDef.weaponType)})${reasonText ? ` • <span class="text-emerald-300">${reasonText}</span>` : ''}
+      </div>`;
+    box.appendChild(card);
+    setTimeout(() => card.remove(), 4800);
+  },
+
+  previewLockedHeroHint(heroId) {
+    const h = getHeroDef(heroId);
+    const reason = (Account.getHeroUnlockReason) ? Account.getHeroUnlockReason(heroId) : 'Hoàn thành cốt truyện tương ứng';
+    const bar = document.getElementById('heroUnlockHintBar');
+    if (bar) {
+      bar.classList.remove('hidden');
+      bar.textContent = `🔒 ${h.name} (${h.title}): ${reason}`;
+    }
+  },
+
+  renderCompactHeroPickerHTML(clickHandlerName) {
+    return HEROES.map(h => {
+      const sel = h.id === Account.activeHeroId;
+      const hd = Account.heroes[h.id];
+      const unlocked = !Account.isHeroUnlocked || Account.isHeroUnlocked(h.id);
+      const reason = Account.getHeroUnlockReason ? Account.getHeroUnlockReason(h.id) : '';
+      return `
+        <button onclick="UI.${clickHandlerName}('${h.id}')"
+                title="${unlocked ? h.title : `🔒 ${reason}`}"
+                class="rpg-btn p-2 rounded-xl text-left relative ${!unlocked ? 'bg-slate-950/90 text-slate-400 opacity-55 border border-slate-700' : (sel ? 'bg-amber-400 text-slate-950' : 'bg-slate-900 text-slate-200')}">
+          <div class="flex items-center justify-between gap-1">
+            <span class="font-extrabold text-xs truncate">${h.name}</span>
+            ${!unlocked ? `<span class="text-[9px] font-black text-amber-300 shrink-0">🔒</span>` : ''}
+          </div>
+          <div class="text-[9px] font-bold opacity-85 truncate">${unlocked ? `Lv.${hd.level} • ${getWeaponTypeName(h.weaponType)}` : `🔒 ${reason}`}</div>
+        </button>`;
+    }).join('');
   },
 
   refreshSpriteBadges() {
@@ -40,6 +93,9 @@ const UI = {
 
   /* ==================== TITLE SCREEN / MAIN MENU (v7.0) ==================== */
   renderTitleScreen() {
+    if (Account.isHeroUnlocked && !Account.isHeroUnlocked(Account.activeHeroId)) {
+      Account.activeHeroId = 'kael';
+    }
     const h = getHeroDef(Account.activeHeroId);
     const hd = Account.heroes[h.id];
     const st = hd ? (hd.stats || Account.computeHeroStats(h.id)) : h.base;
@@ -113,16 +169,7 @@ const UI = {
         <div class="rpg-card p-3">
           <div class="font-extrabold text-amber-300 mb-2">🧙 Chọn nhanh tướng ra trận (${hDef.name} — Lv.${Account.heroes[hDef.id].level})</div>
           <div class="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
-            ${HEROES.map(h => {
-              const sel = h.id === Account.activeHeroId;
-              const hd = Account.heroes[h.id];
-              return `
-                <button onclick="UI.inviteQuickPickHero('${h.id}')"
-                        class="rpg-btn p-2 rounded-xl text-left ${sel ? 'bg-amber-400 text-slate-950' : 'bg-slate-900 text-slate-200'}">
-                  <div class="font-extrabold text-xs truncate">${h.name}</div>
-                  <div class="text-[9px] font-bold opacity-80 truncate">Lv.${hd.level} • ${getWeaponTypeName(h.weaponType)}</div>
-                </button>`;
-            }).join('')}
+            ${this.renderCompactHeroPickerHTML('inviteQuickPickHero')}
           </div>
         </div>
 
@@ -136,10 +183,16 @@ const UI = {
   },
 
   inviteQuickPickHero(heroId) {
+    if (Account.isHeroUnlocked && !Account.isHeroUnlocked(heroId)) {
+      const reason = Account.getHeroUnlockReason ? Account.getHeroUnlockReason(heroId) : 'Hoàn thành cốt truyện';
+      this.toast(`🔒 ${getHeroDef(heroId).name} chưa mở khóa: ${reason}`, 'text-amber-300');
+      return false;
+    }
     Account.activeHeroId = heroId;
     SFX.play('equip');
     this.renderTitleScreen();
     this.renderInviteQuickJoin();
+    return true;
   },
 
   async inviteQuickJoinNow() {
@@ -193,30 +246,38 @@ const UI = {
     }
 
     const roleMeta = Object.fromEntries(ROLE_GROUPS.map(g => [g.key, g]));
+    if (Account.isHeroUnlocked && !Account.isHeroUnlocked(Account.activeHeroId)) {
+      Account.activeHeroId = 'kael';
+    }
     const grid = document.getElementById('heroGrid');
     if (!grid) return;
     const filtered = HEROES.filter(h => this.roleFilter === 'all' || h.roleKey === this.roleFilter);
 
     grid.innerHTML = filtered.map(h => {
       const hd = Account.heroes[h.id];
-      const isSel = Account.activeHeroId === h.id;
+      const unlocked = !Account.isHeroUnlocked || Account.isHeroUnlocked(h.id);
+      const reason = Account.getHeroUnlockReason ? Account.getHeroUnlockReason(h.id) : '';
+      const isSel = unlocked && Account.activeHeroId === h.id;
       const isCustom = !!SpriteMgr.customFlags[h.id];
       const rm = roleMeta[h.roleKey] || { icon: '⚔️', label: 'Tướng' };
 
       return `
         <div onclick="UI.selectHero('${h.id}')"
-             class="rpg-card p-2 cursor-pointer flex items-center gap-2 transition relative ${isSel ? 'ring-3 ring-amber-400 border-amber-400 bg-indigo-950/95' : 'hover:bg-slate-800/85'}">
+             onmouseenter="${!unlocked ? `UI.previewLockedHeroHint('${h.id}')` : ''}"
+             title="${unlocked ? h.title : `🔒 Mở khóa sau khi: ${reason}`}"
+             class="rpg-card p-2 cursor-pointer flex items-center gap-2 transition relative ${!unlocked ? 'opacity-55 grayscale-[60%] bg-slate-950/90 border-slate-700 hover:opacity-75' : (isSel ? 'ring-3 ring-amber-400 border-amber-400 bg-indigo-950/95' : 'hover:bg-slate-800/85')}">
           <div class="relative shrink-0">
             <canvas id="selPrev_${h.id}" width="58" height="62" class="rounded-xl bg-slate-950/90 border-2 border-[#372d52]"></canvas>
+            ${!unlocked ? `<div class="absolute inset-0 rounded-xl bg-slate-950/65 flex items-center justify-center text-lg">🔒</div>` : ''}
             ${isCustom ? `<span class="absolute bottom-0.5 left-0.5 px-1 rounded text-[7px] font-black bg-cyan-400 text-slate-950">PNG</span>` : ''}
           </div>
           <div class="flex-1 min-w-0">
             <div class="flex items-center justify-between gap-1">
-              <span class="font-cartoon font-extrabold text-sm text-amber-300 leading-tight truncate">${h.name}</span>
-              <span class="text-[9px] px-1.5 py-0.2 rounded-full bg-slate-900 border border-amber-400/40 text-amber-200 font-extrabold shrink-0">Lv.${hd ? hd.level : 1}</span>
+              <span class="font-cartoon font-extrabold text-sm ${unlocked ? 'text-amber-300' : 'text-slate-300'} leading-tight truncate">${h.name}</span>
+              <span class="text-[9px] px-1.5 py-0.2 rounded-full bg-slate-900 border ${unlocked ? 'border-amber-400/40 text-amber-200' : 'border-slate-600 text-slate-300'} font-extrabold shrink-0">${unlocked ? `Lv.${hd ? hd.level : 1}` : '🔒 Khóa'}</span>
             </div>
             <div class="text-[10px] font-bold text-slate-300 truncate mt-0.5">${rm.icon} ${rm.label}</div>
-            <div class="text-[9px] font-extrabold truncate" style="color:${h.accent}">${h.title}</div>
+            <div class="text-[9px] font-extrabold truncate" style="color:${unlocked ? h.accent : '#fbbf24'}">${unlocked ? h.title : `🔒 ${reason}`}</div>
           </div>
         </div>
       `;
@@ -326,10 +387,20 @@ const UI = {
   },
 
   selectHero(heroId) {
+    if (Account.isHeroUnlocked && !Account.isHeroUnlocked(heroId)) {
+      const h = getHeroDef(heroId);
+      const reason = Account.getHeroUnlockReason ? Account.getHeroUnlockReason(heroId) : 'Hoàn thành cốt truyện';
+      this.previewLockedHeroHint(heroId);
+      this.toast(`🔒 ${h.name} chưa mở khóa — ${reason}`, 'text-amber-300');
+      return false;
+    }
+    const bar = document.getElementById('heroUnlockHintBar');
+    if (bar) bar.classList.add('hidden');
     Account.activeHeroId = heroId;
     SFX.play('equip');
     this.renderCharSelect();
     this.renderTitleScreen();
+    return true;
   },
 
   animateSelectCanvases(t) {
@@ -936,6 +1007,11 @@ const UI = {
   },
 
   lobbyPickHero(heroId) {
+    if (Account.isHeroUnlocked && !Account.isHeroUnlocked(heroId)) {
+      const reason = Account.getHeroUnlockReason ? Account.getHeroUnlockReason(heroId) : 'Hoàn thành cốt truyện';
+      this.toast(`🔒 ${getHeroDef(heroId).name} chưa mở khóa: ${reason}`, 'text-amber-300');
+      return false;
+    }
     Account.activeHeroId = heroId;
     Account.computeHeroStats(heroId);
     this.lobbyHeroPickerOpen = false;
@@ -944,6 +1020,7 @@ const UI = {
     this.renderTitleScreen();
     this.renderCoopModal();
     this.toast(`🧙 Đã đổi sang tướng ${getHeroDef(heroId).name} ngay trong sảnh!`, 'text-amber-300');
+    return true;
   },
 
   renderCoopModal() {
@@ -975,11 +1052,7 @@ const UI = {
             <div class="rpg-card p-3 border-purple-400/70">
               <div class="font-extrabold text-purple-300 mb-2">Chọn tướng trước khi vào phòng:</div>
               <div class="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
-                ${HEROES.map(h => `
-                  <button onclick="UI.lobbyPickHero('${h.id}')" class="rpg-btn p-2 rounded-xl text-left ${h.id === Account.activeHeroId ? 'bg-amber-400 text-slate-950' : 'bg-slate-900 text-slate-200'}">
-                    <div class="font-extrabold text-xs truncate">${h.name}</div>
-                    <div class="text-[9px] opacity-80 truncate">Lv.${Account.heroes[h.id].level} • ${getWeaponTypeName(h.weaponType)}</div>
-                  </button>`).join('')}
+                ${this.renderCompactHeroPickerHTML('lobbyPickHero')}
               </div>
             </div>` : ''}
 
@@ -1044,11 +1117,7 @@ const UI = {
                 <button onclick="UI.toggleLobbyHeroPicker()" class="text-[11px] font-bold text-slate-400 hover:text-white">Đóng ✕</button>
               </div>
               <div class="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
-                ${HEROES.map(h => `
-                  <button onclick="UI.lobbyPickHero('${h.id}')" class="rpg-btn p-2 rounded-xl text-left ${h.id === Account.activeHeroId ? 'bg-amber-400 text-slate-950' : 'bg-slate-900 text-slate-200'}">
-                    <div class="font-extrabold text-xs truncate">${h.name}</div>
-                    <div class="text-[9px] opacity-80 truncate">Lv.${Account.heroes[h.id].level} • ${getWeaponTypeName(h.weaponType)}</div>
-                  </button>`).join('')}
+                ${this.renderCompactHeroPickerHTML('lobbyPickHero')}
               </div>
             </div>` : ''}
 
@@ -1334,21 +1403,32 @@ const UI = {
         <div class="flex items-center gap-1.5 overflow-x-auto pb-1 flex-1">
           ${HEROES.map(h => {
             const d = Account.heroes[h.id], active = h.id === this.invHeroId;
+            const unlocked = !Account.isHeroUnlocked || Account.isHeroUnlocked(h.id);
             return `
               <button onclick="UI.switchInvHero('${h.id}')"
-                      class="rpg-btn px-2 py-1 rounded-xl flex items-center gap-1.5 shrink-0 ${active ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200'}">
+                      title="${unlocked ? h.title : `🔒 ${Account.getHeroUnlockReason ? Account.getHeroUnlockReason(h.id) : 'Chưa mở khóa'}`}"
+                      class="rpg-btn px-2 py-1 rounded-xl flex items-center gap-1.5 shrink-0 ${active ? 'bg-amber-400 text-slate-950' : (unlocked ? 'bg-slate-800 text-slate-200' : 'bg-slate-900/90 text-slate-400 opacity-65')}">
                 <canvas id="invMini_${h.id}" width="26" height="28" class="rounded bg-slate-950/70 shrink-0"></canvas>
                 <div class="text-left leading-tight">
-                  <div class="text-[11px] font-extrabold">${h.name}</div>
-                  <div class="text-[9px] font-bold opacity-80">Lv.${d.level}</div>
+                  <div class="text-[11px] font-extrabold">${unlocked ? '' : '🔒 '}${h.name}</div>
+                  <div class="text-[9px] font-bold opacity-80">${unlocked ? `Lv.${d.level}` : 'Khóa'}</div>
                 </div>
               </button>`;
           }).join('')}
         </div>
-        ${this.invHeroId !== Account.activeHeroId || Game.prevStateBeforeModal === 'SELECT' ? `
-          <button onclick="Game.enterBattle('${this.invHeroId}')" class="rpg-btn px-3.5 py-2 rounded-xl bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 font-cartoon font-extrabold text-sm shrink-0">
-            ⚔️ Dùng ${hDef.name} Ra Trận!
-          </button>` : ''}
+        ${(() => {
+          const invUnlocked = !Account.isHeroUnlocked || Account.isHeroUnlocked(this.invHeroId);
+          if (!invUnlocked) {
+            const reason = Account.getHeroUnlockReason ? Account.getHeroUnlockReason(this.invHeroId) : '';
+            return `<span title="🔒 ${reason}" class="px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-600 text-amber-300 text-xs font-extrabold shrink-0">🔒 Chưa Mở Khóa (${reason})</span>`;
+          }
+          if (this.invHeroId !== Account.activeHeroId || Game.prevStateBeforeModal === 'SELECT') {
+            return `<button onclick="Game.enterBattle('${this.invHeroId}')" class="rpg-btn px-3.5 py-2 rounded-xl bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950 font-cartoon font-extrabold text-sm shrink-0">
+              ⚔️ Dùng ${hDef.name} Ra Trận!
+            </button>`;
+          }
+          return '';
+        })()}
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -3777,8 +3857,9 @@ const UI = {
           <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 flex-1">
             ${HEROES.map(h => {
               const hSp = (Account.heroes[h.id] && Account.heroes[h.id].skillPoints) || 0;
-              return `<button onclick="UI.switchSkillTreeHero('${h.id}')" class="rpg-btn relative px-2.5 py-1 rounded-lg text-[11px] font-extrabold shrink-0 ${h.id === hid ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200'}">
-                ${h.name}
+              const unlocked = !Account.isHeroUnlocked || Account.isHeroUnlocked(h.id);
+              return `<button onclick="UI.switchSkillTreeHero('${h.id}')" title="${unlocked ? h.title : `🔒 ${Account.getHeroUnlockReason ? Account.getHeroUnlockReason(h.id) : ''}`}" class="rpg-btn relative px-2.5 py-1 rounded-lg text-[11px] font-extrabold shrink-0 ${h.id === hid ? 'bg-amber-400 text-slate-950' : (unlocked ? 'bg-slate-800 text-slate-200' : 'bg-slate-900 text-slate-400 opacity-65')}">
+                ${unlocked ? '' : '🔒 '}${h.name}
                 ${hSp > 0 ? `<span class="ml-1 px-1 rounded bg-rose-500 text-white text-[9px]">${hSp}</span>` : ''}
               </button>`;
             }).join('')}

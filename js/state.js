@@ -1043,10 +1043,12 @@ const Account = {
   KEY: 'aetheria_save_v3',
   schemaVersion: SAVE_SCHEMA_VERSION,
   activeHeroId: 'kael',
+  unlockedHeroes: [...DEFAULT_UNLOCKED_HEROES],
   currentMapId: 0,
   unlockedMaps: { 0: true, 1: true },
   defeatedBossMaps: {},
   defeatedBosses: [],
+  defeatedMiniBosses: {},
   maxUnlockedChapter: 1,
   bossRespawnAt: {}, // legacy mapId -> Unix ms mirror
   bossRespawns: {},  // { [bossKey]: respawnTimestampMs } (20p Boss Map / 10p Mini-Boss)
@@ -1451,10 +1453,12 @@ const Account = {
   createFresh() {
     this.schemaVersion = SAVE_SCHEMA_VERSION;
     this.activeHeroId = 'kael';
+    this.unlockedHeroes = [...DEFAULT_UNLOCKED_HEROES];
     this.currentMapId = 0;
     this.unlockedMaps = { 0: true, 1: true };
     this.defeatedBossMaps = {};
     this.defeatedBosses = [];
+    this.defeatedMiniBosses = {};
     this.maxUnlockedChapter = 1;
     this.bossRespawnAt = {};
     this.bossRespawns = {};
@@ -1551,9 +1555,128 @@ const Account = {
     const wasFirst = !this.defeatedBossMaps[id];
     this.defeatedBossMaps[id] = true;
     this.syncChapterProgression();
+    this.checkChapterBossHeroUnlocks(id, false);
     const nextMapId = id < maxChCap ? id + 1 : null;
     this.save(false);
     return { wasFirst, nextMapId };
+  },
+
+  normalizeUnlockedHeroes(rawList) {
+    const validIds = new Set(HEROES.map(h => h.id));
+    const starters = (typeof DEFAULT_UNLOCKED_HEROES !== 'undefined') ? DEFAULT_UNLOCKED_HEROES : ['kael', 'lyra'];
+    const out = [];
+    const seen = new Set();
+    for (const id of starters) {
+      if (validIds.has(id) && !seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
+    }
+    if (Array.isArray(rawList)) {
+      for (const id of rawList) {
+        if (validIds.has(id) && !seen.has(id)) {
+          seen.add(id);
+          out.push(id);
+        }
+      }
+    }
+    return out;
+  },
+
+  isHeroUnlocked(heroId) {
+    if (!heroId) return false;
+    const rule = (typeof getHeroUnlockRule === 'function') ? getHeroUnlockRule(heroId) : null;
+    if (rule && rule.starter) return true;
+    if (!Array.isArray(this.unlockedHeroes)) this.unlockedHeroes = this.normalizeUnlockedHeroes([]);
+    return this.unlockedHeroes.includes(heroId);
+  },
+
+  getHeroUnlockReason(heroId) {
+    const rule = (typeof getHeroUnlockRule === 'function') ? getHeroUnlockRule(heroId) : null;
+    return rule ? rule.reason : 'Hoàn thành cốt truyện tương ứng';
+  },
+
+  unlockHeroByStory(heroId, reasonText = '') {
+    const hDef = HEROES.find(h => h.id === heroId);
+    if (!hDef) return { ok: false };
+    this.unlockedHeroes = this.normalizeUnlockedHeroes(this.unlockedHeroes);
+    const ruleReason = reasonText || this.getHeroUnlockReason(heroId);
+    if (this.unlockedHeroes.includes(heroId)) {
+      return { ok: true, alreadyUnlocked: true, heroId, heroDef: hDef, reason: ruleReason };
+    }
+    this.unlockedHeroes.push(heroId);
+    this.save(false);
+    if (typeof SFX !== 'undefined' && SFX.play) SFX.play('lvl');
+    if (typeof UI !== 'undefined') {
+      if (UI.showHeroUnlockBanner) UI.showHeroUnlockBanner(hDef, ruleReason);
+      else if (UI.toast) UI.toast(`🎉 CHIÊU MỘ THÀNH CÔNG: ${hDef.name} đã gia nhập đội hình!`, 'text-amber-300');
+      if (typeof Game !== 'undefined') {
+        if (Game.state === 'SELECT' && UI.renderCharSelect) UI.renderCharSelect();
+        else if (Game.state === 'TITLE' && UI.renderTitleScreen) UI.renderTitleScreen();
+      }
+    }
+    return { ok: true, newlyUnlocked: true, heroId, heroDef: hDef, reason: ruleReason };
+  },
+
+  checkChapterBossHeroUnlocks(chapterId, silent = false) {
+    const ch = Math.floor(Number(chapterId) || 0);
+    if (ch < 1 || typeof HERO_UNLOCK_RULES === 'undefined') return [];
+    const unlockedNow = [];
+    for (const rule of Object.values(HERO_UNLOCK_RULES)) {
+      if (rule && rule.kind === 'chapter_boss' && rule.chapter === ch) {
+        if (silent) {
+          this.unlockedHeroes = this.normalizeUnlockedHeroes([...(this.unlockedHeroes || []), rule.heroId]);
+        } else {
+          const res = this.unlockHeroByStory(rule.heroId, rule.reason);
+          if (res.newlyUnlocked) unlockedNow.push(rule.heroId);
+        }
+      }
+    }
+    return unlockedNow;
+  },
+
+  recordMiniBossDefeat(mType) {
+    if (!mType) return;
+    this.defeatedMiniBosses = this.defeatedMiniBosses || {};
+    this.defeatedMiniBosses[mType] = true;
+    if (mType === 'bone_dragon' || mType === 'desert_stalker') {
+      this.unlockHeroByStory('vesper', this.getHeroUnlockReason('vesper'));
+    }
+    this.save(false);
+  },
+
+  syncHeroUnlocksFromProgress(silent = true) {
+    this.unlockedHeroes = this.normalizeUnlockedHeroes(this.unlockedHeroes);
+    const grants = new Set();
+    const isChCleared = (ch) => !!(
+      (this.defeatedBossMaps && this.defeatedBossMaps[ch]) ||
+      (this.storyClaimed && this.storyClaimed[`st_ch${ch}`]) ||
+      (ch < 7 && this.isMapUnlocked && this.isMapUnlocked(ch + 1))
+    );
+    for (let ch = 2; ch <= 7; ch++) {
+      if (isChCleared(ch)) {
+        for (const rule of Object.values(HERO_UNLOCK_RULES || {})) {
+          if (rule && rule.kind === 'chapter_boss' && rule.chapter === ch) grants.add(rule.heroId);
+        }
+      }
+    }
+    const ch3MbCleared = !!(
+      (this.defeatedMiniBosses && (this.defeatedMiniBosses.bone_dragon || this.defeatedMiniBosses.desert_stalker)) ||
+      (this.bestiary && ((this.bestiary.bone_dragon || 0) > 0 || (this.bestiary.desert_stalker || 0) > 0)) ||
+      (this.bossRespawns && ((this.bossRespawns.bone_dragon || 0) > 0 || (this.bossRespawns.desert_stalker || 0) > 0))
+    );
+    if (ch3MbCleared) grants.add('vesper');
+
+    for (const hid of grants) {
+      if (silent) {
+        if (!this.unlockedHeroes.includes(hid)) this.unlockedHeroes.push(hid);
+      } else {
+        this.unlockHeroByStory(hid);
+      }
+    }
+    if (!this.isHeroUnlocked(this.activeHeroId)) {
+      this.activeHeroId = 'kael';
+    }
   },
 
   isMapUnlocked(mapId) {
@@ -1933,6 +2056,9 @@ const Account = {
     this.storyClaimed[qid] = true;
     const nextQ = STORY_QUESTS.find(x => x.chapter === q.chapter + 1);
     if (nextQ) this.storyAccepted[nextQ.id] = true;
+    if (q.chapter >= 2 && this.checkChapterBossHeroUnlocks) {
+      this.checkChapterBossHeroUnlocks(q.chapter, false);
+    }
 
     this.gold += q.rewardGold || 0;
     this.essence += q.rewardEss || 0;
@@ -2223,10 +2349,12 @@ const Account = {
         schemaVersion: SAVE_SCHEMA_VERSION,
         saveSchemaVersion: 12,
         activeHeroId: this.activeHeroId,
+        unlockedHeroes: this.normalizeUnlockedHeroes(this.unlockedHeroes),
         currentMapId: this.currentMapId,
         unlockedMaps: this.unlockedMaps,
         defeatedBossMaps: this.defeatedBossMaps,
         defeatedBosses: this.defeatedBosses,
+        defeatedMiniBosses: this.defeatedMiniBosses || {},
         maxUnlockedChapter: this.maxUnlockedChapter,
         bossRespawnAt: this.bossRespawnAt,
         bossRespawns: this.bossRespawns || {},
@@ -2487,6 +2615,14 @@ const Account = {
           this.computeHeroStats(h.id);
         }
       }
+      // Sync hero progression unlocks & safe activeHeroId fallback (also handles old saves without unlockedHeroes)
+      this.defeatedMiniBosses = (d.defeatedMiniBosses && typeof d.defeatedMiniBosses === 'object') ? { ...d.defeatedMiniBosses } : {};
+      this.unlockedHeroes = Array.isArray(d.unlockedHeroes)
+        ? this.normalizeUnlockedHeroes(d.unlockedHeroes)
+        : [...DEFAULT_UNLOCKED_HEROES];
+      this.syncHeroUnlocksFromProgress(true);
+      if (!this.isHeroUnlocked(this.activeHeroId)) this.activeHeroId = 'kael';
+
       // Sync offline real-time Resin regeneration immediately on load!
       this.syncResin(Date.now());
       if (isMigratingFromV3 || isMigratingFromV4) this.save(false);
@@ -2500,3 +2636,9 @@ const Account = {
     }
   }
 };
+
+function unlockHeroByStory(heroId, reasonText = '') {
+  return (typeof Account !== 'undefined' && Account.unlockHeroByStory)
+    ? Account.unlockHeroByStory(heroId, reasonText)
+    : { ok: false };
+}

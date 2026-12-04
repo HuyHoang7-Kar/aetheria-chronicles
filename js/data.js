@@ -470,6 +470,27 @@ const HEROES = [
   }
 ];
 
+const DEFAULT_UNLOCKED_HEROES = ['kael', 'lyra'];
+
+const HERO_UNLOCK_RULES = {
+  kael:   { heroId: 'kael',   starter: true,  chapter: 1, kind: 'starter',      reason: 'Mở khóa sẵn từ đầu hành trình' },
+  lyra:   { heroId: 'lyra',   starter: true,  chapter: 1, kind: 'starter',      reason: 'Mở khóa sẵn từ đầu hành trình' },
+  sylvan: { heroId: 'sylvan', starter: false, chapter: 2, kind: 'chapter_boss', bossType: 'treant', reason: 'Hoàn thành cốt truyện Chương II — Đầm Lầy Độc' },
+  vesper: { heroId: 'vesper', starter: false, chapter: 3, kind: 'ch3_miniboss', bossTypes: ['bone_dragon', 'desert_stalker'], reason: 'Đánh bại Boss Phụ tại Chương III — Sa Mạc Pharaoh' },
+  vance:  { heroId: 'vance',  starter: false, chapter: 3, kind: 'chapter_boss', bossType: 'sand_sorcerer', reason: 'Hoàn thành cốt truyện Chương III — Sa Mạc Pharaoh' },
+  ragnar: { heroId: 'ragnar', starter: false, chapter: 4, kind: 'chapter_boss', bossType: 'vampire_lord', reason: 'Hoàn thành Chương IV — Đảo Ma Cà Rồng' },
+  freya:  { heroId: 'freya',  starter: false, chapter: 4, kind: 'chapter_boss', bossType: 'vampire_lord', reason: 'Hoàn thành Chương IV — Đảo Ma Cà Rồng' },
+  morwen: { heroId: 'morwen', starter: false, chapter: 5, kind: 'chapter_boss', bossType: 'magma', reason: 'Hoàn thành Chương V — Vùng Núi Hỏa' },
+  vlad:   { heroId: 'vlad',   starter: false, chapter: 5, kind: 'chapter_boss', bossType: 'magma', reason: 'Hoàn thành Chương V — Vùng Núi Hỏa' },
+  nova:   { heroId: 'nova',   starter: false, chapter: 6, kind: 'chapter_boss', bossType: 'frostgolem', reason: 'Hoàn thành Chương VI — Đỉnh Tuyết Vĩnh Cửu' },
+  ryujin: { heroId: 'ryujin', starter: false, chapter: 6, kind: 'chapter_boss', bossType: 'frostgolem', reason: 'Hoàn thành Chương VI — Đỉnh Tuyết Vĩnh Cửu' },
+  nyx:    { heroId: 'nyx',    starter: false, chapter: 7, kind: 'chapter_boss', bossType: 'voidknight', reason: 'Hoàn thành Chương VII — Chuộc lỗi của Nyx' }
+};
+
+function getHeroUnlockRule(heroId) {
+  return HERO_UNLOCK_RULES[heroId] || { heroId, starter: false, chapter: 7, kind: 'story', reason: 'Hoàn thành cốt truyện tương ứng' };
+}
+
 const EQUIP_SLOTS = [
   { key: 'weapon', label: 'Vũ Khí',  icon: '⚔️' },
   { key: 'armor',  label: 'Áo Giáp', icon: '🛡️' },
