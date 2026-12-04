@@ -145,6 +145,52 @@ const Game = {
     }
   },
 
+  isInDomainPortalSafeZone(x, y, safeR = 220) {
+    const dg = this.dungeon;
+    if (!dg || !dg.mazeDomainPortals || dg.mazeDomainPortals.length === 0) return false;
+    if (typeof DungeonGen !== 'undefined' && DungeonGen.isNearDomainPortal) {
+      return DungeonGen.isNearDomainPortal(dg.mazeDomainPortals, x, y, safeR);
+    }
+    const r2 = safeR * safeR;
+    for (let i = 0; i < dg.mazeDomainPortals.length; i++) {
+      const dp = dg.mazeDomainPortals[i];
+      if (!dp) continue;
+      const dx = x - dp.x, dy = y - dp.y;
+      if (dx * dx + dy * dy < r2) return true;
+    }
+    return false;
+  },
+
+  /** Find a walkable point guaranteed outside the 220px Domain Portal buffer (returns null if none in room) */
+  findSafePosOutsidePortalBuffer(rawX, rawY, rad = 17, rm = null, safeR = 220) {
+    const dg = this.dungeon;
+    if (!this.isInDomainPortalSafeZone(rawX, rawY, safeR)) return { x: rawX, y: rawY };
+    const portals = dg && dg.mazeDomainPortals ? dg.mazeDomainPortals : [];
+    for (let pi = 0; pi < portals.length; pi++) {
+      const dp = portals[pi];
+      if (!dp) continue;
+      const dx = rawX - dp.x, dy = rawY - dp.y;
+      if (dx * dx + dy * dy >= safeR * safeR) continue;
+      const baseA = (dx * dx + dy * dy > 4) ? Math.atan2(dy, dx) : 0;
+      for (let ai = 0; ai < 8; ai++) {
+        const ang = baseA + (Math.PI * 2 / 8) * ai;
+        const pushD = safeR + rad + 18;
+        const cx = dp.x + Math.cos(ang) * pushD;
+        const cy = dp.y + Math.sin(ang) * pushD;
+        if (typeof DungeonGen !== 'undefined') {
+          const sp = DungeonGen.findSafeSpawnPoint(dg, this.dungeonState, cx, cy, rad, rm, { clearance: 20 });
+          if (DungeonGen.isPointWalkable(dg, this.dungeonState, sp.x, sp.y, rad, 14, rm, true) &&
+              !this.isInDomainPortalSafeZone(sp.x, sp.y, safeR)) {
+            return sp;
+          }
+        } else if (!this.isInDomainPortalSafeZone(cx, cy, safeR)) {
+          return { x: cx, y: cy };
+        }
+      }
+    }
+    return null;
+  },
+
   /** Hard-cap player/summon projectiles at MAX_PROJS (65): evict oldest secondary bullet first */
   addProj(pr) {
     if (!pr) return null;
@@ -735,11 +781,11 @@ const Game = {
       const dg = this.dungeon;
       this.dungeonVerified = DungeonGen.verifyDungeonSpawns(dg, this.dungeonState);
       for (const rm of dg.rooms) {
-        if (rm.type === 'boss' || rm.type === 'hazard' || rm.type === 'goblin_camp' || rm.type === 'hydra_den' || rm.type === 'scorpion_den') continue;
+        if (rm.type === 'boss' || rm.type === 'hazard' || rm.type === 'goblin_camp' || rm.type === 'hydra_den' || rm.type === 'scorpion_den' || rm.type === 'domain_alcove' || rm.roomTag === 'DOMAIN_PORTAL') continue;
         for (let k = 0; k < 3; k++) {
           const px = rm.x + 65 + rng() * (rm.w - 130);
           const py = rm.y + 65 + rng() * (rm.h - 130);
-          if (dist(px, py, rm.cx, rm.cy) < 120) continue;
+          if (dist(px, py, rm.cx, rm.cy) < 120 || this.isInDomainPortalSafeZone(px, py, 140)) continue;
           const sp = DungeonGen.findSafeSpawnPoint(dg, this.dungeonState, px, py, 16, rm, { rng });
           const type = m.id === 1 ? (k % 2 === 0 ? 'tree' : 'rock')
             : m.id === 2 ? (k % 2 === 0 ? 'mushroom' : 'tree')
@@ -768,7 +814,9 @@ const Game = {
           const lv = m.lvMin + (Account.worldTier - 1) * 14;
           const distR = sq.role === 'back' ? 112 : 76;
           const mp = DungeonGen.findSafeSpawnPoint(dg, this.dungeonState, kx + Math.cos(a) * distR, ky + Math.sin(a) * distR, 18, kRm);
-          const ambMob = this.createMonster(sq.mType, lv, mp.x, mp.y, { mapId: m.id, isElite: sq.isElite, squadRole: sq.role });
+          const safeMp = this.findSafePosOutsidePortalBuffer(mp.x, mp.y, 18, kRm, 220);
+          if (!safeMp) continue;
+          const ambMob = this.createMonster(sq.mType, lv, safeMp.x, safeMp.y, { mapId: m.id, isElite: sq.isElite, squadRole: sq.role });
           this.rescueState.ambushIds.push(ambMob.id);
           this.enemies.push(ambMob);
         }
@@ -2307,7 +2355,7 @@ const Game = {
     // 6. Caravan Giant Chest (Event 4)
     if (this.activeEvent && this.activeEvent.type === 'caravan' && this.activeEvent.chest && !this.activeEvent.chest.opened) {
       if (dist(p.x, p.y, this.activeEvent.chest.x, this.activeEvent.chest.y) <= 95) {
-        this.nearbyInteract = { kind: 'caravan_chest', label: 'Mở Rương Khổng Lồ (50% Bẫy Mimic!)' };
+        this.nearbyInteract = { kind: 'caravan_chest', label: 'Mở Rương Khổng Lồ (99% Bẫy Mimic!)' };
         return;
       }
     }
@@ -4567,6 +4615,10 @@ const Game = {
         coopExtra.bossTier = clientBossRoll.tier;
         if (clientBossRoll.kind === 'material') coopExtra.matId = clientBossRoll.matId;
         else if (clientBossRoll.item) coopExtra.wepType = clientBossRoll.item.weaponType;
+      } else if (e.mType === 'mimic') {
+        coopExtra.isTreasureChest = true;
+        coopExtra.isMimicChest = true;
+        coopExtra.chestQty = 2;
       } else if (!e.isBoss && Math.random() < Math.min(0.35, MOB_WEAPON_DROP_CHANCE * greedDropMult)) {
         const clientMobWep = LootSys.generateMobWeaponDrop(dropCh);
         coopExtra.mobWepRar = clientMobWep.rarity;
@@ -4580,7 +4632,7 @@ const Game = {
       if (e.isElite && !e.isBoss && !m.isHub && typeof getMiniBossTierForChapter === 'function' && Math.random() < 0.15 * greedDropMult) {
         coopExtra.mbMatId = getMiniBossMaterialId(getMiniBossTierForChapter(dropCh));
       }
-      NetMgr.emitPersonalLoot(e, expGain, goldGain, essGain, e.isBoss && !isChapterBoss && !isMiniBoss, furnDropItem ? furnDropItem.id : null, coopExtra);
+      NetMgr.emitPersonalLoot(e, expGain, goldGain, essGain, e.isBoss && !isChapterBoss && !isMiniBoss && e.mType !== 'mimic', furnDropItem ? furnDropItem.id : null, coopExtra);
     }
 
     // Quái Tinh Anh (Elite Mob) rơi 15% Hạch Tinh Mini-Boss tương ứng Chương
@@ -4751,7 +4803,7 @@ const Game = {
         const mDef = bossDrop.matDef;
         UI.toast(`${mDef ? mDef.icon : '💎'} [Boss Cấp ${bossDrop.tier} — ${bossDrop.tier === 3 ? '10%' : '40%'}] Hạ ${e.name}! Rơi [${mDef ? mDef.name : bossDrop.matId}]!`, bossDrop.tier === 3 ? 'text-amber-300' : 'text-purple-300');
       }
-    } else if (e.isBoss) {
+    } else if (e.isBoss && e.mType !== 'mimic' && e.mType !== 'bloodwolf') {
       // Non-chapter bosses (Rift Guardian / Event Bosses): drop weapons / Boss Materials (not widespread Artifacts!)
       const bossDrop = LootSys.rollBossDropTier(dropCh);
       if (bossDrop.kind === 'weapon' && bossDrop.item) {
@@ -4790,7 +4842,16 @@ const Game = {
         Account.gold += mimicGold;
         Account.condensedResin = (Account.condensedResin || 0) + 1;
         UI.toast(`🧰 Đã tiêu diệt VUA RƯƠNG QUÁI VẬT! Nhận +${fmt(mimicGold)} Vàng & +1 🌙 Nhựa Cô Đặc!`, 'text-amber-300');
-        this.safeLootDrop(e.x + rand(-25, 25), e.y + rand(-25, 25), LootSys.generateMobWeaponDrop(dropCh), 120);
+        let gotMythic = false;
+        for (let mi = 0; mi < 2; mi++) {
+          const mDrop = LootSys.generateMimicChestItem ? LootSys.generateMimicChestItem(dropCh, this.p.id) : LootSys.generateMobWeaponDrop(dropCh);
+          this.safeLootDrop(e.x + rand(-28, 28), e.y + rand(-28, 28), mDrop, 120);
+          if (mDrop.rarity >= 5) {
+            gotMythic = true;
+            UI.toast(`🌟 KỲ TÍCH 2% MIMIC! Rơi ĐỒ ĐỎ [${mDrop.name}] (+0)!`, 'text-rose-300');
+          }
+        }
+        if (gotMythic) SFX.play('lvl');
         this.activeEvent = null;
         return;
       }
@@ -5728,7 +5789,11 @@ const Game = {
       for (let i = 0; i < dg.rooms.length; i++) {
         const rm = dg.rooms[i];
         if (!rm || rm.secret || rm.id === skipRoomId) continue;
+        // Cấm sinh tổ đội quái trong phòng DOMAIN_PORTAL, Hốc Thánh Địa, phòng sự kiện hoặc < 220px quanh cổng
+        if (rm.type === 'domain_alcove' || rm.roomTag === 'DOMAIN_PORTAL' || rm.roomTag === 'EVENT' ||
+            rm.roomTag === 'START' || rm.roomTag === 'BOSS_MAIN' || rm.roomTag === 'MINIBOSS') continue;
         if (rm.type !== 'combat' && rm.type !== 'hazard' && rm.type !== 'vestibule') continue;
+        if (this.isInDomainPortalSafeZone(rm.cx, rm.cy, 220)) continue;
         const packSize = minSz + Math.floor(rFn() * (maxSz - minSz + 1));
         this.roomPacks.push({
           id: `pack_${rm.id}`,
@@ -5838,6 +5903,11 @@ const Game = {
         const safe = DungeonGen.findSafeSpawnPoint(dg, this.dungeonState, ex, ey, mobR, rm, { clearance: 24 });
         ex = safe.x; ey = safe.y;
         if (!DungeonGen.isPointWalkable(dg, this.dungeonState, ex, ey, mobR, 16, rm, true)) continue;
+        const bufPos = this.findSafePosOutsidePortalBuffer(ex, ey, mobR, rm, 220);
+        if (!bufPos) continue;
+        ex = bufPos.x; ey = bufPos.y;
+      } else if (this.isInDomainPortalSafeZone(ex, ey, 220)) {
+        continue;
       }
       const lv = randInt(m.lvMin, m.lvMax) + (Account.worldTier - 1) * 15;
       const mob = this.createMonster(sq.mType, lv, ex, ey, {
@@ -6065,9 +6135,14 @@ const Game = {
     const m = this.currentMap, p = this.p;
     const pool = ['bloodmoon', 'meteor_storm', 'caravan'];
     const type = pool[randInt(0, pool.length - 1)];
-    const safePt = (tx, ty, rad = 20) => (this.dungeon && typeof DungeonGen !== 'undefined')
-      ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, tx, ty, rad, null, { clearance: 22 })
-      : { x: tx, y: ty };
+    const safePt = (tx, ty, rad = 20) => {
+      if (this.dungeon && typeof DungeonGen !== 'undefined') {
+        const sp = DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, tx, ty, rad, null, { clearance: 22 });
+        const outBuf = this.findSafePosOutsidePortalBuffer(sp.x, sp.y, rad, null, 220);
+        return outBuf || sp;
+      }
+      return { x: tx, y: ty };
+    };
 
     if (type === 'bloodmoon') {
       const altarPos = safePt(clamp(p.x + rand(-240, 240), m.border + 220, m.w - m.border - 220), clamp(p.y + rand(-240, 240), m.border + 220, m.h - m.border - 220), 26);
@@ -6141,25 +6216,28 @@ const Game = {
     const cx = ev.chest.x, cy = ev.chest.y;
     const lv = Math.max(this.currentMap.lvMin, Account.heroes[this.p.id].level);
 
-    if (Math.random() < 0.5) {
-      // 50% Jackpot Treasure — áp dụng đúng bảng tỷ lệ Rương Kho Báu 38.9 / 30 / 20 / 10 / 1 / 0.1% (+0)
+    const realChance = typeof MIMIC_CHEST_REAL_CHANCE !== 'undefined' ? MIMIC_CHEST_REAL_CHANCE : 0.01;
+    if (Math.random() < realChance) {
+      // 1.0% Rương Kho Báu Đặc Biệt — bảng drop 2 / 8 / 25 / 35 / 20 / 10% (+0)!
       SFX.play('lvl');
       const jackGold = Math.round(1400 * GOLD_DROP_MULT);
       Account.gold += jackGold;
       const dropCh = clamp(Math.floor(this.currentMap.isRift ? (((this.riftState ? this.riftState.floor : 1) - 1) % 7) + 1 : (this.currentMap.id || 1)), 1, 7);
       for (let i = 0; i < 3; i++) {
-        this.safeLootDrop(cx + rand(-40, 40), cy + rand(-40, 40), LootSys.generateTreasureChestItem(dropCh, this.p.id), 100);
+        const it = LootSys.generateMimicChestItem ? LootSys.generateMimicChestItem(dropCh, this.p.id) : LootSys.generateTreasureChestItem(dropCh, this.p.id);
+        this.safeLootDrop(cx + rand(-40, 40), cy + rand(-40, 40), it, 100);
       }
       if (NetMgr.isHost()) {
         NetMgr.emitPersonalLoot(
           { x: cx, y: cy, level: lv, isBoss: false },
-          0, jackGold, 0, false, null, { ch: dropCh, isTreasureChest: true, chestQty: 3 }
+          0, jackGold, 0, false, null, { ch: dropCh, isTreasureChest: true, isMimicChest: true, isMimicReal: true, chestQty: 3 }
         );
       }
-      UI.toast(`👑 KHO BÁU THẬT! Nhận +${fmt(jackGold)} Vàng & 3 Rương trang bị (+0)!`, 'text-amber-300');
+      Pools.spawnFloat(cx, cy - 42, '✨ RƯƠNG THẬT 1%!', '#fde047', 18, 1.4, true);
+      UI.toast('✨ RƯƠNG THẬT 1%! Kho báu đã mở!', 'text-amber-300');
       this.activeEvent = null;
     } else {
-      // 50% MIMIC KING TRAP!
+      // 99.0% Bẫy Boss Rương Giả (Mimic King)!
       SFX.play('boss');
       const wtM = Math.pow(1.45, Account.worldTier - 1);
       const bossHpMult = typeof BOSS_QUALITY_HP_MULT !== 'undefined' ? BOSS_QUALITY_HP_MULT : 2.15;
@@ -6175,9 +6253,9 @@ const Game = {
         spd: 112, isBoss: true, phase: 1, atkCd: 1.5, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0
       };
       this.enemies.push(mimic); this.activeBoss = mimic;
-      ev.desc = 'BẪY MIMIC! Tiêu diệt Vua Rương Quái Vật để đoạt kho báu tối thượng!';
+      ev.desc = 'BẪY MIMIC 99%! Tiêu diệt Vua Rương Quái Vật để đoạt kho báu!';
       ev.timer = 60;
-      UI.toast('🧰 CẨN THẬN! Rương Khổng Lồ biến hình thành VUA RƯƠNG QUÁI VẬT!', 'text-rose-400');
+      UI.toast('🧰 CẨN THẬN! Rương Khổng Lồ (99%) biến hình thành VUA RƯƠNG QUÁI VẬT!', 'text-rose-400');
     }
   },
 
@@ -6760,6 +6838,8 @@ const Game = {
           icon: dom ? dom.icon : '🌀',
           color: dom ? dom.color : '#38bdf8',
           roomId: item.r ?? 0,
+          roomTag: 'DOMAIN_PORTAL',
+          isAlcove: !!(dg.rooms[item.r] && dg.rooms[item.r].isAlcove),
           x: item.x,
           y: item.y
         };
@@ -7593,7 +7673,7 @@ const Game = {
             ev.chest = { x: ev.exitPortal.x, y: ev.exitPortal.y, opened: false };
             ev.desc = 'Rương Khổng Lồ đã xuất hiện tại Cổng Thoát! Lại gần bấm [F] để mở!';
             ev.timer = Math.max(ev.timer, 35);
-            UI.toast('👑 Rương Khổng Lồ đã xuất hiện tại Cổng Thoát! (50% Kho báu / 50% Mimic)', 'text-amber-300');
+            UI.toast('👑 Rương Khổng Lồ đã xuất hiện tại Cổng Thoát! (99% Mimic / 1% Rương Thật)', 'text-amber-300');
           }
         }
         if (!ev.isRiftSurprise && ev.timer <= 0) this.activeEvent = null;

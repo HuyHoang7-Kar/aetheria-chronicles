@@ -18,24 +18,33 @@ const LootSys = {
     return 0;
   },
 
-  /** Roll Treasure Chest rarity strictly matching 38.9 / 30.0 / 20.0 / 10.0 / 1.0 / 0.1 = 100.0% */
-  rollTreasureChestRarity() {
+  /** Roll weight table helper (expects percentages summing to 100) */
+  _rollWeightedRarity(table) {
     const roll = Math.random() * 100;
     let acc = 0;
-    for (let i = 0; i < TREASURE_CHEST_RARITY_WEIGHTS.length; i++) {
-      acc += TREASURE_CHEST_RARITY_WEIGHTS[i].chance;
-      if (roll < acc) return TREASURE_CHEST_RARITY_WEIGHTS[i].rarity;
+    for (let i = 0; i < table.length; i++) {
+      acc += table[i].chance;
+      if (roll < acc) return table[i].rarity;
     }
     return 0;
   },
 
-  /** Generate Treasure Chest item (+0 always; 0.1% Red weapon auto-assigns current Chapter Boss theme & Red Passive) */
-  generateTreasureChestItem(chapter = 1, activeHeroId = null, forcedSlot = null) {
+  /** Roll Treasure Chest rarity strictly matching 38.9 / 30.0 / 20.0 / 10.0 / 1.0 / 0.1 = 100.0% */
+  rollTreasureChestRarity() {
+    return this._rollWeightedRarity(TREASURE_CHEST_RARITY_WEIGHTS);
+  },
+
+  /** Roll Mimic Chest / Mimic King rarity strictly matching 10.0 / 20.0 / 35.0 / 25.0 / 8.0 / 2.0 = 100.0% */
+  rollMimicChestRarity() {
+    return this._rollWeightedRarity(MIMIC_CHEST_RARITY_WEIGHTS);
+  },
+
+  /** Build a +0 Treasure / Mimic equipment or weapon item (Red weapon binds current Chapter Boss theme & Red Passive) */
+  _buildChestRewardItem(chapter = 1, activeHeroId = null, forcedSlot = null, rarityId = 0) {
     const ch = clamp(Math.floor(Number(chapter) || 1), 1, 7);
-    const r = this.rollTreasureChestRarity();
     const slot = forcedSlot
       ? (forcedSlot === 'weapon' ? 'weapon' : normalizeArtifactSlot(forcedSlot))
-      : (Math.random() < 0.35 ? 'weapon' : ARTIFACT_SLOTS[randInt(0, ARTIFACT_SLOTS.length - 1)]);
+      : (Math.random() < 0.40 ? 'weapon' : ARTIFACT_SLOTS[randInt(0, ARTIFACT_SLOTS.length - 1)]);
 
     if (slot === 'weapon') {
       let wt = null;
@@ -46,17 +55,27 @@ const LootSys = {
       }
       return this.createWeapon({
         weaponType: wt.id,
-        rarity: r,
+        rarity: rarityId,
         chapter: ch,
-        coreChapter: r >= 5 ? ch : null // 0.1% Đỏ từ rương tự gán Hệ Phẩm & Nội Tại Đỏ của Boss Chương hiện tại (+0)!
+        coreChapter: rarityId >= 5 ? ch : null // Vũ Khí Đỏ tự gán Hệ Phẩm & Nội Tại Đỏ của Boss Chương hiện tại (+0)!
       });
     }
 
     return this.createArtifact({
       slot,
-      rarity: r,
+      rarity: rarityId,
       chapter: ch
     });
+  },
+
+  /** Generate Treasure Chest item (+0 always; 0.1% Red weapon auto-assigns current Chapter Boss theme & Red Passive) */
+  generateTreasureChestItem(chapter = 1, activeHeroId = null, forcedSlot = null) {
+    return this._buildChestRewardItem(chapter, activeHeroId, forcedSlot, this.rollTreasureChestRarity());
+  },
+
+  /** Generate Mimic Chest / Mimic King item (+0 always; 2% Mythic Red, 8% Legendary, 25% Epic, 35% Rare, 20% Uncommon, 10% Common) */
+  generateMimicChestItem(chapter = 1, activeHeroId = null, forcedSlot = null) {
+    return this._buildChestRewardItem(chapter, activeHeroId, forcedSlot, this.rollMimicChestRarity());
   },
 
   /** Roll Boss 3-Tier Drop (50% Tier 1 White +0 weapon from Boss pool | 40% Tier 2 Mat | 10% Tier 3 Mat) */

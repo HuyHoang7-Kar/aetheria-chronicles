@@ -2249,8 +2249,8 @@ function drawSpecialEventObjects(ctx, game, time) {
         });
       }
       ctx.font = '800 13px Nunito'; ctx.textAlign = 'center'; ctx.strokeStyle = INK; ctx.lineWidth = 4;
-      ctx.strokeText('👑 Rương Khổng Lồ [F] (50% Bẫy Mimic!)', 0, -40);
-      ctx.fillStyle = '#fef08a'; ctx.fillText('👑 Rương Khổng Lồ [F] (50% Bẫy Mimic!)', 0, -40);
+      ctx.strokeText('👑 Rương Khổng Lồ [F] (99% Bẫy Mimic!)', 0, -40);
+      ctx.fillStyle = '#fef08a'; ctx.fillText('👑 Rương Khổng Lồ [F] (99% Bẫy Mimic!)', 0, -40);
       ctx.restore();
     }
   }
@@ -3810,6 +3810,19 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
         fn: () => {
           ctx.save();
           ctx.translate(dp.x, dp.y);
+          // Subtle 220px Sanctuary Safe-Zone floor boundary when player approaches portal
+          if (game && game.p && distSq(game.p.x, game.p.y, dp.x, dp.y) < 340 * 340) {
+            ctx.save();
+            ctx.strokeStyle = col;
+            ctx.globalAlpha = 0.14;
+            ctx.lineWidth = 2;
+            ctx.setLineDash([12, 10]);
+            ctx.beginPath();
+            ctx.arc(0, 0, 220, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.restore();
+          }
           // Rotating dashed magic circle under the portal (scaleY = 0.72, ZERO shadowBlur)
           ctx.save();
           ctx.scale(1, 0.72);

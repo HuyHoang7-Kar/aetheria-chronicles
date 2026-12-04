@@ -17,19 +17,48 @@ const DungeonGen = (() => {
   const TILE_FLOOR = 1;
 
   const ROOM_TYPE_META = {
-    entrance:  { icon: '🏛️', label: 'Phòng Xuất Phát',     color: '#38bdf8' },
-    seal:      { icon: '🔮', label: 'Phòng Phong Ấn',      color: '#facc15' },
-    lockdown:  { icon: '⚔️', label: 'Phòng Phục Kích',     color: '#fb7185' },
-    hazard:    { icon: '⚠️', label: 'Phòng Cạm Bẫy',       color: '#fb923c' },
-    campfire:  { icon: '🔥', label: 'Phòng Lửa Trại',      color: '#4ade80' },
-    secret:    { icon: '💎', label: 'Phòng Bí Mật',        color: '#e879f9' },
-    vestibule:    { icon: '🚪', label: 'Tiền Sảnh Điện Boss', color: '#f43f5e' },
-    boss:         { icon: '☠️', label: 'Điện Boss Chương',    color: '#ef4444' },
-    goblin_camp:  { icon: '💀', label: 'Doanh Trại Goblin',   color: '#fb923c' },
-    hydra_den:    { icon: '🐍', label: 'Hang Mãng Xà',        color: '#a855f7' },
-    scorpion_den: { icon: '🦂', label: 'Hố Bọ Cạp Độc',      color: '#4ade80' },
-    combat:       { icon: '⚔️', label: 'Hành Lang Quái Vật',  color: '#94a3b8' }
+    entrance:      { icon: '🏛️', label: 'Phòng Xuất Phát',     color: '#38bdf8' },
+    seal:          { icon: '🔮', label: 'Phòng Phong Ấn',      color: '#facc15' },
+    lockdown:      { icon: '⚔️', label: 'Phòng Phục Kích',     color: '#fb7185' },
+    hazard:        { icon: '⚠️', label: 'Phòng Cạm Bẫy',       color: '#fb923c' },
+    campfire:      { icon: '🔥', label: 'Phòng Lửa Trại',      color: '#4ade80' },
+    secret:        { icon: '💎', label: 'Phòng Bí Mật',        color: '#e879f9' },
+    vestibule:     { icon: '🚪', label: 'Tiền Sảnh Điện Boss', color: '#f43f5e' },
+    boss:          { icon: '☠️', label: 'Điện Boss Chương',    color: '#ef4444' },
+    goblin_camp:   { icon: '💀', label: 'Doanh Trại Goblin',   color: '#fb923c' },
+    hydra_den:     { icon: '🐍', label: 'Hang Mãng Xà',        color: '#a855f7' },
+    scorpion_den:  { icon: '🦂', label: 'Hố Bọ Cạp Độc',      color: '#4ade80' },
+    domain_alcove: { icon: '🌀', label: 'Hốc Thánh Địa',       color: '#38bdf8' },
+    combat:        { icon: '⚔️', label: 'Hành Lang Quái Vật',  color: '#94a3b8' }
   };
+
+  const DOMAIN_PORTAL_SAFE_RADIUS = 220;
+
+  function isNearDomainPortal(portals, x, y, safeR = DOMAIN_PORTAL_SAFE_RADIUS) {
+    if (!portals || portals.length === 0) return false;
+    const r2 = safeR * safeR;
+    for (let i = 0; i < portals.length; i++) {
+      const dp = portals[i];
+      if (!dp) continue;
+      const dx = x - dp.x, dy = y - dp.y;
+      if (dx * dx + dy * dy < r2) return true;
+    }
+    return false;
+  }
+
+  function isRectNearDomainPortal(portals, rx, ry, rw, rh, safeR = DOMAIN_PORTAL_SAFE_RADIUS) {
+    if (!portals || portals.length === 0) return false;
+    const r2 = safeR * safeR;
+    for (let i = 0; i < portals.length; i++) {
+      const dp = portals[i];
+      if (!dp) continue;
+      const cx = Math.max(rx, Math.min(dp.x, rx + rw));
+      const cy = Math.max(ry, Math.min(dp.y, ry + rh));
+      const dx = dp.x - cx, dy = dp.y - cy;
+      if (dx * dx + dy * dy < r2) return true;
+    }
+    return false;
+  }
 
   function mulberry32(seed) {
     let s = (seed >>> 0) || 1;
@@ -475,6 +504,299 @@ const DungeonGen = (() => {
     connectRooms(entRoom, vestRoom, 'shortcut');
     connectRooms(vestRoom, bossRoom, 'boss_door');
 
+    // Compute Start -> Vestibule -> Boss shortest progression path on `adj` (main corridor axis)
+    const mainPathKeys = new Set([entKey, vestKey, bossKey]);
+    const bfsPrev = new Map([[entKey, null]]);
+    const bfsQ = [entKey];
+    let bfsHead = 0;
+    while (bfsHead < bfsQ.length) {
+      const curK = bfsQ[bfsHead++];
+      if (curK === vestKey) break;
+      const nbrs = adj.get(curK);
+      if (!nbrs) continue;
+      for (const nk of nbrs) {
+        if (!bfsPrev.has(nk)) {
+          bfsPrev.set(nk, curK);
+          bfsQ.push(nk);
+        }
+      }
+    }
+    if (bfsPrev.has(vestKey)) {
+      let traceK = vestKey;
+      while (traceK) {
+        mainPathKeys.add(traceK);
+        traceK = bfsPrev.get(traceK) || null;
+      }
+    }
+
+    // Hard-priority roomTag reservation: 1) START -> 2) BOSS_MAIN -> 3) MINIBOSS -> 4) EVENT
+    for (const rm of rooms) {
+      rm.roomTag = null;
+      if (rm.type === 'entrance') rm.roomTag = 'START';
+    }
+    for (const rm of rooms) {
+      if (!rm.roomTag && rm.type === 'boss') rm.roomTag = 'BOSS_MAIN';
+    }
+    for (const rm of rooms) {
+      if (!rm.roomTag && (rm.type === 'goblin_camp' || rm.type === 'hydra_den' || rm.type === 'scorpion_den')) {
+        rm.roomTag = 'MINIBOSS';
+      }
+    }
+    for (const rm of rooms) {
+      if (!rm.roomTag && (rm.type === 'lockdown' || rm.type === 'seal' || rm.type === 'secret' || rm.type === 'giant_chest' || rm.hasGiantChest)) {
+        rm.roomTag = 'EVENT';
+      }
+    }
+    // Reserve Cursed Monolith room as EVENT before allocating any DOMAIN_PORTAL
+    const monolithRoom =
+      rooms.find(r => !r.roomTag && (r.type === 'combat' || r.type === 'hazard') && !mainPathKeys.has(r.key)) ||
+      rooms.find(r => !r.roomTag && (r.type === 'combat' || r.type === 'hazard')) ||
+      rooms.find(r => !r.roomTag && r.type !== 'vestibule' && r.type !== 'campfire') ||
+      vestRoom;
+    if (monolithRoom && !monolithRoom.roomTag) {
+      monolithRoom.roomTag = 'EVENT';
+      monolithRoom.eventKind = 'cursed_monolith';
+    }
+
+    // 5) DOMAIN_PORTAL (4 Artifact Domain Portals across NW / NE / SW / SE) — carved BEFORE wallBlocks/wallRows!
+    const earlyDomainPortals = [];
+    if (mapId >= 1 && mapId <= 7 && typeof getChapterDomains === 'function') {
+      const chDoms = getChapterDomains(mapId);
+      const midXY = WORLD_SIZE * 0.5;
+      const quadrants = [
+        { name: 'NW', sx: -1, sy: -1 },
+        { name: 'NE', sx:  1, sy: -1 },
+        { name: 'SW', sx: -1, sy:  1 },
+        { name: 'SE', sx:  1, sy:  1 }
+      ];
+      const reservedRooms = rooms.filter(r =>
+        r.roomTag === 'START' || r.roomTag === 'BOSS_MAIN' || r.roomTag === 'MINIBOSS' || r.roomTag === 'EVENT'
+      );
+      const passesPortalDistanceRules = (px, py, roomObj, placedList) => {
+        for (let i = 0; i < reservedRooms.length; i++) {
+          const rr = reservedRooms[i];
+          const dx = px - rr.cx, dy = py - rr.cy;
+          if (dx * dx + dy * dy < 450 * 450) return false;
+          if (roomObj && roomObj !== rr) {
+            const rdx = roomObj.cx - rr.cx, rdy = roomObj.cy - rr.cy;
+            if (rdx * rdx + rdy * rdy < 450 * 450) return false;
+          }
+        }
+        for (let i = 0; i < placedList.length; i++) {
+          const up = placedList[i];
+          const dx = px - up.x, dy = py - up.y;
+          if (dx * dx + dy * dy < 500 * 500) return false;
+        }
+        return true;
+      };
+      const isGridCircleClear = (px, py, rad = 24, clr = 16, rmBound = null) => {
+        const minD = rad + clr;
+        if (px < BORDER + minD || px > WORLD_SIZE - BORDER - minD || py < BORDER + minD || py > WORLD_SIZE - BORDER - minD) return false;
+        if (rmBound && (px < rmBound.x + minD || px > rmBound.x + rmBound.w - minD || py < rmBound.y + minD || py > rmBound.y + rmBound.h - minD)) return false;
+        const minGX = Math.max(0, Math.floor((px - minD) / CELL));
+        const maxGX = Math.min(GRID_N - 1, Math.floor((px + minD) / CELL));
+        const minGY = Math.max(0, Math.floor((py - minD) / CELL));
+        const maxGY = Math.min(GRID_N - 1, Math.floor((py + minD) / CELL));
+        const minD2 = minD * minD;
+        for (let gy = minGY; gy <= maxGY; gy++) {
+          for (let gx = minGX; gx <= maxGX; gx++) {
+            if (grid[gy * GRID_N + gx] !== TILE_FLOOR) {
+              const rx = gx * CELL, ry = gy * CELL;
+              const cx = Math.max(rx, Math.min(px, rx + CELL));
+              const cy = Math.max(ry, Math.min(py, ry + CELL));
+              if ((px - cx) * (px - cx) + (py - cy) * (py - cy) < minD2) return false;
+            }
+          }
+        }
+        return true;
+      };
+
+      const canCarveAlcoveAndNeck = (agx, agy, gw, gh, ngx, ngy, nw, nh) => {
+        if (agx < 4 || agy < 4 || agx + gw > GRID_N - 4 || agy + gh > GRID_N - 4) return false;
+        if (ngx < 4 || ngy < 4 || ngx + nw > GRID_N - 4 || ngy + nh > GRID_N - 4) return false;
+        for (let y = ngy; y < ngy + nh; y++) {
+          for (let x = ngx; x < ngx + nw; x++) {
+            if (grid[y * GRID_N + x] !== TILE_WALL) return false;
+          }
+        }
+        for (let y = agy; y < agy + gh; y++) {
+          for (let x = agx; x < agx + gw; x++) {
+            if (grid[y * GRID_N + x] !== TILE_WALL) return false;
+          }
+        }
+        // Check 1-cell solid wall collar around alcove (except where neck meets alcove!)
+        for (let y = agy - 1; y <= agy + gh; y++) {
+          for (let x = agx - 1; x <= agx + gw; x++) {
+            if (x >= agx && x < agx + gw && y >= agy && y < agy + gh) continue;
+            if (x >= ngx && x < ngx + nw && y >= ngy && y < ngy + nh) continue;
+            const touchesNeck = (x >= ngx && x < ngx + nw && y >= ngy - 1 && y <= ngy + nh)
+              || (y >= ngy && y < ngy + nh && x >= ngx - 1 && x <= ngx + nw);
+            if (touchesNeck) continue;
+            if (grid[y * GRID_N + x] !== TILE_WALL) return false;
+          }
+        }
+        return true;
+      };
+
+      const tryCarveSanctuaryAlcove = (qi, q, requireStrictQuad) => {
+        const GW = 6, GH = 6; // 240x240px floor housing crisp 220x220px Sanctuary Alcove!
+        const candList = [];
+        const testCand = (cor, agx, agy, ngx, ngy, nw, nh, neckAxis) => {
+          if (!canCarveAlcoveAndNeck(agx, agy, GW, GH, ngx, ngy, nw, nh)) return;
+          const acx = (agx + 3) * CELL;
+          const acy = (agy + 3) * CELL;
+          if (requireStrictQuad && (((acx < midXY) !== (q.sx < 0)) || ((acy < midXY) !== (q.sy < 0)))) return;
+          if (!passesPortalDistanceRules(acx, acy, { cx: acx, cy: acy }, earlyDomainPortals)) return;
+          const distQCenter = Math.hypot(acx - (midXY + q.sx * 950), acy - (midXY + q.sy * 950));
+          candList.push({ cor, agx, agy, ngx, ngy, nw, nh, neckAxis, acx, acy, score: distQCenter });
+        };
+
+        for (let ci = 0; ci < corridors.length; ci++) {
+          const cor = corridors[ci];
+          if (cor.kind !== 'normal') continue;
+          const cgx = Math.round(cor.x / CELL), cgy = Math.round(cor.y / CELL);
+          const cgw = Math.round(cor.w / CELL), cgh = Math.round(cor.h / CELL);
+          if (cor.axis === 'x' && cgw >= 4) {
+            const nw = Math.min(3, cgw - 1);
+            const midNgx = cgx + Math.floor((cgw - nw) / 2);
+            const xStarts = [midNgx, Math.max(cgx + 1, midNgx - 1), Math.min(cgx + cgw - nw - 1, midNgx + 1)];
+            for (const dirY of [q.sy, -q.sy]) {
+              for (const nLen of [1, 2]) {
+                for (const ngx of xStarts) {
+                  const ngy = dirY < 0 ? cgy - nLen : cgy + cgh;
+                  const agy = dirY < 0 ? ngy - GH : ngy + nLen;
+                  const agx = ngx - Math.floor((GW - nw) / 2);
+                  testCand(cor, agx, agy, ngx, ngy, nw, nLen, 'y');
+                }
+              }
+            }
+          } else if (cor.axis === 'y' && cgh >= 4) {
+            const nh = Math.min(3, cgh - 1);
+            const midNgy = cgy + Math.floor((cgh - nh) / 2);
+            const yStarts = [midNgy, Math.max(cgy + 1, midNgy - 1), Math.min(cgy + cgh - nh - 1, midNgy + 1)];
+            for (const dirX of [q.sx, -q.sx]) {
+              for (const nLen of [1, 2]) {
+                for (const ngy of yStarts) {
+                  const ngx = dirX < 0 ? cgx - nLen : cgx + cgw;
+                  const agx = dirX < 0 ? ngx - GW : ngx + nLen;
+                  const agy = ngy - Math.floor((GH - nh) / 2);
+                  testCand(cor, agx, agy, ngx, ngy, nLen, nh, 'x');
+                }
+              }
+            }
+          }
+        }
+        if (candList.length === 0) return null;
+        candList.sort((a, b) => a.score - b.score);
+        const pick = candList[0];
+        carveRectCells(pick.ngx, pick.ngy, pick.nw, pick.nh);
+        carveRectCells(pick.agx, pick.agy, GW, GH);
+        const axPx = pick.agx * CELL + 10;
+        const ayPx = pick.agy * CELL + 10;
+        const alcoveRm = {
+          id: roomIdSeq++,
+          key: `alcove_${qi}`,
+          c: -1, r: -1,
+          mc: Math.floor((pick.acx / CELL - MACRO_OFFSET) / MACRO_STRIDE),
+          mr: Math.floor((pick.acy / CELL - MACRO_OFFSET) / MACRO_STRIDE),
+          type: 'domain_alcove',
+          roomTag: 'DOMAIN_PORTAL',
+          isAlcove: true,
+          gx: pick.agx, gy: pick.agy, gw: GW, gh: GH,
+          x: axPx, y: ayPx, w: 220, h: 220,
+          cx: pick.acx, cy: pick.acy,
+          secret: false,
+          discovered: false,
+          meta: ROOM_TYPE_META.domain_alcove,
+          sealIndex: -1,
+          gates: []
+        };
+        rooms.push(alcoveRm);
+        corridors.push({
+          x: pick.ngx * CELL,
+          y: pick.ngy * CELL,
+          w: pick.nw * CELL,
+          h: pick.nh * CELL,
+          axis: pick.neckAxis,
+          kind: 'alcove',
+          roomA: pick.cor.roomA,
+          roomB: alcoveRm.id
+        });
+        return { rm: alcoveRm, pos: { x: alcoveRm.cx, y: alcoveRm.cy } };
+      };
+
+      for (let qi = 0; qi < chDoms.length && qi < 4; qi++) {
+        const dom = chDoms[qi];
+        const q = quadrants[qi];
+        // Choose empty branch room in quadrant q (NEVER tagged, NEVER on Start->Boss path, >=450px & >=500px)
+        const branchCands = rooms
+          .filter(r =>
+            !r.roomTag &&
+            !r.secret &&
+            !r.isAlcove &&
+            r.type !== 'vestibule' &&
+            r.type !== 'campfire' &&
+            !mainPathKeys.has(r.key) &&
+            ((r.cx < midXY) === (q.sx < 0)) &&
+            ((r.cy < midXY) === (q.sy < 0))
+          )
+          .map(r => {
+            const hazardPen = r.type === 'hazard' ? 2500 : 0;
+            const dQ = Math.hypot(r.cx - (midXY + q.sx * 950), r.cy - (midXY + q.sy * 950));
+            return { r, score: hazardPen + dQ };
+          })
+          .sort((a, b) => a.score - b.score);
+
+        let chosenRm = null;
+        let chosenPos = null;
+        for (let ci = 0; ci < branchCands.length && !chosenPos; ci++) {
+          const rm = branchCands[ci].r;
+          const offsets = [
+            [0, 0],
+            [q.sx * 95, q.sy * 95],
+            [-q.sx * 95, q.sy * 95],
+            [q.sx * 95, -q.sy * 95]
+          ];
+          for (let oi = 0; oi < offsets.length; oi++) {
+            const tx = rm.cx + offsets[oi][0];
+            const ty = rm.cy + offsets[oi][1];
+            if (isGridCircleClear(tx, ty, 24, 16, rm) && passesPortalDistanceRules(tx, ty, rm, earlyDomainPortals)) {
+              chosenRm = rm;
+              chosenPos = { x: Math.round(tx), y: Math.round(ty) };
+              break;
+            }
+          }
+        }
+
+        // If no qualifying empty branch room in quadrant q -> carve 220x220px Sanctuary Alcove off a normal corridor!
+        if (!chosenPos) {
+          const carved = tryCarveSanctuaryAlcove(qi, q, true) || tryCarveSanctuaryAlcove(qi, q, false);
+          if (carved) {
+            chosenRm = carved.rm;
+            chosenPos = carved.pos;
+          }
+        }
+
+        if (chosenRm && chosenPos) {
+          chosenRm.roomTag = 'DOMAIN_PORTAL';
+          earlyDomainPortals.push({
+            index: qi,
+            domainId: dom.id,
+            setId: dom.setId,
+            setName: dom.setName,
+            name: dom.name,
+            icon: dom.icon,
+            color: dom.color,
+            roomId: chosenRm.id,
+            roomTag: 'DOMAIN_PORTAL',
+            isAlcove: !!chosenRm.isAlcove,
+            x: chosenPos.x,
+            y: chosenPos.y
+          });
+        }
+      }
+    }
+
     // Greedy merge solid wall cells into larger AABB blocks for collision & fast fallback rendering
     const wallBlocks = [];
     const visitedWall = new Uint8Array(GRID_N * GRID_N);
@@ -546,21 +868,30 @@ const DungeonGen = (() => {
       }
     }
 
-    // Build Biome Hazards inside Hazard Rooms (7 Chapters: 1..7)
+    // Build Biome Hazards inside Hazard Rooms (7 Chapters: 1..7), enforcing 220px Safe Buffer around all 4 Domain Portals!
     const hazards = [];
+    const safePushHazard = (hz) => {
+      if (hz.w && hz.h) {
+        if (isRectNearDomainPortal(earlyDomainPortals, hz.x, hz.y, hz.w, hz.h, DOMAIN_PORTAL_SAFE_RADIUS)) return;
+      } else if (isNearDomainPortal(earlyDomainPortals, hz.x, hz.y, DOMAIN_PORTAL_SAFE_RADIUS + (hz.blastR || hz.r || 0))) {
+        return;
+      }
+      hazards.push(hz);
+    };
     for (const rm of rooms) {
-      if (rm.type !== 'hazard') continue;
+      if (rm.type !== 'hazard' || rm.roomTag === 'DOMAIN_PORTAL') continue;
       if (mapId === 1) {
         // Ch.I Thảo Nguyên: Bramble slow patches + timed spike traps
         for (let i = 0; i < 3; i++) {
-          hazards.push({
+          const bx = rm.cx + rInt(-150, 150), by = rm.cy + rInt(-150, 150);
+          safePushHazard({
             kind: 'bramble', roomId: rm.id,
-            x: rm.cx + rInt(-150, 150), y: rm.cy + rInt(-150, 150),
+            x: bx, y: by,
             w: 112, h: 112, r: 56, slow: 0.35
           });
         }
         for (let i = 0; i < 3; i++) {
-          hazards.push({
+          safePushHazard({
             kind: 'spikes', roomId: rm.id,
             x: rm.cx + (i - 1) * 145, y: rm.cy + (i % 2 === 0 ? -70 : 70),
             r: 42, period: 3.2, timer: i * 0.9, active: false
@@ -569,14 +900,14 @@ const DungeonGen = (() => {
       } else if (mapId === 2) {
         // Ch.II Đầm Lầy Độc: Poison mud pools + exploding spore mushrooms
         for (let i = 0; i < 2; i++) {
-          hazards.push({
+          safePushHazard({
             kind: 'mud', roomId: rm.id,
             x: rm.cx + (i === 0 ? -120 : 120), y: rm.cy + (i === 0 ? -70 : 70),
             r: 78, slow: 0.38
           });
         }
         for (let i = 0; i < 4; i++) {
-          hazards.push({
+          safePushHazard({
             kind: 'spore_bomb', roomId: rm.id,
             x: rm.cx + rInt(-170, 170), y: rm.cy + rInt(-170, 170),
             r: 24, blastR: 92, armed: false, fuse: 0.85, cd: 0
@@ -585,7 +916,7 @@ const DungeonGen = (() => {
       } else if (mapId === 3) {
         // Ch.III Sa Mạc Pharaoh: Periodic sandstorm wind gust pushing across room
         const dir = rng() < 0.5 ? 1 : -1;
-        hazards.push({
+        safePushHazard({
           kind: 'sandwind', roomId: rm.id,
           x: rm.x, y: rm.y, w: rm.w, h: rm.h,
           dx: dir, dy: 0, dir,
@@ -594,14 +925,14 @@ const DungeonGen = (() => {
       } else if (mapId === 4) {
         // Ch.IV Đảo Ma Cà Rồng: Deep Sea-Tide Mist pools + periodic Cursed Blood-Sea Runes
         for (let i = 0; i < 2; i++) {
-          hazards.push({
+          safePushHazard({
             kind: 'sea_mist', roomId: rm.id,
             x: rm.cx + (i === 0 ? -125 : 125), y: rm.cy + (i === 0 ? -65 : 65),
             r: 76, slow: 0.32
           });
         }
         for (let i = 0; i < 3; i++) {
-          hazards.push({
+          safePushHazard({
             kind: 'blood_rune', roomId: rm.id,
             x: rm.cx + (i - 1) * 145, y: rm.cy + (i % 2 === 0 ? -80 : 80),
             r: 44, period: 3.3, timer: i * 1.05
@@ -612,7 +943,7 @@ const DungeonGen = (() => {
         const bridgeH = 92;
         const poolW = Math.round(rm.w * 0.38);
         const px = rm.cx - Math.round(poolW / 2);
-        hazards.push({
+        safePushHazard({
           kind: 'lava_pool', roomId: rm.id,
           x: px, y: rm.y + 18, w: poolW, h: rm.h - 36,
           bridges: [
@@ -623,7 +954,7 @@ const DungeonGen = (() => {
       } else if (mapId === 6) {
         // Ch.VI Đỉnh Tuyết Vĩnh Cửu: Slippery ice patches
         for (let i = 0; i < 2; i++) {
-          hazards.push({
+          safePushHazard({
             kind: 'ice_patch', roomId: rm.id,
             x: rm.cx + (i === 0 ? -155 : 25), y: rm.cy - 140,
             w: 145, h: 280, r: 95
@@ -632,7 +963,7 @@ const DungeonGen = (() => {
       } else if (mapId === 7) {
         // Ch.VII Vực Thẳm Hư Không: Periodic Void Rift tiles shooting energy bursts
         for (let i = 0; i < 3; i++) {
-          hazards.push({
+          safePushHazard({
             kind: 'void_crack', roomId: rm.id,
             x: rm.cx + (i - 1) * 145, y: rm.cy + (i % 2 === 0 ? -85 : 85),
             r: 46, period: 3.4, timer: i * 1.1
@@ -681,7 +1012,7 @@ const DungeonGen = (() => {
       goblinCamp: null,
       hydraDen: null,
       scorpionDen: null,
-      mazeDomainPortals: [],
+      mazeDomainPortals: earlyDomainPortals,
       bossPos: { x: bossRoom.cx, y: bossRoom.cy }
     };
 
@@ -882,109 +1213,14 @@ const DungeonGen = (() => {
       26, bossRoom
     );
 
-    const combatRooms = rooms.filter(r => r.type === 'combat' || r.type === 'hazard');
-    const monolithRoom = combatRooms[0] || vestRoom;
-    const shrineRoom = combatRooms[1] || campfireRoom;
-    const knightRoom = combatRooms[2] || rooms.find(r => r.type === 'seal') || vestRoom;
+    // Use pre-reserved EVENT monolithRoom + non-DOMAIN_PORTAL rooms for Shrine & Knight Rescue
+    const freeNonPortalRooms = rooms.filter(r => !r.roomTag && !r.isAlcove && (r.type === 'combat' || r.type === 'hazard'));
+    const shrineRoom = freeNonPortalRooms[0] || campfireRoom;
+    const knightRoom = freeNonPortalRooms[1] || freeNonPortalRooms[0] || rooms.find(r => r.type === 'seal') || vestRoom;
 
     dgBase.monolithPos = safePlace(monolithRoom.cx, monolithRoom.cy, 24, monolithRoom);
     dgBase.shrinePos = safePlace(shrineRoom.cx, shrineRoom.cy, 22, shrineRoom);
     dgBase.knightPos = safePlace(knightRoom.cx, knightRoom.cy, 22, knightRoom);
-
-    // 4 Artifact Domain Portals placed directly inside 4 spread-out maze quadrants (NW, NE, SW, SE)
-    // Strict >= 280px distance from spawn, bossPos, bossRoom, walls & Mini-Boss dens!
-    if (mapId >= 1 && mapId <= 7 && typeof getChapterDomains === 'function') {
-      const chDoms = getChapterDomains(mapId);
-      const midXY = WORLD_SIZE * 0.5;
-      const quadrants = [
-        { name: 'NW', sx: -1, sy: -1 },
-        { name: 'NE', sx:  1, sy: -1 },
-        { name: 'SW', sx: -1, sy:  1 },
-        { name: 'SE', sx:  1, sy:  1 }
-      ];
-      const forbiddenPts = [
-        dgBase.spawn,
-        dgBase.bossPos,
-        dgBase.goblinCamp && dgBase.goblinCamp.drumPos,
-        dgBase.hydraDen && dgBase.hydraDen.nestPos,
-        dgBase.scorpionDen && dgBase.scorpionDen.nestPos
-      ].filter(Boolean);
-      const isSafeFromLandmarks = (x, y, usedPortals) => {
-        for (let fi = 0; fi < forbiddenPts.length; fi++) {
-          const fp = forbiddenPts[fi];
-          const dx = x - fp.x, dy = y - fp.y;
-          if (dx * dx + dy * dy < 280 * 280) return false;
-        }
-        for (let ui = 0; ui < usedPortals.length; ui++) {
-          const up = usedPortals[ui];
-          const dx = x - up.x, dy = y - up.y;
-          if (dx * dx + dy * dy < 280 * 280) return false;
-        }
-        return true;
-      };
-      const eligibleRooms = rooms.filter(r =>
-        !r.secret &&
-        r.type !== 'boss' &&
-        r.type !== 'entrance' &&
-        r.type !== 'goblin_camp' &&
-        r.type !== 'hydra_den' &&
-        r.type !== 'scorpion_den'
-      );
-      const usedRoomIds = new Set();
-      const placedPortals = [];
-      for (let qi = 0; qi < chDoms.length && qi < 4; qi++) {
-        const dom = chDoms[qi];
-        const q = quadrants[qi];
-        const scored = eligibleRooms.map(r => {
-          const inQ = ((r.cx < midXY) === (q.sx < 0)) && ((r.cy < midXY) === (q.sy < 0));
-          const typePref = (r.type === 'combat' || r.type === 'hazard' || r.type === 'vestibule') ? 0 : 1;
-          const usedPen = usedRoomIds.has(r.id) ? 2 : 0;
-          const dCenter = Math.hypot(r.cx - (midXY + q.sx * 900), r.cy - (midXY + q.sy * 900));
-          return { r, score: (usedPen * 10000) + ((inQ ? 0 : 1) * 3000) + (typePref * 800) + dCenter };
-        }).sort((a, b) => a.score - b.score);
-
-        let chosenPos = null;
-        let chosenRm = null;
-        for (let si = 0; si < scored.length && !chosenPos; si++) {
-          const rm = scored[si].r;
-          const offsets = [
-            [0, 0],
-            [q.sx * 115, q.sy * 115],
-            [-q.sx * 115, q.sy * 115],
-            [q.sx * 115, -q.sy * 115],
-            [0, q.sy * 130],
-            [q.sx * 130, 0]
-          ];
-          for (let oi = 0; oi < offsets.length; oi++) {
-            const tx = rm.cx + offsets[oi][0];
-            const ty = rm.cy + offsets[oi][1];
-            const cand = safePlace(tx, ty, 24, rm);
-            if (isPointWalkable(dgBase, null, cand.x, cand.y, 24, 16, rm, true) && isSafeFromLandmarks(cand.x, cand.y, placedPortals)) {
-              chosenPos = cand;
-              chosenRm = rm;
-              break;
-            }
-          }
-        }
-        if (chosenPos && chosenRm) {
-          usedRoomIds.add(chosenRm.id);
-          const pObj = {
-            index: qi,
-            domainId: dom.id,
-            setId: dom.setId,
-            setName: dom.setName,
-            name: dom.name,
-            icon: dom.icon,
-            color: dom.color,
-            roomId: chosenRm.id,
-            x: chosenPos.x,
-            y: chosenPos.y
-          };
-          placedPortals.push(pObj);
-          dgBase.mazeDomainPortals.push(pObj);
-        }
-      }
-    }
     return dgBase;
   }
 
@@ -1422,6 +1658,9 @@ const DungeonGen = (() => {
     TILE_WALL,
     TILE_FLOOR,
     ROOM_TYPE_META,
+    DOMAIN_PORTAL_SAFE_RADIUS,
+    isNearDomainPortal,
+    isRectNearDomainPortal,
     mulberry32,
     generate,
     isSolidCell,

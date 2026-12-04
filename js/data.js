@@ -497,6 +497,17 @@ const TREASURE_CHEST_RARITY_WEIGHTS = [
   { rarity: 4, key: 'legendary', chance: 1.0  },
   { rarity: 5, key: 'mythic',    chance: 0.1  }
 ];
+// Rương Mimic / Rương Khổng Lồ: 99.0% biến hình Boss Mimic King | 1.0% Rương Kho Báu Đặc Biệt
+const MIMIC_CHEST_REAL_CHANCE = 0.01;
+// Bảng tỷ lệ rơi trang bị/vũ khí (+0) của Rương Mimic / Vua Mimic chính xác 100.0%
+const MIMIC_CHEST_RARITY_WEIGHTS = [
+  { rarity: 0, key: 'common',    chance: 10.0 },
+  { rarity: 1, key: 'uncommon',  chance: 20.0 },
+  { rarity: 2, key: 'rare',      chance: 35.0 },
+  { rarity: 3, key: 'epic',      chance: 25.0 },
+  { rarity: 4, key: 'legendary', chance: 8.0  },
+  { rarity: 5, key: 'mythic',    chance: 2.0  }
+];
 // Hằng số Tổ Đội Quái (Squads), Room Pack Respawn & Chất Lượng Quái / Boss (KHÔNG đổi Drop/EXP/Vàng)
 const ACTIVE_MOB_CAP_SOLO = 28;         // Trần cứng tối đa 28 quái thường hoạt động đồng thời (Solo — x2)
 const ACTIVE_MOB_CAP_COOP = 36;         // Trần cứng tối đa 36 quái thường hoạt động đồng thời (Co-op 2+ người — x2)

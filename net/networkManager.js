@@ -1240,7 +1240,9 @@ const NetMgr = (() => {
         let bestRar = 0;
         let lastIt = null;
         for (let ci = 0; ci < qty && Account.bag.length < MAX_BAG_SIZE; ci++) {
-          const it = LootSys.generateTreasureChestItem(dropCh, Account.activeHeroId);
+          const it = (d.isMimicChest && LootSys.generateMimicChestItem)
+            ? LootSys.generateMimicChestItem(dropCh, Account.activeHeroId)
+            : LootSys.generateTreasureChestItem(dropCh, Account.activeHeroId);
           Account.bag.push(it);
           lastIt = it;
           if (it.rarity > bestRar) bestRar = it.rarity;
@@ -1251,9 +1253,13 @@ const NetMgr = (() => {
         if (lastIt) {
           SFX.play('loot', bestRar);
           if (typeof UI !== 'undefined' && UI.toast) {
-            UI.toast(qty > 1
-              ? `🧰 Mở Rương Kho Báu nhận ${qty} trang bị (+0)!`
-              : `🧰 Mở Rương Kho Báu nhận [${RARITIES[lastIt.rarity].name}] ${lastIt.name} (+0)!`, 'text-amber-300');
+            if (d.isMimicReal) {
+              UI.toast(`✨ RƯƠNG THẬT 1%! Kho báu đã mở! Nhận ${qty} trang bị (+0)!`, 'text-amber-300');
+            } else {
+              UI.toast(qty > 1
+                ? `🧰 Mở Rương Kho Báu nhận ${qty} trang bị (+0)!`
+                : `🧰 Mở Rương Kho Báu nhận [${RARITIES[lastIt.rarity].name}] ${lastIt.name} (+0)!`, 'text-amber-300');
+            }
           }
         }
       } else if (typeof d.mobWepRar === 'number' && Account.bag.length < MAX_BAG_SIZE) {
