@@ -7,7 +7,7 @@
   <title>AETHERIA CHRONICLES: BIÊN NIÊN SỬ 7 CHƯƠNG (v9.0)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=9.9">
+  <link rel="stylesheet" href="css/style.css?v=9.34">
 </head>
 <body>
 
@@ -691,6 +691,44 @@
   </div>
 </div>
 
+<!-- ==================== CHAPTER 1 STORY CUTSCENE DIALOGUE OVERLAY ==================== -->
+<div id="storyCutsceneOverlay" class="hidden fixed inset-0 z-[60] flex items-end justify-center p-2.5 sm:p-4 md:p-6 pointer-events-auto">
+  <div class="story-cutscene-card rpg-panel w-full max-w-4xl p-3 sm:p-4 flex flex-col gap-2.5">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/80 pb-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span id="storySceneBadge" class="px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/60 text-[10px] sm:text-xs font-black text-amber-300 truncate">📖 CỐT TRUYỆN CHƯƠNG I</span>
+        <span id="storyPageBadge" class="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-700 text-[10px] font-black text-slate-300 shrink-0">1/1</span>
+      </div>
+      <button id="btnStorySkip" onclick="UI.finishCutscene()" class="rpg-btn px-3 py-1.5 min-h-[36px] rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-extrabold">
+        ⏩ Bỏ Qua Hồi Thoại
+      </button>
+    </div>
+
+    <div class="flex flex-col sm:flex-row items-start gap-3">
+      <div class="flex flex-row sm:flex-col items-center gap-2 sm:gap-1 shrink-0 mx-auto sm:mx-0">
+        <canvas id="storyPortraitCanvas" width="96" height="96" class="rounded-2xl bg-slate-950 border-2 border-amber-400/75 shrink-0"></canvas>
+        <div class="text-left sm:text-center">
+          <div id="storySpeakerName" class="font-cartoon text-base sm:text-lg font-extrabold text-amber-300 leading-tight">Kael</div>
+          <div id="storySpeakerRole" class="text-[10px] font-extrabold text-slate-300">Mạo Hiểm Giả</div>
+        </div>
+      </div>
+
+      <div class="flex-1 min-w-0 w-full flex flex-col justify-between gap-2.5">
+        <div id="storyDialogueText" onclick="UI.skipCutsceneTypewriter()"
+             class="min-h-[78px] bg-slate-950/85 border border-slate-800 rounded-xl p-3 text-xs sm:text-sm text-slate-100 leading-relaxed font-bold cursor-pointer">
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10px] text-slate-400 font-bold hidden sm:inline">💡 Nhấn [Space] / [Enter] hoặc chạm vào khung chữ để đọc nhanh</span>
+          <button id="btnStoryNext" onclick="UI.advanceCutscene()"
+                  class="rpg-btn ml-auto px-5 py-2 min-h-[42px] rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-orange-400 text-slate-950 font-cartoon text-sm sm:text-base font-black">
+            Tiếp Tục ▶
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- ==================== UNIFIED MODAL BACKDROP ==================== -->
 <div id="modalBackdrop" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 md:p-4">
   <div id="modalContainer" class="rpg-panel w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden">
@@ -730,14 +768,14 @@
 <script src="js/sprites.js?v=9.30"></script>
 <script src="js/mobSprites.js?v=9.3"></script>
 <script src="js/housing.js?v=9.15"></script>
-<script src="js/state.js?v=9.33"></script>
+<script src="js/state.js?v=9.34"></script>
 <script src="net/syncProtocol.js?v=9.30"></script>
 <script src="net/interpolator.js?v=9.30"></script>
-<script src="net/networkManager.js?v=9.33"></script>
-<script src="js/renderer.js?v=9.31"></script>
+<script src="net/networkManager.js?v=9.34"></script>
+<script src="js/renderer.js?v=9.34"></script>
 <script src="js/storyCh1.js?v=9.34"></script>
-<script src="js/engine.js?v=9.33"></script>
+<script src="js/engine.js?v=9.34"></script>
 <script src="js/mobileControls.js?v=9.30"></script>
-<script src="js/ui.js?v=9.33"></script>
+<script src="js/ui.js?v=9.34"></script>
 </body>
 </html>

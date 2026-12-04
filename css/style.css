@@ -757,3 +757,29 @@ body.mobile-touch-active #mobileHudQuickBtns {
     transform-origin: bottom right;
   }
 }
+
+/* ==================== CHAPTER 1 STORY CUTSCENE DIALOGUE OVERLAY ==================== */
+#storyCutsceneOverlay {
+  background: rgba(5, 4, 14, 0.62);
+}
+
+.story-cutscene-card {
+  border-color: rgba(251, 191, 36, 0.85) !important;
+  background: rgba(11, 10, 24, 0.96) !important;
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  #storyCutsceneOverlay {
+    padding: 6px 12px !important;
+  }
+  .story-cutscene-card {
+    max-height: 82vh;
+    padding: 10px 14px !important;
+  }
+  #storyDialogueText {
+    min-height: 48px !important;
+    max-height: 110px;
+    overflow-y: auto;
+    font-size: 12px !important;
+  }
+}

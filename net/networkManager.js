@@ -1192,6 +1192,18 @@ const NetMgr = (() => {
         Game.dungeonState.bossRitualState = 'defeated';
         if (Game.dungeon.bossDoor) Game.dungeon.bossDoor.arenaLocked = false;
       }
+    } else if (evName === 'STORY_SYNC') {
+      if (typeof Account !== 'undefined' && typeof d.s === 'number' && Account.advanceCh1Step) {
+        Account.advanceCh1Step(d.s);
+      }
+      if (d.sc && typeof Account !== 'undefined' && Account.hasSeenScene && !Account.hasSeenScene(d.sc)) {
+        if (typeof UI !== 'undefined' && UI.openCutscene) {
+          UI.openCutscene(d.sc, {
+            title: d.t || 'Cốt Truyện Chương I',
+            advanceToStep: (typeof d.s === 'number') ? d.s : undefined
+          });
+        }
+      }
     } else if (evName === 'PLAYER_TELEPORT') {
       if (typeof Game !== 'undefined' && Game.p && (!d.m || (Game.currentMap && Game.currentMap.id === d.m))) {
         Game.p.x = d.x; Game.p.y = d.y;
@@ -1635,6 +1647,15 @@ const NetMgr = (() => {
     hostSend(SyncProtocol.encodeEvent('HUB_ZONE', { z: subZone || 'city', l: housingLayout || null }));
   }
 
+  function emitStorySync(sceneId, stepNum = null, title = '') {
+    if (!isHost() || peers.size === 0) return;
+    hostSend(SyncProtocol.encodeEvent('STORY_SYNC', {
+      sc: sceneId || '',
+      ...(typeof stepNum === 'number' ? { s: stepNum } : {}),
+      t: title || ''
+    }));
+  }
+
   function emitHouseLayout(housingLayout) {
     if (!isHost() || peers.size === 0 || !housingLayout) return;
     hostSend(SyncProtocol.encodeEvent('HOUSE_LAYOUT', { l: housingLayout }));
@@ -1854,7 +1875,7 @@ const NetMgr = (() => {
     disconnect, tick, recordFrameForFps, sendChat, showChatBubble, queueClientAction,
     emitChangeMap, emitMapChange, emitEnterDomain, emitExitDomain, emitDomainState, emitBossSpawn, emitSkillCast, emitCombatVfx, emitDmgPopup, emitVfxHit, emitVfxAoe,
     emitDungeonState, emitBossForeshadow, emitBossRitual, emitBossDefeated, emitSandstormStatus, emitPlayerTeleport,
-    emitPersonalLoot, emitHubSubZone, emitHouseLayout, emitTeamBuff, emitDowned, emitRevived,
+    emitPersonalLoot, emitHubSubZone, emitStorySync, emitHouseLayout, emitTeamBuff, emitDowned, emitRevived,
     getInviteLink, getAutoJoinRoomFromURL, getDiagnostics,
     getRole: () => role,
     getRoomCode: () => roomCode,

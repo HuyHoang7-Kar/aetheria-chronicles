@@ -1039,11 +1039,26 @@ function createEmptyRunesMap() {
   return out;
 }
 
+function createDefaultStoryProgress() {
+  return {
+    ch1Step: 0,
+    seenScenes: {},
+    talkedNpcs: {},
+    foundProps: {},
+    sideQuests: {
+      bakerGiftClaimed: false,
+      mayBasketReturned: false,
+      tungBountyClaimed: false
+    }
+  };
+}
+
 const Account = {
   KEY: 'aetheria_save_v3',
   schemaVersion: SAVE_SCHEMA_VERSION,
   activeHeroId: 'kael',
   unlockedHeroes: [...DEFAULT_UNLOCKED_HEROES],
+  storyProgress: createDefaultStoryProgress(),
   currentMapId: 0,
   unlockedMaps: { 0: true, 1: true },
   defeatedBossMaps: {},
@@ -1485,6 +1500,7 @@ const Account = {
     this.saveSchemaVersion = 12;
     this.storyClaimed = {};
     this.storyAccepted = { st_ch1: true };
+    this.storyProgress = createDefaultStoryProgress();
     this.rescuedLore = {};
     this.blessing = null;
     this.devilPact = null;
@@ -1676,6 +1692,80 @@ const Account = {
     }
     if (!this.isHeroUnlocked(this.activeHeroId)) {
       this.activeHeroId = 'kael';
+    }
+  },
+
+  normalizeStoryProgress(raw) {
+    const def = createDefaultStoryProgress();
+    if (!raw || typeof raw !== 'object') return def;
+    def.ch1Step = clamp(Math.floor(Number(raw.ch1Step) || 0), 0, 6);
+    if (raw.seenScenes && typeof raw.seenScenes === 'object') def.seenScenes = { ...raw.seenScenes };
+    if (raw.talkedNpcs && typeof raw.talkedNpcs === 'object') def.talkedNpcs = { ...raw.talkedNpcs };
+    if (raw.foundProps && typeof raw.foundProps === 'object') def.foundProps = { ...raw.foundProps };
+    if (raw.sideQuests && typeof raw.sideQuests === 'object') {
+      def.sideQuests.bakerGiftClaimed = !!raw.sideQuests.bakerGiftClaimed;
+      def.sideQuests.mayBasketReturned = !!raw.sideQuests.mayBasketReturned;
+      def.sideQuests.tungBountyClaimed = !!raw.sideQuests.tungBountyClaimed;
+    }
+    return def;
+  },
+
+  getCh1Step() {
+    if (!this.storyProgress) this.storyProgress = createDefaultStoryProgress();
+    return clamp(Math.floor(Number(this.storyProgress.ch1Step) || 0), 0, 6);
+  },
+
+  hasSeenScene(sceneId) {
+    return !!(this.storyProgress && this.storyProgress.seenScenes && this.storyProgress.seenScenes[sceneId]);
+  },
+
+  markSceneSeen(sceneId) {
+    if (!sceneId) return;
+    if (!this.storyProgress) this.storyProgress = createDefaultStoryProgress();
+    this.storyProgress.seenScenes[sceneId] = true;
+    this.save(false);
+  },
+
+  advanceCh1Step(nextStep) {
+    if (!this.storyProgress) this.storyProgress = createDefaultStoryProgress();
+    const target = clamp(Math.floor(Number(nextStep) || 0), 0, 6);
+    if (target <= this.storyProgress.ch1Step) return false;
+    this.storyProgress.ch1Step = target;
+    this.save(false);
+    if (typeof UI !== 'undefined' && UI.updateHUD) UI.updateHUD();
+    return true;
+  },
+
+  markNpcTalked(npcId) {
+    if (!npcId) return;
+    if (!this.storyProgress) this.storyProgress = createDefaultStoryProgress();
+    this.storyProgress.talkedNpcs[npcId] = true;
+    this.save(false);
+  },
+
+  markLorePropFound(propId) {
+    if (!propId) return;
+    if (!this.storyProgress) this.storyProgress = createDefaultStoryProgress();
+    const wasNew = !this.storyProgress.foundProps[propId];
+    this.storyProgress.foundProps[propId] = true;
+    this.save(false);
+    if (typeof UI !== 'undefined' && UI.updateHUD) UI.updateHUD();
+    return wasNew;
+  },
+
+  syncStoryProgressFromLegacy() {
+    if (!this.storyProgress) this.storyProgress = createDefaultStoryProgress();
+    const ch1Cleared = !!(
+      (this.defeatedBossMaps && this.defeatedBossMaps[1]) ||
+      (this.storyClaimed && this.storyClaimed.st_ch1) ||
+      this.isMapUnlocked(2)
+    );
+    if (ch1Cleared) {
+      const target = (this.storyClaimed && this.storyClaimed.st_ch1) ? 6 : 5;
+      if (this.storyProgress.ch1Step < target) this.storyProgress.ch1Step = target;
+      const doneScenes = ['ch1_intro_nyx', 'ch1_forest_gate', 'ch1_refugee_cart', 'ch1_goblin_letter', 'ch1_slime_boss_intro', 'ch1_slime_boss_clear'];
+      if (target >= 6) doneScenes.push('ch1_epilogue_town');
+      for (const sid of doneScenes) this.storyProgress.seenScenes[sid] = true;
     }
   },
 
@@ -2371,6 +2461,7 @@ const Account = {
         inventory: this.inventory || { materials: createEmptyMaterialsMap(), runes: createEmptyRunesMap() },
         bossMats: this.bossMats, bestiary: this.bestiary,
         storyClaimed: this.storyClaimed, storyAccepted: this.storyAccepted,
+        storyProgress: this.normalizeStoryProgress(this.storyProgress),
         rescuedLore: this.rescuedLore, blessing: this.blessing, devilPact: this.devilPact,
         gems: this.gems, maxRiftFloor: this.maxRiftFloor, achievements: this.achievements,
         steleClaimed: this.steleClaimed,
@@ -2622,6 +2713,14 @@ const Account = {
         : [...DEFAULT_UNLOCKED_HEROES];
       this.syncHeroUnlocksFromProgress(true);
       if (!this.isHeroUnlocked(this.activeHeroId)) this.activeHeroId = 'kael';
+
+      // Restore or safely migrate Chapter 1 storyProgress for legacy saves
+      if (d.storyProgress && typeof d.storyProgress === 'object') {
+        this.storyProgress = this.normalizeStoryProgress(d.storyProgress);
+      } else {
+        this.storyProgress = createDefaultStoryProgress();
+        this.syncStoryProgressFromLegacy();
+      }
 
       // Sync offline real-time Resin regeneration immediately on load!
       this.syncResin(Date.now());

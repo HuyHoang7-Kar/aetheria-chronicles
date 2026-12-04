@@ -812,7 +812,7 @@ function drawWaystone(ctx, x, y, time) {
 }
 
 /* ==================== 5 DISTINCT CARTOON NPCS (WORLD & PORTRAIT) ==================== */
-function drawNPCVisual(ctx, npcId, x, y, time, scale = 1, marker = null, inRange = false) {
+function drawNPCVisual(ctx, npcId, x, y, time, scale = 1, marker = null, inRange = false, barkText = null) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(scale, scale);
@@ -980,6 +980,94 @@ function drawNPCVisual(ctx, npcId, x, y, time, scale = 1, marker = null, inRange
     // Wooden carpenter mallet in hand
     ctx.fillStyle = '#78350f'; ctx.fillRect(15, -10, 4, 20); ctx.strokeRect(15, -10, 4, 20);
     ctx.fillStyle = '#b45309'; ctx.beginPath(); ctx.roundRect(11, -18, 13, 9, 2); ctx.fill(); ctx.stroke();
+  } else if (typeof STORY_CH1 !== 'undefined' && STORY_CH1.getNpcDef && STORY_CH1.getNpcDef(npcId)) {
+    // 12 Story & Villager NPCs (pure crisp 2D flat cartoon, zero shadowBlur)
+    const sn = STORY_CH1.getNpcDef(npcId);
+    const pal = sn.palette || {};
+    if (inRange && scale <= 1.05) {
+      const pulse = 1 + Math.sin(time * 8) * 0.07;
+      ctx.save();
+      ctx.strokeStyle = '#fde047';
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.20)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.ellipse(0, 22, 30 * pulse, 10 * pulse, 0, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
+    // Torso & collar/trim
+    ctx.fillStyle = pal.robe || '#334155';
+    ctx.beginPath(); ctx.roundRect(-13, -4, 26, 24, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = pal.trim || '#fbbf24';
+    ctx.fillRect(-3.5, -3, 7, 22);
+    // Head
+    ctx.fillStyle = pal.skin || '#fde68a';
+    ctx.beginPath(); ctx.arc(0, -16, 12.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    // Expressive eyes
+    ctx.fillStyle = INK;
+    ctx.beginPath(); ctx.arc(-4.2, -16, 1.8, 0, Math.PI * 2); ctx.arc(4.2, -16, 1.8, 0, Math.PI * 2); ctx.fill();
+    // Hair & Hat variant
+    const hat = pal.hat || 'none';
+    const hc = pal.hatColor || pal.hair || '#475569';
+    if (hat === 'hood') {
+      ctx.fillStyle = hc;
+      ctx.beginPath(); ctx.arc(0, -19, 14, Math.PI * 0.85, Math.PI * 2.15); ctx.fill(); ctx.stroke();
+    } else if (hat === 'straw') {
+      ctx.fillStyle = hc;
+      ctx.beginPath(); ctx.ellipse(0, -25, 19, 5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, -27, 10, Math.PI, 0); ctx.fill(); ctx.stroke();
+    } else if (hat === 'chef') {
+      ctx.fillStyle = hc;
+      ctx.beginPath(); ctx.roundRect(-10, -35, 20, 12, 4); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(-5, -35, 6, 0, Math.PI * 2); ctx.arc(5, -35, 6, 0, Math.PI * 2); ctx.fill();
+    } else if (hat === 'helm') {
+      ctx.fillStyle = hc;
+      ctx.beginPath(); ctx.arc(0, -19, 13.5, Math.PI, 0); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = pal.trim || '#34d399';
+      ctx.fillRect(-2, -33, 4, 7); ctx.strokeRect(-2, -33, 4, 7);
+    } else if (hat === 'ribbon') {
+      ctx.fillStyle = pal.hair || '#78350f';
+      ctx.beginPath(); ctx.arc(0, -20, 13, Math.PI * 0.9, Math.PI * 2.1); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = hc;
+      ctx.beginPath(); ctx.arc(9, -27, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else if (hat === 'bandage') {
+      ctx.fillStyle = hc;
+      ctx.fillRect(-13, -25, 26, 7); ctx.strokeRect(-13, -25, 26, 7);
+      ctx.fillStyle = '#ef4444'; ctx.fillRect(4, -23, 4, 3);
+    } else {
+      ctx.fillStyle = pal.hair || '#334155';
+      ctx.beginPath(); ctx.arc(0, -20, 13, Math.PI * 0.95, Math.PI * 2.05); ctx.fill(); ctx.stroke();
+      if (hat === 'bandana' || hat === 'cap' || hat === 'shawl') {
+        ctx.fillStyle = hc;
+        ctx.fillRect(-12, -25, 24, 5); ctx.strokeRect(-12, -25, 24, 5);
+      }
+    }
+    // Signature handheld prop
+    const prop = pal.prop || '';
+    if (prop === 'void_orb') {
+      ctx.fillStyle = '#c084fc';
+      ctx.beginPath(); ctx.arc(17, -14 + Math.sin(time * 5) * 3, 6.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else if (prop === 'spear' || prop === 'cane') {
+      ctx.fillStyle = prop === 'spear' ? '#94a3b8' : '#b45309';
+      ctx.fillRect(15, -24, 3.5, 42); ctx.strokeRect(15, -24, 3.5, 42);
+      if (prop === 'spear') {
+        ctx.fillStyle = '#e2e8f0';
+        ctx.beginPath(); ctx.moveTo(16.75, -34); ctx.lineTo(22, -22); ctx.lineTo(11.5, -22); ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+    } else if (prop === 'hammer' || prop === 'chipped_axe') {
+      ctx.fillStyle = '#78350f'; ctx.fillRect(14, -14, 3.5, 22); ctx.strokeRect(14, -14, 3.5, 22);
+      ctx.fillStyle = '#94a3b8'; ctx.fillRect(10, -20, 11, 7); ctx.strokeRect(10, -20, 11, 7);
+    } else if (prop === 'wood_sword') {
+      ctx.fillStyle = '#b45309'; ctx.fillRect(14, -22, 4, 24); ctx.strokeRect(14, -22, 4, 24);
+    } else if (prop === 'herbs' || prop === 'bread') {
+      ctx.fillStyle = prop === 'herbs' ? '#4ade80' : '#facc15';
+      ctx.beginPath(); ctx.arc(-15, 2, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else if (prop === 'lantern' || prop === 'mug') {
+      ctx.fillStyle = prop === 'lantern' ? '#fde047' : '#d97706';
+      ctx.beginPath(); ctx.roundRect(13, -6, 8, 10, 2); ctx.fill(); ctx.stroke();
+    } else if (prop === 'scroll' || prop === 'satchel') {
+      ctx.fillStyle = prop === 'scroll' ? '#fef3c7' : '#92400e';
+      ctx.fillRect(-19, -4, 9, 12); ctx.strokeRect(-19, -4, 9, 12);
+    }
   } else {
     // Lost Knight
     ctx.fillStyle = '#94a3b8'; ctx.beginPath(); ctx.roundRect(-12, -4, 24, 24, 6); ctx.fill(); ctx.stroke();
@@ -995,6 +1083,25 @@ function drawNPCVisual(ctx, npcId, x, y, time, scale = 1, marker = null, inRange
     ctx.beginPath(); ctx.arc(0, my, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.fillStyle = INK; ctx.font = '900 16px "Baloo 2"'; ctx.textAlign = 'center';
     ctx.fillText(marker, 0, my + 6);
+  }
+
+  // Crisp offscreen-culled NPC Ambient Speech Bubble (zero shadowBlur!)
+  if (barkText && scale <= 1.05) {
+    const sn = (typeof STORY_CH1 !== 'undefined' && STORY_CH1.getNpcDef) ? STORY_CH1.getNpcDef(npcId) : null;
+    const borderCol = (sn && sn.palette && sn.palette.accent) ? sn.palette.accent : '#fbbf24';
+    ctx.font = '800 11px Nunito';
+    const tw = Math.min(240, Math.max(76, ctx.measureText(barkText).width + 18));
+    const by = marker ? -84 : -66;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+    ctx.strokeStyle = borderCol;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-tw / 2, by, tw, 22, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fef3c7';
+    ctx.textAlign = 'center';
+    ctx.fillText(barkText, 0, by + 15);
   }
   ctx.restore();
 }
@@ -2143,6 +2250,59 @@ function drawProp(ctx, pr, time) {
         g.beginPath(); g.moveTo(0, -38); g.lineTo(-4, -12); g.lineTo(-9, 6); g.lineTo(-15, -14); g.closePath(); g.fill();
         g.fillStyle = '#f5d0fe'; g.beginPath(); g.moveTo(0, -36); g.lineTo(3, -18); g.lineTo(-3, -16); g.closePath(); g.fill();
       });
+    }
+  } else if (pr.type === 'prop_herb_basket') {
+    // Giỏ Dược Thảo của Ông Năm
+    if (pr.inRange) {
+      ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.ellipse(0, 5, 26, 10, 0, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.fillStyle = '#4ade80';
+    ctx.beginPath(); ctx.arc(-6, -12, 7, 0, Math.PI * 2); ctx.arc(5, -13, 6.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#b45309';
+    ctx.beginPath(); ctx.roundRect(-14, -10, 28, 16, 5); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fef3c7'; ctx.fillRect(-5, -14, 10, 7); ctx.strokeRect(-5, -14, 10, 7);
+    if (!pr.found) {
+      const fy = -28 + Math.sin(time * 5) * 3;
+      ctx.fillStyle = '#4ade80'; ctx.font = '900 13px Nunito'; ctx.textAlign = 'center';
+      ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.strokeText('🔍', 0, fy); ctx.fillText('🔍', 0, fy);
+    }
+  } else if (pr.type === 'prop_broken_cart') {
+    // Xe Ngựa Vỡ Huy Hiệu Giáo Hội
+    if (pr.inRange) {
+      ctx.strokeStyle = '#c084fc'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.ellipse(0, 6, 34, 12, 0, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.fillStyle = '#78350f';
+    ctx.save(); ctx.rotate(-0.14);
+    ctx.beginPath(); ctx.roundRect(-24, -22, 44, 22, 4); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath(); ctx.arc(-2, -11, 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.restore();
+    ctx.strokeStyle = '#451a03'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(-14, 2, 10, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = INK; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(-14, 2, 11, 0, Math.PI * 2); ctx.stroke();
+    if (!pr.found) {
+      ctx.fillStyle = 'rgba(168, 85, 247, 0.55)';
+      ctx.beginPath(); ctx.arc(10, -24 - (Math.sin(time * 4) + 1) * 4, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.font = '900 13px Nunito'; ctx.textAlign = 'center';
+      ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.strokeText('🔍', 0, -34); ctx.fillStyle = '#c084fc'; ctx.fillText('🔍', 0, -34);
+    }
+  } else if (pr.type === 'prop_red_seal_clue') {
+    // Mảnh Dấu Sáp Đỏ Vỡ
+    if (pr.inRange) {
+      ctx.strokeStyle = '#fb7185'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.ellipse(0, 5, 22, 9, 0, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.fillStyle = '#fef3c7';
+    ctx.beginPath(); ctx.moveTo(-13, -6); ctx.lineTo(12, -10); ctx.lineTo(14, 4); ctx.lineTo(-10, 6); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#be123c';
+    ctx.beginPath(); ctx.arc(1, -2, 6.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    if (!pr.found) {
+      const fy = -22 + Math.sin(time * 5.5) * 3;
+      ctx.font = '900 13px Nunito'; ctx.textAlign = 'center';
+      ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.strokeText('🔍', 0, fy); ctx.fillStyle = '#fb7185'; ctx.fillText('🔍', 0, fy);
     }
   } else {
     if (!drawPropSpriteIfReady(ctx, 'rock', 56, 16)) {

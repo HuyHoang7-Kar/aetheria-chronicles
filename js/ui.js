@@ -23,6 +23,7 @@ const UI = {
   typeTimer: null,
   typeFullText: '',
   activeDialogueNpcId: null,
+  activeCutscene: null,
 
   toast(msg, col = 'text-amber-300') {
     const el = document.createElement('div');
@@ -723,10 +724,19 @@ const UI = {
       this._setHidden('hudCombo', true);
     }
 
-    // Story Quest Mini-Tracker
-    this._setHidden('hudQuestDot', !Account.hasClaimableStory());
+    // Story Quest Mini-Tracker (ưu tiên hiển thị tiến độ Chương I Step 0..5 trước khi sang Ch.II..VII)
+    const ch1Step = (Account.getCh1Step) ? Account.getCh1Step() : 6;
+    const hasCh1Hud = typeof STORY_CH1 !== 'undefined' && ch1Step < 6 && (m.isHub || m.id === 1);
     const sq = Account.getCurrentStoryQuest();
-    if (sq) {
+    this._setHidden('hudQuestDot', !Account.hasClaimableStory() && !(ch1Step === 5 && m.isHub));
+    if (hasCh1Hud) {
+      const stDef = STORY_CH1.getStepDef(ch1Step);
+      const foundCnt = Object.keys((Account.storyProgress && Account.storyProgress.foundProps) || {}).length;
+      this._setHidden('hudQuestMini', false);
+      this._setText('hudQuestTitle', `📖 Ch.I (${ch1Step + 1}/6): ${stDef.title}`);
+      this._setText('hudQuestProg', `🔍 ${foundCnt}/3`);
+      this._setText('hudQuestDesc', stDef.shortHud);
+    } else if (sq) {
       this._setHidden('hudQuestMini', false);
       const done = Account.isStoryQuestComplete(sq);
       this._setText('hudQuestTitle', `📜 ${sq.title}`);
@@ -1325,10 +1335,304 @@ const UI = {
 
   closeDialogue() {
     if (this.typeTimer) { clearInterval(this.typeTimer); this.typeTimer = null; }
-    document.getElementById('dialogueOverlay').classList.add('hidden');
+    const ov = document.getElementById('dialogueOverlay');
+    if (ov) ov.classList.add('hidden');
     this.activeDialogueNpcId = null;
+    if (this.activeCutscene) {
+      this.finishCutscene();
+      return;
+    }
     if (Game.state === 'DIALOGUE') Game.state = 'PLAYING';
     if (typeof MobileControls !== 'undefined') { MobileControls.resetInputs(); MobileControls.applyModeClass(); }
+  },
+
+  /* ==================== CHAPTER 1 STORY CUTSCENE & 12 STORY NPCS ==================== */
+  interactStoryNpc(npcId) {
+    if (typeof STORY_CH1 === 'undefined') return;
+    const npc = STORY_CH1.getNpcDef(npcId);
+    if (!npc) return;
+    Account.markNpcTalked(npcId);
+    const step = Account.getCh1Step ? Account.getCh1Step() : 0;
+    const sq = (Account.storyProgress && Account.storyProgress.sideQuests) || {};
+
+    if (npcId === 'npc_nyx' && step === 0 && !Account.hasSeenScene('ch1_intro_nyx')) {
+      this.openCutscene('ch1_intro_nyx', {
+        title: 'Hồi I • Lời Sấm Truyền & Anh Hùng Giáo Hội',
+        advanceToStep: 1,
+        onComplete: () => {
+          UI.toast('📜 Nhiệm vụ mới: Qua Cổng Nam tiến vào Rừng Biên Giới Ch.I gặp Bác Ba!', 'text-amber-300');
+          if (typeof Game !== 'undefined' && Game.syncStoryNpcVisibility) Game.syncStoryNpcVisibility();
+        }
+      });
+      return;
+    }
+    if (npcId === 'npc_woodcutter_ba' && step <= 1 && !Account.hasSeenScene('ch1_forest_gate')) {
+      this.openCutscene('ch1_forest_gate', {
+        title: 'Hồi II • Cánh Rừng Bị Ăn Mòn',
+        advanceToStep: 2,
+        onComplete: () => UI.toast('📜 Nhiệm vụ mới: Tìm Thương Nhân Hải & kiểm tra Xe Ngựa Vỡ!', 'text-amber-300')
+      });
+      return;
+    }
+    if (npcId === 'npc_refugee_hai' && step <= 2 && !Account.hasSeenScene('ch1_refugee_cart')) {
+      this.openCutscene('ch1_refugee_cart', {
+        title: 'Hồi III • Sự Thật Chuyến Xe Ma Thạch',
+        advanceToStep: 3,
+        onComplete: () => UI.toast('📜 Nhiệm vụ mới: Đột kích Doanh Trại Goblin & hạ Thủ Lĩnh Goblin!', 'text-orange-300')
+      });
+      return;
+    }
+    if (npcId === 'npc_baker_minh' && !sq.bakerGiftClaimed) {
+      Account.storyProgress.sideQuests.bakerGiftClaimed = true;
+      Account.addPotion('potion_hp', 1, 99);
+      Account.save(false);
+      SFX.play('lvl');
+      this.toast('🥖 Bác Minh tặng miễn phí +1 Bánh Mì Nóng (tương đương 1 Bình Hồi Máu)!', 'text-amber-300');
+      this.openStoryNpcDialogue(npcId, 0);
+      return;
+    }
+    if (npcId === 'npc_herb_girl_may' && (step >= 5 || (Account.storyProgress && Account.storyProgress.foundProps && Account.storyProgress.foundProps.prop_herb_basket)) && !sq.mayBasketReturned) {
+      Account.storyProgress.sideQuests.mayBasketReturned = true;
+      Account.addPotion('potion_hp', 2, 99);
+      Account.gold += 150;
+      Account.save(false);
+      SFX.play('lvl');
+      this.toast('🧺 Đã trao Giỏ Thuốc Ông Năm cho Bé Mây! Nhận +2 Bình Máu & +150🪙 (Mở manh mối Sylvan)!', 'text-pink-300');
+      if (step === 5 && sq.tungBountyClaimed && !Account.hasSeenScene('ch1_epilogue_town')) {
+        this.openCutscene('ch1_epilogue_town', {
+          title: 'Hồi Kết Chương I • Hướng Về Đầm Lầy Độc',
+          advanceToStep: 6,
+          onComplete: () => UI.toast('🎉 Hoàn thành Chương I! Hãy tiến sang Đầm Lầy Độc (Chương II)!', 'text-emerald-300')
+        });
+        return;
+      }
+      this.openStoryNpcDialogue(npcId, 0);
+      return;
+    }
+    if (npcId === 'npc_guard_tung' && step >= 5 && !sq.tungBountyClaimed) {
+      Account.storyProgress.sideQuests.tungBountyClaimed = true;
+      Account.gold += 350;
+      Account.addPotion('potion_hp', 2, 99);
+      Account.addPotion('potion_mp', 1, 99);
+      Account.save(false);
+      SFX.play('lvl');
+      this.toast('🛡️ Phần thưởng Vệ Binh Chương I: +350🪙, +2 Bình Máu & +1 Bình Mana!', 'text-emerald-300');
+      if (!Account.hasSeenScene('ch1_epilogue_town')) {
+        this.openCutscene('ch1_epilogue_town', {
+          title: 'Hồi Kết Chương I • Vệt Sáng Tím & Sylvan',
+          advanceToStep: 6,
+          onComplete: () => {
+            UI.toast('🎉 Đã mở khóa hành trình Chương II — Đầm Lầy Độc!', 'text-emerald-300');
+            if (typeof Game !== 'undefined' && Game.syncStoryNpcVisibility) Game.syncStoryNpcVisibility();
+          }
+        });
+      } else {
+        Account.advanceCh1Step(6);
+        this.openStoryNpcDialogue(npcId, 0);
+      }
+      return;
+    }
+
+    this.openStoryNpcDialogue(npcId, 0);
+  },
+
+  openStoryNpcDialogue(npcId, lineIdx = 0) {
+    if (typeof STORY_CH1 === 'undefined') return;
+    const npc = STORY_CH1.getNpcDef(npcId);
+    if (!npc) return;
+    const step = Account.getCh1Step ? Account.getCh1Step() : 0;
+    const lines = STORY_CH1.getNpcDialogue(npcId, step);
+    const cur = lines[Math.min(lineIdx, Math.max(0, lines.length - 1))] || {
+      speaker: npc.name,
+      role: npc.title,
+      text: STORY_CH1.getAmbientBark(npcId, step >= 5, 0) || '...'
+    };
+
+    Input.keys = {}; Input.atk = false; Input.joyX = 0; Input.joyY = 0;
+    if (Game.state !== 'DIALOGUE' && Game.state !== 'MODAL') Game.prevStateBeforeModal = Game.state;
+    Game.state = 'DIALOGUE';
+    if (typeof MobileControls !== 'undefined') { MobileControls.resetInputs(); MobileControls.applyModeClass(); }
+    this.activeDialogueNpcId = npcId;
+
+    document.getElementById('dlgName').textContent = cur.speaker || npc.name;
+    document.getElementById('dlgRole').textContent = cur.role || npc.title;
+    document.getElementById('dialogueOverlay').classList.remove('hidden');
+
+    const actions = [];
+    if (lineIdx + 1 < lines.length) {
+      actions.push({ label: `💬 Đọc tiếp (${lineIdx + 2}/${lines.length})`, cls: 'bg-amber-400 text-slate-950', fn: () => UI.openStoryNpcDialogue(npcId, lineIdx + 1) });
+    }
+    if (npcId === 'npc_blacksmith_bach') {
+      actions.push({ label: '💎 Mở Lò Rèn Khảm Ấn', cls: 'bg-orange-400 text-slate-950', fn: () => { UI.closeDialogue(); UI.openForgeModal('rune'); } });
+    }
+    if (npcId === 'npc_nyx' && Account.hasSeenScene('ch1_intro_nyx') && step < 5) {
+      actions.push({ label: '📖 Nghe Lại Ủy Thác Cốt Truyện', cls: 'bg-purple-600 text-white', fn: () => { UI.closeDialogue(); UI.openCutscene('ch1_intro_nyx', { title: 'Ủy Thác Của Nyx' }); } });
+    }
+    actions.push({ label: '🚪 Rời đi', cls: 'bg-slate-700 text-slate-200', fn: () => UI.closeDialogue() });
+
+    const actBox = document.getElementById('dlgActions');
+    actBox.innerHTML = '';
+    actions.forEach(a => {
+      const b = document.createElement('button');
+      b.className = `rpg-btn px-3.5 py-2 rounded-xl text-xs font-extrabold ${a.cls}`;
+      b.textContent = a.label;
+      b.onclick = a.fn;
+      actBox.appendChild(b);
+    });
+    this.startTypewriter(cur.text || '');
+  },
+
+  openCutscene(sceneIdOrLines, opts = {}) {
+    if (typeof STORY_CH1 === 'undefined') return false;
+    const isId = typeof sceneIdOrLines === 'string';
+    if (this.activeCutscene && isId && this.activeCutscene.sceneId === sceneIdOrLines) return false;
+    const lines = isId ? STORY_CH1.getScene(sceneIdOrLines) : sceneIdOrLines;
+    if (!Array.isArray(lines) || lines.length === 0) return false;
+
+    const dlgOv = document.getElementById('dialogueOverlay');
+    if (dlgOv) dlgOv.classList.add('hidden');
+    if (this.typeTimer) { clearInterval(this.typeTimer); this.typeTimer = null; }
+    if (this.activeCutscene && this.activeCutscene.timer) {
+      clearInterval(this.activeCutscene.timer);
+    }
+
+    Input.keys = {}; Input.atk = false; Input.joyX = 0; Input.joyY = 0;
+    if (Game.state !== 'DIALOGUE' && Game.state !== 'MODAL') Game.prevStateBeforeModal = Game.state;
+    Game.state = 'DIALOGUE';
+    if (typeof MobileControls !== 'undefined') { MobileControls.resetInputs(); MobileControls.applyModeClass(); }
+
+    this.activeCutscene = {
+      sceneId: isId ? sceneIdOrLines : (opts.sceneId || null),
+      lines,
+      idx: 0,
+      opts: opts || {},
+      timer: null,
+      fullText: ''
+    };
+    const badge = document.getElementById('storySceneBadge');
+    if (badge) badge.textContent = opts.title ? `📖 ${opts.title}` : '📖 CỐT TRUYỆN CHƯƠNG I';
+    const ov = document.getElementById('storyCutsceneOverlay');
+    if (ov) ov.classList.remove('hidden');
+    this.renderCutsceneLine();
+    return true;
+  },
+
+  drawCutscenePortrait(speakerName) {
+    const cv = document.getElementById('storyPortraitCanvas');
+    if (!cv) return;
+    const c = cv.getContext('2d');
+    c.clearRect(0, 0, cv.width, cv.height);
+    const sp = String(speakerName || '').toLowerCase();
+    const t = (typeof Game !== 'undefined' && Game.time) ? Game.time : 0;
+
+    if (sp.includes('kael') && typeof drawHeroVisual === 'function') {
+      drawHeroVisual(c, 'kael', { x: cv.width / 2, y: cv.height * 0.72, time: t, moving: false, facing: 1, showWeapon: false, scale: 1.25 });
+      return;
+    }
+    if (sp.includes('lyra') && typeof drawHeroVisual === 'function') {
+      drawHeroVisual(c, 'lyra', { x: cv.width / 2, y: cv.height * 0.72, time: t, moving: false, facing: 1, showWeapon: false, scale: 1.25 });
+      return;
+    }
+    if (sp.includes('sylvan') && typeof drawHeroVisual === 'function') {
+      drawHeroVisual(c, 'sylvan', { x: cv.width / 2, y: cv.height * 0.72, time: t, moving: false, facing: 1, showWeapon: false, scale: 1.25 });
+      return;
+    }
+    if (typeof STORY_CH1 !== 'undefined' && typeof drawNPCVisual === 'function') {
+      const matched = STORY_CH1.npcs.find(n => sp.includes(n.name.toLowerCase()) || sp.includes(n.id));
+      if (matched) {
+        drawNPCVisual(c, matched.id, cv.width / 2, cv.height * 0.70, t, 1.55, null, false);
+        return;
+      }
+    }
+    // Symbolic crest for letters / demon king echo / notes
+    c.save();
+    c.fillStyle = sp.includes('quỷ vương') ? '#3b0764' : sp.includes('sáp đỏ') ? '#4c0519' : '#451a03';
+    c.fillRect(0, 0, cv.width, cv.height);
+    c.font = '900 36px Nunito'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillStyle = sp.includes('quỷ vương') ? '#e879f9' : sp.includes('sáp đỏ') ? '#fb7185' : '#fde68a';
+    c.fillText(sp.includes('quỷ vương') ? '👁️' : sp.includes('sáp đỏ') ? '📜' : '📝', cv.width / 2, cv.height / 2);
+    c.restore();
+  },
+
+  renderCutsceneLine() {
+    const cs = this.activeCutscene;
+    if (!cs) return;
+    const line = cs.lines[cs.idx];
+    if (!line) return this.finishCutscene();
+    const nm = document.getElementById('storySpeakerName');
+    const rl = document.getElementById('storySpeakerRole');
+    const pg = document.getElementById('storyPageBadge');
+    const nxt = document.getElementById('btnStoryNext');
+    if (nm) { nm.textContent = line.speaker || 'Kể chuyện'; nm.style.color = line.color || '#fde047'; }
+    if (rl) rl.textContent = line.role || '';
+    if (pg) pg.textContent = `${cs.idx + 1}/${cs.lines.length}`;
+    if (nxt) nxt.textContent = cs.idx >= cs.lines.length - 1 ? '✓ Hoàn Tất' : 'Tiếp Tục ▶';
+    this.drawCutscenePortrait(line.speaker);
+    this.startCutsceneTypewriter(line.text || '');
+  },
+
+  startCutsceneTypewriter(fullText) {
+    const cs = this.activeCutscene;
+    if (!cs) return;
+    if (cs.timer) { clearInterval(cs.timer); cs.timer = null; }
+    cs.fullText = String(fullText || '');
+    const box = document.getElementById('storyDialogueText');
+    if (!box) return;
+    box.textContent = '';
+    let i = 0;
+    cs.timer = setInterval(() => {
+      if (!this.activeCutscene) { clearInterval(cs.timer); return; }
+      i += 3;
+      box.textContent = cs.fullText.slice(0, i);
+      if (i % 9 === 0 && typeof SFX !== 'undefined') SFX.play('blip');
+      if (i >= cs.fullText.length) {
+        clearInterval(cs.timer);
+        cs.timer = null;
+      }
+    }, 16);
+  },
+
+  skipCutsceneTypewriter() {
+    const cs = this.activeCutscene;
+    if (!cs || !cs.timer) return false;
+    clearInterval(cs.timer);
+    cs.timer = null;
+    const box = document.getElementById('storyDialogueText');
+    if (box) box.textContent = cs.fullText;
+    return true;
+  },
+
+  advanceCutscene() {
+    const cs = this.activeCutscene;
+    if (!cs) return;
+    if (this.skipCutsceneTypewriter()) return;
+    cs.idx++;
+    if (cs.idx >= cs.lines.length) {
+      this.finishCutscene();
+    } else {
+      this.renderCutsceneLine();
+    }
+  },
+
+  finishCutscene() {
+    const cs = this.activeCutscene;
+    if (!cs) return;
+    if (cs.timer) { clearInterval(cs.timer); cs.timer = null; }
+    const ov = document.getElementById('storyCutsceneOverlay');
+    if (ov) ov.classList.add('hidden');
+    this.activeCutscene = null;
+
+    if (Game.state === 'DIALOGUE') Game.state = 'PLAYING';
+    if (typeof MobileControls !== 'undefined') { MobileControls.resetInputs(); MobileControls.applyModeClass(); }
+
+    if (cs.sceneId && Account.markSceneSeen) Account.markSceneSeen(cs.sceneId);
+    if (typeof cs.opts.advanceToStep === 'number' && Account.advanceCh1Step) {
+      Account.advanceCh1Step(cs.opts.advanceToStep);
+    }
+    if (typeof cs.opts.onComplete === 'function') {
+      try { cs.opts.onComplete(); } catch (e) {}
+    }
+    this.updateHUD();
   },
 
   useGoldenKey() {
@@ -3154,6 +3458,29 @@ const UI = {
         </div>
       </div>
       <div class="space-y-2.5 text-xs mb-4">
+        ${(() => {
+          if (typeof STORY_CH1 === 'undefined' || !Account.getCh1Step) return '';
+          const step = Account.getCh1Step();
+          const stDef = STORY_CH1.getStepDef(step);
+          const found = (Account.storyProgress && Account.storyProgress.foundProps) || {};
+          return `
+            <div class="rpg-card p-3 border-amber-400/75 bg-amber-950/25">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+                <span class="font-cartoon text-sm font-extrabold text-amber-300">📖 CỐT TRUYỆN CHƯƠNG I: VẾT NỨT DƯỚI CÁNH RỪNG MỤC</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${step >= 6 ? 'bg-emerald-500 text-slate-950' : 'bg-amber-400 text-slate-950'}">
+                  ${step >= 6 ? '✓ Hoàn tất Ch.I' : `Bước ${step + 1}/6`}
+                </span>
+              </div>
+              <div class="font-extrabold text-slate-100">${stDef.title}: <span class="text-sky-200">${stDef.shortHud}</span></div>
+              <div class="text-[11px] text-slate-300 mt-0.5">${stDef.hint}</div>
+              <div class="flex flex-wrap gap-1.5 mt-2">
+                ${STORY_CH1.loreProps.map(lp => `
+                  <span class="px-2 py-0.5 rounded-lg border text-[10px] font-extrabold ${found[lp.id] ? 'bg-emerald-950/80 border-emerald-400 text-emerald-200' : 'bg-slate-950/80 border-slate-700 text-slate-400'}">
+                    ${found[lp.id] ? '✓' : '○'} ${lp.icon} ${lp.name}
+                  </span>`).join('')}
+              </div>
+            </div>`;
+        })()}
         ${STORY_QUESTS.map(q => {
           const done = Account.isStoryQuestComplete(q), claimed = !!Account.storyClaimed[q.id];
           return `

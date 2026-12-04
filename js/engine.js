@@ -456,7 +456,8 @@ const Game = {
         return;
       }
       if (this.state === 'DIALOGUE' && (k === ' ' || k === 'enter' || k === 'f')) {
-        UI.skipTypewriter();
+        if (typeof UI !== 'undefined' && UI.activeCutscene) UI.advanceCutscene();
+        else UI.skipTypewriter();
         return;
       }
       if (this.state !== 'PLAYING') return;
@@ -782,6 +783,7 @@ const Game = {
         { ...NPCS.seraphina, x: NPCS.seraphina.x, y: NPCS.seraphina.y },
         { ...NPCS.carpenter, x: NPCS.carpenter.x, y: NPCS.carpenter.y }
       );
+      this.syncStoryEntitiesForMap();
       this.initCityVillagers();
       if (NetMgr.isHost() && NetMgr.emitHubSubZone) {
         NetMgr.emitHubSubZone('city', null);
@@ -805,6 +807,7 @@ const Game = {
           this.props.push({ x: sp.x, y: sp.y, type });
         }
       }
+      if (m.id === 1 && !m.isDomain) this.syncStoryEntitiesForMap();
       this.monolith = { x: dg.monolithPos.x, y: dg.monolithPos.y, radius: 380, active: false, done: false, timer: 45, wave: 0, laserAngle: 0 };
       this.devilShrine = { x: dg.shrinePos.x, y: dg.shrinePos.y, used: false };
       if (dg.shadeRoomPos) {
@@ -1389,6 +1392,153 @@ const Game = {
     }
   },
 
+  syncStoryNpcVisibility() {
+    if (!this.mapNpcs || typeof STORY_CH1 === 'undefined') return;
+    const step = (Account.getCh1Step) ? Account.getCh1Step() : 0;
+    this.mapNpcs = this.mapNpcs.filter(n => !(n.hideAfterStep && step >= n.hideAfterStep));
+  },
+
+  syncStoryEntitiesForMap() {
+    if (typeof STORY_CH1 === 'undefined' || !this.currentMap) return;
+    const m = this.currentMap;
+    const step = (Account.getCh1Step) ? Account.getCh1Step() : 0;
+
+    if (m.isHub && (this.hubSubZone || 'city') === 'city') {
+      const townNpcs = STORY_CH1.getNpcsByZone('town');
+      townNpcs.forEach((sn, idx) => {
+        if (sn.hideAfterStep && step >= sn.hideAfterStep) return;
+        if (this.mapNpcs.some(e => e.id === sn.id)) return;
+        const ax = (sn.anchor && typeof sn.anchor.x === 'number') ? sn.anchor.x : (m.spawn.x + (idx - 4) * 90);
+        const ay = (sn.anchor && typeof sn.anchor.y === 'number') ? sn.anchor.y : (m.spawn.y + 120);
+        this.mapNpcs.push({
+          id: sn.id,
+          name: sn.name,
+          title: sn.title,
+          color: (sn.palette && sn.palette.accent) || '#fde047',
+          x: ax,
+          y: ay,
+          zone: sn.zone,
+          roleType: sn.roleType,
+          hideAfterStep: sn.hideAfterStep || null,
+          isStoryNpc: true,
+          bubble: '',
+          bubbleTimer: 0,
+          nextBubbleCd: 1.5 + idx * 1.1
+        });
+      });
+      return;
+    }
+
+    if (!m.isHub && m.id === 1 && !m.isDomain && !m.isRift && this.dungeon) {
+      const dg = this.dungeon, ds = this.dungeonState;
+      const safeRooms = (dg.rooms || []).filter(r =>
+        r && r.id !== (dg.entRoom && dg.entRoom.id) &&
+        r.type !== 'boss' && r.type !== 'goblin_camp' && r.type !== 'hazard'
+      );
+      const entRm = dg.entRoom || safeRooms[0];
+      const branchRm1 = safeRooms[0] || entRm;
+      const branchRm2 = safeRooms[1] || branchRm1;
+      const midRm = safeRooms[2] || branchRm2;
+      const campApproachRm = (dg.goblinCamp && dg.goblinCamp.drumPos)
+        ? (DungeonGen.findRoomAt(dg, dg.goblinCamp.drumPos.x - 190, dg.goblinCamp.drumPos.y) || dg.goblinCamp.room || midRm)
+        : midRm;
+
+      const forestSpecs = [
+        { id: 'npc_woodcutter_ba', rm: entRm, ox: 120, oy: -75 },
+        { id: 'npc_refugee_hai',   rm: branchRm1, ox: -80, oy: 65 },
+        { id: 'npc_scout_quan',    rm: branchRm2, ox: 85, oy: 65 }
+      ];
+      forestSpecs.forEach((spSpec, idx) => {
+        const sn = STORY_CH1.getNpcDef(spSpec.id);
+        if (!sn || this.mapNpcs.some(e => e.id === sn.id)) return;
+        const tx = (spSpec.rm ? spSpec.rm.cx : m.spawn.x) + spSpec.ox;
+        const ty = (spSpec.rm ? spSpec.rm.cy : m.spawn.y) + spSpec.oy;
+        const pos = (typeof DungeonGen !== 'undefined')
+          ? DungeonGen.findSafeSpawnPoint(dg, ds, tx, ty, 22, spSpec.rm, { clearance: 22 })
+          : { x: tx, y: ty };
+        this.mapNpcs.push({
+          id: sn.id,
+          name: sn.name,
+          title: sn.title,
+          color: (sn.palette && sn.palette.accent) || '#fde047',
+          x: pos.x,
+          y: pos.y,
+          zone: sn.zone,
+          roleType: sn.roleType,
+          isStoryNpc: true,
+          bubble: '',
+          bubbleTimer: 0,
+          nextBubbleCd: 2.0 + idx * 1.4
+        });
+      });
+
+      const propPlacements = [
+        { id: 'prop_broken_cart',    rm: branchRm1, ox: 85, oy: -60 },
+        { id: 'prop_herb_basket',    rm: branchRm2, ox: -85, oy: -65 },
+        { id: 'prop_red_seal_clue',  rm: campApproachRm, ox: -105, oy: 75 }
+      ];
+      for (const pp of propPlacements) {
+        const lp = STORY_CH1.getLorePropDef(pp.id);
+        if (!lp || this.props.some(pr => pr.propId === lp.id)) continue;
+        const tx = (pp.rm ? pp.rm.cx : m.spawn.x) + pp.ox;
+        const ty = (pp.rm ? pp.rm.cy : m.spawn.y) + pp.oy;
+        const pos = (typeof DungeonGen !== 'undefined')
+          ? DungeonGen.findSafeSpawnPoint(dg, ds, tx, ty, 20, pp.rm, { clearance: 20 })
+          : { x: tx, y: ty };
+        this.props.push({
+          x: pos.x,
+          y: pos.y,
+          type: lp.id,
+          propId: lp.id,
+          name: lp.name,
+          isLoreProp: true
+        });
+      }
+    }
+  },
+
+  updateStoryNpcBarks(dt) {
+    if (!this.mapNpcs || !this.p || typeof STORY_CH1 === 'undefined') return;
+    const postBoss = (Account.getCh1Step && Account.getCh1Step() >= 5) || !!(Account.defeatedBossMaps && Account.defeatedBossMaps[1]);
+    const px = this.p.x, py = this.p.y;
+    for (let i = 0; i < this.mapNpcs.length; i++) {
+      const npc = this.mapNpcs[i];
+      if (!npc || !npc.isStoryNpc) continue;
+      if (npc.bubbleTimer > 0) {
+        npc.bubbleTimer -= dt;
+        if (npc.bubbleTimer <= 0) npc.bubble = '';
+      } else {
+        const dSq = distSq(px, py, npc.x, npc.y);
+        if (dSq > 950 * 950) continue;
+        npc.nextBubbleCd = (npc.nextBubbleCd || 0) - dt * (dSq < 250 * 250 ? 2.2 : 1.0);
+        if (npc.nextBubbleCd <= 0) {
+          npc.bubble = STORY_CH1.getAmbientBark(npc.id, postBoss);
+          npc.bubbleTimer = 4.0;
+          npc.nextBubbleCd = 7.5 + Math.random() * 6.5;
+        }
+      }
+    }
+  },
+
+  interactLoreProp(pr) {
+    if (!pr || typeof STORY_CH1 === 'undefined') return false;
+    const lp = STORY_CH1.getLorePropDef(pr.propId || pr.type);
+    if (!lp) return false;
+    Account.markLorePropFound(lp.id);
+    if (typeof SFX !== 'undefined') SFX.play('lvl');
+    if (typeof UI !== 'undefined' && UI.openCutscene) {
+      UI.openCutscene(lp.inspectScene, {
+        title: `Điều Tra Manh Mối • ${lp.name}`,
+        sceneId: `clue_${lp.id}`,
+        onComplete: () => {
+          const foundCnt = Object.keys((Account.storyProgress && Account.storyProgress.foundProps) || {}).length;
+          UI.toast(`🔍 Đã ghi nhận manh mối [${lp.icon} ${lp.name}] (${foundCnt}/3)!`, 'text-sky-300');
+        }
+      });
+    }
+    return true;
+  },
+
   getDesiredHubZoom(zoneOverride = null) {
     const zone = zoneOverride || this.hubSubZone || 'city';
     if (zone !== 'city') return 1.0;
@@ -1443,6 +1593,7 @@ const Game = {
           { ...NPCS.seraphina, x: NPCS.seraphina.x, y: NPCS.seraphina.y },
           { ...NPCS.carpenter, x: NPCS.carpenter.x, y: NPCS.carpenter.y }
         ];
+        this.syncStoryEntitiesForMap();
         if (!this.villagers || this.villagers.length === 0) this.initCityVillagers();
       } else {
         this.mapNpcs = [];
@@ -2302,6 +2453,18 @@ const Game = {
       }
     }
 
+    // 1a. Check Chương I Investigation Lore Props within 88px
+    if (this.props && this.props.length > 0) {
+      for (const pr of this.props) {
+        if (!pr || !pr.isLoreProp) continue;
+        if (dist(p.x, p.y, pr.x, pr.y) <= 88) {
+          const found = !!(Account.storyProgress && Account.storyProgress.foundProps && Account.storyProgress.foundProps[pr.propId]);
+          this.nearbyInteract = { kind: 'lore_prop', prop: pr, label: `${found ? '🔍 Xem lại' : '🔍 Điều tra'}: ${pr.name}` };
+          return;
+        }
+      }
+    }
+
     // 1b. Aetheria City Doors & Stations (House Door, Sanctuary Gate, Quest Board, Co-op Board, Furniture Shop)
     if (m.isHub && (this.hubSubZone || 'city') === 'city' && typeof CITY_LAYOUT !== 'undefined') {
       for (const dr of CITY_LAYOUT.doors) {
@@ -2551,7 +2714,13 @@ const Game = {
     if (!this.nearbyInteract) return;
     const it = this.nearbyInteract;
     if (it.kind === 'npc') {
-      UI.openDialogue(it.npc.id);
+      if (it.npc && it.npc.isStoryNpc && UI.interactStoryNpc) {
+        UI.interactStoryNpc(it.npc.id);
+      } else {
+        UI.openDialogue(it.npc.id);
+      }
+    } else if (it.kind === 'lore_prop') {
+      this.interactLoreProp(it.prop);
     } else if (it.kind === 'hub_door') {
       if (NetMgr.isClient()) {
         NetMgr.sendClientAction({ type: 'INTERACT', kind: 'hub_door', targetZone: it.targetZone });
@@ -5064,6 +5233,19 @@ const Game = {
       Account.setBossRespawn('goblin_warlord', MINIBOSS_RESPAWN_MS);
       this.bossWaitingRespawn.goblin_warlord = true;
       UI.toast('🥁 Hàng cọc gỗ Doanh Trại đã mở! Thủ Lĩnh Goblin sẽ hồi sinh sau 10 phút.', 'text-orange-300');
+      if (typeof STORY_CH1 !== 'undefined' && Account.advanceCh1Step) {
+        Account.advanceCh1Step(4);
+        if (!Account.hasSeenScene('ch1_goblin_letter') && UI.openCutscene) {
+          UI.openCutscene('ch1_goblin_letter', {
+            title: 'Hồi IV • Bức Mật Thư Dấu Sáp Đỏ',
+            advanceToStep: 4,
+            onComplete: () => UI.toast('📜 Tiến vào Phòng Boss Vua Slime Hoàng Kim để phá hủy Lõi Ma Thạch!', 'text-rose-300')
+          });
+        }
+        if (NetMgr.isHost() && NetMgr.emitStorySync) {
+          NetMgr.emitStorySync('ch1_goblin_letter', 4, 'Hồi IV • Bức Mật Thư Dấu Sáp Đỏ');
+        }
+      }
       return;
     } else if (isMiniBoss && (e.mType === 'swamp_hydra' || e.mType === 'swamp_scorpion_boss')) {
       const isHydra = e.mType === 'swamp_hydra';
@@ -5355,6 +5537,22 @@ const Game = {
       }
       if (NetMgr.isHost() && typeof NetMgr.emitBossDefeated === 'function') {
         NetMgr.emitBossDefeated(m.id, e.name, nextMapId);
+      }
+      if (m.id === 1 && typeof STORY_CH1 !== 'undefined' && Account.advanceCh1Step) {
+        Account.advanceCh1Step(5);
+        if (!Account.hasSeenScene('ch1_slime_boss_clear') && UI.openCutscene) {
+          UI.openCutscene('ch1_slime_boss_clear', {
+            title: 'Hồi V • Vệt Sáng Tím & Bóng Tối Của Nyx',
+            advanceToStep: 5,
+            onComplete: () => {
+              if (Game.syncStoryNpcVisibility) Game.syncStoryNpcVisibility();
+              UI.toast('📜 Quay về Thành Phố Aetheria báo cáo Đội Trưởng Tùng & Bé Mây!', 'text-amber-300');
+            }
+          });
+        }
+        if (NetMgr.isHost() && NetMgr.emitStorySync) {
+          NetMgr.emitStorySync('ch1_slime_boss_clear', 5, 'Hồi V • Vệt Sáng Tím & Bóng Tối Của Nyx');
+        }
       }
       Account.checkAchievements();
       Account.save(false);
@@ -7807,6 +8005,16 @@ const Game = {
             NetMgr.emitDungeonState(this.getSerializableDungeonState());
           }
           UI.toast(`☠️ ${boss.name} (Lv.${lv}) ĐÃ THỨC TỈNH! Hãy tận dụng 4 Cột Đá để né Tuyệt Kỹ!`, 'text-rose-400');
+          if (m.id === 1 && typeof STORY_CH1 !== 'undefined' && !Account.hasSeenScene('ch1_slime_boss_intro') && UI.openCutscene) {
+            Account.advanceCh1Step(4);
+            UI.openCutscene('ch1_slime_boss_intro', {
+              title: 'Hồi V • Lõi Đá Dưới Đáy Vũng Lầy',
+              advanceToStep: 4
+            });
+            if (NetMgr.isHost() && NetMgr.emitStorySync) {
+              NetMgr.emitStorySync('ch1_slime_boss_intro', 4, 'Hồi V • Lõi Đá Dưới Đáy Vũng Lầy');
+            }
+          }
         }
       }
       return;
@@ -8395,6 +8603,7 @@ const Game = {
           if (Math.random() < dt * 8) Pools.spawnParticle(p.x, p.y + 18, rand(-18, 18), rand(-10, 5), 0.22, '#e2e8f0', 3.2);
         }
         if (m.isHub && (this.hubSubZone || 'city') === 'city') this.updateCityVillagers(dt);
+        this.updateStoryNpcBarks(dt);
         const wantAtk = !this.decorateMode && (Input.atk || Input.keys['j'] || (this.autoAtk && this.hasClientAutoAtkTarget()));
         if (!p.downed && wantAtk && p.attackCd <= 0) {
           this.performAttack(p, this.getAim(), true);
@@ -8772,6 +8981,7 @@ const Game = {
     Input.wy = this.camY + (Input.my - vh / 2) / zm;
 
     if (m.isHub && (this.hubSubZone || 'city') === 'city') this.updateCityVillagers(dt);
+    this.updateStoryNpcBarks(dt);
     this.detectInteractable();
 
     let hasTargetNearby = false;
@@ -10819,8 +11029,16 @@ const Game = {
 
     for (let pi = 0; pi < this.props.length; pi++) {
       const pr = this.props[pi];
-      if (isOnScreen(pr.x, pr.y, 160)) renderList.push({ y: pr.y, fn: () => drawProp(ctx, pr, this.time) });
+      if (!isOnScreen(pr.x, pr.y, 160)) continue;
+      if (pr.isLoreProp) {
+        pr.inRange = !!(this.nearbyInteract && this.nearbyInteract.kind === 'lore_prop' && this.nearbyInteract.prop === pr);
+        pr.found = !!(Account.storyProgress && Account.storyProgress.foundProps && Account.storyProgress.foundProps[pr.propId]);
+      }
+      renderList.push({ y: pr.y, fn: () => drawProp(ctx, pr, this.time) });
     }
+    const ch1StepRender = (Account.getCh1Step) ? Account.getCh1Step() : 0;
+    const ch1SqRender = (Account.storyProgress && Account.storyProgress.sideQuests) || {};
+    const ch1FoundRender = (Account.storyProgress && Account.storyProgress.foundProps) || {};
     for (let ni = 0; ni < this.mapNpcs.length; ni++) {
       const npc = this.mapNpcs[ni];
       if (!isOnScreen(npc.x, npc.y, 160)) continue;
@@ -10828,10 +11046,19 @@ const Game = {
       if (npc.id === 'eldrin') marker = Account.hasClaimableStory() ? '?' : (Account.getCurrentStoryQuest() ? '!' : null);
       else if (npc.id === 'knight') marker = (this.rescueState && this.rescueState.rescued && !this.rescueState.talked) ? '?' : '!';
       else if (npc.id === 'shade') marker = '!';
+      else if (npc.isStoryNpc) {
+        if (npc.id === 'npc_nyx' && ch1StepRender === 0) marker = '!';
+        else if (npc.id === 'npc_woodcutter_ba' && ch1StepRender <= 1) marker = '!';
+        else if (npc.id === 'npc_refugee_hai' && ch1StepRender <= 2) marker = '!';
+        else if (npc.id === 'npc_guard_tung' && ch1StepRender === 5 && !ch1SqRender.tungBountyClaimed) marker = '?';
+        else if (npc.id === 'npc_herb_girl_may' && (ch1StepRender >= 5 || ch1FoundRender.prop_herb_basket) && !ch1SqRender.mayBasketReturned) marker = '?';
+        else if (npc.id === 'npc_baker_minh' && !ch1SqRender.bakerGiftClaimed) marker = '!';
+      }
       const inRange = !!(this.nearbyInteract && this.nearbyInteract.kind === 'npc' && this.nearbyInteract.npc === npc);
+      const barkTxt = (npc.isStoryNpc && npc.bubbleTimer > 0 && npc.bubble) ? npc.bubble : null;
       renderList.push({
         y: npc.y, fn: () => {
-          drawNPCVisual(ctx, npc.id, npc.x, npc.y, this.time, 1, marker, inRange);
+          drawNPCVisual(ctx, npc.id, npc.x, npc.y, this.time, 1, marker, inRange, barkTxt);
           ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
           ctx.strokeText(npc.name, npc.x, npc.y + 36); ctx.fillStyle = inRange ? '#fef08a' : npc.color; ctx.fillText(npc.name, npc.x, npc.y + 36);
         }
