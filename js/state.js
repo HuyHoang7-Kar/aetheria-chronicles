@@ -18,6 +18,47 @@ const LootSys = {
     return 0;
   },
 
+  /** Roll Treasure Chest rarity strictly matching 38.9 / 30.0 / 20.0 / 10.0 / 1.0 / 0.1 = 100.0% */
+  rollTreasureChestRarity() {
+    const roll = Math.random() * 100;
+    let acc = 0;
+    for (let i = 0; i < TREASURE_CHEST_RARITY_WEIGHTS.length; i++) {
+      acc += TREASURE_CHEST_RARITY_WEIGHTS[i].chance;
+      if (roll < acc) return TREASURE_CHEST_RARITY_WEIGHTS[i].rarity;
+    }
+    return 0;
+  },
+
+  /** Generate Treasure Chest item (+0 always; 0.1% Red weapon auto-assigns current Chapter Boss theme & Red Passive) */
+  generateTreasureChestItem(chapter = 1, activeHeroId = null, forcedSlot = null) {
+    const ch = clamp(Math.floor(Number(chapter) || 1), 1, 7);
+    const r = this.rollTreasureChestRarity();
+    const slot = forcedSlot
+      ? (forcedSlot === 'weapon' ? 'weapon' : normalizeArtifactSlot(forcedSlot))
+      : (Math.random() < 0.35 ? 'weapon' : ARTIFACT_SLOTS[randInt(0, ARTIFACT_SLOTS.length - 1)]);
+
+    if (slot === 'weapon') {
+      let wt = null;
+      if (activeHeroId && typeof getHeroDef === 'function' && Math.random() < 0.65) {
+        wt = getWeaponMeta(getHeroDef(activeHeroId).weaponType);
+      } else {
+        wt = WEAPON_TYPES[randInt(0, WEAPON_TYPES.length - 1)];
+      }
+      return this.createWeapon({
+        weaponType: wt.id,
+        rarity: r,
+        chapter: ch,
+        coreChapter: r >= 5 ? ch : null // 0.1% Đỏ từ rương tự gán Hệ Phẩm & Nội Tại Đỏ của Boss Chương hiện tại (+0)!
+      });
+    }
+
+    return this.createArtifact({
+      slot,
+      rarity: r,
+      chapter: ch
+    });
+  },
+
   /** Roll Boss 3-Tier Drop (50% Tier 1 White +0 weapon from Boss pool | 40% Tier 2 Mat | 10% Tier 3 Mat) */
   rollBossDropTier(chapter = 1) {
     const ch = clamp(Math.floor(Number(chapter) || 1), 1, 7);

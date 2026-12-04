@@ -1227,13 +1227,12 @@ const UI = {
     Account.goldenKeys--;
     const keyGold = Math.round(850 * GOLD_DROP_MULT);
     Account.gold += keyGold;
-    const lv = Account.heroes[Account.activeHeroId] ? Account.heroes[Account.activeHeroId].level : 1;
-    const armorSlots = ['armor', 'helmet', 'boots', 'ring', 'amulet'];
-    const it = LootSys.generate(Math.max(lv, Game.currentMap.lvMin || 5), armorSlots[randInt(0, armorSlots.length - 1)], 3, 110, null, Account.activeHeroId);
+    const dropCh = clamp(Math.floor((Game.currentMap && Game.currentMap.id && !Game.currentMap.isHub && !Game.currentMap.isRift) ? Game.currentMap.id : 1), 1, 7);
+    const it = LootSys.generateTreasureChestItem(dropCh, Account.activeHeroId);
     Account.bag.push(it);
     SFX.play('lvl');
     Account.save(false);
-    this.toast(`🗝️ Mở Rương Vàng: +${fmt(keyGold)} Vàng & [${RARITIES[it.rarity].name}] ${it.name}!`, 'text-amber-300');
+    this.toast(`🗝️ Mở Rương Vàng: +${fmt(keyGold)} Vàng & [${RARITIES[it.rarity].name}] ${it.name} (+0)!`, 'text-amber-300');
   },
 
   /* ==================== MODAL SHELL ==================== */
@@ -2715,7 +2714,7 @@ const UI = {
     document.getElementById('modalBody').innerHTML = `
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
         <div class="rpg-card p-3.5 flex flex-col justify-between gap-2.5 border-purple-400/70">
-          <div><div class="text-2xl">🎁</div><div class="font-cartoon text-lg font-extrabold text-purple-300">Rương Bí Ẩn Chợ Đen (Sử Thi+)</div><p class="text-slate-300">Rơi đồ Smart Loot (65% đúng hệ tướng) từ Sử Thi → Nguyên Sơ!</p></div>
+          <div><div class="text-2xl">🎁</div><div class="font-cartoon text-lg font-extrabold text-purple-300">Rương Bí Ẩn Chợ Đen</div><p class="text-slate-300">Mở trang bị/vũ khí (+0) theo tỷ lệ Rương chuẩn (Trắng → Đỏ 0.1%, 65% đúng hệ vũ khí tướng)!</p></div>
           <button onclick="UI.buyShade('epic')" class="rpg-btn py-2 rounded-xl bg-purple-500 text-white font-extrabold">Mua — 🪙 850 Vàng</button>
         </div>
         <div class="rpg-card p-3.5 flex flex-col justify-between gap-2.5 border-amber-400/80">
@@ -2739,9 +2738,10 @@ const UI = {
       if (Account.bag.length >= MAX_BAG_SIZE) return this.toast('Túi đồ đầy!', 'text-rose-400');
       if (Account.gold < 850) return this.toast('Cần 850 Vàng!', 'text-rose-400');
       Account.gold -= 850;
-      const it = LootSys.generate(lv, null, 3, 60, null, Account.activeHeroId);
+      const dropCh = clamp(Math.floor((Game.currentMap && Game.currentMap.id && !Game.currentMap.isHub && !Game.currentMap.isRift) ? Game.currentMap.id : 1), 1, 7);
+      const it = LootSys.generateTreasureChestItem(dropCh, Account.activeHeroId);
       Account.bag.push(it); SFX.play('loot', it.rarity);
-      this.toast(`🎁 Nhận được: [${RARITIES[it.rarity].name}] ${it.name}!`, 'text-purple-300');
+      this.toast(`🎁 Nhận được: [${RARITIES[it.rarity].name}] ${it.name} (+0)!`, 'text-purple-300');
     } else if (kind === 'relic') {
       if (Account.bag.length >= MAX_BAG_SIZE) return this.toast('Túi đồ đầy!', 'text-rose-400');
       if (Account.essence < 180) return this.toast('Cần 180 Tinh Chất!', 'text-rose-400');

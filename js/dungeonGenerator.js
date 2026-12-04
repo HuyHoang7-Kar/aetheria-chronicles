@@ -729,11 +729,11 @@ const DungeonGen = (() => {
         const stPos = safePlace(srm.cx - 60, srm.cy, 22, srm);
         const chPos = safePlace(srm.cx + 70, srm.cy, 20, srm);
         dgBase.secretSteles.push({ id: `stele_${mapId}`, roomId: srm.id, x: stPos.x, y: stPos.y, claimed: false });
-        dgBase.chests.push({ id: `chest_sec_${idx}`, roomId: srm.id, x: chPos.x, y: chPos.y, rarity: 3, opened: false });
+        dgBase.chests.push({ id: `chest_sec_${idx}`, roomId: srm.id, x: chPos.x, y: chPos.y, opened: false });
       } else {
         shadeRoomPos = safePlace(srm.cx - 60, srm.cy, 20, srm);
         const chPos = safePlace(srm.cx + 70, srm.cy, 20, srm);
-        dgBase.chests.push({ id: `chest_sec_${idx}`, roomId: srm.id, x: chPos.x, y: chPos.y, rarity: 4, opened: false });
+        dgBase.chests.push({ id: `chest_sec_${idx}`, roomId: srm.id, x: chPos.x, y: chPos.y, opened: false });
       }
     });
     dgBase.shadeRoomPos = shadeRoomPos;

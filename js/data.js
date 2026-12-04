@@ -488,6 +488,40 @@ const MOB_WEAPON_RARITY_WEIGHTS = [
   { rarity: 4, key: 'legendary', chance: 0.2  },
   { rarity: 5, key: 'mythic',    chance: 0.1  }
 ];
+// Tỷ lệ độ hiếm Rương Kho Báu (treasure_chest & rương thường/thưởng) chính xác 100.0%
+const TREASURE_CHEST_RARITY_WEIGHTS = [
+  { rarity: 0, key: 'common',    chance: 38.9 },
+  { rarity: 1, key: 'uncommon',  chance: 30.0 },
+  { rarity: 2, key: 'rare',      chance: 20.0 },
+  { rarity: 3, key: 'epic',      chance: 10.0 },
+  { rarity: 4, key: 'legendary', chance: 1.0  },
+  { rarity: 5, key: 'mythic',    chance: 0.1  }
+];
+// Hằng số Tổ Đội Quái (Squads), Room Pack Respawn & Chất Lượng Quái (KHÔNG đổi Boss & KHÔNG đổi Drop/EXP/Vàng)
+const ACTIVE_MOB_CAP_SOLO = 14;         // Trần cứng tối đa 14 quái thường hoạt động đồng thời (Solo)
+const ACTIVE_MOB_CAP_COOP = 18;         // Trần cứng tối đa 18 quái thường hoạt động đồng thời (Co-op 2+ người)
+const ROOM_PACK_MIN_SIZE = 3;           // Mỗi phòng/cụm 3–5 con quái
+const ROOM_PACK_MAX_SIZE = 5;
+const ROOM_PACK_RESPAWN_SEC = 60;       // Hồi sinh lại sau đúng 60 giây kể từ khi dọn sạch
+const ROOM_PACK_RESPAWN_DIST = 850;     // Chỉ hồi sinh khi mọi người chơi đứng cách điểm đó >= 850px
+const SQUAD_ELITE_CHANCE = 0.24;        // ~22%–25% tổ đội có 1 Quái Tinh Anh dẫn đầu
+const MOB_QUALITY_HP_MULT = 2.0;        // Quái thường: HP ×2.0
+const ELITE_QUALITY_HP_MULT = 2.4;      // Quái Tinh Anh: HP ×2.4
+const MOB_QUALITY_ATK_MULT = 1.25;      // Quái thường: ATK ×1.25
+const ELITE_QUALITY_ATK_MULT = 1.35;    // Quái Tinh Anh: ATK ×1.35
+const CHAPTER_SQUAD_ROLES = {
+  1: { front: ['goblin_club', 'slime_grass'],          back: ['goblin_archer'] },
+  2: { front: ['swamp_crab', 'slime_toxic'],           back: ['lizardman'] },
+  3: { front: ['scarab', 'skeleton', 'scorpion'],      back: ['desert_mage', 'desert_assassin'] },
+  4: { front: ['voidknight'],                          back: ['bat'] },
+  5: { front: ['fire_golem', 'slime_fire'],            back: ['fire_lizard'] },
+  6: { front: ['ice_golem', 'ice_troll', 'slime_ice'], back: ['ice_mage'] },
+  7: { front: ['golem', 'skeleton'],                   back: ['voidknight'] },
+  8: {
+    front: ['goblin_club', 'swamp_crab', 'scarab', 'fire_golem', 'ice_golem', 'ice_troll', 'golem'],
+    back:  ['goblin_archer', 'desert_mage', 'desert_assassin', 'bat', 'fire_lizard', 'ice_mage', 'voidknight']
+  }
+};
 const BOSS_DROP_TIERS = {
   tier1WeaponChance: 50,   // 50% Vũ Khí Trắng (+0) thuộc Rổ Vũ Khí Boss
   tier2MatChance: 40,      // 40% Vật Phẩm Boss Cấp 2
@@ -1030,7 +1064,7 @@ const MOB_PROFILES = {
   // Ch.I Thảo Nguyên Cổ Đại
   slime_grass:     { name: 'Slime Cỏ',            hpMult: 0.92, atkMult: 0.90, defMult: 0.85, spd: 102, r: 16, ai: 'melee_hop' },
   goblin_club:     { name: 'Goblin Cầm Gậy',      hpMult: 0.96, atkMult: 1.05, defMult: 0.90, spd: 128, r: 16, ai: 'melee_rush' },
-  goblin_archer:   { name: 'Goblin Cầm Cung',     hpMult: 0.80, atkMult: 0.98, defMult: 0.78, spd: 104, r: 15, ai: 'archer', rangeMin: 220, rangeMax: 320 },
+  goblin_archer:   { name: 'Goblin Cầm Cung',     hpMult: 0.80, atkMult: 0.98, defMult: 0.78, spd: 104, r: 15, ai: 'archer', rangeMin: 245, rangeMax: 335 },
   // Ch.II Đầm Lầy Độc
   slime_toxic:     { name: 'Slime Độc',           hpMult: 0.98, atkMult: 0.96, defMult: 0.90, spd: 98,  r: 16, ai: 'toxic_slime' },
   swamp_crab:      { name: 'Cua Đầm Lầy',         hpMult: 1.38, atkMult: 1.12, defMult: 2.15, spd: 86,  r: 19, ai: 'crab_shell' },
@@ -1038,19 +1072,19 @@ const MOB_PROFILES = {
   // Ch.III Sa Mạc Pharaoh
   scorpion:        { name: 'Bọ Cạp Sa Mạc',       hpMult: 1.02, atkMult: 1.12, defMult: 1.05, spd: 126, r: 17, ai: 'poison_sting' },
   desert_assassin: { name: 'Sát Thủ Sa Mạc',      hpMult: 0.92, atkMult: 1.24, defMult: 0.85, spd: 154, r: 16, ai: 'assassin_dash' },
-  desert_mage:     { name: 'Pháp Sư Sa Mạc',      hpMult: 0.88, atkMult: 1.06, defMult: 0.82, spd: 96,  r: 16, ai: 'sand_mage', rangeMin: 240, rangeMax: 350 },
+  desert_mage:     { name: 'Pháp Sư Sa Mạc',      hpMult: 0.88, atkMult: 1.06, defMult: 0.82, spd: 96,  r: 16, ai: 'sand_mage', rangeMin: 245, rangeMax: 340 },
   scarab:          { name: 'Quái Vật Bọ Hung',    hpMult: 1.32, atkMult: 1.18, defMult: 1.85, spd: 96,  r: 18, ai: 'scarab_charge' },
   skeleton:        { name: 'Người Xương',         hpMult: 1.08, atkMult: 1.12, defMult: 1.12, spd: 108, r: 17, ai: 'melee_rush' },
   // Ch.IV Đảo Ma Cà Rồng (dùng bat.png & voidknight.png sẵn có)
-  bat:             { name: 'Dơi Huyết Ảnh',       hpMult: 0.88, atkMult: 1.08, defMult: 0.85, spd: 130, r: 16, ai: 'bat_ranged', rangeMin: 185, rangeMax: 300 },
+  bat:             { name: 'Dơi Huyết Ảnh',       hpMult: 0.88, atkMult: 1.08, defMult: 0.85, spd: 130, r: 16, ai: 'bat_ranged', rangeMin: 240, rangeMax: 330 },
   voidknight:      { name: 'Hiệp Sĩ Hư Không',    hpMult: 1.28, atkMult: 1.26, defMult: 1.35, spd: 124, r: 19, ai: 'lunge_melee' },
   // Ch.V Vùng Núi Hỏa
   fire_golem:      { name: 'Golem Hỏa',           hpMult: 1.65, atkMult: 1.28, defMult: 1.80, spd: 78,  r: 22, ai: 'fire_stomp' },
-  fire_lizard:     { name: 'Thằn Lằn Lửa',        hpMult: 1.02, atkMult: 1.16, defMult: 0.95, spd: 132, r: 17, ai: 'fire_spit', rangeMin: 190, rangeMax: 310 },
+  fire_lizard:     { name: 'Thằn Lằn Lửa',        hpMult: 1.02, atkMult: 1.16, defMult: 0.95, spd: 132, r: 17, ai: 'fire_spit', rangeMin: 240, rangeMax: 335 },
   slime_fire:      { name: 'Slime Hỏa',           hpMult: 0.95, atkMult: 1.10, defMult: 0.88, spd: 112, r: 16, ai: 'fire_slime' },
   // Ch.VI Đỉnh Tuyết Vĩnh Cửu
   slime_ice:       { name: 'Slime Băng',          hpMult: 1.02, atkMult: 1.02, defMult: 1.05, spd: 100, r: 16, ai: 'ice_slime' },
-  ice_mage:        { name: 'Pháp Sư Băng',        hpMult: 0.90, atkMult: 1.14, defMult: 0.85, spd: 94,  r: 16, ai: 'ice_mage', rangeMin: 250, rangeMax: 360 },
+  ice_mage:        { name: 'Pháp Sư Băng',        hpMult: 0.90, atkMult: 1.14, defMult: 0.85, spd: 94,  r: 16, ai: 'ice_mage', rangeMin: 250, rangeMax: 340 },
   ice_golem:       { name: 'Golem Băng',          hpMult: 1.75, atkMult: 1.26, defMult: 2.05, spd: 74,  r: 23, ai: 'ice_stomp' },
   ice_troll:       { name: 'Troll Băng',          hpMult: 1.58, atkMult: 1.34, defMult: 1.30, spd: 108, r: 22, ai: 'ice_troll' },
   // Legacy & Special

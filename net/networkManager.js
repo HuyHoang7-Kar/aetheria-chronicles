@@ -1205,7 +1205,7 @@ const NetMgr = (() => {
       const hd = Account.heroes[Account.activeHeroId];
       Account.gold += d.g || 0;
       Account.essence += d.es || 0;
-      if (typeof Game !== 'undefined' && Game.gainExp && Game.p) Game.gainExp(hd, d.exp || 0);
+      if (typeof Game !== 'undefined' && Game.gainExp && Game.p && (d.exp || 0) > 0) Game.gainExp(hd, d.exp || 0);
       const dropCh = clamp(Math.floor(d.ch || 1), 1, 7);
       if (d.bossTier === 2 || d.bossTier === 3) {
         if (d.matId && Account.addMaterial) {
@@ -1228,6 +1228,27 @@ const NetMgr = (() => {
           Pools.spawnFloat(Game.p.x, Game.p.y - 36, `+ ${it.name} (+0)`, RARITIES[0].color, 15, 1.0, false);
         }
         SFX.play('loot', 0);
+      } else if (d.isTreasureChest && Account.bag.length < MAX_BAG_SIZE) {
+        const qty = clamp(Math.floor(d.chestQty || 1), 1, 5);
+        let bestRar = 0;
+        let lastIt = null;
+        for (let ci = 0; ci < qty && Account.bag.length < MAX_BAG_SIZE; ci++) {
+          const it = LootSys.generateTreasureChestItem(dropCh, Account.activeHeroId);
+          Account.bag.push(it);
+          lastIt = it;
+          if (it.rarity > bestRar) bestRar = it.rarity;
+          if (typeof Pools !== 'undefined' && typeof Game !== 'undefined' && Game.p) {
+            Pools.spawnFloat(Game.p.x, Game.p.y - 36 - ci * 16, `+ ${it.name} (+0)`, RARITIES[it.rarity].color, 15, 1.0, it.rarity >= 4);
+          }
+        }
+        if (lastIt) {
+          SFX.play('loot', bestRar);
+          if (typeof UI !== 'undefined' && UI.toast) {
+            UI.toast(qty > 1
+              ? `🧰 Mở Rương Kho Báu nhận ${qty} trang bị (+0)!`
+              : `🧰 Mở Rương Kho Báu nhận [${RARITIES[lastIt.rarity].name}] ${lastIt.name} (+0)!`, 'text-amber-300');
+          }
+        }
       } else if (typeof d.mobWepRar === 'number' && Account.bag.length < MAX_BAG_SIZE) {
         const it = LootSys.createWeapon({
           weaponType: d.wepType || null,
