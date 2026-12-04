@@ -57,7 +57,10 @@ const SyncProtocol = (() => {
     { mType: 'goblin_warlord',  bossSprite: 'goblin_warlord' }, // 32 (Ch.I Mini-Boss)
     { mType: 'swamp_hydra',     bossSprite: 'swamp_hydra' },    // 33 (Ch.II Mini-Boss 1)
     { mType: 'swamp_scorpion_boss', bossSprite: 'swamp_scorpion_boss' }, // 34 (Ch.II Mini-Boss 2)
-    { mType: 'toxic_flower_turret', bossSprite: '' }          // 35 (Ch.II Treant Turret)
+    { mType: 'toxic_flower_turret', bossSprite: '' },         // 35 (Ch.II Treant Turret)
+    { mType: 'sand_sorcerer',   bossSprite: 'sand_sorcerer' },// 36 (Ch.III Main Boss)
+    { mType: 'desert_stalker',  bossSprite: 'desert_stalker' },// 37 (Ch.III Mini-Boss 2)
+    { mType: 'bone_dragon',     bossSprite: 'bone_dragon' }   // 38 (Ch.III Mini-Boss 1)
   ];
 
   const PROJ_STYLES = [
@@ -91,7 +94,8 @@ const SyncProtocol = (() => {
     'rocket', 'galaxy_orb', 'void_crystal', 'wave',
     'mob_goblin_arrow', 'mob_vampire_bolt', 'mob_fireball', 'mob_ice_shard',
     'boss_proj_slime', 'boss_proj_treant', 'boss_proj_bone',
-    'boss_proj_vampire', 'boss_proj_magma', 'boss_proj_frost', 'boss_proj_void'
+    'boss_proj_vampire', 'boss_proj_magma', 'boss_proj_frost', 'boss_proj_void',
+    'boss_proj_sand_spear', 'boss_bone_spike'
   ];
   const PROJ_VFX_INDEX = new Map(PROJ_VFX_KEYS.map((k, i) => [k, i]));
 
@@ -354,7 +358,8 @@ const SyncProtocol = (() => {
       blizzard: 10, vortex: 11, rain: 12, deathfield: 13,
       holy_sanctuary: 14, toxic_puddle: 15, frost_field: 16,
       goblin_fire_patch: 17, slime_puddle: 18, slime_shockwave: 19, slime_vortex: 20,
-      acid_puddle: 21, hydra_beam: 22, treant_spore_mine: 23
+      acid_puddle: 21, hydra_beam: 22, treant_spore_mine: 23,
+      quicksand_zone: 24, sand_cyclone: 25, bone_fire_trail: 26
     };
 
     const summons = (state.summons || []).map(s => {
@@ -432,6 +437,11 @@ const SyncProtocol = (() => {
     if (hc > 0) out.hc = hc;
     const sc = Math.ceil(state.scorpionCooldown || 0);
     if (sc > 0) out.sc = sc;
+    const bdc = Math.ceil(state.boneDragonCooldown || 0);
+    if (bdc > 0) out.bdc = bdc;
+    const dsc = Math.ceil(state.desertStalkerCooldown || 0);
+    if (dsc > 0) out.dsc = dsc;
+    if (state.stalkerDarknessActive) out.sdk = 1;
 
     if (state.monolith && state.monolith.active) {
       out.ev = ['ml', Math.round(state.monolith.x), Math.round(state.monolith.y), Math.ceil(state.monolith.timer), state.monolith.wave, Math.round(state.monolith.laserAngle * 100)];

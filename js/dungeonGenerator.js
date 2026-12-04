@@ -28,6 +28,8 @@ const DungeonGen = (() => {
     goblin_camp:   { icon: '💀', label: 'Doanh Trại Goblin',   color: '#fb923c' },
     hydra_den:     { icon: '🐍', label: 'Hang Mãng Xà',        color: '#a855f7' },
     scorpion_den:  { icon: '🦂', label: 'Hố Bọ Cạp Độc',      color: '#4ade80' },
+    bone_graveyard:{ icon: '🐉', label: 'Nghĩa Địa Cổ Long',   color: '#eab308' },
+    stalker_shrine:{ icon: '👁️', label: 'Cọc Báo Tử Sát Thủ',  color: '#f43f5e' },
     domain_alcove: { icon: '🌀', label: 'Hốc Thánh Địa',       color: '#38bdf8' },
     combat:        { icon: '⚔️', label: 'Hành Lang Quái Vật',  color: '#94a3b8' }
   };
@@ -267,6 +269,32 @@ const DungeonGen = (() => {
       if (scorpKey) typeMap.set(scorpKey, 'scorpion_den');
     }
 
+    // Chapter III (Sa Mạc Pharaoh): Reserve Nghĩa Địa Cổ Long (bone_graveyard) & Cọc Báo Tử Sát Thủ (stalker_shrine)
+    if (mapId === 3 && remaining.length >= 2) {
+      const parseCR = (k) => { const p = k.split(','); return mapMacro(Number(p[0]), Number(p[1])); };
+      // Nghĩa Địa Cổ Long: prefer peripheral / lowest-degree branch
+      let graveIdx = 0, bestGraveScore = 999;
+      for (let i = 0; i < remaining.length; i++) {
+        const { mc } = parseCR(remaining[i]);
+        const deg = adj.get(remaining[i]) ? adj.get(remaining[i]).size : 2;
+        const score = deg * 10 + mc;
+        if (score < bestGraveScore) { bestGraveScore = score; graveIdx = i; }
+      }
+      const graveKey = remaining.splice(graveIdx, 1)[0];
+      if (graveKey) typeMap.set(graveKey, 'bone_graveyard');
+
+      // Cọc Báo Tử Sát Thủ: opposite corner from Nghĩa Địa Cổ Long
+      const gPos = graveKey ? parseCR(graveKey) : { mc: 0, mr: 0 };
+      let stalkerIdx = 0, bestStalkerDist = -1;
+      for (let i = 0; i < remaining.length; i++) {
+        const { mc, mr } = parseCR(remaining[i]);
+        const d = Math.hypot(mc - gPos.mc, mr - gPos.mr);
+        if (d > bestStalkerDist) { bestStalkerDist = d; stalkerIdx = i; }
+      }
+      const stalkerKey = remaining.splice(stalkerIdx, 1)[0];
+      if (stalkerKey) typeMap.set(stalkerKey, 'stalker_shrine');
+    }
+
     // Pick 1-2 Lockdown Rooms
     const lockdownCount = remaining.length >= 4 ? rInt(1, 2) : 1;
     const lockdownKeys = [];
@@ -317,7 +345,7 @@ const DungeonGen = (() => {
       } else if (rType === 'entrance' || rType === 'vestibule') {
         gw = 15; gh = 15; // 600 x 600px
         ox = baseGX + 5; oy = baseGY + 5;
-      } else if (rType === 'goblin_camp' || rType === 'hydra_den' || rType === 'scorpion_den') {
+      } else if (rType === 'goblin_camp' || rType === 'hydra_den' || rType === 'scorpion_den' || rType === 'bone_graveyard') {
         gw = 18; gh = 18; // 720 x 720px Mini-Boss Arena
         ox = baseGX + 4; oy = baseGY + 4;
       } else if (rType === 'secret') {
@@ -361,6 +389,8 @@ const DungeonGen = (() => {
     const hydraCorridors = [];
     const scorpionGates = []; // Bramble venom gates sealing Ch.II Hố Bọ Cạp during Scorpion fight
     const scorpionCorridors = [];
+    const boneGraveGates = []; // Ancient sand-bone seals sealing Ch.III Nghĩa Địa Cổ Long during Bone Dragon fight
+    const boneGraveCorridors = [];
     let shortcutGate = null;
     let shortcutLever = null;
     let bossDoor = null;
@@ -453,7 +483,7 @@ const DungeonGen = (() => {
 
       // If either side is a Lockdown room or Ch.I/II Mini-Boss Den, register entrance gate at that room's mouth!
       for (const lrm of [rmA, rmB]) {
-        const isDen = lrm.type === 'goblin_camp' || lrm.type === 'hydra_den' || lrm.type === 'scorpion_den';
+        const isDen = lrm.type === 'goblin_camp' || lrm.type === 'hydra_den' || lrm.type === 'scorpion_den' || lrm.type === 'bone_graveyard';
         if (lrm.type !== 'lockdown' && !isDen) continue;
         const other = lrm === rmA ? rmB : rmA;
         let gx, gy, gw, gh;
@@ -465,7 +495,7 @@ const DungeonGen = (() => {
           gy = lrm.mr > other.mr ? lrm.y - 36 : lrm.y + lrm.h;
           gw = rect.w; gh = 36;
         }
-        const gObj = { roomId: lrm.id, x: gx, y: gy, w: gw, h: gh, axis: rect.axis, isGoblinPalisade: lrm.type === 'goblin_camp', isVenomBarrier: lrm.type === 'hydra_den' || lrm.type === 'scorpion_den' };
+        const gObj = { roomId: lrm.id, x: gx, y: gy, w: gw, h: gh, axis: rect.axis, isGoblinPalisade: lrm.type === 'goblin_camp', isVenomBarrier: lrm.type === 'hydra_den' || lrm.type === 'scorpion_den', isSandBoneGate: lrm.type === 'bone_graveyard' };
         if (lrm.type === 'goblin_camp') {
           campGates.push(gObj);
           campCorridors.push({ rect, campRoom: lrm, fromRoom: other });
@@ -475,6 +505,9 @@ const DungeonGen = (() => {
         } else if (lrm.type === 'scorpion_den') {
           scorpionGates.push(gObj);
           scorpionCorridors.push({ rect, denRoom: lrm, fromRoom: other });
+        } else if (lrm.type === 'bone_graveyard') {
+          boneGraveGates.push(gObj);
+          boneGraveCorridors.push({ rect, denRoom: lrm, fromRoom: other });
         } else {
           lockdownGates.push(gObj);
         }
@@ -538,7 +571,7 @@ const DungeonGen = (() => {
       if (!rm.roomTag && rm.type === 'boss') rm.roomTag = 'BOSS_MAIN';
     }
     for (const rm of rooms) {
-      if (!rm.roomTag && (rm.type === 'goblin_camp' || rm.type === 'hydra_den' || rm.type === 'scorpion_den')) {
+      if (!rm.roomTag && (rm.type === 'goblin_camp' || rm.type === 'hydra_den' || rm.type === 'scorpion_den' || rm.type === 'bone_graveyard' || rm.type === 'stalker_shrine')) {
         rm.roomTag = 'MINIBOSS';
       }
     }
@@ -1012,6 +1045,8 @@ const DungeonGen = (() => {
       goblinCamp: null,
       hydraDen: null,
       scorpionDen: null,
+      boneGraveyard: null,
+      stalkerTotem: null,
       mazeDomainPortals: earlyDomainPortals,
       bossPos: { x: bossRoom.cx, y: bossRoom.cy }
     };
@@ -1204,6 +1239,30 @@ const DungeonGen = (() => {
       dgBase.hydraDen = buildCh2Den(rooms.find(r => r.type === 'hydra_den'), hydraCorridors, hydraGates, ['slime_toxic', 'lizardman', 'swamp_crab'], true);
       dgBase.scorpionDen = buildCh2Den(rooms.find(r => r.type === 'scorpion_den'), scorpionCorridors, scorpionGates, ['swamp_crab', 'lizardman', 'slime_toxic'], false);
     }
+    if (mapId === 3) {
+      const graveRoom = rooms.find(r => r.type === 'bone_graveyard');
+      if (graveRoom) {
+        const nestPos = safePlace(graveRoom.cx, graveRoom.cy - 12, 28, graveRoom);
+        dgBase.boneGraveyard = {
+          roomId: graveRoom.id,
+          room: { x: graveRoom.x, y: graveRoom.y, w: graveRoom.w, h: graveRoom.h, cx: graveRoom.cx, cy: graveRoom.cy },
+          nestPos,
+          spawnPos: { x: nestPos.x, y: nestPos.y - 36 },
+          gates: boneGraveGates,
+          corridors: boneGraveCorridors
+        };
+      }
+      const stalkerRoom = rooms.find(r => r.type === 'stalker_shrine');
+      if (stalkerRoom) {
+        const totemPos = safePlace(stalkerRoom.cx, stalkerRoom.cy, 24, stalkerRoom);
+        dgBase.stalkerTotem = {
+          roomId: stalkerRoom.id,
+          room: { x: stalkerRoom.x, y: stalkerRoom.y, w: stalkerRoom.w, h: stalkerRoom.h, cx: stalkerRoom.cx, cy: stalkerRoom.cy },
+          totemPos,
+          spawnPos: { x: totemPos.x, y: totemPos.y - 40 }
+        };
+      }
+    }
 
     const dirFromDoorX = Math.sign(bossRoom.cx - bossDoor.cx);
     const dirFromDoorY = Math.sign(bossRoom.cy - bossDoor.cy);
@@ -1283,6 +1342,9 @@ const DungeonGen = (() => {
     }
     if (dungeon.scorpionDen && state && state.scorpionDenState === 'active' && dungeon.scorpionDen.gates) {
       for (const g of dungeon.scorpionDen.gates) out.push(g);
+    }
+    if (dungeon.boneGraveyard && state && state.boneGraveyardState === 'active' && dungeon.boneGraveyard.gates) {
+      for (const g of dungeon.boneGraveyard.gates) out.push(g);
     }
     return out;
   }

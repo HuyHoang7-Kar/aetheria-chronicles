@@ -1316,6 +1316,15 @@ const NetMgr = (() => {
           Pools.spawnFloat(Game.p.x, Game.p.y - 28, `+1 ${aDef.icon} ${aDef.shortName}`, aDef.color, 13, 0.9, false);
         }
       }
+      if (d.oasisQty > 0 && Account.addMaterial) {
+        Account.addMaterial('oasis_elixir', d.oasisQty);
+        if (typeof Pools !== 'undefined' && typeof Game !== 'undefined' && Game.p) {
+          Pools.spawnFloat(Game.p.x, Game.p.y - 48, `+${d.oasisQty} 💧 Cam Lộ Ốc Đảo!`, '#2dd4bf', 16, 1.2, true);
+        }
+        if (typeof UI !== 'undefined' && UI.toast) {
+          UI.toast(`💧 Nhận +${d.oasisQty} Bình Cam Lộ Ốc Đảo (Phím [6] giải Bão Cát)!`, 'text-cyan-300');
+        }
+      }
       if (d.specialId && Account.addMaterial) {
         Account.addMaterial(d.specialId, 1);
         const spDef = (typeof SPECIAL_ITEMS !== 'undefined') ? SPECIAL_ITEMS[d.specialId] : null;
@@ -1353,6 +1362,17 @@ const NetMgr = (() => {
     } else if (evName === 'CHAT') {
       showChatBubble(d.id, d.msg);
       UI.toast(`💬 ${d.n}: ${d.msg}`, 'text-amber-200');
+    } else if (evName === 'SANDSTORM') {
+      if (typeof Game !== 'undefined' && Game.p) {
+        if ((d.clear || 0) === 1) {
+          Game.p.sandstormBlind = 0;
+          Game.p.sandstormBurn = 0;
+        } else if ((Game.p.sandstormImmune || 0) <= 0) {
+          Game.p.sandstormBlind = Math.max(Game.p.sandstormBlind || 0, d.bl || 28);
+          Game.p.sandstormBurn = Math.max(Game.p.sandstormBurn || 0, d.br || 28);
+          if (typeof UI !== 'undefined') UI.toast('🌪️ BÃO CÁT VĨNH HẰNG! Dùng Bình Cam Lộ Ốc Đảo [6] ngay để giải Mù & Đốt Máu!', 'text-amber-300');
+        }
+      }
     }
   }
 
@@ -1547,6 +1567,11 @@ const NetMgr = (() => {
     hostSend(SyncProtocol.encodeEvent('BOSS_DEFEATED', { m: mapId, nm: bossName || '', nxt: nextMapId || 0 }));
   }
 
+  function emitSandstormStatus(blindSec = 28, burnSec = 28, clear = false) {
+    if (!isHost() || peers.size === 0) return;
+    hostSend(SyncProtocol.encodeEvent('SANDSTORM', clear ? { clear: 1 } : { bl: Math.round(blindSec), br: Math.round(burnSec) }));
+  }
+
   function emitPlayerTeleport(peerId, mapId, x, y) {
     if (!isHost() || peers.size === 0) return;
     hostSend(SyncProtocol.encodeEvent('PLAYER_TELEPORT', { m: mapId, x: Math.round(x), y: Math.round(y) }), peerId);
@@ -1670,6 +1695,9 @@ const NetMgr = (() => {
           miniBossCooldown: game.getMiniBossCooldownSec ? game.getMiniBossCooldownSec('goblin_warlord') : 0,
           hydraCooldown: game.getMiniBossCooldownSec ? game.getMiniBossCooldownSec('swamp_hydra') : 0,
           scorpionCooldown: game.getMiniBossCooldownSec ? game.getMiniBossCooldownSec('swamp_scorpion_boss') : 0,
+          boneDragonCooldown: game.getMiniBossCooldownSec ? game.getMiniBossCooldownSec('bone_dragon') : 0,
+          desertStalkerCooldown: game.getMiniBossCooldownSec ? game.getMiniBossCooldownSec('desert_stalker') : 0,
+          stalkerDarknessActive: !!(game.isStalkerDarknessActive && game.isStalkerDarknessActive()),
           riftState: game.riftState,
           players: playersList,
           enemies: game.enemies,
@@ -1795,7 +1823,7 @@ const NetMgr = (() => {
     clientSetReady, reenterClientBattle, syncMyProfile, syncHeroStats, sendClientAction, notifyClientHeal, notifyMapReady, requestMapChange, requestDomainChange,
     disconnect, tick, recordFrameForFps, sendChat, showChatBubble, queueClientAction,
     emitChangeMap, emitMapChange, emitEnterDomain, emitExitDomain, emitDomainState, emitBossSpawn, emitSkillCast, emitCombatVfx, emitDmgPopup, emitVfxHit, emitVfxAoe,
-    emitDungeonState, emitBossForeshadow, emitBossRitual, emitBossDefeated, emitPlayerTeleport,
+    emitDungeonState, emitBossForeshadow, emitBossRitual, emitBossDefeated, emitSandstormStatus, emitPlayerTeleport,
     emitPersonalLoot, emitHubSubZone, emitHouseLayout, emitTeamBuff, emitDowned, emitRevived,
     getInviteLink, getAutoJoinRoomFromURL, getDiagnostics,
     getRole: () => role,

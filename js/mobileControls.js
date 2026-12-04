@@ -308,6 +308,7 @@ const MobileControls = {
     this._bindDiscreteBtn('mBtnR', () => { if (typeof Game !== 'undefined') Game.castSkill('R'); });
     this._bindDiscreteBtn('mBtnDash', () => { if (typeof Game !== 'undefined') Game.tryDash(); });
     this._bindDiscreteBtn('mBtnPot', () => { if (typeof Game !== 'undefined') Game.useAlchemyPotion('potion_hp'); });
+    this._bindDiscreteBtn('mBtnOasis', () => { if (typeof Game !== 'undefined' && Game.useOasisElixir) Game.useOasisElixir(); });
     this._bindDiscreteBtn('mPotToggleBtn', () => {
       this._potCollapsed = !this._potCollapsed;
       const wrap = document.getElementById('mPotSlotsWrap');
@@ -567,6 +568,8 @@ const MobileControls = {
       goblin_war_drum: '🥁',
       hydra_nest: '🐍',
       scorpion_nest: '🦂',
+      bone_dragon_nest: '🐉',
+      stalker_totem: '👁️',
       use_boss_reset_token: '⏳',
       monolith: '⛓️',
       devil: '😈',
@@ -584,6 +587,8 @@ const MobileControls = {
     else if (it.kind === 'goblin_war_drum') label = 'Đánh Trống Chiến';
     else if (it.kind === 'hydra_nest') label = 'Đánh Thức Mãng Xà';
     else if (it.kind === 'scorpion_nest') label = 'Khiêu Chiến Bọ Cạp';
+    else if (it.kind === 'bone_dragon_nest') label = 'Đánh Thức Rồng Xương';
+    else if (it.kind === 'stalker_totem') label = 'Gọi Sát Thủ Báo Tử';
     else if (it.kind === 'use_boss_reset_token') label = 'Dùng Lệnh Bài Tái Chiến';
     else if (it.kind === 'portal') label = it.unlocked === false ? 'Cổng khóa' : 'Vào Cổng';
     else if (it.kind === 'maze_domain_portal') label = 'Vào Bí Cảnh';
@@ -728,6 +733,21 @@ const MobileControls = {
         this._setStyle(`mCdPot_${i + 1}`, 'height', pct.toFixed(1) + '%');
       }
     }
+
+    const oasisCnt = (typeof Account !== 'undefined' && Account.getMaterialCount) ? Account.getMaterialCount('oasis_elixir') : 0;
+    const inSandstorm = ((p.sandstormBlind || 0) > 0 || (p.sandstormBurn || 0) > 0);
+    this._setTxt('mOasisCnt', oasisCnt);
+    this._setHidden('mOasisWarn', !(inSandstorm && oasisCnt <= 0));
+    const mOasisBtn = document.getElementById('mBtnOasis');
+    if (mOasisBtn) {
+      mOasisBtn.style.opacity = (oasisCnt <= 0 && !inSandstorm) ? '0.45' : '1';
+      mOasisBtn.classList.toggle('animate-pulse', inSandstorm);
+      mOasisBtn.classList.toggle('ring-2', inSandstorm);
+      mOasisBtn.classList.toggle('ring-cyan-300', inSandstorm);
+    }
+    const imm = p.sandstormImmune || 0;
+    this._setHidden('mOasisImmune', imm <= 0);
+    if (imm > 0) this._setTxt('mOasisImmune', Math.ceil(imm) + 's');
 
     const ctx = this.getContextInteract();
     if (ctx) {

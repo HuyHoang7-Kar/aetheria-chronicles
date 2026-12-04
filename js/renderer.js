@@ -175,6 +175,40 @@ const GradientSpriteCache = {
       this._bloodMoonMask = c;
       return c;
     } catch (e) { return null; }
+  },
+
+  getSandstormBlindMask() {
+    if (this._sandstormBlindMask) return this._sandstormBlindMask;
+    try {
+      const c = this._makeCanvas(256, 256);
+      if (!c) return null;
+      const g = c.getContext('2d');
+      const grd = g.createRadialGradient(128, 128, 52, 128, 128, 128);
+      grd.addColorStop(0, 'rgba(217, 119, 6, 0.05)');
+      grd.addColorStop(0.58, 'rgba(180, 83, 9, 0.62)');
+      grd.addColorStop(1, 'rgba(120, 53, 15, 0.94)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, 256, 256);
+      this._sandstormBlindMask = c;
+      return c;
+    } catch (e) { return null; }
+  },
+
+  getStalkerDarknessMask() {
+    if (this._stalkerDarkMask) return this._stalkerDarkMask;
+    try {
+      const c = this._makeCanvas(256, 256);
+      if (!c) return null;
+      const g = c.getContext('2d');
+      const grd = g.createRadialGradient(128, 128, 54, 128, 128, 128);
+      grd.addColorStop(0, 'rgba(10, 6, 18, 0.0)');
+      grd.addColorStop(0.62, 'rgba(10, 6, 18, 0.56)');
+      grd.addColorStop(1, 'rgba(10, 6, 18, 0.88)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, 256, 256);
+      this._stalkerDarkMask = c;
+      return c;
+    } catch (e) { return null; }
   }
 };
 
@@ -1353,6 +1387,8 @@ const BOSS_AURA_COLORS = {
   swamp_scorpion_boss: '#a855f7',
   treant: '#4ade80',
   bone_dragon: '#eab308',
+  sand_sorcerer: '#f59e0b',
+  desert_stalker: '#f43f5e',
   vampire_lord: '#f43f5e',
   magma: '#fb923c',
   frost_dragon: '#38bdf8',
@@ -1577,9 +1613,19 @@ function drawMonster(ctx, e, time) {
     const isHydra = bKey === 'swamp_hydra';
     const isScorpion = bKey === 'swamp_scorpion_boss';
     const isTreant = bKey === 'treant';
-    const targetH = isSlimeKing ? 152 : isWarlord ? 142 : isHydra ? 162 : isScorpion ? 148 : bKey === 'mimic_king' ? 152 : 164;
+    const isSandSorcerer = bKey === 'sand_sorcerer';
+    const isDesertStalker = bKey === 'desert_stalker';
+    const targetH = isSlimeKing ? 152 : isWarlord ? 142 : isHydra ? 162 : isScorpion ? 148 : isSandSorcerer ? 172 : isDesertStalker ? 152 : bKey === 'bone_dragon' ? 166 : bKey === 'mimic_king' ? 152 : 164;
     const targetW = targetH * (bSprite.naturalWidth / bSprite.naturalHeight);
     const fastB = getFastSprite(bSprite);
+    if (isDesertStalker && e.stealthed) {
+      // Sát Thủ tàng hình 0.65s: chỉ lộ bóng mờ nhẹ
+      ctx.save(); ctx.globalAlpha = 0.14;
+      ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.ellipse(0, 12, 24, 10, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      ctx.restore();
+      return;
+    }
 
     // Ch.II Scorpion Mini-Boss Burrow Ambush: underground bubbling mud mound & purple-brown seismic ripples!
     if (isScorpion && e.burrowed) {
@@ -3796,6 +3842,123 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
     }
   }
 
+  // 12d. Ch.III Nghĩa Địa Cổ Long (`bone_dragon_nest`) & Cọc Báo Tử Sát Thủ (`stalker_totem`)
+  if (dg.boneGraveyard) {
+    const bg = dg.boneGraveyard;
+    const snap = (typeof NetMgr !== 'undefined' && NetMgr.isClient && NetMgr.isClient() && typeof NetInterpolator !== 'undefined' && NetInterpolator.getLastSnapshot && NetInterpolator.getLastSnapshot())
+      ? NetInterpolator.getLastSnapshot() : null;
+    const bdCd = (typeof NetMgr !== 'undefined' && NetMgr.isClient && NetMgr.isClient())
+      ? ((snap && snap.bdc) || 0)
+      : (game && game.getMiniBossCooldownSec ? Math.ceil(game.getMiniBossCooldownSec('bone_dragon')) : 0);
+    if (ds.boneGraveyardState === 'active' && bg.gates) {
+      for (const g of bg.gates) {
+        const horiz = g.w >= g.h;
+        renderList.push({
+          y: g.y + g.h * 0.5,
+          fn: () => {
+            ctx.save();
+            ctx.fillStyle = 'rgba(217, 119, 6, 0.34)';
+            ctx.fillRect(g.x, g.y, g.w, g.h);
+            ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 3.4;
+            const steps = Math.max(3, Math.floor((horiz ? g.w : g.h) / 28));
+            for (let si = 0; si < steps; si++) {
+              const t = si / Math.max(1, steps - 1);
+              const px = horiz ? (g.x + 12 + t * (g.w - 24)) : (g.x + g.w * 0.5);
+              const py = horiz ? (g.y + g.h * 0.5) : (g.y + 12 + t * (g.h - 24));
+              ctx.beginPath(); ctx.moveTo(px - 9, py + 12); ctx.lineTo(px, py - 18); ctx.lineTo(px + 9, py + 12); ctx.closePath();
+              ctx.fillStyle = '#fef3c7'; ctx.fill(); ctx.stroke();
+            }
+            ctx.restore();
+          }
+        });
+      }
+    }
+    if (bg.nestPos && ds.boneGraveyardState !== 'active') {
+      const np = bg.nestPos;
+      const isCooling = bdCd > 0;
+      const nImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.propSprites) ? SpriteMgr.propSprites.bone_dragon_nest : null;
+      renderList.push({
+        y: np.y + 16,
+        fn: () => {
+          ctx.save(); ctx.translate(np.x, np.y);
+          ctx.fillStyle = 'rgba(10,7,20,0.46)'; ctx.beginPath(); ctx.ellipse(0, 18, 46, 15, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.save();
+          if (isCooling) ctx.globalAlpha = 0.52;
+          if (!isCooling) drawGlowSprite(ctx, 0, -16, 60, '#2dd4bf', 0.34);
+          if (nImg && nImg.complete && nImg.naturalWidth > 0) {
+            const targetH = 92;
+            const targetW = targetH * (nImg.naturalWidth / Math.max(1, nImg.naturalHeight));
+            ctx.drawImage(getFastSprite(nImg), -targetW * 0.5, -targetH + 22, targetW, targetH);
+          } else {
+            ctx.fillStyle = '#fef3c7'; ctx.strokeStyle = INK; ctx.lineWidth = 2.6;
+            ctx.beginPath(); ctx.ellipse(0, -4, 34, 20, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = '#2dd4bf'; ctx.beginPath(); ctx.arc(-10, -8, 5, 0, Math.PI * 2); ctx.arc(10, -8, 5, 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.restore();
+          ctx.textAlign = 'center'; ctx.font = '900 12px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.8;
+          if (isCooling) {
+            const mm = String(Math.floor(bdCd / 60)).padStart(2, '0'), ss = String(bdCd % 60).padStart(2, '0');
+            const cdLbl = `⏳ Rồng Xương Sa Mạc: ${mm}:${ss}`;
+            ctx.strokeText(cdLbl, 0, 42); ctx.fillStyle = '#fde047'; ctx.fillText(cdLbl, 0, 42);
+            const tokCnt = (typeof Account !== 'undefined' && Account.getMaterialCount) ? Account.getMaterialCount('boss_reset_token') : 0;
+            if (tokCnt > 0) {
+              ctx.font = '800 11px Nunito'; ctx.lineWidth = 3.2;
+              const tLbl = `[T] Dùng Lệnh Bài Tái Chiến (Có x${tokCnt})`;
+              ctx.strokeText(tLbl, 0, 58); ctx.fillStyle = '#fda4af'; ctx.fillText(tLbl, 0, 58);
+            }
+          } else {
+            const rLbl = '🐉 Hài Cốt Cổ Long [F / Đánh] — Gọi Rồng Xương!';
+            ctx.strokeText(rLbl, 0, 42); ctx.fillStyle = '#fde047'; ctx.fillText(rLbl, 0, 42);
+          }
+          ctx.restore();
+        }
+      });
+    }
+  }
+  if (dg.stalkerTotem && dg.stalkerTotem.totemPos) {
+    const st = dg.stalkerTotem, tp = st.totemPos;
+    const snap = (typeof NetMgr !== 'undefined' && NetMgr.isClient && NetMgr.isClient() && typeof NetInterpolator !== 'undefined' && NetInterpolator.getLastSnapshot && NetInterpolator.getLastSnapshot())
+      ? NetInterpolator.getLastSnapshot() : null;
+    const dsCd = (typeof NetMgr !== 'undefined' && NetMgr.isClient && NetMgr.isClient())
+      ? ((snap && snap.dsc) || 0)
+      : (game && game.getMiniBossCooldownSec ? Math.ceil(game.getMiniBossCooldownSec('desert_stalker')) : 0);
+    const isCooling = dsCd > 0;
+    const isActive = ds.stalkerState === 'active';
+    const tImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.propSprites) ? SpriteMgr.propSprites.stalker_totem : null;
+    renderList.push({
+      y: tp.y + 16,
+      fn: () => {
+        ctx.save(); ctx.translate(tp.x, tp.y);
+        ctx.fillStyle = 'rgba(10,7,20,0.46)'; ctx.beginPath(); ctx.ellipse(0, 16, 30, 11, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.save();
+        if (isCooling || isActive) ctx.globalAlpha = 0.52;
+        if (!isCooling && !isActive) drawGlowSprite(ctx, 0, -24, 48, '#f43f5e', 0.32);
+        if (tImg && tImg.complete && tImg.naturalWidth > 0) {
+          const targetH = 88;
+          const targetW = targetH * (tImg.naturalWidth / Math.max(1, tImg.naturalHeight));
+          ctx.drawImage(getFastSprite(tImg), -targetW * 0.5, -targetH + 20, targetW, targetH);
+        } else {
+          ctx.fillStyle = '#1e1b2e'; ctx.strokeStyle = '#f43f5e'; ctx.lineWidth = 2.6;
+          ctx.beginPath(); ctx.moveTo(-14, 14); ctx.lineTo(-10, -48); ctx.lineTo(0, -60); ctx.lineTo(10, -48); ctx.lineTo(14, 14); ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(0, -34, 5, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+        ctx.textAlign = 'center'; ctx.font = '900 12px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.8;
+        if (isActive) {
+          ctx.strokeText('👁️ SÁT THỦ ĐANG RÌNH RẬP!', 0, 38); ctx.fillStyle = '#fb7185'; ctx.fillText('👁️ SÁT THỦ ĐANG RÌNH RẬP!', 0, 38);
+        } else if (isCooling) {
+          const mm = String(Math.floor(dsCd / 60)).padStart(2, '0'), ss = String(dsCd % 60).padStart(2, '0');
+          const cdLbl = `⏳ Sát Thủ Báo Tử: ${mm}:${ss}`;
+          ctx.strokeText(cdLbl, 0, 38); ctx.fillStyle = '#fda4af'; ctx.fillText(cdLbl, 0, 38);
+        } else {
+          const rLbl = '👁️ Cọc Báo Tử [F / Đánh] — Gọi Sát Thủ!';
+          ctx.strokeText(rLbl, 0, 38); ctx.fillStyle = '#fb7185'; ctx.fillText(rLbl, 0, 38);
+        }
+        ctx.restore();
+      }
+    });
+  }
+
   // 13. 4 Artifact Domain Portals embedded directly inside this Chapter Maze (60 FPS, ZERO shadowBlur!)
   if (dg.mazeDomainPortals && dg.mazeDomainPortals.length > 0) {
     const hubImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.propSprites) ? SpriteMgr.propSprites.waypoint_hub : null;
@@ -4003,12 +4166,15 @@ function drawDungeonMinimap(mc, game) {
   }
   // Ch.II Song Độc Phong Ấn Mini-Boss Orange Skull Icons + Countdown + Unlock Guide Line
   const ch2Mbs = [
-    { den: dg.hydraDen, key: 'swamp_hydra', snap: 'hc' },
-    { den: dg.scorpionDen, key: 'swamp_scorpion_boss', snap: 'sc' }
+    { den: dg.hydraDen, key: 'swamp_hydra', snap: 'hc', posField: 'nestPos' },
+    { den: dg.scorpionDen, key: 'swamp_scorpion_boss', snap: 'sc', posField: 'nestPos' },
+    { den: dg.boneGraveyard, key: 'bone_dragon', snap: 'bdc', posField: 'nestPos' },
+    { den: dg.stalkerTotem, key: 'desert_stalker', snap: 'dsc', posField: 'totemPos' }
   ];
   for (const cm of ch2Mbs) {
-    if (!cm.den || !cm.den.nestPos) continue;
-    const gx = cm.den.nestPos.x * sx, gy = cm.den.nestPos.y * sy;
+    const pos = cm.den && cm.den[cm.posField];
+    if (!pos) continue;
+    const gx = pos.x * sx, gy = pos.y * sy;
     const snapV = (typeof NetMgr !== 'undefined' && NetMgr.isClient && NetMgr.isClient() && typeof NetInterpolator !== 'undefined' && NetInterpolator.getLastSnapshot && NetInterpolator.getLastSnapshot())
       ? (NetInterpolator.getLastSnapshot()[cm.snap] || 0) : 0;
     const dCd = (typeof NetMgr !== 'undefined' && NetMgr.isClient && NetMgr.isClient())
@@ -4094,6 +4260,21 @@ function drawDungeonMinimap(mc, game) {
     }
   }
   mc.fillStyle = '#fde047'; mc.beginPath(); mc.arc(game.p.x * sx, game.p.y * sy, 3.5, 0, Math.PI * 2); mc.fill();
+
+  // Ch.III Desert Stalker Ambush: che kín Minimap (phủ màn cát tối + ? đỏ "MẤT TÍN HIỆU")
+  if (game && game.isStalkerDarknessActive && game.isStalkerDarknessActive()) {
+    mc.fillStyle = 'rgba(18, 12, 8, 0.96)';
+    mc.fillRect(0, 0, 144, 144);
+    mc.strokeStyle = '#ef4444'; mc.lineWidth = 2;
+    mc.strokeRect(2, 2, 140, 140);
+    mc.textAlign = 'center';
+    mc.font = '900 34px Nunito';
+    mc.fillStyle = '#ef4444';
+    mc.fillText('?', 72, 74);
+    mc.font = '900 10px Nunito';
+    mc.fillStyle = '#fca5a5';
+    mc.fillText('MẤT TÍN HIỆU', 72, 98);
+  }
 }
 
 /* ==================== 60 FPS COMBAT VFX & SKILL RENDERERS (54 CUSTOM SPRITES, ZERO shadowBlur) ==================== */
@@ -4108,7 +4289,10 @@ const GROUND_ZONE_VFX_MAP = {
   holy_smite:        { key: 'zone_holy_sanctuary', additive: true,  spin:  1.1, alpha: 0.90 },
   toxic_puddle:      { key: 'mob_toxic_puddle',    additive: false, spin:  0.15, alpha: 0.92 },
   acid_puddle:       { key: 'mob_toxic_puddle',    additive: false, spin:  0.18, alpha: 0.94 },
-  frost_field:       { key: 'mob_ice_ring',        additive: false, spin:  0.55, alpha: 0.90 }
+  frost_field:       { key: 'mob_ice_ring',        additive: false, spin:  0.55, alpha: 0.90 },
+  quicksand_zone:    { key: 'mob_sand_vortex',     additive: false, spin:  2.4,  alpha: 0.92 },
+  sand_cyclone:      { key: 'mob_sand_vortex',     additive: true,  spin:  4.2,  alpha: 0.95 },
+  bone_fire_trail:   { key: 'zone_blood_domain',   additive: true,  spin:  0.9,  alpha: 0.85 }
 };
 
 function isZoneOnScreen(z) {
@@ -4622,18 +4806,21 @@ function drawTelegraphVfx(ctx, tg, time) {
     const ang = tg.angle || 0;
     const len = tg.len || 420;
     const w = tg.width || 64;
-    const isTail = tg.vfxOnHit === 'scorpion_tail' || len <= 260;
+    const isGold = !!tg.goldTint;
+    const isTail = tg.vfxOnHit === 'scorpion_tail' || (!isGold && len <= 260);
     const flash = 0.65 + Math.sin(time * 32) * 0.35;
     ctx.save(); ctx.translate(tg.x, tg.y); ctx.rotate(ang);
-    ctx.fillStyle = isTail ? `rgba(168, 85, 247, ${(0.24 * flash).toFixed(2)})` : `rgba(239, 68, 68, ${(0.20 * flash).toFixed(2)})`;
-    ctx.strokeStyle = isTail ? '#c084fc' : '#ef4444'; ctx.lineWidth = 2.8;
+    ctx.fillStyle = isGold ? `rgba(245, 158, 11, ${(0.28 * flash).toFixed(2)})` : isTail ? `rgba(168, 85, 247, ${(0.24 * flash).toFixed(2)})` : `rgba(239, 68, 68, ${(0.20 * flash).toFixed(2)})`;
+    ctx.strokeStyle = isGold ? '#fbbf24' : isTail ? '#c084fc' : '#ef4444'; ctx.lineWidth = isGold ? 2.4 : 2.8;
     ctx.fillRect(0, -w * 0.5, len, w);
     ctx.strokeRect(0, -w * 0.5, len, w);
-    // Progress charge bar sweeping along lane
-    ctx.fillStyle = isTail ? 'rgba(192, 132, 252, 0.42)' : 'rgba(251, 146, 60, 0.36)';
+    ctx.fillStyle = isGold ? 'rgba(253, 224, 71, 0.52)' : isTail ? 'rgba(192, 132, 252, 0.42)' : 'rgba(251, 146, 60, 0.36)';
     ctx.fillRect(0, -w * 0.5, len * prog, w);
-    // Animated chevrons indicating strike direction
-    ctx.strokeStyle = isTail ? '#a3e635' : '#fef08a'; ctx.lineWidth = 2.6;
+    if (isGold) {
+      ctx.strokeStyle = '#fef08a'; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(len, 0); ctx.stroke();
+    }
+    ctx.strokeStyle = isGold ? '#fef08a' : isTail ? '#a3e635' : '#fef08a'; ctx.lineWidth = 2.6;
     const shift = (time * 240) % 52;
     for (let cx = shift; cx < len - 16; cx += 52) {
       ctx.beginPath(); ctx.moveTo(cx - 10, -w * 0.28); ctx.lineTo(cx + 8, 0); ctx.lineTo(cx - 10, w * 0.28); ctx.stroke();
@@ -4931,8 +5118,10 @@ const ENEMY_PROJ_VFX_META = {
   boss_proj_bone:    { additive: false, scale: 4.8 },
   boss_proj_vampire: { additive: true,  scale: 5.0 },
   boss_proj_magma:   { additive: false, scale: 4.8 },
-  boss_proj_frost:   { additive: true,  scale: 4.8 },
-  boss_proj_void:    { additive: false, scale: 5.0 }
+  boss_proj_frost:      { additive: true,  scale: 4.8 },
+  boss_proj_void:       { additive: false, scale: 5.0 },
+  boss_proj_sand_spear: { additive: false, scale: 6.4 },
+  boss_bone_spike:      { additive: false, scale: 5.0 }
 };
 
 function inferEnemyProjVfxKey(ep) {
@@ -4940,6 +5129,7 @@ function inferEnemyProjVfxKey(ep) {
   const lc = String(ep.color || ep.c || '').toLowerCase();
   const r = ep.r || 8;
   if (lc === '#fbbf24') return 'mob_goblin_arrow';
+  if (lc === '#f59e0b' || lc === '#d97706') return 'boss_proj_sand_spear';
   if (lc === '#f97316') return 'mob_fireball';
   if (lc === '#38bdf8') return r >= 8 ? 'boss_proj_frost' : 'mob_ice_shard';
   if (lc === '#facc15') return 'boss_proj_slime';

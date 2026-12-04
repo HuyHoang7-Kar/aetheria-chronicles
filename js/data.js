@@ -47,6 +47,28 @@ const MINIBOSS_DEFS = {
     matId: 'miniboss_mat_2',
     respawnMs: MINIBOSS_RESPAWN_MS,
     nestLabel: 'Ổ Bọ Cạp Độc'
+  },
+  bone_dragon: {
+    id: 'bone_dragon',
+    chapter: 3,
+    name: 'Rồng Xương Sa Mạc',
+    title: 'Boss Phụ 1 Chương III — Nghĩa Địa Cổ Long',
+    mType: 'bone_dragon',
+    bossSprite: 'bone_dragon',
+    matId: 'miniboss_mat_2',
+    respawnMs: MINIBOSS_RESPAWN_MS,
+    nestLabel: 'Hài Cốt Cổ Long'
+  },
+  desert_stalker: {
+    id: 'desert_stalker',
+    chapter: 3,
+    name: 'Bóng Ma Sát Thủ Sa Mạc',
+    title: 'Boss Phụ 2 Chương III — Phục Kích Sa Mạc',
+    mType: 'desert_stalker',
+    bossSprite: 'desert_stalker',
+    matId: 'miniboss_mat_2',
+    respawnMs: MINIBOSS_RESPAWN_MS,
+    nestLabel: 'Cọc Báo Tử Sát Thủ'
   }
 };
 const getMiniBossDefForChapter = (chapter) => Object.values(MINIBOSS_DEFS).find(mb => mb.chapter === Number(chapter)) || null;
@@ -104,9 +126,10 @@ const MAPS = [
     returnPortal: { x: 260, y: 1800 },
     bossPos: { x: 2720, y: 1800 },
     nextPortal: { x: 3320, y: 1800, targetMapId: 4, label: 'Cổng Chương IV: Đảo Ma Cà Rồng' },
-    bossName: 'Rồng Xương Sa Mạc', bossType: 'skeleton', bossSprite: 'bone_dragon',
+    bossName: 'Đại Pháp Sư Cát Hoàng Kim', bossType: 'sand_sorcerer', bossSprite: 'sand_sorcerer',
+    bossColor: '#f59e0b', // Boss Phụ 1: Rồng Xương Sa Mạc (bone_dragon) @ Nghĩa Địa Cổ Long | Boss Phụ 2: Sát Thủ Báo Tử (desert_stalker)
     bossMat: { id: 'mat_bone', name: 'Long Cốt Pharaoh', icon: '🦴' },
-    lore: 'Vương quốc kim tự tháp cổ đại chôn vùi dưới bão cát. Bọ Cạp độc, Sát Thủ Sa Mạc, Pháp Sư Trói Cát, Bọ Hung và đội quân Người Xương canh giữ Rồng Xương Sa Mạc.',
+    lore: 'Vương quốc kim tự tháp cổ đại chôn vùi dưới bão cát. Bọ Cạp độc, Sát Thủ Sa Mạc, Pháp Sư Trói Cát, Bọ Hung và đội quân Người Xương canh giữ Đại Pháp Sư Cát Hoàng Kim; Rồng Xương Sa Mạc ngủ yên ở Nghĩa Địa Cổ Long còn Sát Thủ Báo Tử rình rập trong bóng cát.',
     rescueLore: 'Các Pharaoh cổ từng phong ấn một mảnh Lõi Hư Không dưới đền cát. Phía bên kia bờ biển đêm là Đảo Ma Cà Rồng bị nguyền rủa!',
     mobTypes: ['scorpion', 'desert_assassin', 'desert_mage', 'scarab', 'skeleton']
   },
@@ -1197,12 +1220,12 @@ const BOSS_CRAFT_MATERIALS = {
     desc: 'Khối gỗ hóa ngọc đen-lục ở tâm Cổ Thụ, thấm đẫm Độc Tố Rừng Độc.'
   },
   boss_mat_t2_ch3: {
-    id: 'boss_mat_t2_ch3', chapter: 3, tier: 2, bossName: 'Rồng Xương Sa Mạc',
+    id: 'boss_mat_t2_ch3', chapter: 3, tier: 2, bossName: 'Đại Pháp Sư Cát Hoàng Kim',
     name: 'Xương Sườn Cổ Long', icon: '🦴', color: '#eab308', accent: '#fef3c7',
     desc: 'Đốt xương trắng ngà cứng như thép phủ cát vàng, khắc mờ ký tự Pharaoh.'
   },
   boss_mat_t3_ch3: {
-    id: 'boss_mat_t3_ch3', chapter: 3, tier: 3, bossName: 'Rồng Xương Sa Mạc',
+    id: 'boss_mat_t3_ch3', chapter: 3, tier: 3, bossName: 'Đại Pháp Sư Cát Hoàng Kim',
     name: 'Hồn Ngọc Rồng Xương', icon: '💠', color: '#d97706', accent: '#c084fc',
     desc: 'Tinh thể tím-vàng lấy từ hốc ngực Rồng Xương, ẩn chứa Lời Nguyền Cát Bụi.'
   },
@@ -1501,6 +1524,22 @@ const SPECIAL_ITEMS = {
     durSec: 15 * 60, // 15 phút
     source: '5% rơi từ Bọ Cạp Chúa Đầm Lầy (Boss Phụ Đông Chương II)',
     desc: 'Tiêu hao kích hoạt Buff 15 phút: +25% Phòng Thủ & tự động phản lại sát thương Độc khi bị kẻ địch đánh trúng!'
+  },
+  oasis_elixir: {
+    id: 'oasis_elixir', name: 'Bình Cam Lộ Ốc Đảo', shortName: 'Cam Lộ Ốc Đảo',
+    icon: '💧', color: '#2dd4bf', accent: '#fde047', rarity: 4,
+    asset: 'assets/items/oasis_elixir.png',
+    kind: 'oasis', healPct: 0.55, immuneSec: 6.0, slotKey: '6', cd: 1.0,
+    source: 'Rơi từ Rồng Xương Sa Mạc & Sát Thủ Báo Tử (2 Boss Phụ Chương III)',
+    desc: 'Dùng nhanh [6]: xóa ngay Mù Bão Cát & Đốt Máu Bão Cát, hồi 55% Máu tối đa và miễn nhiễm Bão Cát 6 giây (chống chiêu Bão Cát của Đại Pháp Sư Cát Hoàng Kim)!'
+  },
+  mirage_cloak_charm: {
+    id: 'mirage_cloak_charm', name: 'Áo Choàng Ảo Ảnh', shortName: 'Áo Ảo Ảnh',
+    icon: '🌀', color: '#a855f7', accent: '#f43f5e', rarity: 4,
+    asset: 'assets/items/mirage_cloak_charm.png',
+    durSec: 15 * 60, // 15 phút
+    source: 'Rơi từ Rồng Xương Sa Mạc & Sát Thủ Báo Tử (Boss Phụ Chương III)',
+    desc: 'Tiêu hao kích hoạt Buff 15 phút: +20% Tốc chạy & +15% Tỷ lệ Né đòn!'
   }
 };
 const SPECIAL_ITEM_LIST = Object.values(SPECIAL_ITEMS);

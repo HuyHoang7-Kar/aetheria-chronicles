@@ -496,6 +496,28 @@ const UI = {
         }
       }
     }
+    // Slot 6: Bình Cam Lộ Ốc Đảo (Giải Mù & Đốt Bão Cát Ch.III)
+    const oasisCnt = (Account.getMaterialCount ? Account.getMaterialCount('oasis_elixir') : 0);
+    const inSandstorm = ((p.sandstormBlind || 0) > 0 || (p.sandstormBurn || 0) > 0);
+    const oasisBtn = document.getElementById('btnPot_6');
+    this._setText('hudPotCnt_6', oasisCnt);
+    this._setHidden('hudOasisWarn', !(inSandstorm && oasisCnt <= 0));
+    if (oasisBtn) {
+      oasisBtn.style.opacity = (oasisCnt <= 0 && !inSandstorm) ? '0.50' : '1';
+      oasisBtn.classList.toggle('animate-pulse', inSandstorm);
+      oasisBtn.classList.toggle('ring-2', inSandstorm);
+      oasisBtn.classList.toggle('ring-amber-300', inSandstorm);
+    }
+    const oasisBadge = document.getElementById('hudPotBuff_6');
+    if (oasisBadge) {
+      const imm = p.sandstormImmune || 0;
+      if (imm > 0) {
+        oasisBadge.textContent = `${Math.ceil(imm)}s`;
+        oasisBadge.classList.remove('hidden');
+      } else {
+        oasisBadge.classList.add('hidden');
+      }
+    }
     const curSp = hd.skillPoints || 0;
     this._setText('hudPtsDot', `+${curSp} SP!`);
     this._setHidden('hudPtsDot', curSp <= 0);
@@ -687,6 +709,15 @@ const UI = {
       if (Account.alchemyBuffs.greed > 0) buffs.push(`🪙 Tham Lam +40%🪙/+25%Rơi (${fmtDur(Account.alchemyBuffs.greed)})`);
       if (Account.alchemyBuffs.hydraVenom > 0) buffs.push(`🐍 Túi Nọc Mãng Xà (${fmtDur(Account.alchemyBuffs.hydraVenom)})`);
       if (Account.alchemyBuffs.scorpionCarapace > 0) buffs.push(`🛡️ Giáp Bọ Cạp +25% Thủ (${fmtDur(Account.alchemyBuffs.scorpionCarapace)})`);
+      if (Account.alchemyBuffs.mirageCloak > 0) buffs.push(`🌀 Áo Ảo Ảnh +20% TChạy/+15% Né (${fmtDur(Account.alchemyBuffs.mirageCloak)})`);
+    }
+    if ((p.sandstormBlind || 0) > 0 || (p.sandstormBurn || 0) > 0) buffs.push(`🌪️ Bão Cát Mù/Đốt (${Math.ceil(Math.max(p.sandstormBlind || 0, p.sandstormBurn || 0))}s) — Dùng [6] Cam Lộ!`);
+    if ((p.sandstormImmune || 0) > 0) buffs.push(`💧 Miễn Bão Cát (${Math.ceil(p.sandstormImmune)}s)`);
+    if (m.id === 3) {
+      const bdCd = NetMgr.isClient() ? (cSnap && cSnap.bdc ? cSnap.bdc : 0) : (Game.getMiniBossCooldownSec ? Math.ceil(Game.getMiniBossCooldownSec('bone_dragon')) : 0);
+      const dsCd = NetMgr.isClient() ? (cSnap && cSnap.dsc ? cSnap.dsc : 0) : (Game.getMiniBossCooldownSec ? Math.ceil(Game.getMiniBossCooldownSec('desert_stalker')) : 0);
+      if (bdCd > 0) buffs.push(`🐉 Rồng Xương: ${String(Math.floor(bdCd / 60)).padStart(2, '0')}:${String(bdCd % 60).padStart(2, '0')}`);
+      if (dsCd > 0) buffs.push(`👁️ Sát Thủ: ${String(Math.floor(dsCd / 60)).padStart(2, '0')}:${String(dsCd % 60).padStart(2, '0')}`);
     }
     if (p.combo >= 25) buffs.push('🔥 FEVER');
     if (p.id === 'ryujin' && p.qiStacks > 0) buffs.push(`🐉 Long Khí x${p.qiStacks}`);
@@ -1465,14 +1496,15 @@ const UI = {
                   <div class="bg-slate-950/90 border border-amber-400/65 rounded-xl p-2">
                     <div class="flex items-center justify-between gap-2 mb-1.5">
                       <span class="font-cartoon text-xs font-extrabold text-amber-300">🌟 VẬT PHẨM ĐẶC BIỆT MINI-BOSS</span>
-                      <span class="text-[10px] font-bold text-amber-200/80">Chương I &amp; Chương II</span>
+                      <span class="text-[10px] font-bold text-amber-200/80">Chương I – III</span>
                     </div>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                       ${SPECIAL_ITEM_LIST.map(sp => {
                         const cnt = Account.getMaterialCount(sp.id);
                         const canActivate = sp.id !== 'boss_reset_token' && cnt > 0;
+                        const isOasis = sp.id === 'oasis_elixir';
                         return `
-                          <div class="flex items-start gap-2 p-2 rounded-lg border ${sp.id === 'boss_reset_token' ? 'border-rose-500/50 bg-rose-950/25' : 'border-amber-400/50 bg-amber-950/25'} ${cnt === 0 ? 'opacity-70' : ''}">
+                          <div class="flex items-start gap-2 p-2 rounded-lg border ${sp.id === 'boss_reset_token' ? 'border-rose-500/50 bg-rose-950/25' : isOasis ? 'border-cyan-400/60 bg-cyan-950/30' : 'border-amber-400/50 bg-amber-950/25'} ${cnt === 0 ? 'opacity-70' : ''}">
                             <div class="p-1 rounded-lg bg-slate-950 border border-slate-700 shrink-0">${getAlchemyVisualHTML(sp.id, 38)}</div>
                             <div class="min-w-0 flex-1">
                               <div class="flex items-center justify-between gap-1">
@@ -1480,9 +1512,10 @@ const UI = {
                                 <span class="px-1.5 py-0.5 rounded text-[10px] font-black shrink-0 ${cnt > 0 ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-400'}">x${cnt}</span>
                               </div>
                               <p class="text-[9.5px] text-slate-300 mt-0.5 leading-snug">${sp.desc}</p>
-                              ${canActivate ? `
-                                <button onclick="UI.useSpecialCharmBtn('${sp.id}', 'inv')" class="rpg-btn mt-1.5 px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[10px] font-black">${sp.icon} Kích Hoạt Buff 15 Phút</button>
-                              ` : ''}
+                              ${canActivate ? (isOasis
+                                ? `<button onclick="Game.useOasisElixir();UI.renderInventoryModal()" class="rpg-btn mt-1.5 px-2.5 py-1 rounded-lg bg-cyan-400 text-slate-950 text-[10px] font-black">💧 Dùng Ngay (+55% HP &amp; Giải Bão Cát)</button>`
+                                : `<button onclick="UI.useSpecialCharmBtn('${sp.id}', 'inv')" class="rpg-btn mt-1.5 px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[10px] font-black">${sp.icon} Kích Hoạt Buff 15 Phút</button>`
+                              ) : ''}
                             </div>
                           </div>`;
                       }).join('')}
@@ -2051,7 +2084,9 @@ const UI = {
       ? '🐍 ĐÃ KÍCH HOẠT TÚI NỌC MÃNG XÀ (15 PHÚT): Đòn đánh tẩm độc + 50% Kháng Độc Môi Trường!'
       : itemId === 'scorpion_carapace_charm'
         ? '🛡️ ĐÃ KÍCH HOẠT GIÁP XÁC BỌ CẠP (15 PHÚT): +25% Giáp & Phản Độc khi trúng đòn!'
-        : '🪙 ĐÃ KÍCH HOẠT BÙA THAM LAM GOBLIN (15 PHÚT): +40% Vàng & +25% Tỷ lệ rơi vũ khí/nguyên liệu!';
+        : itemId === 'mirage_cloak_charm'
+          ? '🌀 ĐÃ KÍCH HOẠT ÁO CHOÀNG ẢO ẢNH (15 PHÚT): +20% Tốc chạy & +15% Tỷ lệ Né đòn!'
+          : '🪙 ĐÃ KÍCH HOẠT BÙA THAM LAM GOBLIN (15 PHÚT): +40% Vàng & +25% Tỷ lệ rơi vũ khí/nguyên liệu!';
     this.toast(msg, 'text-amber-300');
     if (NetMgr && NetMgr.isClient && NetMgr.isClient() && NetMgr.syncMyProfile) NetMgr.syncMyProfile();
     if (source === 'inv') this.renderInventoryModal();

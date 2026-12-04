@@ -1031,7 +1031,7 @@ function createDefaultPotionBag() {
 }
 
 function createEmptyAlchemyBuffs() {
-  return { patk: 0, matk: 0, aspd: 0, greed: 0, hydraVenom: 0, scorpionCarapace: 0 };
+  return { patk: 0, matk: 0, aspd: 0, greed: 0, hydraVenom: 0, scorpionCarapace: 0, mirageCloak: 0 };
 }
 
 const Account = {
@@ -1304,6 +1304,10 @@ const Account = {
     const dur = def.durSec || 900;
     if (itemId === 'goblin_greed_charm') this.alchemyBuffs.greed = dur;
     else if (itemId === 'hydra_venom_sac') this.alchemyBuffs.hydraVenom = dur;
+    else if (itemId === 'mirage_cloak_charm') {
+      this.alchemyBuffs.mirageCloak = dur;
+      if (this.activeHeroId) this.computeHeroStats(this.activeHeroId);
+    }
     else if (itemId === 'scorpion_carapace_charm') {
       this.alchemyBuffs.scorpionCarapace = dur;
       if (this.activeHeroId) this.computeHeroStats(this.activeHeroId);
@@ -1793,6 +1797,7 @@ const Account = {
     const potionAspdMult = ab.aspd > 0 ? 1.20 : 1.0;
     if (ab.aspd > 0) atkSpdPct += 20;
     if (ab.scorpionCarapace > 0) defVal *= 1.25;
+    const hasMirageCloak = ab.mirageCloak > 0; // Áo Choàng Ảo Ảnh: +20% Tốc chạy & +15% Né
     const hasHydraVenom = ab.hydraVenom > 0;
     const hasScorpionCarapace = ab.scorpionCarapace > 0;
 
@@ -1817,9 +1822,11 @@ const Account = {
       potionAspdMult,
       hasHydraVenom,
       hasScorpionCarapace,
+      hasMirageCloak,
+      evasionPct: hasMirageCloak ? 15 : 0,
       wepThemePoison: Math.round(wepThemePoison * 100) / 100,
       redPassive,
-      spd: Math.min(560, Math.round(spd)),
+      spd: Math.min(560, Math.round(spd * (hasMirageCloak ? 1.20 : 1))),
       lifesteal: Math.min(20, Math.round(lifesteal * 10) / 10),
       cdr: Math.min(70, Math.round(cdr * 10) / 10),
       range: weaponMeta.range,

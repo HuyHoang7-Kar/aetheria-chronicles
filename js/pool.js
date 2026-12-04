@@ -272,6 +272,10 @@ const Pools = {
     ep.startX = x;
     ep.startY = y;
     ep.additive = !!(opts && opts.additive);
+    ep.armorPen = (opts && opts.armorPen) || 0;
+    ep.poisonStacks = (opts && opts.poisonStacks) || 0;
+    ep.poisonDur = (opts && opts.poisonDur) || 0;
+    ep.poisonPct = (opts && opts.poisonPct) || 0;
     return ep;
   },
 
@@ -281,6 +285,10 @@ const Pools = {
     ep.splitDist = 0;
     ep.vfxScale = 1.0;
     ep.additive = false;
+    ep.armorPen = 0;
+    ep.poisonStacks = 0;
+    ep.poisonDur = 0;
+    ep.poisonPct = 0;
     ep._seq = 0;
     if (this.eProjFree.length < 256) this.eProjFree.push(ep);
   },

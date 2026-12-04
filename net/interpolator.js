@@ -111,6 +111,9 @@ const NetInterpolator = (() => {
             : mobMeta.bossSprite === 'goblin_warlord' ? 'Thủ Lĩnh Goblin Bạo Chúa'
             : mobMeta.bossSprite === 'swamp_hydra' ? 'Mãng Xà 5 Đầu'
             : mobMeta.bossSprite === 'swamp_scorpion_boss' ? 'Bọ Cạp Chúa Đầm Lầy'
+            : mobMeta.bossSprite === 'sand_sorcerer' ? 'Đại Pháp Sư Cát Hoàng Kim'
+            : mobMeta.bossSprite === 'bone_dragon' ? 'Rồng Xương Sa Mạc'
+            : mobMeta.bossSprite === 'desert_stalker' ? 'Bóng Ma Sát Thủ Sa Mạc'
             : (mapDef && mapDef.bossName) ? mapDef.bossName : 'BOSS';
         }
         cur.tetherPos = (cur._hasTether && typeof Game !== 'undefined' && Game.p) ? { x: Game.p.x, y: Game.p.y } : null;
@@ -219,7 +222,8 @@ const NetInterpolator = (() => {
       'blizzard', 'vortex', 'rain', 'deathfield',
       'holy_sanctuary', 'toxic_puddle', 'frost_field',
       'goblin_fire_patch', 'slime_puddle', 'slime_shockwave', 'slime_vortex',
-      'acid_puddle', 'hydra_beam', 'treant_spore_mine'
+      'acid_puddle', 'hydra_beam', 'treant_spore_mine',
+      'quicksand_zone', 'sand_cyclone', 'bone_fire_trail'
     ];
     zonesCache = (snap.zn || []).map(row => {
       const st = SyncProtocol.styleIdxToProj(row[3]);
