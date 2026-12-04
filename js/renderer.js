@@ -4347,28 +4347,29 @@ function drawZoneVfx(ctx, z, time) {
     ctx.restore();
     return;
   }
-  if (z.type === 'hydra_beam') {
+  if (z.type === 'hydra_beam' || z.type === 'bone_breath_beam') {
     const ch = z.chargeDur || 0.55;
     const len = z.len || 420;
     const bw = z.w || 38;
+    const isBoneB = z.type === 'bone_breath_beam';
     ctx.rotate(z.angle || 0);
     if ((z.t || 0) < ch) {
       const p = clamp((z.t || 0) / ch, 0, 1);
-      ctx.strokeStyle = 'rgba(163, 230, 53, 0.82)'; ctx.lineWidth = 3.2; ctx.setLineDash([12, 8]);
+      ctx.strokeStyle = isBoneB ? 'rgba(45, 212, 191, 0.85)' : 'rgba(163, 230, 53, 0.82)'; ctx.lineWidth = 3.2; ctx.setLineDash([12, 8]);
       ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(len, 0); ctx.stroke(); ctx.setLineDash([]);
-      drawGlowSprite(ctx, 0, 0, 26 + p * 22, '#a855f7', 0.58);
-      ctx.fillStyle = '#a3e635'; ctx.strokeStyle = '#a855f7'; ctx.lineWidth = 2.5;
+      drawGlowSprite(ctx, 0, 0, 26 + p * 22, isBoneB ? '#06b6d4' : '#a855f7', 0.58);
+      ctx.fillStyle = isBoneB ? '#2dd4bf' : '#a3e635'; ctx.strokeStyle = isBoneB ? '#0891b2' : '#a855f7'; ctx.lineWidth = 2.5;
       ctx.beginPath(); ctx.arc(0, 0, 8 + p * 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     } else {
       const pulse = 1 + Math.sin(time * 32) * 0.12;
       const hw = bw * 0.5 * pulse;
-      ctx.fillStyle = 'rgba(168, 85, 247, 0.36)';
+      ctx.fillStyle = isBoneB ? 'rgba(6, 182, 212, 0.36)' : 'rgba(168, 85, 247, 0.36)';
       ctx.beginPath(); ctx.roundRect(-8, -hw * 1.45, len + 16, hw * 2.9, hw); ctx.fill();
-      ctx.fillStyle = 'rgba(74, 222, 128, 0.78)';
+      ctx.fillStyle = isBoneB ? 'rgba(45, 212, 191, 0.80)' : 'rgba(74, 222, 128, 0.78)';
       ctx.beginPath(); ctx.roundRect(-4, -hw * 0.85, len + 8, hw * 1.7, hw * 0.5); ctx.fill();
-      ctx.fillStyle = '#ecfccb';
+      ctx.fillStyle = isBoneB ? '#ccfbf1' : '#ecfccb';
       ctx.beginPath(); ctx.roundRect(0, -hw * 0.36, len, hw * 0.72, hw * 0.3); ctx.fill();
-      drawGlowSprite(ctx, 0, 0, hw * 1.9, '#a3e635', 0.62, true);
+      drawGlowSprite(ctx, 0, 0, hw * 1.9, isBoneB ? '#2dd4bf' : '#a3e635', 0.62, true);
     }
     ctx.restore();
     return;

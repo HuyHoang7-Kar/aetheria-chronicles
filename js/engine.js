@@ -740,6 +740,7 @@ const Game = {
       this.p.artRegenTimer = 0;
       this.p.sandstormBlind = 0; this.p.sandstormBurn = 0; this.p.sandstormImmune = 0;
       this.p.quicksandSlow = 0; this.p.quicksandAccum = 0;
+      this.p.boneFireSlow = 0; this.p.playerBleed = 0; this.p.playerArmorBreak = 0;
       const pStInit = this.getActorStats(this.p);
       if (!m.isHub && pStInit && pStInit.artFlags && pStInit.artFlags.startShieldPct > 0) {
         this.grantActorShield(this.p, pStInit.maxHp * (pStInit.artFlags.startShieldPct / 100));
@@ -762,6 +763,7 @@ const Game = {
       cp.artRegenTimer = 0;
       cp.sandstormBlind = 0; cp.sandstormBurn = 0; cp.sandstormImmune = 0;
       cp.quicksandSlow = 0; cp.quicksandAccum = 0;
+      cp.boneFireSlow = 0; cp.playerBleed = 0; cp.playerArmorBreak = 0;
       if (m.isHub) cp.hp = cp.maxHp;
       else if (cp.stats && cp.stats.artFlags && cp.stats.artFlags.startShieldPct > 0) {
         this.grantActorShield(cp, (cp.maxHp || 200) * (cp.stats.artFlags.startShieldPct / 100));
@@ -1139,6 +1141,7 @@ const Game = {
       this.p.artRegenTimer = 0;
       this.p.sandstormBlind = 0; this.p.sandstormBurn = 0; this.p.sandstormImmune = 0;
       this.p.quicksandSlow = 0; this.p.quicksandAccum = 0;
+      this.p.boneFireSlow = 0; this.p.playerBleed = 0; this.p.playerArmorBreak = 0;
       this.p.iFrame = 1.2;
       const pSt = this.getActorStats(this.p);
       if (pSt && pSt.artFlags && pSt.artFlags.startShieldPct > 0) {
@@ -1156,6 +1159,7 @@ const Game = {
       cp.artRegenTimer = 0;
       cp.sandstormBlind = 0; cp.sandstormBurn = 0; cp.sandstormImmune = 0;
       cp.quicksandSlow = 0; cp.quicksandAccum = 0;
+      cp.boneFireSlow = 0; cp.playerBleed = 0; cp.playerArmorBreak = 0;
       if (cp.stats && cp.stats.artFlags && cp.stats.artFlags.startShieldPct > 0) {
         this.grantActorShield(cp, (cp.maxHp || 200) * (cp.stats.artFlags.startShieldPct / 100));
       }
@@ -4870,6 +4874,17 @@ const Game = {
           coopExtra.mobWepRar = cw.rarity;
           coopExtra.wepType = cw.weaponType;
         }
+      } else if (isMiniBoss && e.mType === 'bone_dragon') {
+        coopExtra.isCh3MiniBoss = true;
+        coopExtra.mbMatId = 'miniboss_mat_2';
+        coopExtra.mbMatQty = randInt(1, 2);
+        coopExtra.oasisQty = randInt(1, 2);
+        if (Math.random() < 0.04 * greedDropMult) coopExtra.specialId = 'boss_reset_token';
+        if (Math.random() < 0.30 * greedDropMult) {
+          const bw = LootSys.createWeapon({ rarity: Math.random() < 0.35 ? 3 : 2, chapter: 3 });
+          coopExtra.mobWepRar = bw.rarity;
+          coopExtra.wepType = bw.weaponType;
+        }
       } else if (isChapterBoss) {
         const clientBossRoll = LootSys.rollBossDropTier(dropCh);
         coopExtra.bossTier = clientBossRoll.tier;
@@ -5050,19 +5065,53 @@ const Game = {
       if (NetMgr.isHost() && this.getSerializableDungeonState) NetMgr.emitDungeonState(this.getSerializableDungeonState());
       Account.save(false);
       return;
-    } else if (isMiniBoss && (e.mType === 'bone_dragon' || e.mType === 'desert_stalker')) {
-      const isBoneDragon = e.mType === 'bone_dragon';
+    } else if (isMiniBoss && e.mType === 'bone_dragon') {
+      const matQty = randInt(1, 2);
+      const oasisQty = randInt(1, 2);
+      for (let q = 0; q < matQty; q++) {
+        this.safeMaterialDrop(e.x + rand(-28, 28), e.y + rand(-24, 24), 'miniboss_mat_2', 150, 15);
+      }
+      for (let q = 0; q < oasisQty; q++) {
+        this.safeMaterialDrop(e.x + rand(-26, 26), e.y + rand(-18, 24), 'oasis_elixir', 150, 15);
+      }
+      const boneGold = Math.round((650 + Account.worldTier * 220) * GOLD_DROP_MULT);
+      Account.gold += boneGold;
+      SFX.play('loot', 4);
+      Pools.spawnFloat(e.x, e.y - 46, `+${oasisQty}💧 Cam Lộ +${matQty}💎 +${fmt(boneGold)}🪙`, '#2dd4bf', 16, 1.35, true);
+      UI.toast(`🐉 Hạ Rồng Xương Sa Mạc! Rơi ${oasisQty}x [Cam Lộ Ốc Đảo], ${matQty}x [Hạch Tinh Song Độc] & +${fmt(boneGold)}🪙!`, 'text-cyan-300');
+      if (Math.random() < 0.04 * greedDropMult) {
+        this.safeMaterialDrop(e.x + 24, e.y - 12, 'boss_reset_token', 180, 16);
+        SFX.play('lvl');
+        Pools.spawnFloat(e.x, e.y - 72, '⏳ RƠI LỆNH BÀI TÁI CHIẾN!', '#f43f5e', 19, 1.6, true);
+        UI.toast('🔥 SIÊU HIẾM (4%)! Rơi [⏳ Lệnh Bài Tái Chiến] (Xóa CD Boss ngay)!', 'text-rose-300');
+      }
+      if (Math.random() < 0.30 * greedDropMult) {
+        const wRar = Math.random() < 0.35 ? 3 : 2;
+        const wItem = LootSys.createWeapon({ rarity: wRar, chapter: 3 });
+        this.safeLootDrop(e.x + rand(-24, 24), e.y + 18, wItem, 130);
+        SFX.play('loot', wRar);
+      }
       if (this.activeBoss === e) this.activeBoss = null;
       Account.progress.bossKills++;
-      const bossKey = isBoneDragon ? 'bone_dragon' : 'desert_stalker';
-      Account.setBossRespawn(bossKey, MINIBOSS_RESPAWN_MS);
-      this.bossWaitingRespawn[bossKey] = true;
+      Account.setBossRespawn('bone_dragon', MINIBOSS_RESPAWN_MS);
+      this.bossWaitingRespawn.bone_dragon = true;
       if (this.dungeon && this.dungeonState) {
-        if (isBoneDragon) this.dungeonState.boneGraveyardState = 'defeated';
-        else this.dungeonState.stalkerState = 'defeated';
+        this.dungeonState.boneGraveyardState = 'defeated';
         if (NetMgr.isHost() && this.getSerializableDungeonState) NetMgr.emitDungeonState(this.getSerializableDungeonState());
       }
-      UI.toast(`${isBoneDragon ? '🐉 Hạ Rồng Xương Sa Mạc!' : '👁️ Hạ Sát Thủ Báo Tử Sa Mạc!'} Sẽ hồi sinh sau 10 phút.`, isBoneDragon ? 'text-amber-300' : 'text-rose-300');
+      UI.toast('🐉 Rồng Xương Sa Mạc sẽ hồi sinh tại Nghĩa Địa Xương sau 10 phút.', 'text-amber-300');
+      Account.save(false);
+      return;
+    } else if (isMiniBoss && e.mType === 'desert_stalker') {
+      if (this.activeBoss === e) this.activeBoss = null;
+      Account.progress.bossKills++;
+      Account.setBossRespawn('desert_stalker', MINIBOSS_RESPAWN_MS);
+      this.bossWaitingRespawn.desert_stalker = true;
+      if (this.dungeon && this.dungeonState) {
+        this.dungeonState.stalkerState = 'defeated';
+        if (NetMgr.isHost() && this.getSerializableDungeonState) NetMgr.emitDungeonState(this.getSerializableDungeonState());
+      }
+      UI.toast('👁️ Hạ Sát Thủ Báo Tử Sa Mạc! Sẽ hồi sinh sau 10 phút.', 'text-rose-300');
       Account.save(false);
       return;
     } else if (isChapterBoss) {
@@ -5254,6 +5303,15 @@ const Game = {
     }
   },
 
+  applyPlayerBleed(actor, dur = 4.0, dmgPerSec = 18) {
+    if (!actor || actor.downed || NetMgr.isClient()) return;
+    actor.playerBleed = Math.max(actor.playerBleed || 0, dur);
+    actor.playerBleedDmg = Math.max(actor.playerBleedDmg || 0, Math.max(6, Math.round(dmgPerSec)));
+    if (actor === this.p) {
+      Pools.spawnFloat(actor.x, actor.y - 40, `🩸 XUẤT HUYẾT (${dur.toFixed(1)}s)!`, '#f43f5e', 14, 0.85, true);
+    }
+  },
+
   damageActor(actor, rawDmg, forceBypassIFrame = false, armorPen = 0, opts = null) {
     if (!actor || actor.downed || this.currentMap.isHub || this.bossCutscene) return;
     if (!forceBypassIFrame && (actor.iFrame || 0) > 0) return;
@@ -5294,7 +5352,8 @@ const Game = {
     if (isTrueDmg) {
       dmg = Math.max(1, Math.round(rawDmg));
     } else {
-      const effArmor = (st.def || 10) * 1.45 * Math.max(0, 1 - Math.max(0, armorPen || 0));
+      const armMult = (actor.playerArmorBreak || 0) > 0 ? 0.65 : 1.0;
+      const effArmor = (st.def || 10) * 1.45 * armMult * Math.max(0, 1 - Math.max(0, armorPen || 0));
       dmg = Math.max(1, Math.round(rawDmg * pactVuln * tauntScale * necroDrScale * artDrScale * (100 / (100 + effArmor)) * (heroId === 'kael' ? 0.88 : 1)));
       preShieldDmg = dmg;
       const prevShield = actor.shield || 0;
@@ -5594,6 +5653,20 @@ const Game = {
     actor.fireSlow = Math.max(0, (actor.fireSlow || 0) - dt);
     actor.slimeSlow = Math.max(0, (actor.slimeSlow || 0) - dt);
     actor.quicksandSlow = Math.max(0, (actor.quicksandSlow || 0) - dt);
+    actor.boneFireSlow = Math.max(0, (actor.boneFireSlow || 0) - dt);
+    actor.playerArmorBreak = Math.max(0, (actor.playerArmorBreak || 0) - dt);
+    if ((actor.playerBleed || 0) > 0) {
+      actor.playerBleed = Math.max(0, actor.playerBleed - dt);
+      actor._bleedTick = (actor._bleedTick || 0) - dt;
+      if (actor._bleedTick <= 0 && !NetMgr.isClient()) {
+        actor._bleedTick = 0.50;
+        const bDmg = Math.max(3, Math.round((actor.playerBleedDmg || 16) * 0.50));
+        this.damageActor(actor, bDmg, true);
+      }
+      if (actor.playerBleed <= 0) actor.playerBleedDmg = 0;
+    } else {
+      actor._bleedTick = 0;
+    }
     if (actor.quicksandSlow <= 0 && (actor.quicksandAccum || 0) > 0) {
       actor.quicksandAccum = Math.max(0, actor.quicksandAccum - dt * 0.8);
     }
@@ -5885,6 +5958,7 @@ const Game = {
         * (cp.buffs && cp.buffs.sylvanFieldSpd > 0 ? 1.35 : 1)
         * ((cp.slowed || 0) > 0 ? 0.58 : 1)
         * ((cp.fireSlow || 0) > 0 ? 0.75 : 1)
+        * ((cp.boneFireSlow || 0) > 0 ? 0.70 : 1)
         * ((cp.slimeSlow || 0) > 0 ? 0.60 : 1)
         * ((cp.quicksandSlow || 0) > 0 ? 0.55 : 1);
       const mvSpd = !cpCanMove ? 0 : (cp.downed ? 75 : cp.spd * (m.isHub ? 1.25 : 1) * (cp.dashT > 0 ? 2.6 : 1) * cpSpdBuff);
@@ -8184,6 +8258,7 @@ const Game = {
             * (p.buffs.sylvanFieldSpd > 0 ? 1.35 : 1)
             * ((p.slowed || 0) > 0 ? 0.58 : 1)
             * ((p.fireSlow || 0) > 0 ? 0.75 : 1)
+            * ((p.boneFireSlow || 0) > 0 ? 0.70 : 1)
             * ((p.slimeSlow || 0) > 0 ? 0.60 : 1)
             * ((p.quicksandSlow || 0) > 0 ? 0.55 : 1);
           const spd = p.downed ? 75 : st.spd * (m.isHub ? 1.25 : 1) * (p.dashT > 0 ? 3.0 : 1) * bSpd * (p.hazardSlow ? 0.65 : 1);
@@ -8533,6 +8608,7 @@ const Game = {
       * (p.buffs.sylvanFieldSpd > 0 ? 1.35 : 1)
       * ((p.slowed || 0) > 0 ? 0.58 : 1)
       * ((p.fireSlow || 0) > 0 ? 0.75 : 1)
+      * ((p.boneFireSlow || 0) > 0 ? 0.70 : 1)
       * ((p.slimeSlow || 0) > 0 ? 0.60 : 1)
       * ((p.quicksandSlow || 0) > 0 ? 0.55 : 1)
       * ((p.acidSlow || 0) > 0 ? Math.max(0.45, 1 - (p.acidSlowAmt || 0.30)) : 1);
@@ -9092,8 +9168,8 @@ const Game = {
           const cInv = ((z.chaseSpd || 125) * dt) / Math.sqrt(bestD2);
           z.x += (bestT.x - z.x) * cInv;
           z.y += (bestT.y - z.y) * cInv;
-          if (this.dungeon && this.dungeon.bossRoom) {
-            const br = this.dungeon.bossRoom;
+          if (z.roomClamp || (this.dungeon && this.dungeon.bossRoom)) {
+            const br = z.roomClamp || this.dungeon.bossRoom;
             z.x = clamp(z.x, br.x + 70, br.x + br.w - 70);
             z.y = clamp(z.y, br.y + 70, br.y + br.h - 70);
           }
@@ -9130,16 +9206,17 @@ const Game = {
         continue;
       }
 
-      if (z.type === 'toxic_puddle' || z.type === 'acid_puddle' || z.type === 'frost_field' || z.type === 'goblin_fire_patch' || z.type === 'slime_puddle') {
+      if (z.type === 'toxic_puddle' || z.type === 'acid_puddle' || z.type === 'frost_field' || z.type === 'goblin_fire_patch' || z.type === 'slime_puddle' || z.type === 'bone_fire_trail') {
         z.life -= dt; z.tick -= dt;
-        // Continuous slow while standing inside Goblin Burning Patch (-25%), Slime Puddle (-40%), or Swamp Acid Puddle (-30% to -35%)
-        if (z.type === 'goblin_fire_patch' || z.type === 'slime_puddle' || z.type === 'acid_puddle') {
+        // Continuous slow while standing inside Goblin Burning Patch (-25%), Slime Puddle (-40%), Bone Fire Trail (-30%), or Swamp Acid Puddle (-30% to -35%)
+        if (z.type === 'goblin_fire_patch' || z.type === 'slime_puddle' || z.type === 'acid_puddle' || z.type === 'bone_fire_trail') {
           for (let ai = 0; ai < activeActors.length; ai++) {
             const ta = activeActors[ai];
             if (!ta || ta.downed) continue;
             const hr = z.r + (ta.r || 18);
             if (distSq(ta.x, ta.y, z.x, z.y) <= hr * hr) {
               if (z.type === 'goblin_fire_patch') ta.fireSlow = Math.max(ta.fireSlow || 0, 0.35);
+              else if (z.type === 'bone_fire_trail') ta.boneFireSlow = Math.max(ta.boneFireSlow || 0, 0.35);
               else if (z.type === 'slime_puddle') ta.slimeSlow = Math.max(ta.slimeSlow || 0, 0.45);
               else {
                 ta.acidSlow = Math.max(ta.acidSlow || 0, 0.35);
@@ -9173,23 +9250,29 @@ const Game = {
         continue;
       }
 
-      if (z.type === 'hydra_beam') {
+      if (z.type === 'hydra_beam' || z.type === 'bone_breath_beam') {
         z.t = (z.t || 0) + dt; z.life -= dt; z.tick = (z.tick || 0) - dt;
         if (z.anchorBoss && z.anchorBoss.hp > 0) { z.x = z.anchorBoss.x; z.y = z.anchorBoss.y; }
         const ch = z.chargeDur || 0.55;
         const tot = z.totalDur || 1.65;
+        const isBoneBreath = z.type === 'bone_breath_beam';
         if (z.t >= ch) {
           const spProg = clamp((z.t - ch) / Math.max(0.1, tot - ch), 0, 1);
           z.angle = (z.sweepStart ?? z.angle) + ((z.sweepEnd ?? z.angle) - (z.sweepStart ?? z.angle)) * spProg;
           const cosA = Math.cos(z.angle), sinA = Math.sin(z.angle);
           const len = z.len || 420, halfW = (z.w || 38) * 0.58;
-          // Drop 3 Acid Puddles (R=75px, 4.5s, 30% slow) evenly along sweep
+          // Drop 3 trail pools evenly along the sweeping breath arc!
           z.puddlesDropped = z.puddlesDropped || 0;
-          const pThresh = [0.28, 0.62, 0.94];
+          const pThresh = [0.28, 0.62, 0.92];
           while (z.puddlesDropped < 3 && spProg >= pThresh[z.puddlesDropped]) {
             z.puddlesDropped++;
-            const pdDist = 175 + z.puddlesDropped * 52;
-            this.addZone({
+            const pdDist = isBoneBreath ? (150 + z.puddlesDropped * 55) : (175 + z.puddlesDropped * 52);
+            this.addZone(isBoneBreath ? {
+              type: 'bone_fire_trail', isHazard: true,
+              x: z.x + cosA * pdDist, y: z.y + sinA * pdDist,
+              r: 72, life: 4.8, maxLife: 4.8, tick: 0.25, slowPct: 0.30,
+              dmg: Math.max(7, Math.round((z.dmg || 28) * 0.42)), color: '#2dd4bf'
+            } : {
               type: 'acid_puddle', isHazard: true,
               x: z.x + cosA * pdDist, y: z.y + sinA * pdDist,
               r: 75, life: 4.5, maxLife: 4.5, tick: 0.25, slowPct: 0.30,
@@ -9205,13 +9288,14 @@ const Game = {
               const perp = -rx * sinA + ry * cosA;
               if (proj >= -10 && proj <= len + 18 && Math.abs(perp) <= halfW + (ta.r || 18) * 0.6) {
                 this.damageActor(ta, z.dmg || 26);
-                this.applyPlayerPoison(ta, 1, 3.6, 0.020);
+                if (isBoneBreath) ta.boneFireSlow = Math.max(ta.boneFireSlow || 0, 0.65);
+                else this.applyPlayerPoison(ta, 1, 3.6, 0.020);
               }
             }
           }
           if (Math.random() < dt * 20) {
             const pd = rand(60, len);
-            Pools.spawnParticle(z.x + cosA * pd, z.y + sinA * pd, rand(-50, 50), rand(-50, 50), 0.24, Math.random() < 0.5 ? '#a3e635' : '#a855f7', 3.6);
+            Pools.spawnParticle(z.x + cosA * pd, z.y + sinA * pd, rand(-50, 50), rand(-50, 50), 0.24, isBoneBreath ? (Math.random() < 0.5 ? '#2dd4bf' : '#67e8f9') : (Math.random() < 0.5 ? '#a3e635' : '#a855f7'), 3.6);
           }
         }
         if (z.life <= 0 || (z.anchorBoss && z.anchorBoss.hp <= 0)) Pools.swapPop(this.zones, i);
@@ -9675,6 +9759,13 @@ const Game = {
           if (tg.poisonStacks > 0) {
             this.applyPlayerPoison(act, tg.poisonStacks, 4.2, tg.poisonPct || 0.022);
           }
+          if (tg.armorBreakDur > 0) {
+            act.playerArmorBreak = Math.max(act.playerArmorBreak || 0, tg.armorBreakDur);
+            if (act === p) Pools.spawnFloat(act.x, act.y - 54, `💔 VỠ GIÁP (${tg.armorBreakDur.toFixed(0)}s)!`, '#fb923c', 14, 0.9, true);
+          }
+          if (tg.bleedDur > 0) {
+            this.applyPlayerBleed(act, tg.bleedDur, tg.bleedDps || 18);
+          }
           if (tg.iceRing) {
             act.slowed = Math.max(act.slowed || 0, 2.2);
             if (act === p) Pools.spawnFloat(act.x, act.y - 44, '❄️ ĐÓNG BĂNG CHẬM!', '#7dd3fc', 14, 0.8, false);
@@ -9794,6 +9885,15 @@ const Game = {
             Pools.spawnParticle(tg.x, tg.y, Math.cos(pa) * ps, Math.sin(pa) * ps, 0.36, pk % 2 === 0 ? '#fde047' : '#d97706', 4.4);
           }
           this.shake = Math.max(this.shake, 6);
+          SFX.play('skill');
+        } else if (tg.vfxOnHit === 'bone_spike') {
+          Pools.spawnHitVfx('zone_quake_crack', tg.x, tg.y, Math.max(145, tg.r * 1.9), 0.42, { additive: false, scaleFrom: 0.65, scaleTo: 1.12, scaleY: 0.72, color: '#2dd4bf' });
+          Pools.spawnHitVfx('boss_bone_spike', tg.x, tg.y - 16, 130, 0.52, { additive: false, scaleFrom: 0.72, scaleTo: 1.05, color: '#2dd4bf' });
+          for (let pk = 0; pk < 8; pk++) {
+            const pa = (Math.PI * 2 / 8) * pk, ps = rand(70, 175);
+            Pools.spawnParticle(tg.x, tg.y, Math.cos(pa) * ps, Math.sin(pa) * ps, 0.36, pk % 2 === 0 ? '#2dd4bf' : '#fde68a', 4.2);
+          }
+          this.shake = Math.max(this.shake, 5);
           SFX.play('skill');
         }
         if (tg.spawnAcidPuddle) {
@@ -10012,6 +10112,8 @@ const Game = {
         didMoveCustom = this.updateTreantAI(e, tp, dt, m);
       } else if (e.isBoss && e.mType === 'sand_sorcerer') {
         didMoveCustom = this.updateSandSorcererAI(e, tp, dt, m);
+      } else if (e.mType === 'bone_dragon') {
+        didMoveCustom = this.updateBoneDragonAI(e, tp, dt, m);
       } else if (e.mType === 'toxic_flower_turret') {
         e.aimAngle = a;
         didMoveCustom = true;
@@ -10126,7 +10228,7 @@ const Game = {
       }
 
       // Custom 3-skill & 4-skill Boss/Mini-Boss AI state machines!
-      if (e.mType === 'goblin_warlord' || e.mType === 'swamp_hydra' || e.mType === 'swamp_scorpion_boss' || (e.isBoss && (e.bossSprite === 'slime_king' || e.mType === 'treant' || e.mType === 'sand_sorcerer'))) continue;
+      if (e.mType === 'goblin_warlord' || e.mType === 'swamp_hydra' || e.mType === 'swamp_scorpion_boss' || e.mType === 'bone_dragon' || (e.isBoss && (e.bossSprite === 'slime_king' || e.mType === 'treant' || e.mType === 'sand_sorcerer'))) continue;
 
       e.atkCd -= dt * slowMult;
       if (e.atkCd <= 0 && d2 < 660 * 660) {
@@ -12125,6 +12227,158 @@ const Game = {
         const moved = this.moveEntityInWorld(e.x, e.y, nxt.x, nxt.y, e.r);
         e.x = moved.x; e.y = moved.y;
       }
+    }
+    return true;
+  },
+
+  /** Ch.III Mini-Boss 1 AI — Rồng Xương Sa Mạc (3 Chiêu: Hơi Thở Ma Trơi 70°, Mưa Cọc Xương, Lốc Cát + Xoắn Ốc <55% HP) */
+  updateBoneDragonAI(e, tp, dt, m) {
+    if (!tp || (e.stun || 0) > 0 || (e.freeze || 0) > 0) return false;
+    const isRooted = (e.root || 0) > 0;
+    const slowMult = e.heavySlow > 0 ? 0.65 : e.frostRedSlow > 0 ? 0.72 : e.slow > 0 ? 0.62 : 1;
+    const hpPct = e.hp / Math.max(1, e.maxHp);
+    const prevPhase = e.phase || 1;
+    const isP2 = hpPct < 0.55;
+    e.phase = isP2 ? 2 : 1;
+    if (e.phase > prevPhase) {
+      SFX.play('boss');
+      this.shake = Math.max(this.shake, 9);
+      Pools.spawnFloat(e.x, e.y - 58, '🐉 CỔ LONG CUỒNG NỘ (<55% HP)!', '#2dd4bf', 18, 1.15, true);
+      UI.toast('🔥 RỒNG XƯƠNG SA MẠC nổi giận (<55% HP): Lốc Cát & Mưa Xương Xoắn Ốc!', 'text-cyan-300');
+    }
+
+    const denRm = (this.dungeon && this.dungeon.boneGraveyard) ? this.dungeon.boneGraveyard.room : null;
+    const clampDen = (bx, by) => denRm
+      ? { x: clamp(bx, denRm.x + 68, denRm.x + denRm.w - 68), y: clamp(by, denRm.y + 68, denRm.y + denRm.h - 68) }
+      : { x: clamp(bx, m.border + 68, m.w - m.border - 68), y: clamp(by, m.border + 68, m.h - m.border - 68) };
+    const restCd = isP2 ? 0.95 : 1.25;
+    const eAtk = this.getEnemyEffAtk(e);
+
+    if (e.bdState) {
+      const st = e.bdState;
+      st.t += dt;
+
+      // SKILL 1 — Hơi Thở Ma Trơi quét 70° dài 380px + 3 vệt lửa bone_fire_trail chậm -30%
+      if (st.kind === 'spectral_breath') {
+        if (st.t >= 1.32) {
+          e.bdState = null;
+          e.atkCd = restCd;
+        }
+        return true;
+      }
+
+      // SKILL 2 — Mưa Cọc Xương boss_bone_spike (2 đợt x 4 cọc đón đầu leadPos, Xuất Huyết + Vỡ Giáp 4s)
+      if (st.kind === 'bone_spike_rain') {
+        const waveTimes = [0.06, 0.58];
+        while (st.waves < 2 && st.t >= waveTimes[st.waves]) {
+          st.waves++;
+          const lp = this.leadPos(tp, 0.36);
+          const baseA = Math.atan2(lp.y - tp.y, lp.x - tp.x) || st.aimA;
+          const offsets = [
+            [0, 0],
+            [Math.cos(baseA + 1.2) * 85, Math.sin(baseA + 1.2) * 85],
+            [Math.cos(baseA - 1.2) * 85, Math.sin(baseA - 1.2) * 85],
+            [Math.cos(baseA) * 120, Math.sin(baseA) * 120]
+          ];
+          for (const [ox, oy] of offsets) {
+            const pt = clampDen(lp.x + ox, lp.y + oy);
+            this.telegraphs.push({
+              x: pt.x, y: pt.y, r: 72, t: 0, dur: 0.65,
+              dmg: eAtk * 1.15, vfxOnHit: 'bone_spike',
+              bleedDur: 4.0, bleedDps: Math.max(8, Math.round(eAtk * 0.28)), armorBreakDur: 4.0
+            });
+          }
+          SFX.play('skill');
+        }
+        if (st.t >= 1.05) {
+          e.bdState = null;
+          e.atkCd = restCd;
+        }
+        return true;
+      }
+
+      // SKILL 3 (<55% HP) — 2 Lốc Cát (mob_sand_vortex) + 12 boss_proj_bone xoắn ốc
+      if (st.kind === 'sand_bone_maelstrom') {
+        if (!st.cyclonesSpawned && st.t >= 0.16) {
+          st.cyclonesSpawned = true;
+          for (let ci = 0; ci < 2; ci++) {
+            const ca = st.aimA + (ci === 0 ? -0.9 : 0.9);
+            const cpPos = clampDen(e.x + Math.cos(ca) * 135, e.y + Math.sin(ca) * 135);
+            this.addZone({
+              type: 'sand_cyclone', isHazard: true, roomClamp: denRm,
+              x: cpPos.x, y: cpPos.y, r: 78, life: 4.6, maxLife: 4.6, tick: 0.25,
+              chaseSpd: 122, dmg: eAtk * 0.62, color: '#f59e0b'
+            });
+          }
+          SFX.play('boss');
+        }
+        while (st.spiralSteps < 6 && st.t >= 0.12 + st.spiralSteps * 0.10) {
+          const baseA = st.aimA + st.spiralSteps * (Math.PI / 6);
+          st.spiralSteps++;
+          for (let arm = 0; arm < 2; arm++) {
+            const sa = baseA + arm * Math.PI;
+            this.addEProj(Pools.allocEProj(
+              e.x, e.y - 12, Math.cos(sa) * 340, Math.sin(sa) * 340,
+              9.5, 2.5, eAtk * 0.95, '#eab308', 'boss_proj_bone'
+            ));
+          }
+          SFX.play('shoot');
+        }
+        if (st.t >= 0.85) {
+          e.bdState = null;
+          e.atkCd = restCd;
+        }
+        return true;
+      }
+    }
+
+    const d2 = distSq(e.x, e.y, tp.x, tp.y);
+    e.atkCd -= dt * slowMult;
+    if (e.atkCd <= 0 && d2 < 780 * 780) {
+      const lp = this.leadPos(tp, 0.28);
+      const aimA = Math.atan2(lp.y - e.y, lp.x - e.x);
+      e.facing = Math.cos(aimA) >= 0 ? 1 : -1;
+
+      let skillKind;
+      if (isP2 && !e._p2MaelstromIntro) {
+        e._p2MaelstromIntro = true;
+        skillKind = 'sand_bone_maelstrom';
+      } else {
+        const mod = isP2 ? 3 : 2;
+        const idx = (e.pat || 0) % mod;
+        e.pat = (e.pat || 0) + 1;
+        skillKind = idx === 0 ? 'spectral_breath' : idx === 1 ? 'bone_spike_rain' : 'sand_bone_maelstrom';
+      }
+
+      if (skillKind === 'spectral_breath') {
+        const sweepRad = (70 * Math.PI) / 180;
+        const sweepDir = ((e.pat || 0) % 2 === 0) ? 1 : -1;
+        this.addZone({
+          type: 'bone_breath_beam', isHazard: true, anchorBoss: e,
+          x: e.x, y: e.y, angle: aimA - sweepDir * sweepRad * 0.5,
+          sweepStart: aimA - sweepDir * sweepRad * 0.5, sweepEnd: aimA + sweepDir * sweepRad * 0.5,
+          len: 380, w: 44, chargeDur: 0.45, totalDur: 1.30, life: 1.32, tick: 0.15,
+          dmg: eAtk * 0.72, color: '#2dd4bf'
+        });
+        e.bdState = { kind: 'spectral_breath', t: 0 };
+        Pools.spawnFloat(e.x, e.y - 58, '🔥 HƠI THỞ MA TRƠI 70°!', '#2dd4bf', 16, 0.95, true);
+      } else if (skillKind === 'bone_spike_rain') {
+        e.bdState = { kind: 'bone_spike_rain', t: 0, waves: 0, aimA };
+        Pools.spawnFloat(e.x, e.y - 58, '🦴 MƯA CỌC XƯƠNG ĐÓN ĐẦU!', '#fde68a', 16, 0.95, true);
+      } else {
+        e.bdState = { kind: 'sand_bone_maelstrom', t: 0, cyclonesSpawned: false, spiralSteps: 0, aimA };
+        Pools.spawnFloat(e.x, e.y - 58, '🌪️ LỐC CÁT & XƯƠNG XOẮN ỐC!', '#f59e0b', 16, 0.95, true);
+      }
+      return true;
+    }
+
+    if (!isRooted && d2 > (e.r + tp.r + 32) * (e.r + tp.r + 32)) {
+      const a = Math.atan2(tp.y - e.y, tp.x - e.x);
+      e.facing = Math.cos(a) >= 0 ? 1 : -1;
+      const mvSpd = e.spd * slowMult;
+      const nxt = clampDen(e.x + Math.cos(a) * mvSpd * dt, e.y + Math.sin(a) * mvSpd * dt);
+      const moved = this.moveEntityInWorld(e.x, e.y, nxt.x, nxt.y, e.r);
+      e.x = moved.x; e.y = moved.y;
     }
     return true;
   }
