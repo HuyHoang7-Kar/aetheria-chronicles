@@ -524,7 +524,7 @@ const BOSS_QUALITY_HP_MULT = 2.15;      // Boss Chính / Hộ Vệ Vết Nứt /
 const BOSS_QUALITY_ATK_MULT = 1.45;     // Boss Chính / Hộ Vệ Vết Nứt / Boss Sự Kiện: ATK ×1.45
 const MINIBOSS_QUALITY_HP_MULT = 1.85;  // Mini-Boss (Goblin Warlord, Mãng Xà 5 Đầu, Bọ Cạp Chúa, Rift Ambush): HP ×1.85
 const MINIBOSS_QUALITY_ATK_MULT = 1.35; // Mini-Boss: ATK ×1.35
-const SHIELD_DURATION_SEC = 7.0;        // Thời gian tồn tại tối đa của mọi loại Giáp Ảo / Khiên (7 giây)
+const SHIELD_DURATION_SEC = 5.0;        // Thời gian tồn tại tối đa của mọi loại Giáp Ảo / Khiên (5 giây)
 const HERO_EXP_NEXT_MULT = 2.0;         // Giảm tốc độ lên cấp gấp đôi (EXP yêu cầu mỗi cấp ×2.0)
 function getHeroExpNext(level) {
   return Math.round(100 * HERO_EXP_NEXT_MULT * Math.pow(1.16, Math.max(0, (Math.floor(level) || 1) - 1)));

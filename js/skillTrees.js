@@ -1,7 +1,7 @@
 /* ============================================================================
    SKILL EVOLUTION TREE SYSTEM — 20-LEVEL ACTIVE SKILLS (Q / E / R) + BASIC + DASH
    - Active Skills (Q, E, R): Lv.1 -> Lv.20 (maxLevel = 20)
-     * +7% Damage/Effect per level (+6%-8% balanced curve), CD reduction at 5 / 10 / 15 / 20
+     * +3.5% Damage/Effect per level (1.00x -> 1.665x at Lv.20), CD reduction at 5 / 10 / 15 / 20
      * Branch 1 (A/B) unlocks at Lv.5; Branch 2 (Mastery Evolution) unlocks at Lv.13; Awakening at Lv.20
      * Cost: Potential Points (Lv.1-10: 1 SP, Lv.11-15: 2 SP, Lv.16-20: 3 SP) + Progressive Gold
      * 5 Mandatory Mini-Boss Breakthrough Milestones: Lv.5 (2x Tier 1), Lv.10 (3x Tier 2),
@@ -30,12 +30,12 @@ const SkillTreeSys = (() => {
     A: {
       tag: 'A',
       name: 'Đại Sư Tinh Thông',
-      desc: 'Khuếch đại +35% hiệu lực đặc trưng của Nhánh 1 & cộng thêm +10% sát thương kỹ năng.'
+      desc: 'Khuếch đại +18% hiệu lực đặc trưng của Nhánh 1 & cộng thêm +5% sát thương kỹ năng.'
     },
     B: {
       tag: 'B',
       name: 'Dòng Chảy Cổ Ngữ',
-      desc: 'Giảm thêm -6% thời gian hồi chiêu & tăng +15% tầm đánh / bán kính hiệu ứng.'
+      desc: 'Tăng +12% hiệu lực đặc trưng Nhánh 1, giảm thêm -6% hồi chiêu & tăng +15% tầm đánh / bán kính.'
     }
   };
 
@@ -53,7 +53,7 @@ const SkillTreeSys = (() => {
     branchB: {
       name: 'Tàn Ảnh Nguyên Tố',
       tag: 'B',
-      desc: 'Để lại vệt lửa/băng/độc/hư không theo hệ tướng gây sát thương & làm chậm 35% quái chạy qua.'
+      desc: 'Để lại vệt lửa/băng (Làm Chậm 35%)/độc/hư không theo hệ tướng gây sát thương & làm chậm 35% quái chạy qua.'
     },
     lv3Desc: 'Thức Tỉnh: Thêm +1 tích trữ lướt (cho phép lướt 2 lần liên tiếp!).'
   };
@@ -247,7 +247,7 @@ const SkillTreeSys = (() => {
         icon: '❄️',
         branchA: { name: 'Sương Giá Lan Tỏa', desc: 'Đòn đánh phát nổ vùng lạnh nhỏ làm chậm mọi quái gần đích.' },
         branchB: { name: 'Phá Băng Chí Mạng', desc: 'Tăng +25% ST Chí Mạng lên mục tiêu đang bị Làm Chậm/Đóng Băng.' },
-        lv5Desc: 'Thức Tỉnh: Đòn thứ 4 chắc chắn Đóng Băng mục tiêu trong 1.2s.'
+        lv5Desc: 'Thức Tỉnh: Đòn thứ 4 nổ sương băng 75px gây thêm 45% ATK và làm mới Làm Chậm.'
       },
       Q: {
         name: 'Thương Băng',
@@ -526,11 +526,11 @@ const SkillTreeSys = (() => {
 
     if (isActiveSkillSlot(slot)) {
       // Balanced 20-Level Scaling:
-      // +7% damage/effect per level above Lv.1 (Lv.1 = 1.00x .. Lv.5 = 1.28x .. Lv.10 = 1.63x .. Lv.20 = 2.33x)
+      // +3.5% damage/effect per level above Lv.1 (Lv.1 = 1.00x, Lv.5 = 1.14x, Lv.10 = 1.315x, Lv.15 = 1.49x, Lv.20 = 1.665x)
       // Gentle CD reduction at breakthrough milestones 5 / 10 / 15 / 20 (-4% / -8% / -12% / -18%)
-      // Branch 1 unlocks at Lv.5; Branch 2 unlocks at Lv.13; Awakening unlocks at Lv.20
+      // Branch 1 unlocks at Lv.5; Branch 2 unlocks at Lv.13 (13A: 1.18 + 5% DMG; 13B: 1.12); Awakening at Lv.20
       const br2Active = lv >= 13 ? branch2 : null;
-      const dmgBonus = (lv - 1) * 0.07 + (br2Active === 'A' ? 0.10 : 0);
+      const dmgBonus = (lv - 1) * 0.035 + (br2Active === 'A' ? 0.05 : 0);
       const cdRed = (lv >= 5 ? 0.04 : 0) + (lv >= 10 ? 0.04 : 0) + (lv >= 15 ? 0.04 : 0) + (lv >= 20 ? 0.06 : 0)
         + (br2Active === 'B' ? 0.06 : 0);
       const rangeBonus = (lv - 1) * 0.015 + (br2Active === 'B' ? 0.15 : 0);
@@ -543,13 +543,13 @@ const SkillTreeSys = (() => {
         dmgMult: Math.round((1 + dmgBonus) * 1000) / 1000,
         cdMult: Math.max(0.55, Math.round((1 - cdRed) * 1000) / 1000),
         rangeMult: Math.round((1 + rangeBonus) * 1000) / 1000,
-        branchPower: lv >= 13 ? (br2Active === 'A' ? 1.35 : 1.25) : 1.0,
+        branchPower: lv >= 13 ? (br2Active === 'A' ? 1.18 : 1.12) : 1.0,
         awakened: lv >= 20
       };
     }
 
-    // BASIC attack (Lv.0 -> Lv.5)
-    const dmgBonus = (lv >= 1 ? 0.18 : 0) + (lv >= 2 ? 0.18 : 0) + (lv >= 4 ? 0.16 : 0) + (lv >= 5 ? 0.22 : 0);
+    // BASIC attack (Lv.0 -> Lv.5): +7%/cấp (1.00x -> 1.07x -> 1.14x -> 1.21x -> 1.28x -> 1.35x)
+    const dmgBonus = lv * 0.07;
     const cdRed = (lv >= 1 ? 0.08 : 0) + (lv >= 2 ? 0.08 : 0) + (lv >= 5 ? 0.06 : 0);
     const rangeBonus = (lv >= 1 ? 0.08 : 0) + (lv >= 2 ? 0.08 : 0) + (lv >= 4 ? 0.08 : 0);
 
@@ -558,9 +558,9 @@ const SkillTreeSys = (() => {
       maxLv: 5,
       branch: lv >= 3 ? branch : null,
       branch2: null,
-      dmgMult: 1 + dmgBonus,
-      cdMult: Math.max(0.55, 1 - cdRed),
-      rangeMult: 1 + rangeBonus,
+      dmgMult: Math.round((1 + dmgBonus) * 1000) / 1000,
+      cdMult: Math.max(0.55, Math.round((1 - cdRed) * 1000) / 1000),
+      rangeMult: Math.round((1 + rangeBonus) * 1000) / 1000,
       branchPower: lv >= 4 ? 1.25 : 1.0,
       awakened: lv >= 5
     };
@@ -599,8 +599,8 @@ const SkillTreeSys = (() => {
       branchAt: getBranchMilestone(slot),
       branch2At: getBranch2Milestone(slot),
       lv1Desc: active
-        ? 'Lv.1→20: +7% Sát thương/cấp • Giảm Hồi Chiêu mốc 5/10/15/20 • Nhánh 1 (Lv.5) • Nhánh 2 (Lv.13) • Thức Tỉnh (Lv.20).'
-        : 'Lv.1–2: +18% Sát thương, -8% Hồi chiêu & +8% Tầm mỗi cấp.',
+        ? 'Lv.1→20: +3.5% Sát thương/cấp (tới 166.5% ở Lv.20) • Giảm Hồi Chiêu mốc 5/10/15/20 • Nhánh 1 (Lv.5) • Nhánh 2 (Lv.13) • Thức Tỉnh (Lv.20).'
+        : 'Lv.1–5: +7% Sát thương/cấp (tới 135% ở Lv.5), -8% Hồi chiêu (Lv.1–2) / -6% (Lv.5) & +8% Tầm.',
       branchA: { tag: 'A', ...node.branchA },
       branchB: { tag: 'B', ...node.branchB },
       branch2A: BRANCH2_DEFS.A,

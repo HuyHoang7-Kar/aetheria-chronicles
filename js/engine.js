@@ -1297,16 +1297,17 @@ const Game = {
     return { ok: true, domain: res.domain, items: res.items, resinLeft: Account.resin };
   },
 
-  grantActorShield(actor, rawShield, duration = (typeof SHIELD_DURATION_SEC !== 'undefined' ? SHIELD_DURATION_SEC : 7.0), opts = null) {
+  grantActorShield(actor, rawShield, duration = (typeof SHIELD_DURATION_SEC !== 'undefined' ? SHIELD_DURATION_SEC : 5.0), opts = null) {
     if (!actor || rawShield <= 0) return 0;
     const st = this.getActorStats(actor);
     const maxHp = st.maxHp || actor.maxHp || 200;
     const powPct = (opts && opts.skipPowerBonus) ? 0 : ((st && st.artFlags && st.artFlags.shieldPowerPct) ? st.artFlags.shieldPowerPct : 0);
     const gain = rawShield * (1 + powPct / 100);
-    const capMult = (opts && opts.capMult) ? opts.capMult : (powPct > 0 ? 1.35 : 1.0);
+    // Trần Giáp Ảo tối đa 45% Max HP (60% nếu có Set Thánh Di Vật +Shield Power)
+    const capMult = (opts && opts.capMult) ? opts.capMult : (powPct > 0 ? 0.60 : 0.45);
     const prev = actor.shield || 0;
     actor.shield = Math.min(maxHp * capMult, prev + gain);
-    const dur = Math.max(0.5, Number(duration) || 7.0);
+    const dur = Math.max(0.5, Number(duration) || (typeof SHIELD_DURATION_SEC !== 'undefined' ? SHIELD_DURATION_SEC : 5.0));
     actor.shieldTimer = dur;
     actor.shieldMaxDur = dur;
     return Math.max(0, actor.shield - prev);
@@ -1934,7 +1935,7 @@ const Game = {
       this.addZone({
         type: 'dash_trail', ownerId: actor.peerId || actor.id, ownerActor: actor,
         x: actor.x, y: actor.y, r: 66, life: 2.6, tick: 0, mult: 0.65, color: elemCol,
-        status: dashMod.element === 'frost' ? 'freeze' : dashMod.element === 'poison' ? 'poison' : 'burn'
+        status: dashMod.element === 'frost' ? 'slow' : dashMod.element === 'poison' ? 'poison' : 'burn'
       });
     }
     return true;
@@ -1968,7 +1969,7 @@ const Game = {
       p.potCds[potId] = def.cd || 8;
       p.potCd = p.potCds[potId];
       const healAmt = Math.round(st.maxHp * (def.healPct || 0.45));
-      this.healActor(p, healAmt);
+      this.healActor(p, healAmt, { isDirectSkillHeal: true });
       if (NetMgr.isClient()) NetMgr.notifyClientHeal(healAmt, false);
       SFX.play('equip');
       Account.save(false);
@@ -2084,22 +2085,88 @@ const Game = {
     return cnt;
   },
 
-  healPlayer(amt) {
-    this.healActor(this.p, amt);
+  healPlayer(amt, opts = null) {
+    return this.healActor(this.p, amt, opts);
   },
 
-  healActor(actor, amt) {
-    if (!actor || amt <= 0) return;
+  /**
+   * Apply Crowd Control with nerfed durations & 5.0s Boss CC Immunity:
+   * - stun:   normal 0.85s | Boss 0.30s
+   * - freeze: normal 1.10s | Boss 0.40s
+   * - root:   normal 1.40s | Boss heavySlow 1.40s (-35% speed)
+   */
+  applyEnemyCC(e, status, customDur = null, opts = null) {
+    if (!e || e.hp <= 0 || !status) return false;
+    const ignoreImmunity = !!(opts && opts.ignoreImmunity);
+    if (status === 'stun' || status === 'freeze') {
+      if (e.isBoss) {
+        if (!ignoreImmunity && (e.ccImmuneTimer || 0) > 0) {
+          if ((e._ccImmuneFloatCd || 0) <= 0) {
+            e._ccImmuneFloatCd = 0.65;
+            Pools.spawnFloat(e.x, e.y - 44, '🛡️ Miễn Khống Chế', '#cbd5e1', 13, 0.72, false);
+          }
+          return false;
+        }
+        const bossCap = status === 'stun' ? 0.30 : 0.40;
+        const dur = customDur !== null ? Math.min(bossCap, customDur) : bossCap;
+        if (status === 'stun') e.stun = Math.max(e.stun || 0, dur);
+        else e.freeze = Math.max(e.freeze || 0, dur);
+        e.ccImmuneTimer = 5.0;
+        return true;
+      }
+      const normDefault = status === 'stun' ? 0.85 : 1.10;
+      const dur = customDur !== null ? Math.min(normDefault, customDur) : normDefault;
+      if (status === 'stun') e.stun = Math.max(e.stun || 0, dur);
+      else e.freeze = Math.max(e.freeze || 0, dur);
+      return true;
+    }
+    if (status === 'root') {
+      const dur = customDur !== null ? Math.min(1.40, customDur) : 1.40;
+      if (e.isBoss) {
+        e.heavySlow = Math.max(e.heavySlow || 0, dur);
+      } else {
+        e.root = Math.max(e.root || 0, dur);
+        e.rootedTimer = Math.max(e.rootedTimer || 0, dur);
+      }
+      return true;
+    }
+    if (status === 'slow') {
+      const dur = customDur !== null ? customDur : 2.5;
+      e.slow = Math.max(e.slow || 0, dur);
+      return true;
+    }
+    return false;
+  },
+
+  healActor(actor, amt, opts = null) {
+    if (!actor || amt <= 0) return 0;
     const st = this.getActorStats(actor);
     const maxHp = st.maxHp || actor.maxHp || 200;
     const healBonus = (st && st.artFlags && st.artFlags.healBonusPct) ? (1 + st.artFlags.healBonusPct / 100) : 1.0;
+    let allowedHeal = amt * healBonus;
+    // Giới hạn tổng hồi máu từ hút máu/nội tại <= 8% Max HP / giây (bỏ qua nếu là Bình Máu hoặc chiêu hồi máu trực tiếp)
+    if (!(opts && opts.isDirectSkillHeal)) {
+      const nowSec = this.time || 0;
+      if (actor._lsWinStart === undefined || (nowSec - actor._lsWinStart) >= 1.0) {
+        actor._lsWinStart = nowSec;
+        actor._lsHealedInWin = 0;
+      }
+      const capPerSec = maxHp * 0.08;
+      const remCap = Math.max(0, capPerSec - (actor._lsHealedInWin || 0));
+      allowedHeal = Math.min(allowedHeal, remCap);
+    }
+    if (allowedHeal <= 0.001) return 0;
     const missing = Math.max(0, maxHp - actor.hp);
-    const actualHeal = Math.min(missing, amt * healBonus);
+    const actualHeal = Math.min(missing, allowedHeal);
     actor.hp += actualHeal;
+    if (!(opts && opts.isDirectSkillHeal)) {
+      actor._lsHealedInWin = (actor._lsHealedInWin || 0) + actualHeal;
+    }
     // Note: Vlad overheal-to-Blood-Shield has been completely removed per design! Healing caps strictly at maxHp.
     if (actualHeal >= 4 && (actor === this.p || !NetMgr.isClient())) {
       Pools.spawnFloat(actor.x, actor.y - 36, `+${fmt(actualHeal)} HP`, '#4ade80', 15, 0.78, false);
     }
+    return actualHeal;
   },
 
   /* ==================== PROXIMITY INTERACTION ([F]) ==================== */
@@ -2568,7 +2635,7 @@ const Game = {
       for (const te of targets) {
         if (dist(prevX, prevY, te.x, te.y) <= 460) {
           this.beams.push({ x1: prevX, y1: prevY - 8, x2: te.x, y2: te.y - 8, life: 0.22, maxLife: 0.22, color: '#38bdf8', jagged: true });
-          this.hitEnemy(te, 1.8, 'stun', st.atk, false, 1.0, actor);
+          this.hitEnemy(te, 1.8, null, st.atk, false, 1.0, actor);
           prevX = te.x; prevY = te.y;
         }
       }
@@ -2719,9 +2786,12 @@ const Game = {
         const bx = actor.x + Math.cos(aim) * effRange, by = actor.y + Math.sin(aim) * effRange;
         this.beams.push({ x1: actor.x, y1: actor.y - 6, x2: bx, y2: by, life: 0.18, maxLife: 0.18, color: '#38bdf8', jagged: false });
         if (!visualOnly) {
-          const freya4th = basicMod.awakened && actor.atkCount % 4 === 0;
-          this.hitLine(actor.x, actor.y, bx, by, 26, 1.25 * dmgScale, freya4th ? 'freeze' : 'slow', actor);
+          this.hitLine(actor.x, actor.y, bx, by, 26, 1.25 * dmgScale, 'slow', actor);
           if (basicMod.branch === 'A') this.aoe(bx, by, 72, 0.45 * dmgScale, '#7dd3fc', 'slow', 0, false, st.atk, actor);
+          if (basicMod.awakened && actor.atkCount % 4 === 0) {
+            // Freya BASIC Thức Tỉnh (Lv.5): Đòn thứ 4 nổ sương băng 75px gây thêm 45% ATK và làm mới Làm Chậm (0 Đóng Băng!)
+            this.aoe(bx, by, 75, 0.45, '#7dd3fc', 'slow', 0, false, st.atk, actor);
+          }
         }
       } else if (shape === 'orb') {
         // Trượng (Staff) for Lyra: Explosive Elemental Star Orb!
@@ -3081,14 +3151,14 @@ const Game = {
         buffs.holyShield = SHIELD_DURATION_SEC;
         actor.holyShieldExplode = mod.branch === 'A';
         actor.holyShieldAwakened = mod.awakened;
-        this.healActor(actor, st.maxHp * 0.2);
+        this.healActor(actor, st.maxHp * 0.2, { isDirectSkillHeal: true });
         this.aoe(actor.x, actor.y, 175 * rngScale, 1.85 * dmgScale, '#60a5fa', 'stun', 120, true, st.atk, actor);
         if (NetMgr.isHost() || mod.branch === 'B') {
           const shareMult = mod.branch === 'B' ? 0.6 * bp : 0.25;
           const allyTargets = actor === this.p ? [...this.coopPlayers.values()] : [this.p, ...this.coopPlayers.values()].filter(x => x && x !== actor);
           for (const ally of allyTargets) {
             if (ally && !ally.downed && dist(actor.x, actor.y, ally.x, ally.y) < 380) {
-              this.healActor(ally, (ally.maxHp || 200) * 0.2);
+              this.healActor(ally, (ally.maxHp || 200) * 0.2, { isDirectSkillHeal: true });
               this.grantActorShield(ally, shAmt * shareMult, SHIELD_DURATION_SEC);
             }
           }
@@ -3200,7 +3270,7 @@ const Game = {
           type: 'flower_bind', x: fx, y: fy, r: fRad,
           life: 3.0, maxLife: 3.0, tick: 0.45,
           mult: (mod.branch === 'A' ? 0.62 : 0.28) * dmgScale * bp,
-          rootDur: 2.2,
+          rootDur: 1.40,
           poisonDot: mod.branch === 'A',
           speedAura: mod.branch === 'B',
           awakened: mod.awakened,
@@ -3215,13 +3285,7 @@ const Game = {
           if (!e || e.hp <= 0) continue;
           if (dist(fx, fy, e.x, e.y) <= fRad + e.r) {
             fZone.rootedIds.add(e.id);
-            if (e.isBoss) {
-              e.heavySlow = Math.max(e.heavySlow || 0, 2.2);
-              e.slow = Math.max(e.slow || 0, 2.2);
-            } else {
-              e.root = Math.max(e.root || 0, 2.2);
-              e.rootedTimer = e.root;
-            }
+            this.applyEnemyCC(e, 'root', 1.40);
             this.hitEnemy(e, 0.95 * dmgScale, mod.branch === 'A' ? 'poison' : null, st.atk, false, 1.0, actor);
           }
         }
@@ -3246,7 +3310,7 @@ const Game = {
         const healPct = (mod.branch === 'A' ? 0.26 : 0.18) * bp;
         const dmgBonus = (mod.branch === 'B' ? 0.55 : 0.35) * bp;
         const spdBonus = (mod.branch === 'B' ? 0.40 : 0.25) * bp;
-        this.healActor(actor, st.maxHp * healPct);
+        this.healActor(actor, st.maxHp * healPct, { isDirectSkillHeal: true });
         buffs.necroEmpowered = 7.0;
         buffs.necroDmgBonus = dmgBonus;
         buffs.necroSpdBonus = spdBonus;
@@ -3386,7 +3450,7 @@ const Game = {
         this.grantActorShield(actor, st.maxHp * 0.32 * dmgScale, SHIELD_DURATION_SEC);
         if (mod.branch === 'B') buffs.crystalArmor = 5.0;
         this.aoe(actor.x, actor.y, 195 * rngScale, 2.1 * dmgScale, '#7dd3fc', 'freeze', 0, true, st.atk, actor);
-        if (mod.branch === 'A') for (const e of this.enemies) if (dist(actor.x, actor.y, e.x, e.y) <= 210) e.freeze = Math.max(e.freeze || 0, 3.6);
+        if (mod.branch === 'A') for (const e of this.enemies) if (e && !e.isBoss && dist(actor.x, actor.y, e.x, e.y) <= 210) e.freeze = Math.max(e.freeze || 0, 1.80);
         if (mod.awakened) addZone({ type: 'meteor', x: actor.x, y: actor.y, r: 195, t: 0, delay: 1.1, mult: 2.0 * dmgScale, color: '#bae6fd', status: 'freeze' });
       } else {
         const rr = (mod.branch === 'B' ? 310 : 215) * rngScale;
@@ -3942,12 +4006,8 @@ const Game = {
     if (status === 'poison') { e.poison = Math.max(e.poison || 0, 4.0); e.poisonDmg = Math.max(e.poisonDmg || 0, Math.max(4, Math.round((flatAtk ?? st.atk) * 0.35 * poisonAmp))); }
     else if (status === 'bleed') { e.bleed = Math.max(e.bleed || 0, 4.0); e.bleedDmg = Math.max(e.bleedDmg || 0, Math.max(5, Math.round((flatAtk ?? st.atk) * 0.42))); }
     else if (status === 'burn') { e.burn = Math.max(e.burn || 0, 4.0); e.burnDmg = Math.max(e.burnDmg || 0, Math.max(6, Math.round((flatAtk ?? st.atk) * 0.46))); }
-    else if (status === 'stun') { e.stun = Math.max(e.stun || 0, e.isBoss ? 0.7 : 1.8); }
-    else if (status === 'freeze') { e.freeze = Math.max(e.freeze || 0, e.isBoss ? 1.1 : 2.4); }
-    else if (status === 'slow') { e.slow = Math.max(e.slow || 0, 2.5); }
-    else if (status === 'root') {
-      if (e.isBoss) { e.heavySlow = Math.max(e.heavySlow || 0, 2.2); e.slow = Math.max(e.slow || 0, 2.2); }
-      else e.root = Math.max(e.root || 0, 2.2);
+    else if (status === 'stun' || status === 'freeze' || status === 'slow' || status === 'root') {
+      this.applyEnemyCC(e, status);
     }
 
     // Artifact Set On-Hit Status & Proc Triggers (4-piece effects!)
@@ -4022,7 +4082,7 @@ const Game = {
             if (distSq(e.x, e.y, ne.x, ne.y) > wr * wr) continue;
             ne.hp -= waveDmg;
             ne.hitFlash = 0.1;
-            ne.stun = Math.max(ne.stun || 0, 0.6 * rPwr);
+            this.applyEnemyCC(ne, 'stun', (ne.isBoss ? 0.30 : 0.6) * rPwr);
             Pools.spawnFloat(ne.x, ne.y - 26, `💛${fmt(waveDmg)}`, '#fde047', 14, 0.72, false, { targetId: ne.id, dmg: waveDmg, prefix: '💛' });
             if (ne !== e && ne.hp <= 0) this.killEnemy(ne, a);
           }
@@ -4044,8 +4104,7 @@ const Game = {
         e.sandCursePen = 0.20 * rPwr;
         if ((a.redSandCd || 0) <= 0 && Math.random() < 0.20) {
           a.redSandCd = 3.0;
-          if (e.isBoss) { e.heavySlow = Math.max(e.heavySlow || 0, 0.8 * rPwr); e.slow = Math.max(e.slow || 0, 0.8 * rPwr); }
-          else { e.root = Math.max(e.root || 0, 0.8 * rPwr); e.rootedTimer = Math.max(e.rootedTimer || 0, 0.8 * rPwr); }
+          this.applyEnemyCC(e, 'root', 0.8 * rPwr);
           this.slashArcs.push({ x: e.x, y: e.y, angle: 0, r: 58, life: 0.24, maxLife: 0.24, color: '#eab308', full: true });
           Pools.spawnFloat(e.x, e.y - 40, '🏜️ TRÓI CÁT!', '#fde047', 14, 0.75, true);
         }
@@ -4092,9 +4151,10 @@ const Game = {
         e.frostRedHits = (e.frostRedHits || 0) + 1;
         if (e.frostRedHits >= 5) {
           e.frostRedHits = 0;
-          e.freeze = Math.max(e.freeze || 0, 1.0 * rPwr);
-          this.slashArcs.push({ x: e.x, y: e.y, angle: 0, r: 68, life: 0.26, maxLife: 0.26, color: '#38bdf8', full: true });
-          Pools.spawnFloat(e.x, e.y - 42, '❄️ SƯƠNG GIÁ ĐÓNG BĂNG!', '#7dd3fc', 14, 0.85, true);
+          if (this.applyEnemyCC(e, 'freeze', (e.isBoss ? 0.40 : 1.0) * rPwr)) {
+            this.slashArcs.push({ x: e.x, y: e.y, angle: 0, r: 68, life: 0.26, maxLife: 0.26, color: '#38bdf8', full: true });
+            Pools.spawnFloat(e.x, e.y - 42, '❄️ SƯƠNG GIÁ ĐÓNG BĂNG!', '#7dd3fc', 14, 0.85, true);
+          }
         }
       } else if (rp.id === 'vet_cat_hu_khong') {
         // Ch.VII: Vết Cắt Hư Không — (Xuyên 25% Giáp ở trên) + ST chuẩn sau mỗi đòn thứ 4!
@@ -4139,7 +4199,7 @@ const Game = {
     const ragnarInnateLs = (heroId === 'ragnar') ? ragnarMissing * 15 : 0;
     const vladEBoostLs = (buffs.bloodThirst > 0) ? (buffs.bloodThirstLs || 8) : 0;
     const artBerserkLs = artBerserkMissing * 16; // Ch.VI #4 Cuồng Nộ Bắc Địa (4pc: up to +16% Lifesteal at low HP)
-    const totalLs = (st.lifesteal || 0) + (buffs.ls > 0 ? 18 : 0) + vladEBoostLs + ragnarMissing * 22 + ragnarInnateLs + artBerserkLs;
+    const totalLs = Math.min(20, (st.lifesteal || 0) + (buffs.ls > 0 ? 18 : 0) + vladEBoostLs + ragnarMissing * 22 + ragnarInnateLs + artBerserkLs);
     if (totalLs > 0) this.healActor(a, dmg * (totalLs / 100));
 
     if (e.hp <= 0) {
@@ -5298,9 +5358,9 @@ const Game = {
     if (actor.acidSlow <= 0) actor.acidSlowAmt = 0;
     actor.stunned = Math.max(0, (actor.stunned || 0) - dt);
 
-    // Unified 7-second Shield Expiration Timer (mọi loại Giáp Ảo / Khiên tự biến mất sau 7 giây)
+    // Unified 5-second Shield Expiration Timer (mọi loại Giáp Ảo / Khiên tự biến mất sau 5 giây)
     if ((actor.shield || 0) > 0) {
-      if (!(actor.shieldTimer > 0)) actor.shieldTimer = typeof SHIELD_DURATION_SEC !== 'undefined' ? SHIELD_DURATION_SEC : 7.0;
+      if (!(actor.shieldTimer > 0)) actor.shieldTimer = typeof SHIELD_DURATION_SEC !== 'undefined' ? SHIELD_DURATION_SEC : 5.0;
       actor.shieldTimer = Math.max(0, actor.shieldTimer - dt);
       if (actor.shieldTimer <= 0) {
         if (actor.holyShieldExplode && !NetMgr.isClient()) {
@@ -8000,9 +8060,8 @@ const Game = {
             if (distSq(z.x, z.y, e.x, e.y) <= qr * qr) {
               this.hitEnemy(e, z.mult || 0.55, null, z.flatAtk ?? zSt.atk, false, 1.0, zOwner);
               if (e.hp > 0) {
-                e.stun = Math.max(e.stun || 0, e.isBoss ? 0.45 : 1.2);
-                e.heavySlow = Math.max(e.heavySlow || 0, 3.0);
-                e.slow = Math.max(e.slow || 0, 3.0);
+                this.applyEnemyCC(e, 'stun', e.isBoss ? 0.30 : 0.85);
+                this.applyEnemyCC(e, 'root', 1.40);
                 if (z.armorBreakWave) e.armorBreak = Math.max(e.armorBreak || 0, 5.0);
                 if (z.fragileWave) e.fragileMult = Math.max(e.fragileMult || 1.0, 1.20);
                 if (!e.isBoss && z.knockback) {
@@ -8134,9 +8193,8 @@ const Game = {
               const hitMult = (z.mult || 3.8) * (isCore ? (z.sweetBonus || 1.40) : 1.0);
               this.hitEnemy(e, hitMult, 'burn', z.flatAtk ?? zSt.atk, isCore, 1.0, zOwner);
               if (e.hp > 0 && isCore) {
-                e.heavySlow = Math.max(e.heavySlow || 0, 3.0);
-                e.slow = Math.max(e.slow || 0, 3.0);
-                if (z.awakened) e.stun = Math.max(e.stun || 0, e.isBoss ? 0.8 : 1.5);
+                e.heavySlow = Math.max(e.heavySlow || 0, 1.40);
+                if (z.awakened) this.applyEnemyCC(e, 'stun', e.isBoss ? 0.30 : 0.85);
               }
             }
           }
@@ -8155,7 +8213,7 @@ const Game = {
               const hSt = this.getActorStats(ha);
               const pct = ha === zOwner ? (z.healPct || 0.25) : 0.20;
               const amt = Math.round((hSt.maxHp || ha.maxHp || 200) * pct);
-              this.healActor(ha, amt);
+              this.healActor(ha, amt, { isDirectSkillHeal: true });
               Pools.spawnFloat(ha.x, ha.y - 44, `🐉 +${fmt(amt)} HP!`, '#4ade80', 18, 1.0, true);
             }
           }
@@ -8187,8 +8245,7 @@ const Game = {
           if (distSq(e.x, e.y, z.x, z.y) <= fr * fr) {
             if (z.rootedIds && !z.rootedIds.has(e.id)) {
               z.rootedIds.add(e.id);
-              if (e.isBoss) { e.heavySlow = Math.max(e.heavySlow || 0, z.rootDur || 2.2); e.slow = Math.max(e.slow || 0, z.rootDur || 2.2); }
-              else { e.root = Math.max(e.root || 0, z.rootDur || 2.2); e.rootedTimer = e.root; }
+              this.applyEnemyCC(e, 'root', z.rootDur || 1.40);
             }
           }
         }
@@ -8217,8 +8274,7 @@ const Game = {
               if (!e || e.hp <= 0) continue;
               const fr = z.r + e.r;
               if (distSq(e.x, e.y, z.x, z.y) <= fr * fr) {
-                if (e.isBoss) e.heavySlow = Math.max(e.heavySlow || 0, 1.0);
-                else { e.root = Math.max(e.root || 0, 1.0); e.rootedTimer = e.root; }
+                this.applyEnemyCC(e, 'root', 1.0);
               }
             }
             this.aoe(z.x, z.y, z.r, 1.6, '#4ade80', z.poisonDot ? 'poison' : null, 0, true, z.flatAtk ?? zSt.atk, zOwner);
@@ -8529,7 +8585,7 @@ const Game = {
               for (let ai = 0; ai < activeActors.length; ai++) {
                 const ally = activeActors[ai];
                 if (ally && !ally.downed && distSq(ally.x, ally.y, z.x, z.y) <= zrSq) {
-                  this.healActor(ally, (ally.maxHp || 200) * 0.045);
+                  this.healActor(ally, (ally.maxHp || 200) * 0.045, { isDirectSkillHeal: true });
                   ally.buffs = ally.buffs || {}; ally.buffs.resonance = 0.5;
                 }
               }
@@ -8605,7 +8661,7 @@ const Game = {
           pr.hits.add(e.id);
           if (pr.armorBreak) e.armorBreak = 4.0;
           if (pr.markFragile) e.fragileMult = Math.max(e.fragileMult || 1.0, 1.20);
-          if (pr.doubleChill) e.freeze = Math.max(e.freeze || 0, 1.4);
+          if (pr.doubleChill) this.applyEnemyCC(e, 'freeze', e.isBoss ? 0.40 : 1.10);
           if (pr.explodeR) {
             const prevPKind = prOwner._activeHitKind;
             if (pr.hitKind) prOwner._activeHitKind = pr.hitKind;
@@ -8892,6 +8948,8 @@ const Game = {
         e.heavySlow = Math.max(0, (e.heavySlow || 0) - effDt);
         e.root = Math.max(0, (e.root || 0) - effDt);
         e.rootedTimer = Math.max(0, (e.rootedTimer || 0) - effDt);
+        e.ccImmuneTimer = Math.max(0, (e.ccImmuneTimer || 0) - effDt);
+        e._ccImmuneFloatCd = Math.max(0, (e._ccImmuneFloatCd || 0) - effDt);
         e.armorBreak = Math.max(0, (e.armorBreak || 0) - effDt);
         e.sandCurse = Math.max(0, (e.sandCurse || 0) - effDt);
         e.frostRedSlow = Math.max(0, (e.frostRedSlow || 0) - effDt);
@@ -8934,6 +8992,8 @@ const Game = {
       e.heavySlow = Math.max(0, (e.heavySlow || 0) - dt);
       e.root = Math.max(0, (e.root || 0) - dt);
       e.rootedTimer = Math.max(0, (e.rootedTimer || 0) - dt);
+      e.ccImmuneTimer = Math.max(0, (e.ccImmuneTimer || 0) - dt);
+      e._ccImmuneFloatCd = Math.max(0, (e._ccImmuneFloatCd || 0) - dt);
       if (e.root > e.rootedTimer) e.rootedTimer = e.root;
       else if (e.rootedTimer > e.root) e.root = e.rootedTimer;
       e.armorBreak = Math.max(0, (e.armorBreak || 0) - dt);
@@ -8960,7 +9020,7 @@ const Game = {
         if (Math.random() < dt * 2.5) Pools.spawnParticle(e.x + rand(-14, 14), e.y - 12, 0, -30, 0.45, '#4ade80', 3.5);
       }
 
-      const slowMult = (e.heavySlow > 0 ? 0.45 : (e.slow > 0 ? 0.55 : 1.0)) * (e.frostRedSlow > 0 ? 0.65 : 1.0) * (e.shellTimer > 0 ? 0.35 : 1.0);
+      const slowMult = (e.heavySlow > 0 ? (e.isBoss ? 0.65 : 0.55) : (e.slow > 0 ? 0.65 : 1.0)) * (e.frostRedSlow > 0 ? 0.65 : 1.0) * (e.shellTimer > 0 ? 0.35 : 1.0);
       const isRooted = e.root > 0;
 
       if (e.isCaravan && this.activeEvent && this.activeEvent.exitPortal) {

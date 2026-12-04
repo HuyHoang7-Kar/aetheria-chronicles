@@ -1820,7 +1820,7 @@ const Account = {
       wepThemePoison: Math.round(wepThemePoison * 100) / 100,
       redPassive,
       spd: Math.min(560, Math.round(spd)),
-      lifesteal: Math.min(65, Math.round(lifesteal * 10) / 10),
+      lifesteal: Math.min(20, Math.round(lifesteal * 10) / 10),
       cdr: Math.min(70, Math.round(cdr * 10) / 10),
       range: weaponMeta.range,
       ranged: weaponMeta.ranged,

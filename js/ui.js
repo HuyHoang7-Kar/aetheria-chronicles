@@ -3709,7 +3709,7 @@ const UI = {
                     ${isActive ? `
                       <div class="p-1.5 rounded-lg border ${curBr2 ? 'bg-fuchsia-950/55 border-fuchsia-400 text-fuchsia-100' : 'bg-slate-950/60 border-slate-800 text-slate-400'}">
                         <b class="text-fuchsia-300">🟣 Nhánh 2 (Lv.13)</b>
-                        <div class="mt-0.5 leading-snug">${curBr2 ? (curBr2 === 'A' ? meta.branch2A.name + ': ' + meta.branch2A.desc : meta.branch2B.name + ': ' + meta.branch2B.desc) : 'Mở tại Lv.13 (cần 4x Hạch Tinh Bậc III): Chọn Đại Sư (+35% Nhánh 1) hoặc Dòng Chảy (-6% CD & +15% Tầm).'}</div>
+                        <div class="mt-0.5 leading-snug">${curBr2 ? (curBr2 === 'A' ? meta.branch2A.name + ': ' + meta.branch2A.desc : meta.branch2B.name + ': ' + meta.branch2B.desc) : 'Mở tại Lv.13 (cần 4x Hạch Tinh Bậc III): Chọn Đại Sư (+18% Nhánh 1, +5% ST) hoặc Dòng Chảy (+12% Nhánh 1, -6% CD & +15% Tầm).'}</div>
                       </div>` : ''}
                     <div class="p-1.5 rounded-lg border ${curLv >= meta.maxLv ? 'bg-amber-950/60 border-amber-400 text-amber-100' : 'bg-slate-950/60 border-slate-800 text-slate-400'}">
                       <b class="text-amber-300">🌟 Thức Tỉnh (Lv.${meta.maxLv})</b>
