@@ -1641,7 +1641,7 @@ const Game = {
         necroEmpowered: 0, necroDR: 0, necroPulseTick: 0, necroDmgBonus: 0.35, necroSpdBonus: 0.25, necroSplash: false, necroAwakened: false,
         ragnarShield: 0, ragnarReflect: false, ragnarAwakened: false,
         bloodThirst: 0, bloodThirstLs: 0, bloodThirstSpdBonus: 0.20, bloodThirstHaste: 0, bloodThirstAwakened: false,
-        dragonSoul: 0, dragonSoulMult: 1.35, dragonSoulHaste: 0, dragonSoulAwakened: false,
+        dragonSoul: 0, dragonSoulMult: 1.20, dragonSoulHaste: 0, dragonSoulAwakened: false,
         sylvanFieldSpd: 0
       },
       rooted: 0, slowed: 0, stunned: 0, poisoned: 0,
@@ -2095,6 +2095,11 @@ const Game = {
    * - freeze: normal 1.10s | Boss 0.40s
    * - root:   normal 1.40s | Boss heavySlow 1.40s (-35% speed)
    */
+  getEnemyEffAtk(e) {
+    if (!e) return 0;
+    return (e.atk || 0) * ((e.voidWeak || 0) > 0 ? 0.80 : 1.0);
+  },
+
   applyEnemyCC(e, status, customDur = null, opts = null) {
     if (!e || e.hp <= 0 || !status) return false;
     const ignoreImmunity = !!(opts && opts.ignoreImmunity);
@@ -2107,14 +2112,14 @@ const Game = {
           }
           return false;
         }
-        const bossCap = status === 'stun' ? 0.30 : 0.40;
+        const bossCap = (opts && opts.capOverride) ? Math.min(0.50, opts.capOverride) : (status === 'stun' ? 0.30 : 0.40);
         const dur = customDur !== null ? Math.min(bossCap, customDur) : bossCap;
         if (status === 'stun') e.stun = Math.max(e.stun || 0, dur);
         else e.freeze = Math.max(e.freeze || 0, dur);
         e.ccImmuneTimer = 5.0;
         return true;
       }
-      const normDefault = status === 'stun' ? 0.85 : 1.10;
+      const normDefault = (opts && opts.capOverride) ? Math.min(1.50, opts.capOverride) : (status === 'stun' ? 0.85 : 1.10);
       const dur = customDur !== null ? Math.min(normDefault, customDur) : normDefault;
       if (status === 'stun') e.stun = Math.max(e.stun || 0, dur);
       else e.freeze = Math.max(e.freeze || 0, dur);
@@ -2570,7 +2575,7 @@ const Game = {
     const col = wep ? RARITIES[wep.rarity || 0].color : getHeroDef(heroId).accent;
     const buffs = actor.buffs || (actor.buffs = {});
 
-    const qiSpd = heroId === 'ryujin' ? (1 + (actor.qiStacks || 0) * 0.05) : 1;
+    const qiSpd = heroId === 'ryujin' ? (1 + (actor.qiStacks || 0) * 0.03) : 1;
     const bloodSpd = buffs.bloodRush > 0 ? 1.25 : 1;
     const dragonSpd = (buffs.dragonForm > 0 ? 1.40 : 1) * (buffs.dragonSoulHaste > 0 ? 1.25 : 1);
     const sylvanSpd = buffs.sylvanSwift > 0 ? 1.50 : 1;
@@ -2669,7 +2674,7 @@ const Game = {
     }
     if (heroId === 'ryujin') {
       if (actor.atkCount % 3 === 0 && !visualOnly) {
-        this.aoe(actor.x, actor.y, 130, 1.35 * dmgScale, '#fb923c', 'burn', 0, false, st.atk, actor);
+        this.aoe(actor.x, actor.y, 130, 0.95 * dmgScale, '#fb923c', 'burn', 0, false, st.atk, actor);
       }
       // Ryujin E (Long Hồn Bộc Phát): every basic attack adds crackling flame sparks!
       if (buffs.dragonSoul > 0 && !visualOnly) {
@@ -2678,7 +2683,7 @@ const Game = {
           const sa = aim + rand(-0.65, 0.65), ss = rand(90, 210);
           Pools.spawnParticle(sparkX, sparkY, Math.cos(sa) * ss, Math.sin(sa) * ss, 0.28, k % 2 === 0 ? '#fb923c' : '#fde047', rand(3.5, 5.5));
         }
-        pushProj({ x: actor.x + Math.cos(aim) * 18, y: actor.y + Math.sin(aim) * 18, vx: Math.cos(aim) * 680, vy: Math.sin(aim) * 680, r: 11, life: 0.32, mult: 0.38 * dmgScale, pierce: 3, color: '#fb923c', status: 'burn', vfx: 'dragon_wave' });
+        pushProj({ x: actor.x + Math.cos(aim) * 18, y: actor.y + Math.sin(aim) * 18, vx: Math.cos(aim) * 680, vy: Math.sin(aim) * 680, r: 11, life: 0.32, mult: 0.25 * dmgScale, pierce: 3, color: '#fb923c', status: 'burn', vfx: 'dragon_wave' });
         if (buffs.dragonSoulHaste > 0 && actor.atkCount % 2 === 0) {
           pushProj({ x: actor.x + Math.cos(aim) * 20, y: actor.y + Math.sin(aim) * 20, vx: Math.cos(aim) * 720, vy: Math.sin(aim) * 720, r: 22, life: 0.48, mult: 1.15 * dmgScale, pierce: 99, color: '#f97316', status: 'burn', vfx: 'dragon_wave' });
         }
@@ -2766,7 +2771,7 @@ const Game = {
         } else if (heroId === 'vlad') {
           for (let i = 0; i < 2; i++) {
             const a = aim + (i === 0 ? -0.16 : 0.16);
-            pushProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 610, vy: Math.sin(a) * 610, r: 9.5, life: 1.15, mult: 0.76 * dmgScale, homing: true, color: '#f43f5e', status: 'bleed', vfx: 'bat' });
+            pushProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 610, vy: Math.sin(a) * 610, r: 9.5, life: 1.15, mult: 0.56 * dmgScale, homing: true, color: '#f43f5e', status: 'bleed', vfx: 'bat' });
           }
           if (!visualOnly && buffs.bloodThirst > 0 && buffs.bloodThirstAwakened) {
             actor.cd.Q = Math.max(0, (actor.cd.Q || 0) - 0.4);
@@ -2774,22 +2779,23 @@ const Game = {
           }
         } else {
           const cnt = 3 + ((heroId === 'nyx' && basicMod.branch === 'A') ? 1 : 0);
+          const orbMult = heroId === 'nyx' ? (basicMod.branch === 'A' ? 0.36 : 0.42) : 0.76;
           for (let i = 0; i < cnt; i++) {
             const a = aim + (i - (cnt - 1) / 2) * 0.28;
             pushProj({
               x: actor.x, y: actor.y, vx: Math.cos(a) * 560, vy: Math.sin(a) * 560, r: 9, life: 1.15,
-              mult: 0.76 * dmgScale, homing: true, explodeR: (heroId === 'nyx' && basicMod.awakened && actor.atkCount % 3 === 0) ? 75 : 0,
-              extraPen: (heroId === 'nyx' && basicMod.branch === 'B') ? 0.15 : 0,
+              mult: orbMult * dmgScale, homing: true, explodeR: (heroId === 'nyx' && basicMod.awakened && actor.atkCount % 3 === 0) ? 75 : 0,
+              extraPen: (heroId === 'nyx' && basicMod.branch === 'B') ? 0.10 : 0,
               status: (heroId === 'nyx' && basicMod.branch === 'B') ? 'slow' : baseStatus, vfx: 'galaxy_orb'
             });
           }
         }
       } else if (shape === 'orb' && heroId === 'freya') {
-        // Trượng (Staff) for Freya: Piercing Frost Prism Beam + instant Slow!
+        // Trượng (Staff) for Freya: Piercing Frost Prism Beam + instant Slow (0 Freeze!)
         const bx = actor.x + Math.cos(aim) * effRange, by = actor.y + Math.sin(aim) * effRange;
         this.beams.push({ x1: actor.x, y1: actor.y - 6, x2: bx, y2: by, life: 0.18, maxLife: 0.18, color: '#38bdf8', jagged: false });
         if (!visualOnly) {
-          this.hitLine(actor.x, actor.y, bx, by, 26, 1.25 * dmgScale, 'slow', actor);
+          this.hitLine(actor.x, actor.y, bx, by, 26, 1.0 * dmgScale, 'slow', actor);
           if (basicMod.branch === 'A') this.aoe(bx, by, 72, 0.45 * dmgScale, '#7dd3fc', 'slow', 0, false, st.atk, actor);
           if (basicMod.awakened && actor.atkCount % 4 === 0) {
             // Freya BASIC Thức Tỉnh (Lv.5): Đòn thứ 4 nổ sương băng 75px gây thêm 45% ATK và làm mới Làm Chậm (0 Đóng Băng!)
@@ -2819,13 +2825,13 @@ const Game = {
         const fanCnt = (heroId === 'sylvan' && basicMod.awakened && actor.atkCount % 3 === 0) ? 3 : 1;
         for (let f = 0; f < fanCnt; f++) {
           const fa = aim + (fanCnt === 3 ? (f - 1) * 0.16 : 0);
-          const vanceCritExtra = (vance4th && heroId === 'vance' && basicMod.branch === 'B') ? 1.45 : 1.0;
+          const vanceCritExtra = (vance4th && heroId === 'vance' && basicMod.branch === 'B') ? 1.20 : 1.0;
           const baseBowGun = heroId === 'sylvan' ? 0.95 : 1.02;
           pushProj({
             x: actor.x + Math.cos(fa) * 18, y: actor.y + Math.sin(fa) * 18,
             vx: Math.cos(fa) * speed, vy: Math.sin(fa) * speed,
             r: vance4th ? 13 : 8.5, life: effRange / speed,
-            mult: (vance4th ? 1.38 : baseBowGun) * dmgScale, pierce,
+            mult: (vance4th ? 1.25 : baseBowGun) * dmgScale, pierce,
             forceCrit: vance4th || extraForceCrit,
             extraMult: extraCritMult * vanceCritExtra,
             longRangeBonus: heroId === 'sylvan',
@@ -2865,7 +2871,7 @@ const Game = {
       ? SpatialGrid.query(actor.x, actor.y, effRange + 28, _gridBufProj)
       : this.enemies;
     for (let h = 0; h < hitsCount; h++) {
-      const twoHitBase = heroId === 'vesper' ? 0.48 : 0.56;
+      const twoHitBase = (heroId === 'vesper' || heroId === 'ryujin') ? 0.48 : 0.56;
       const mult = (hitsCount === 2 ? twoHitBase : 1.0) * dmgScale;
       for (let ei = 0; ei < cands.length; ei++) {
         const e = cands[ei];
@@ -2915,19 +2921,35 @@ const Game = {
     }
   },
 
-  hitLine(x1, y1, x2, y2, width, mult, status, actor = this.p) {
+  hitLine(x1, y1, x2, y2, width, mult, status, actor = this.p, opts = null) {
     const st = this.getActorStats(actor);
     const dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy || 1;
     const cands = (typeof SpatialGrid !== 'undefined' && SpatialGrid._used.length > 0)
       ? SpatialGrid.queryBox(Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2), width, _gridBufAoe)
       : this.enemies;
+    let tickHitSet = null;
+    if (opts && opts.sharedTickHits && opts.tickSeq !== undefined) {
+      tickHitSet = opts.sharedTickHits.get(opts.tickSeq);
+      if (!tickHitSet) {
+        tickHitSet = new Set();
+        opts.sharedTickHits.set(opts.tickSeq, tickHitSet);
+      }
+      if (opts.tickSeq > 2) opts.sharedTickHits.delete(opts.tickSeq - 2);
+    }
     for (let i = 0; i < cands.length; i++) {
       const e = cands[i];
       if (!e || e.hp <= 0) continue;
       const t = clamp(((e.x - x1) * dx + (e.y - y1) * dy) / len2, 0, 1);
       const px = x1 + t * dx, py = y1 + t * dy;
       const hr = width + e.r;
-      if (distSq(px, py, e.x, e.y) <= hr * hr) this.hitEnemy(e, mult, status, st.atk, false, 1.0, actor);
+      if (distSq(px, py, e.x, e.y) <= hr * hr) {
+        let hitScale = 1.0;
+        if (tickHitSet) {
+          if (tickHitSet.has(e.id)) hitScale = opts.overlapDecay ?? 0.45;
+          tickHitSet.add(e.id);
+        }
+        this.hitEnemy(e, mult * hitScale, status, st.atk, false, 1.0, actor);
+      }
     }
     this.hitDungeonTargets((x1 + x2) / 2, (y1 + y2) / 2, Math.max(width, Math.sqrt(len2) * 0.5), st.atk * mult, false, false);
   },
@@ -3464,46 +3486,75 @@ const Game = {
     } else if (heroId === 'freya') {
       if (k === 'Q') {
         const half = mod.branch === 'A' ? 2 : 1;
+        const qMult = (mod.branch === 'A' ? 0.68 : 0.85) * dmgScale;
+        const qOutHits = new Map();
         for (let i = -half; i <= half; i++) {
           const a = aim + i * 0.14;
-          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 820, vy: Math.sin(a) * 820, r: 12, life: 0.72, mult: 1.85 * dmgScale, pierce: mod.awakened ? 99 : 6, shatterOnFreeze: mod.branch === 'B', doubleChill: mod.awakened, color: '#38bdf8', status: 'slow', vfx: 'frost_lance' });
+          addProj({
+            x: actor.x, y: actor.y, vx: Math.cos(a) * 820, vy: Math.sin(a) * 820, r: 12, life: 0.72,
+            mult: qMult, pierce: mod.awakened ? 99 : 6,
+            sharedOutHits: qOutHits, multiHitDecay: 0.55,
+            shatterOnFreeze: mod.branch === 'B',
+            chilledBonusPct: mod.awakened ? 0.20 : 0,
+            color: '#38bdf8', status: 'slow', vfx: 'frost_lance'
+          });
         }
       } else if (k === 'E') {
-        this.grantActorShield(actor, st.maxHp * 0.32 * dmgScale, SHIELD_DURATION_SEC);
-        if (mod.branch === 'B') buffs.crystalArmor = 5.0;
-        this.aoe(actor.x, actor.y, 195 * rngScale, 2.1 * dmgScale, '#7dd3fc', 'freeze', 0, true, st.atk, actor);
-        if (mod.branch === 'A') for (const e of this.enemies) if (e && !e.isBoss && dist(actor.x, actor.y, e.x, e.y) <= 210) e.freeze = Math.max(e.freeze || 0, 1.80);
-        if (mod.awakened) addZone({ type: 'meteor', x: actor.x, y: actor.y, r: 195, t: 0, delay: 1.1, mult: 2.0 * dmgScale, color: '#bae6fd', status: 'freeze' });
+        const shAmt = st.maxHp * 0.22;
+        this.grantActorShield(actor, shAmt, SHIELD_DURATION_SEC);
+        if (mod.branch === 'B') {
+          buffs.crystalArmor = 5.0;
+          const allyTargets = actor === this.p ? [...this.coopPlayers.values()] : [this.p, ...this.coopPlayers.values()].filter(x => x && x !== actor);
+          for (const ally of allyTargets) {
+            if (ally && !ally.downed && dist(actor.x, actor.y, ally.x, ally.y) < 380) {
+              this.grantActorShield(ally, shAmt * 0.5, SHIELD_DURATION_SEC);
+            }
+          }
+          if (NetMgr.isHost()) NetMgr.emitTeamBuff(0, shAmt * 0.5, actor.name || 'Freya');
+        }
+        this.aoe(actor.x, actor.y, 195 * rngScale, 1.4 * dmgScale, '#7dd3fc', null, 0, true, st.atk, actor);
+        const fRad = (mod.branch === 'A' ? 210 : 195) * rngScale;
+        const fCands = (typeof SpatialGrid !== 'undefined' && SpatialGrid._used.length > 0) ? SpatialGrid.query(actor.x, actor.y, fRad, _gridBufAoe) : this.enemies;
+        for (let ei = 0; ei < fCands.length; ei++) {
+          const e = fCands[ei];
+          if (!e || e.hp <= 0 || dist(actor.x, actor.y, e.x, e.y) > fRad + e.r) continue;
+          if (mod.branch === 'A') {
+            this.applyEnemyCC(e, 'freeze', e.isBoss ? 0.50 : 1.50, { capOverride: e.isBoss ? 0.50 : 1.50 });
+          } else {
+            this.applyEnemyCC(e, 'freeze');
+          }
+        }
+        if (mod.awakened) addZone({ type: 'meteor', x: actor.x, y: actor.y, r: 195, t: 0, delay: 1.1, mult: 1.4 * dmgScale, color: '#bae6fd', status: 'freeze' });
       } else {
         const rr = (mod.branch === 'B' ? 310 : 215) * rngScale;
-        addZone({ type: 'blizzard', x: tx, y: ty, r: rr, life: 4.2, maxLife: 4.2, tick: 0, mult: (mod.branch === 'A' ? 1.05 : 0.72) * dmgScale, slowProjs: mod.branch === 'B', explodeOnEnd: mod.awakened, color: '#38bdf8' });
+        addZone({ type: 'blizzard', x: tx, y: ty, r: rr, life: 4.2, maxLife: 4.2, tick: 0, tickInterval: 0.55, mult: (mod.branch === 'A' ? 0.62 : 0.48) * dmgScale, slowProjs: mod.branch === 'B', explodeOnEnd: mod.awakened, endMult: 1.9, color: '#38bdf8' });
       }
     } else if (heroId === 'nova') {
       if (k === 'Q') {
-        const cnt = mod.branch === 'A' ? 6 : 3;
+        const cnt = mod.branch === 'A' ? 5 : 3;
         for (let i = 0; i < cnt; i++) {
           const a = aim + (i - (cnt - 1) / 2) * 0.22;
-          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 560, vy: Math.sin(a) * 560, r: 12, life: 1.35, mult: (mod.branch === 'A' ? 1.25 : 1.75) * dmgScale, homing: true, explodeR: (mod.awakened ? 155 : 105) * rngScale, armorBreak: mod.branch === 'B', color: '#facc15', status: mod.branch === 'B' ? 'stun' : 'burn', vfx: 'rocket' });
+          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 560, vy: Math.sin(a) * 560, r: 12, life: 1.35, mult: (mod.branch === 'A' ? 0.70 : 0.95) * dmgScale, homing: true, explodeR: (mod.awakened ? 155 : 105) * rngScale, armorBreak: mod.branch === 'B', color: '#facc15', status: mod.branch === 'B' ? 'stun' : 'burn', vfx: 'rocket' });
         }
       } else if (k === 'E') {
         if (mod.branch === 'B') {
           for (let d = 0; d < 2; d++) {
-            this.summons.push({ id: Math.random(), ownerId: actorId, ownerActor: actor, isAlly: true, isTurret: true, isDrone: true, orbitIdx: d, x: actor.x + (d ? 44 : -44), y: actor.y, r: 13, hp: Math.round(st.maxHp * 0.7), maxHp: Math.round(st.maxHp * 0.7), atk: Math.round(st.atk * 0.85 * dmgScale), atkCd: 0.1, life: 22, aim, overdrive: mod.awakened });
+            this.summons.push({ id: Math.random(), ownerId: actorId, ownerActor: actor, isAlly: true, isTurret: true, isDrone: true, orbitIdx: d, x: actor.x + (d ? 44 : -44), y: actor.y, r: 13, hp: Math.round(st.maxHp * 0.7), maxHp: Math.round(st.maxHp * 0.7), atk: Math.round(st.atk * 0.55 * dmgScale), atkCd: 0.1, life: 22, aim, overdrive: mod.awakened });
           }
           if (isLocal) UI.toast('🤖 Triển khai 2 Drone Hộ Vệ!', 'text-amber-300');
         } else {
-          const cap = mod.branch === 'A' ? 4 : 3;
+          const cap = mod.branch === 'A' ? 3 : 2;
           const turrets = this.summons.filter(s => s.isTurret && !s.isDrone && !s.isShadowClone && s.ownerId === actorId);
-          if (turrets.length >= cap) { const oi = this.summons.indexOf(turrets[0]); if (oi >= 0) this.summons.splice(oi, 1); }
+          if (turrets.length >= cap) { const oi = this.summons.indexOf(turrets[0]); if (oi >= 0) Pools.swapPop(this.summons, oi); }
           const rawX = actor.x + Math.cos(aim) * 58, rawY = actor.y + Math.sin(aim) * 58;
           const tPos = (this.dungeon && typeof DungeonGen !== 'undefined')
             ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, rawX, rawY, 16, null, { clearance: 16, skipObjects: true })
             : { x: rawX, y: rawY };
-          this.summons.push({ id: Math.random(), ownerId: actorId, ownerActor: actor, isAlly: true, isTurret: true, x: tPos.x, y: tPos.y, r: 16, hp: Math.round(st.maxHp * 0.6), maxHp: Math.round(st.maxHp * 0.6), atk: Math.round(st.atk * 0.85 * dmgScale), atkCd: 0.1, life: 20, aim, electricLink: mod.branch === 'A', overdrive: mod.awakened });
+          this.summons.push({ id: Math.random(), ownerId: actorId, ownerActor: actor, isAlly: true, isTurret: true, x: tPos.x, y: tPos.y, r: 16, hp: Math.round(st.maxHp * 0.6), maxHp: Math.round(st.maxHp * 0.6), atk: Math.round(st.atk * 0.55 * dmgScale), atkCd: 0.1, linkCd: 0, life: 20, aim, electricLink: mod.branch === 'A', overdrive: mod.awakened });
           if (isLocal) UI.toast('🤖 Đã triển khai Tháp Pháo Laser tự động!', 'text-amber-300');
         }
       } else {
-        // NOVA R REDESIGN: Cộng Hưởng Pháo Laser — Turret Synergy Mega Laser!
+        // NOVA R: Cộng Hưởng Pháo Laser — 7 ticks (0.20s interval), 36%/44% ATK × dmgScale × bp, multi-beam overlap = 45%!
         let myTurrets = this.summons.filter(s => s.isAlly && s.isTurret && !s.isShadowClone && !s.isVesperClone && s.ownerId === actorId && s.hp > 0);
         if (myTurrets.length === 0 && mod.awakened) {
           const rawX = actor.x + Math.cos(aim) * 62, rawY = actor.y + Math.sin(aim) * 62;
@@ -3515,7 +3566,7 @@ const Game = {
             isAlly: true, isTurret: true, isHolo: true,
             x: hPos.x, y: hPos.y, r: 16,
             hp: Math.round(st.maxHp * 0.6), maxHp: Math.round(st.maxHp * 0.6),
-            atk: Math.round(st.atk * 0.85 * dmgScale), atkCd: 0.2, life: 6.5, aim, overdrive: true
+            atk: Math.round(st.atk * 0.55 * dmgScale), atkCd: 0.2, linkCd: 0, life: 6.5, aim, overdrive: true
           };
           this.summons.push(holo);
           myTurrets = [holo];
@@ -3523,7 +3574,8 @@ const Game = {
         const convX = actor.x + Math.cos(aim) * 560, convY = actor.y + Math.sin(aim) * 560;
         const beamW = mod.branch === 'A' ? 63 : 42;
         const beamLen = Math.round(900 * rngScale);
-        const beamMult = (mod.awakened ? 1.05 : 0.84) * dmgScale * bp;
+        const beamMult = (mod.awakened ? 0.44 : 0.36) * dmgScale * bp;
+        const sharedTickHits = new Map();
         for (const sm of myTurrets) {
           if (mod.branch === 'B') sm.life = sm.isDrone ? 22 : 20;
           const tAim = Math.atan2(convY - sm.y, convX - sm.x);
@@ -3536,7 +3588,8 @@ const Game = {
             len: beamLen,
             w: beamW,
             t: 0, chargeDur: 0.35, totalDur: 1.75, life: 1.75, maxLife: 1.75,
-            tick: 0,
+            tick: 0, tickInterval: 0.20, tickSeq: 0, ticksLeft: 7,
+            sharedTickHits, overlapDecay: 0.45,
             mult: beamMult,
             leaveElectricBurn: mod.branch === 'A',
             autoTrack: mod.branch === 'B',
@@ -3547,19 +3600,20 @@ const Game = {
       }
     } else if (heroId === 'vlad') {
       if (k === 'Q') {
-        const cnt = mod.branch === 'A' ? 7 : 4;
+        const cnt = mod.branch === 'A' ? 6 : 4;
+        const qMult = (mod.branch === 'A' ? 0.62 : 0.75) * dmgScale;
         for (let i = 0; i < cnt; i++) {
           const a = aim + (i - (cnt - 1) / 2) * 0.2;
           addProj({
             x: actor.x, y: actor.y, vx: Math.cos(a) * 570, vy: Math.sin(a) * 570, r: 11, life: 1.25,
-            mult: 1.65 * dmgScale, pierce: mod.awakened ? 4 : 2, color: '#f43f5e', homing: true,
-            status: 'bleed', drainHealPct: 0.018, explodeR: mod.branch === 'B' ? 88 : 0,
+            mult: qMult, pierce: mod.awakened ? 4 : 2, color: '#f43f5e', homing: true,
+            status: 'bleed', drainHealPct: 0.008, explodeR: mod.branch === 'B' ? 88 : 0,
             markFragile: mod.branch === 'B', vfx: 'bat'
           });
         }
       } else if (k === 'E') {
-        // VLAD E REDESIGN: Khát Máu Quý Tộc — ZERO DAMAGE, ZERO SHIELD! Buffs +8% base Lifesteal (+12%+ Br.B) & +20% Move Speed (6s/8s)!
-        const lsBonus = (8 + Math.min(5, mod.lv || 0) * 0.5) + (mod.branch === 'B' ? 4 : 0);
+        // VLAD E: Khát Máu Quý Tộc — +4.0%..6.0% Lifesteal (+2.0% Br.B) & +20% Move Speed (6s/8s)!
+        const lsBonus = (4.0 + Math.min(2.0, Math.floor((mod.lv || 1) / 5) * 0.5)) + (mod.branch === 'B' ? 2.0 : 0);
         const dur = mod.branch === 'B' ? 8.0 : 6.0;
         buffs.bloodThirst = dur;
         buffs.bloodThirstLs = lsBonus;
@@ -3576,7 +3630,7 @@ const Game = {
           UI.toast(`🩸 Khát Máu Quý Tộc! +${lsBonus.toFixed(1)}% Hút Máu & +${Math.round(buffs.bloodThirstSpdBonus * 100)}% Tốc Chạy (${dur}s)!`, 'text-rose-300');
         }
       } else {
-        // VLAD R REDESIGN: Huyết Vực Triệu Dơi — r=240px crimson magic circle (4.5s) swarming bats healing 1.8% of total damage dealt (NO SHIELD!)
+        // VLAD R: Huyết Vực Triệu Dơi — 10x46% (Br.A 13x42%, Br.B 12x42%), heals 0.8% DMG dealt!
         const castDist = Math.min(180, dist(actor.x, actor.y, tx, ty));
         const bx = castDist > 35 ? (actor.x + Math.cos(aim) * castDist) : actor.x;
         const by = castDist > 35 ? (actor.y + Math.sin(aim) * castDist) : actor.y;
@@ -3587,9 +3641,9 @@ const Game = {
           x: bx, y: by, r: bRad,
           life: bDur, maxLife: bDur,
           tick: 0,
-          tickInterval: mod.branch === 'A' ? 0.28 : 0.38,
-          mult: 0.85 * dmgScale * bp,
-          healDmgPct: 0.018, // 1.8% of actual damage dealt (strictly within 1.5%-2%, zero overheal shield!)
+          tickInterval: mod.branch === 'A' ? 0.35 : (mod.branch === 'B' ? 0.51 : 0.46),
+          mult: (mod.branch === 'A' || mod.branch === 'B' ? 0.42 : 0.46) * dmgScale * bp,
+          healDmgPct: 0.008,
           armorBreakDomain: mod.branch === 'A',
           slowDomain: mod.branch === 'B',
           awakened: mod.awakened,
@@ -3599,7 +3653,7 @@ const Game = {
       }
     } else if (heroId === 'ryujin') {
       if (k === 'Q') {
-        // RYUJIN Q REDESIGN: Hỏa Long Tức — Wide flame breath cone (~65°/95°, 230px/300px, 0.8s) continuous DMG + Burn!
+        // RYUJIN Q: Hỏa Long Tức — 5 ticks in 0.8s: 5x48% ATK (240%), Br.B 5x60% ATK, Lv.20 end blast 125%!
         actor.qiStacks = Math.min(5, (actor.qiStacks || 0) + 1);
         actor.qiTimer = 6;
         addZone({
@@ -3610,15 +3664,16 @@ const Game = {
           halfAngle: mod.branch === 'A' ? 0.83 : 0.57,
           life: 0.80, maxLife: 0.80,
           tick: 0,
-          mult: (mod.branch === 'B' ? 0.92 : 0.72) * dmgScale * bp,
+          mult: (mod.branch === 'B' ? 0.60 : 0.48) * dmgScale * bp,
           armorBreakCone: mod.branch === 'B',
           tipExplode: mod.awakened,
+          tipMult: 1.25,
           color: mod.branch === 'B' ? '#38bdf8' : '#fb923c'
         });
       } else if (k === 'E') {
-        // RYUJIN E REDESIGN: Long Hồn Bộc Phát — Blazing dragon aura (7s) granting +35% ATK (+50% Br.A) + fiery basic sparks!
+        // RYUJIN E: Long Hồn Bộc Phát — +20% ATK (+30% Br.A) + 25% fiery sparks!
         buffs.dragonSoul = 7.0;
-        buffs.dragonSoulMult = mod.branch === 'A' ? 1.50 : 1.35;
+        buffs.dragonSoulMult = mod.branch === 'A' ? 1.30 : 1.20;
         buffs.dragonSoulHaste = mod.branch === 'B' ? 7.0 : 0;
         buffs.dragonSoulAwakened = mod.awakened;
         if (mod.branch === 'A') {
@@ -3635,7 +3690,7 @@ const Game = {
           UI.toast(`🐉 Long Hồn Bộc Phát! +${Math.round((buffs.dragonSoulMult - 1) * 100)}% Sát Thương trực tiếp & tia lửa đòn đánh (7s)!`, 'text-orange-300');
         }
       } else {
-        // RYUJIN R REDESIGN (Smolder R!): Long Mẫu Giáng Thế — 220x900px lane passing through Ryujin, 0.45s telegraph -> Dragon sweep, center core +40% DMG & 45% slow, heals Ryujin 25% Max HP!
+        // RYUJIN R: Long Mẫu Giáng Thế — 270% ATK (sweet 1.35x / 1.50x Br.B), heals 14% / 20% Max HP!
         if (mod.awakened) { actor.qiStacks = 5; actor.qiTimer = 8; }
         const laneW = mod.branch === 'A' ? 300 : 220;
         const laneLen = 900;
@@ -3646,9 +3701,9 @@ const Game = {
           x: sx, y: sy, r: 460,
           angle: aim, len: laneLen, w: laneW,
           t: 0, chargeDur: 0.45, totalDur: 1.10, life: 1.10, maxLife: 1.10,
-          mult: 3.8 * dmgScale,
-          sweetBonus: mod.branch === 'B' ? 1.65 : 1.40,
-          healPct: mod.branch === 'B' ? 0.38 : 0.25,
+          mult: 2.70 * dmgScale,
+          sweetBonus: mod.branch === 'B' ? 1.50 : 1.35,
+          healPct: mod.branch === 'B' ? 0.20 : 0.14,
           healAllies: mod.branch === 'B',
           leaveFireSea: mod.branch === 'A',
           awakened: mod.awakened,
@@ -3663,23 +3718,34 @@ const Game = {
       }
     } else if (heroId === 'vance') {
       if (k === 'Q') {
-        const bursts = mod.branch === 'A' ? 10 : 6;
+        const bursts = mod.branch === 'A' ? 7 : 5;
+        const qMult = (mod.branch === 'A' ? 0.65 : 0.75) * dmgScale;
+        const qOutHits = new Map();
         for (let i = 0; i < bursts; i++) {
           const a = aim + (i - (bursts - 1) / 2) * 0.095;
-          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 940, vy: Math.sin(a) * 940, r: 7.5, life: 0.58, mult: 1.4 * dmgScale, pierce: mod.branch === 'B' ? 99 : 2, armorBreak: mod.branch === 'B', primeShotOnHit: mod.awakened, color: '#fbbf24', vfx: 'bullet' });
+          addProj({
+            x: actor.x, y: actor.y, vx: Math.cos(a) * 940, vy: Math.sin(a) * 940, r: 7.5, life: 0.58,
+            mult: qMult, pierce: mod.branch === 'B' ? 99 : 2,
+            sharedOutHits: qOutHits, multiHitDecay: 0.50,
+            armorBreak: mod.branch === 'B', primeShotOnHit: mod.awakened, color: '#fbbf24', vfx: 'bullet'
+          });
         }
       } else if (k === 'E') {
         const bx = actor.x, by = actor.y;
         this.moveActorClamped(actor, actor.x - Math.cos(aim) * 175, actor.y - Math.sin(aim) * 175);
         actor.iFrame = 0.5;
         if (mod.branch === 'B') actor.primed4thShot = true;
-        const bombs = mod.branch === 'A' ? 4 : 2;
+        const bombs = mod.branch === 'A' ? 3 : 2;
+        const bMult = (mod.branch === 'A' ? 0.95 : 1.10) * dmgScale;
         for (let b = 0; b < bombs; b++) {
-          addZone({ type: 'meteor', x: lerp(bx, actor.x, b / bombs) + rand(-30, 30), y: lerp(by, actor.y, b / bombs) + rand(-30, 30), r: 120 * rngScale, t: 0, delay: 0.34 + b * 0.14, mult: 1.65 * dmgScale, color: b % 2 === 0 ? '#f59e0b' : '#ef4444', status: (mod.awakened || b % 2 === 0) ? 'stun' : 'burn' });
+          addZone({ type: 'meteor', x: lerp(bx, actor.x, b / bombs) + rand(-30, 30), y: lerp(by, actor.y, b / bombs) + rand(-30, 30), r: 120 * rngScale, t: 0, delay: 0.34 + b * 0.14, mult: bMult, color: b % 2 === 0 ? '#f59e0b' : '#ef4444', status: (mod.awakened || b % 2 === 0) ? 'stun' : 'burn' });
         }
       } else {
-        buffs.bulletTime = 2.4; buffs.bulletTick = 0;
+        buffs.bulletTime = 2.2; buffs.bulletTick = 0;
         actor.bulletBranch = mod.branch; actor.bulletAwakened = mod.awakened; actor.bulletOwner = actor;
+        actor.bulletShotsLeft = mod.awakened ? 12 : 10;
+        actor.bulletDmgScale = dmgScale;
+        actor.bulletStreakMap = mod.branch === 'A' ? new Map() : null;
       }
     } else if (heroId === 'nyx') {
       if (k === 'Q') {
@@ -3687,32 +3753,34 @@ const Game = {
           const a = aim + i * 0.3;
           addProj({
             x: actor.x, y: actor.y, vx: Math.cos(a) * 550, vy: Math.sin(a) * 550, r: 12, life: 1.35,
-            mult: 1.85 * dmgScale, pierce: 1, homing: true,
-            orbitTime: mod.branch === 'A' ? 0.45 : 0, extraPen: mod.branch === 'B' ? 0.5 : 0, armorBreak: mod.branch === 'B',
+            mult: 0.95 * dmgScale, pierce: 1, homing: true,
+            orbitTime: mod.branch === 'A' ? 0.45 : 0, extraPen: mod.branch === 'B' ? 0.25 : 0, armorBreak: mod.branch === 'B',
+            voidRift: mod.awakened, voidRiftMult: 0.75,
             color: '#c084fc', vfx: 'void_crystal'
           });
         }
       } else if (k === 'E') {
         const ox = actor.x, oy = actor.y;
-        this.aoe(actor.x, actor.y, 155 * rngScale, 2.5 * dmgScale, '#a855f7', null, 0, true, st.atk, actor);
+        this.aoe(actor.x, actor.y, 155 * rngScale, 1.35 * dmgScale, '#a855f7', null, 0, true, st.atk, actor);
         Pools.spawnHitVfx('fx_explosion_void', ox, oy, 155 * rngScale * 1.7, 0.28, { angle: rand(0, 6.28), additive: true, scaleFrom: 0.55, scaleTo: 1.2, color: '#a855f7' });
         this.moveActorClamped(actor, actor.x + Math.cos(aim) * 240, actor.y + Math.sin(aim) * 240);
         actor.iFrame = 0.55;
-        this.aoe(actor.x, actor.y, 155 * rngScale, 2.5 * dmgScale, '#e879f9', null, 0, true, st.atk, actor);
+        this.aoe(actor.x, actor.y, 155 * rngScale, 1.35 * dmgScale, '#e879f9', null, 0, true, st.atk, actor);
         Pools.spawnHitVfx('fx_explosion_void', actor.x, actor.y, 155 * rngScale * 1.7, 0.28, { angle: rand(0, 6.28), additive: true, scaleFrom: 0.55, scaleTo: 1.2, color: '#e879f9' });
         if (mod.branch === 'A') {
           this.beams.push({ x1: ox, y1: oy - 6, x2: actor.x, y2: actor.y - 6, life: 0.25, maxLife: 0.25, color: '#e879f9', jagged: true });
-          this.hitLine(ox, oy, actor.x, actor.y, 38, 2.4 * dmgScale, 'stun', actor);
+          this.hitLine(ox, oy, actor.x, actor.y, 38, 1.40 * dmgScale, 'stun', actor);
         }
         if (mod.branch === 'B') addZone({ type: 'void_slow', x: actor.x, y: actor.y, r: 175 * rngScale, life: 4.0, maxLife: 4.0, tick: 0, mult: 0.45 * dmgScale, color: '#9333ea', status: 'slow' });
         if (mod.awakened) { actor.cd.Q *= 0.5; actor.skillCds[0] = actor.cd.Q; }
       } else {
+        const bhEnd = (mod.branch === 'A' ? 1.5 : (mod.branch === 'B' ? 3.4 : 2.2)) * dmgScale;
         if (mod.branch === 'A') {
           const px = -Math.sin(aim) * 110, py = Math.cos(aim) * 110;
-          addZone({ type: 'blackhole', x: tx + px, y: ty + py, r: 185 * rngScale, life: 3.2, maxLife: 3.2, tick: 0, mult: 0.48 * dmgScale, novaEnd: mod.branch === 'B', smite: mod.awakened, color: '#9333ea' });
-          addZone({ type: 'blackhole', x: tx - px, y: ty - py, r: 185 * rngScale, life: 3.2, maxLife: 3.2, tick: 0, mult: 0.48 * dmgScale, novaEnd: mod.branch === 'B', smite: mod.awakened, color: '#c084fc' });
+          addZone({ type: 'blackhole', x: tx + px, y: ty + py, r: 185 * rngScale, life: 3.2, maxLife: 3.2, tick: 0, tickInterval: 0.54, mult: 0.26 * dmgScale, endMult: bhEnd, smite: mod.awakened, color: '#9333ea' });
+          addZone({ type: 'blackhole', x: tx - px, y: ty - py, r: 185 * rngScale, life: 3.2, maxLife: 3.2, tick: 0, tickInterval: 0.54, mult: 0.26 * dmgScale, endMult: bhEnd, smite: mod.awakened, color: '#c084fc' });
         } else {
-          addZone({ type: 'blackhole', x: tx, y: ty, r: 220 * rngScale, life: 3.2, maxLife: 3.2, tick: 0, mult: 0.55 * dmgScale, novaEnd: mod.branch === 'B', smite: mod.awakened, color: '#9333ea' });
+          addZone({ type: 'blackhole', x: tx, y: ty, r: 220 * rngScale, life: 3.2, maxLife: 3.2, tick: 0, tickInterval: 0.54, mult: 0.35 * dmgScale, endMult: bhEnd, novaEnd: mod.branch === 'B', smite: mod.awakened, color: '#9333ea' });
         }
       }
     }
@@ -3959,13 +4027,13 @@ const Game = {
 
     const ragnarMissing = heroId === 'ragnar' ? clamp(1 - hpRatio, 0, 1) : 0;
     const artBerserkMissing = af.lowHpBerserk ? clamp(1 - hpRatio, 0, 1) : 0; // Ch.VI #4 Cuồng Nộ Bắc Địa
-    const ryujinBoost = heroId === 'ryujin' ? ((a.qiStacks || 0) * 0.07) : 0;
+    const ryujinBoost = heroId === 'ryujin' ? ((a.qiStacks || 0) * 0.05) : 0;
     const feverBoost = (a.combo || 0) >= 25 ? 0.15 : 0;
-    const freyaFrozenBonus = (heroId === 'freya' && e.freeze > 0) ? 1.35 : 1.0;
+    const freyaFrozenBonus = (heroId === 'freya' && e.freeze > 0) ? 1.20 : 1.0;
     const kaelAwakenedAtk = (heroId === 'kael' && (a.shield || 0) > 0 && this.getActorSkillMods(a, 'E').awakened) ? 1.25 : 1.0;
     const artShieldedAtk = (af.shieldedAtkPct > 0 && (a.shield || 0) > 0) ? (1 + af.shieldedAtkPct / 100) : 1.0; // Ch.III #4 Bọ Hung Hoàng Kim
     const necroBoost = buffs.necroEmpowered > 0 ? (1 + (buffs.necroDmgBonus || 0.22)) : 1.0;
-    const dragonSoulBoost = buffs.dragonSoul > 0 ? (buffs.dragonSoulMult || 1.35) : 1.0;
+    const dragonSoulBoost = buffs.dragonSoul > 0 ? (buffs.dragonSoulMult || 1.20) : 1.0;
 
     let atk = (flatAtk ?? st.atk) * (1 + ragnarMissing * 0.35 + artBerserkMissing * 0.50 + ryujinBoost + feverBoost) * (buffs.atk > 0 ? 1.35 : 1) * kaelAwakenedAtk * artShieldedAtk * necroBoost * dragonSoulBoost;
 
@@ -4007,7 +4075,7 @@ const Game = {
     if (st.sets && st.sets.holy6 && Math.random() < 0.2) e.armorBreak = 4.0;
 
     let defMult = 1.0 - (extraPen || 0) - ((af.armorPenPct || 0) / 100); // Ch.III #2 Bóng Ma Cát Bụi & Ch.VII #1 Chúa Tể Hư Không
-    if (heroId === 'nyx') defMult -= 0.25;
+    if (heroId === 'nyx') defMult -= 0.15;
     if (st.sets && st.sets.void4) defMult -= 0.20;
     if (e.armorBreak > 0) defMult -= 0.35;
     if ((e.sandCurse || 0) > 0) defMult -= (e.sandCursePen || 0.20); // Ch.III Red Passive: Lời Nguyền Cát Bụi (-20% Giáp)
@@ -4190,10 +4258,10 @@ const Game = {
       }
     }
 
-    // Ryujin E Lv.5 Awakening: hitting burning enemy while Dragon Soul active heals 2% HP & reduces Q CD by 0.3s
+    // Ryujin E Lv.5 Awakening: hitting burning enemy while Dragon Soul active heals 0.8% HP (0.8s CD) & reduces Q CD by 0.3s
     if (heroId === 'ryujin' && buffs.dragonSoul > 0 && buffs.dragonSoulAwakened && e.burn > 0 && (a.ryujinEAwakeCd || 0) <= 0) {
-      a.ryujinEAwakeCd = 0.35;
-      this.healActor(a, maxHp * 0.02);
+      a.ryujinEAwakeCd = 0.8;
+      this.healActor(a, maxHp * 0.008);
       if (a.cd) { a.cd.Q = Math.max(0, (a.cd.Q || 0) - 0.3); if (a.skillCds) a.skillCds[0] = a.cd.Q; }
     }
 
@@ -4219,7 +4287,7 @@ const Game = {
     }
 
     const ragnarInnateLs = (heroId === 'ragnar') ? ragnarMissing * 8 : 0;
-    const vladEBoostLs = (buffs.bloodThirst > 0) ? (buffs.bloodThirstLs || 8) : 0;
+    const vladEBoostLs = (buffs.bloodThirst > 0) ? (buffs.bloodThirstLs || 4) : 0;
     const artBerserkLs = artBerserkMissing * 16; // Ch.VI #4 Cuồng Nộ Bắc Địa (4pc: up to +16% Lifesteal at low HP)
     const totalLs = Math.min(20, (st.lifesteal || 0) + (buffs.ls > 0 ? 18 : 0) + vladEBoostLs + ragnarInnateLs + artBerserkLs);
     if (totalLs > 0) this.healActor(a, dmg * (totalLs / 100));
@@ -5291,7 +5359,7 @@ const Game = {
         necroEmpowered: 0, necroDR: 0, necroPulseTick: 0, necroDmgBonus: 0.35, necroSpdBonus: 0.25, necroSplash: false, necroAwakened: false,
         ragnarShield: 0, ragnarReflect: false, ragnarAwakened: false,
         bloodThirst: 0, bloodThirstLs: 0, bloodThirstSpdBonus: 0.20, bloodThirstHaste: 0, bloodThirstAwakened: false,
-        dragonSoul: 0, dragonSoulMult: 1.35, dragonSoulHaste: 0, dragonSoulAwakened: false,
+        dragonSoul: 0, dragonSoulMult: 1.20, dragonSoulHaste: 0, dragonSoulAwakened: false,
         sylvanFieldSpd: 0
       },
       rooted: 0, slowed: 0, stunned: 0, poisoned: 0,
@@ -5686,7 +5754,7 @@ const Game = {
             if (!e || e.hp <= 0) continue;
             const cr = e.r + cp.r + 4;
             if (distSq(e.x, e.y, cp.x, cp.y) < cr * cr) {
-              this.damageCoopPlayer(cp, e.atk * dt * 1.9);
+              this.damageCoopPlayer(cp, this.getEnemyEffAtk(e) * dt * 1.9);
             }
           }
         }
@@ -7819,19 +7887,35 @@ const Game = {
       }
       if (act.buffs.bulletTime > 0) {
         act.buffs.bulletTick = (act.buffs.bulletTick || 0) - dt;
-        if (act.buffs.bulletTick <= 0) {
-          act.buffs.bulletTick = act.bulletAwakened ? 0.1 : 0.13;
+        if (act.buffs.bulletTick <= 0 && (act.bulletShotsLeft === undefined || act.bulletShotsLeft > 0)) {
+          act.buffs.bulletTick += (act.bulletAwakened ? 0.18 : 0.22);
+          if (act.bulletShotsLeft !== undefined) act.bulletShotsLeft--;
           let aim = (act === p ? this.getAim() : act.aimAngle) + rand(-0.22, 0.22);
+          let lockedEnemy = null;
           if (act.bulletBranch === 'A' && this.enemies.length > 0) {
-            const btgt = this.enemies.find(e => e.isBoss) || this.enemies[0];
-            aim = Math.atan2(btgt.y - act.y, btgt.x - act.x);
+            let bestBoss = null, bestBossD2 = Infinity, bestMob = null, bestMobD2 = Infinity;
+            for (let ei = 0; ei < this.enemies.length; ei++) {
+              const ce = this.enemies[ei];
+              if (!ce || ce.hp <= 0) continue;
+              const cd2 = distSq(act.x, act.y, ce.x, ce.y);
+              if (ce.isBoss && cd2 < bestBossD2) { bestBossD2 = cd2; bestBoss = ce; }
+              else if (cd2 < bestMobD2) { bestMobD2 = cd2; bestMob = ce; }
+            }
+            lockedEnemy = bestBoss || bestMob;
+            if (lockedEnemy) aim = Math.atan2(lockedEnemy.y - act.y, lockedEnemy.x - act.x);
           }
           if (act === p) SFX.play('shoot');
           this.addProj(Pools.allocProj({
             ownerId: this.getActorId(act), ownerActor: act, flatAtk: ast.atk,
             x: act.x, y: act.y, vx: Math.cos(aim) * 920, vy: Math.sin(aim) * 920,
-            r: 9, life: 1.05, mult: act.bulletAwakened ? 1.12 : 0.95, pierce: act.bulletAwakened ? 3 : 1,
+            r: 9, life: 1.05,
+            mult: (act.bulletAwakened ? 0.48 : 0.42) * (act.bulletDmgScale || 1.0),
+            pierce: act.bulletAwakened ? 2 : 1,
             bounceLeft: act.bulletBranch === 'B' ? 2 : 0,
+            streakHitMap: act.bulletBranch === 'A' ? act.bulletStreakMap : null,
+            streakStep: act.bulletBranch === 'A' ? 0.06 : 0,
+            streakCap: act.bulletBranch === 'A' ? 0.48 : 0,
+            homingTarget: act.bulletBranch === 'A' ? lockedEnemy : null,
             color: act.bulletAwakened ? '#fde047' : '#fbbf24', homing: true,
             vfx: act.bulletAwakened ? 'vance4th' : 'bullet'
           }));
@@ -7931,7 +8015,7 @@ const Game = {
           if (!ce || ce.hp <= 0) continue;
           const cr = smBaseR + ce.r;
           if (distSq(sm.x, sm.y, ce.x, ce.y) < cr * cr) {
-            sm.hp -= (ce.atk || 10) * dt * 0.9 * dr;
+            sm.hp -= (this.getEnemyEffAtk(ce) || 10) * dt * 0.9 * dr;
             sm.hitFlash = 0.08;
           }
         }
@@ -7971,7 +8055,7 @@ const Game = {
         if (tgt) {
           sm.aim = Math.atan2(tgt.y - sm.y, tgt.x - sm.x);
           if (sm.atkCd <= 0) {
-            sm.atkCd = sm.overdrive ? 0.28 : 0.52;
+            sm.atkCd = sm.overdrive ? 0.45 : 0.65;
             if (sm.isShadowClone) {
               this.addProj(Pools.allocProj({ ownerId: this.getActorId(owner), ownerActor: owner, flatAtk: sm.atk, x: sm.x, y: sm.y, vx: Math.cos(sm.aim) * 760, vy: Math.sin(sm.aim) * 760, r: 7.5, life: 0.65, mult: 1.0, pierce: 2, color: '#22d3ee', vfx: 'shuriken' }));
             } else {
@@ -7980,13 +8064,17 @@ const Game = {
             }
           }
         }
-        if (sm.electricLink && !sm.isDrone && Math.floor(this.time * 5) !== Math.floor((this.time - dt) * 5)) {
-          const LINK_SQ = 320 * 320;
-          for (let oi = 0; oi < this.summons.length; oi++) {
-            const other = this.summons[oi];
-            if (other !== sm && other.electricLink && other.id > sm.id && distSq(sm.x, sm.y, other.x, other.y) < LINK_SQ) {
-              this.beams.push({ x1: sm.x, y1: sm.y - 8, x2: other.x, y2: other.y - 8, life: 0.2, maxLife: 0.2, color: '#38bdf8', jagged: true });
-              this.hitLine(sm.x, sm.y, other.x, other.y, 26, 0.75, 'stun', owner);
+        if (sm.electricLink && !sm.isDrone) {
+          sm.linkCd = Math.max(0, (sm.linkCd || 0) - dt);
+          if (sm.linkCd <= 0) {
+            sm.linkCd = 0.45;
+            const LINK_SQ = 320 * 320;
+            for (let oi = 0; oi < this.summons.length; oi++) {
+              const other = this.summons[oi];
+              if (other !== sm && other.electricLink && other.id > sm.id && distSq(sm.x, sm.y, other.x, other.y) < LINK_SQ) {
+                this.beams.push({ x1: sm.x, y1: sm.y - 8, x2: other.x, y2: other.y - 8, life: 0.2, maxLife: 0.2, color: '#38bdf8', jagged: true });
+                this.hitLine(sm.x, sm.y, other.x, other.y, 26, 0.45, 'slow', owner);
+              }
             }
           }
         }
@@ -8133,11 +8221,17 @@ const Game = {
             if (z.turretRef) z.turretRef.aim = z.angle;
           }
         }
-        if (firing && z.tick <= 0) {
-          z.tick = 0.16;
+        if (!firing) z.tick = 0;
+        if (firing && z.tick <= 0 && (z.ticksLeft === undefined || z.ticksLeft > 0)) {
+          const mIv = z.tickInterval || 0.20;
+          z.tick += mIv;
+          if (z.ticksLeft !== undefined) z.ticksLeft--;
+          z.tickSeq = (z.tickSeq || 0) + 1;
           const x2 = z.x + Math.cos(z.angle) * (z.len || 900);
           const y2 = z.y + Math.sin(z.angle) * (z.len || 900);
-          this.hitLine(z.x, z.y, x2, y2, Math.round((z.w || 42) * 0.68), z.mult || 0.84, 'burn', zOwner);
+          this.hitLine(z.x, z.y, x2, y2, Math.round((z.w || 42) * 0.68), z.mult || 0.36, 'burn', zOwner, {
+            sharedTickHits: z.sharedTickHits, tickSeq: z.tickSeq, overlapDecay: z.overlapDecay ?? 0.45
+          });
           if (zOwner === this.p) this.shake = Math.max(this.shake, 2.2);
         }
         if (z.life <= 0) {
@@ -8165,7 +8259,7 @@ const Game = {
         }
         z.life -= dt; z.tick -= dt;
         if (z.tick <= 0) {
-          z.tick = 0.16;
+          z.tick += 0.17;
           const cands = SpatialGrid.query(z.x, z.y, z.r, _gridBufProj);
           for (let ei = 0; ei < cands.length; ei++) {
             const e = cands[ei];
@@ -8185,7 +8279,7 @@ const Game = {
         if (z.life <= 0) {
           if (z.tipExplode) {
             const txp = z.x + Math.cos(z.angle) * z.r * 0.72, typ = z.y + Math.sin(z.angle) * z.r * 0.72;
-            this.aoe(txp, typ, 128, 1.85, '#fb923c', 'burn', 65, true, z.flatAtk ?? zSt.atk, zOwner);
+            this.aoe(txp, typ, 128, z.tipMult || 1.25, '#fb923c', 'burn', 65, true, z.flatAtk ?? zSt.atk, zOwner);
             Pools.spawnHitVfx('fx_explosion_fire', txp, typ, 220, 0.28, { angle: rand(0, 6.28), additive: false, scaleFrom: 0.55, scaleTo: 1.15, color: '#fb923c' });
           }
           Pools.swapPop(this.zones, i);
@@ -8217,7 +8311,7 @@ const Game = {
             if (proj >= -30 && proj <= sweepDist + 30 && Math.abs(perp) <= halfW + e.r) {
               z.hitIds.add(e.id);
               const isCore = Math.abs(perp) <= coreW + e.r * 0.35;
-              const hitMult = (z.mult || 3.8) * (isCore ? (z.sweetBonus || 1.40) : 1.0);
+              const hitMult = (z.mult || 2.70) * (isCore ? (z.sweetBonus || 1.35) : 1.0);
               this.hitEnemy(e, hitMult, 'burn', z.flatAtk ?? zSt.atk, isCore, 1.0, zOwner);
               if (e.hp > 0 && isCore) {
                 e.heavySlow = Math.max(e.heavySlow || 0, 1.40);
@@ -8238,7 +8332,7 @@ const Game = {
             if (proj >= -24 && proj <= sweepDist + 24 && Math.abs(perp) <= halfW + 20) {
               z.healedActorIds.add(hid);
               const hSt = this.getActorStats(ha);
-              const pct = ha === zOwner ? (z.healPct || 0.25) : 0.20;
+              const pct = ha === zOwner ? (z.healPct || 0.14) : 0.20;
               const amt = Math.round((hSt.maxHp || ha.maxHp || 200) * pct);
               this.healActor(ha, amt, { isDirectSkillHeal: true });
               Pools.spawnFloat(ha.x, ha.y - 44, `🐉 +${fmt(amt)} HP!`, '#4ade80', 18, 1.0, true);
@@ -8336,20 +8430,20 @@ const Game = {
                 if (dealt > 0) totalDmg += dealt;
               }
             }
-            // Heal Vlad for exact 1.8% of total damage dealt (capped strictly at maxHp, ZERO Blood Shield!)
-            if (totalDmg > 0) this.healActor(zOwner, totalDmg * (z.healDmgPct || 0.018));
-            this.hitDungeonTargets(z.x, z.y, z.r, (z.flatAtk ?? zSt.atk) * (z.mult || 0.85), true, false);
+            // Heal Vlad for exact 0.8% of total damage dealt (capped strictly at maxHp, ZERO Blood Shield!)
+            if (totalDmg > 0) this.healActor(zOwner, totalDmg * (z.healDmgPct || 0.008));
+            this.hitDungeonTargets(z.x, z.y, z.r, (z.flatAtk ?? zSt.atk) * (z.mult || 0.46), true, false);
           }
         }
         if (z.life <= 0) {
           if (!z.isHazard && z.awakened) {
-            for (let bi = 0; bi < 8; bi++) {
-              const ba = (Math.PI * 2 / 8) * bi;
+            for (let bi = 0; bi < 6; bi++) {
+              const ba = (Math.PI * 2 / 6) * bi;
               this.addProj(Pools.allocProj({
                 ownerId: z.ownerId, ownerActor: zOwner, flatAtk: z.flatAtk ?? zSt.atk,
                 x: z.x, y: z.y, vx: Math.cos(ba) * 560, vy: Math.sin(ba) * 560,
-                r: 10, life: 1.3, mult: 1.25, pierce: 2, homing: true,
-                color: '#fb7185', status: 'bleed', drainHealPct: 0.02, vfx: 'bat'
+                r: 10, life: 1.3, mult: 0.85, pierce: 2, homing: true,
+                color: '#fb7185', status: 'bleed', drainHealPct: 0.008, vfx: 'bat'
               }));
             }
           }
@@ -8583,8 +8677,21 @@ const Game = {
             if (!ep._slowed && distSq(ep.x, ep.y, z.x, z.y) <= zrSq) { ep.vx *= 0.6; ep.vy *= 0.6; ep._slowed = true; }
           }
         }
+        if (z.type === 'void_slow' && !z.isHazard) {
+          const vsCands = SpatialGrid.query(z.x, z.y, z.r, _gridBufProj);
+          for (let ei = 0; ei < vsCands.length; ei++) {
+            const ve = vsCands[ei];
+            if (!ve || ve.hp <= 0) continue;
+            const vhr = z.r + ve.r;
+            if (distSq(ve.x, ve.y, z.x, z.y) <= vhr * vhr) {
+              ve.voidWeak = Math.max(ve.voidWeak || 0, 1.5);
+              ve.slow = Math.max(ve.slow || 0, 0.8);
+            }
+          }
+        }
         if (z.tick <= 0) {
-          z.tick = z.type === 'orbital' ? 0.34 : 0.42;
+          const zIv = z.tickInterval || (z.type === 'orbital' ? 0.34 : 0.42);
+          z.tick = z.tickInterval ? (z.tick + zIv) : zIv;
           const zrSq = z.r * z.r;
           if (z.isHazard) {
             for (let ai = 0; ai < activeActors.length; ai++) {
@@ -8600,6 +8707,7 @@ const Game = {
               const hr = z.r + e.r;
               if (distSq(e.x, e.y, z.x, z.y) <= hr * hr) {
                 if (z.armorBreakZone) e.armorBreak = 3.5;
+                if (z.type === 'void_slow') e.voidWeak = Math.max(e.voidWeak || 0, 1.5);
                 if (z.fragile) { e.fragileMult = 1.25; e.slow = Math.max(e.slow || 0, 2.0); }
                 const prevZKind = zOwner._activeHitKind;
                 if (z.hitKind) zOwner._activeHitKind = z.hitKind;
@@ -8622,9 +8730,28 @@ const Game = {
         }
         if (z.life <= 0) {
           if (!z.isHazard && (z.type === 'blackhole' || z.explodeOnEnd)) {
-            const endMult = z.endMult !== undefined ? z.endMult : (z.novaEnd ? 7.2 : 3.8);
+            const endMult = z.endMult !== undefined ? z.endMult : (z.novaEnd ? 3.4 : 2.2);
             this.aoe(z.x, z.y, z.r * 1.15, endMult, z.color || '#e879f9', 'stun', 0, true, z.flatAtk ?? zSt.atk, zOwner);
             Pools.spawnHitVfx('fx_explosion_void', z.x, z.y, Math.max(150, z.r * 2.1), 0.30, { angle: rand(0, 6.28), additive: true, scaleFrom: 0.55, scaleTo: 1.25, color: z.color || '#e879f9' });
+            if (z.smite) {
+              // Nyx R Lv.20: collapse releases extra 110% ATK void smite lightning!
+              this.beams.push({ x1: z.x, y1: z.y - 220, x2: z.x, y2: z.y, life: 0.28, maxLife: 0.28, color: '#f0abfc', jagged: true });
+              const smCands = SpatialGrid.query(z.x, z.y, z.r * 1.15, _gridBufAoe);
+              let smHits = 0;
+              for (let si = 0; si < smCands.length; si++) {
+                const se = smCands[si];
+                if (!se || se.hp <= 0) continue;
+                const sr = z.r * 1.15 + se.r;
+                if (distSq(se.x, se.y, z.x, z.y) <= sr * sr) {
+                  smHits++;
+                  this.beams.push({ x1: z.x, y1: z.y - 120, x2: se.x, y2: se.y, life: 0.24, maxLife: 0.24, color: '#e879f9', jagged: true });
+                  this.hitEnemy(se, 1.10, null, z.flatAtk ?? zSt.atk, false, 1.0, zOwner);
+                }
+              }
+              if (smHits === 0) {
+                this.slashArcs.push({ x: z.x, y: z.y, angle: 0, r: z.r * 0.75, life: 0.22, maxLife: 0.22, color: '#f0abfc', full: true });
+              }
+            }
             this.shake = Math.max(this.shake, 11);
           } else if (z.awakened && z.type === 'rain') {
             this.aoe(z.x, z.y, z.r, 1.5, '#4ade80', 'stun', 0, true, z.flatAtk ?? zSt.atk, zOwner);
@@ -8651,13 +8778,16 @@ const Game = {
           }
         }
         if (pr.homing && this.enemies.length > 0) {
-          let best = null, bdSq = 460 * 460;
-          const hCands = SpatialGrid.query(pr.x, pr.y, 460, _gridBufHom);
-          for (let ei = 0; ei < hCands.length; ei++) {
-            const e = hCands[ei];
-            if (!e || e.hp <= 0 || pr.hits.has(e.id)) continue;
-            const d2 = distSq(pr.x, pr.y, e.x, e.y);
-            if (d2 < bdSq) { bdSq = d2; best = e; }
+          let best = (pr.homingTarget && pr.homingTarget.hp > 0 && !pr.hits.has(pr.homingTarget.id)) ? pr.homingTarget : null;
+          if (!best) {
+            let bdSq = 460 * 460;
+            const hCands = SpatialGrid.query(pr.x, pr.y, 460, _gridBufHom);
+            for (let ei = 0; ei < hCands.length; ei++) {
+              const e = hCands[ei];
+              if (!e || e.hp <= 0 || pr.hits.has(e.id)) continue;
+              const d2 = distSq(pr.x, pr.y, e.x, e.y);
+              if (d2 < bdSq) { bdSq = d2; best = e; }
+            }
           }
           if (best) {
             const sp = Math.sqrt(pr.vx * pr.vx + pr.vy * pr.vy) || 520, a = Math.atan2(best.y - pr.y, best.x - pr.x);
@@ -8717,6 +8847,14 @@ const Game = {
                 extraMult = 1.25;
               }
             }
+            if (pr.chilledBonusPct > 0 && (e.slow > 0 || e.freeze > 0 || e.heavySlow > 0 || e.frostRedSlow > 0)) {
+              extraMult *= (1 + pr.chilledBonusPct);
+            }
+            if (pr.streakHitMap) {
+              const prevStk = pr.streakHitMap.get(e.id) || 0;
+              extraMult *= (1 + Math.min(pr.streakCap || 0.48, prevStk * (pr.streakStep || 0.06)));
+              pr.streakHitMap.set(e.id, prevStk + 1);
+            }
             const mhMap = pr._reversed ? pr.sharedRetHits : pr.sharedOutHits;
             let multiHitScale = 1.0;
             if (mhMap) {
@@ -8732,6 +8870,14 @@ const Game = {
             if (pr.drainHealPct && dealt > 0) this.healActor(prOwner, dealt * pr.drainHealPct);
             else if (pr.drainHeal) this.healActor(prOwner, (prSt.maxHp || 200) * 0.02);
             if (pr.mpOnHit && prOwner) prOwner.mp = Math.min(prSt.maxMp || 120, (prOwner.mp || 0) + pr.mpOnHit);
+          }
+          if (pr.voidRift) {
+            const ra = Math.atan2(pr.vy, pr.vx) + Math.PI * 0.5;
+            const rx1 = e.x - Math.cos(ra) * 62, ry1 = e.y - Math.sin(ra) * 62;
+            const rx2 = e.x + Math.cos(ra) * 62, ry2 = e.y + Math.sin(ra) * 62;
+            this.beams.push({ x1: rx1, y1: ry1, x2: rx2, y2: ry2, life: 0.24, maxLife: 0.24, color: '#e879f9', jagged: true });
+            this.slashArcs.push({ x: e.x, y: e.y, angle: ra, r: 64, span: 1.15, life: 0.20, maxLife: 0.20, color: '#e879f9', xSlash: true });
+            this.hitLine(rx1, ry1, rx2, ry2, 26, pr.voidRiftMult || 0.75, null, prOwner);
           }
           if (pr.shatterOnFreeze && e.freeze > 0) this.aoe(e.x, e.y, 125, pr.mult * 0.85, '#7dd3fc', 'slow', 0, true, pr.flatAtk ?? prSt.atk, prOwner);
           if (pr.splitOnHit) {
@@ -8766,6 +8912,27 @@ const Game = {
             const moved = this.moveEntityInWorld(e.x, e.y, e.x + Math.cos(ka) * pr.knockback, e.y + Math.sin(ka) * pr.knockback, e.r);
             e.x = moved.x; e.y = moved.y;
             this.clampMobToOwnerRoom(e);
+          }
+          if (pr.bounceLeft > 0) {
+            let bestBounce = null, bdSqB = 280 * 280;
+            const bCands = SpatialGrid.query(e.x, e.y, 280, _gridBufHom);
+            for (let bi = 0; bi < bCands.length; bi++) {
+              const be = bCands[bi];
+              if (!be || be === e || be.hp <= 0 || pr.hits.has(be.id)) continue;
+              const b2 = distSq(e.x, e.y, be.x, be.y);
+              if (b2 < bdSqB) { bdSqB = b2; bestBounce = be; }
+            }
+            if (bestBounce) {
+              pr.bounceLeft--;
+              const bSpd = Math.hypot(pr.vx, pr.vy) || 920;
+              const ba = Math.atan2(bestBounce.y - e.y, bestBounce.x - e.x);
+              pr.x = e.x; pr.y = e.y;
+              pr.vx = Math.cos(ba) * bSpd; pr.vy = Math.sin(ba) * bSpd;
+              pr.mult = (pr._baseMult || pr.mult) * 0.60;
+              pr.pierce = Math.max(1, pr.pierce);
+              pr.life = Math.max(pr.life, 0.45);
+              break;
+            }
           }
           if (--pr.pierce <= 0) { pr.life = 0; break; }
         }
@@ -9004,6 +9171,7 @@ const Game = {
         e.armorBreak = Math.max(0, (e.armorBreak || 0) - effDt);
         e.sandCurse = Math.max(0, (e.sandCurse || 0) - effDt);
         e.frostRedSlow = Math.max(0, (e.frostRedSlow || 0) - effDt);
+        e.voidWeak = Math.max(0, (e.voidWeak || 0) - effDt);
         e.shellTimer = Math.max(0, (e.shellTimer || 0) - effDt);
         e.specCd = Math.max(0, (e.specCd || 0) - effDt);
         e.atkCd = Math.max(0, (e.atkCd || 0) - effDt);
@@ -9050,6 +9218,7 @@ const Game = {
       e.armorBreak = Math.max(0, (e.armorBreak || 0) - dt);
       e.sandCurse = Math.max(0, (e.sandCurse || 0) - dt);
       e.frostRedSlow = Math.max(0, (e.frostRedSlow || 0) - dt);
+      e.voidWeak = Math.max(0, (e.voidWeak || 0) - dt);
       e.redPoisonFloatCd = Math.max(0, (e.redPoisonFloatCd || 0) - dt);
       e.shellTimer = Math.max(0, (e.shellTimer || 0) - dt);
       e.specCd = Math.max(0, (e.specCd || 0) - dt);
@@ -9107,7 +9276,7 @@ const Game = {
         const aimTgt = e.leadAim ? this.leadPos(tp, 0.30) : tp;
         e.aimAngle = Math.atan2(aimTgt.y - e.y, aimTgt.x - e.x);
         if (e.aimTimer <= 0) {
-          this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(e.aimAngle) * 420, Math.sin(e.aimAngle) * 420, 6.5, 1.8, e.atk * 1.15, '#fbbf24', 'mob_goblin_arrow'));
+          this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(e.aimAngle) * 420, Math.sin(e.aimAngle) * 420, 6.5, 1.8, this.getEnemyEffAtk(e) * 1.15, '#fbbf24', 'mob_goblin_arrow'));
           e.atkCd = 2.0;
         }
       }
@@ -9161,7 +9330,7 @@ const Game = {
         this.clampMobToOwnerRoom(e);
         if (e.mType === 'vampire_lord' && Math.random() < dt * 16) {
           const ba = Math.atan2(-(e.chargeVy || 0), -(e.chargeVx || 1)) + rand(-0.6, 0.6);
-          this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(ba) * 230, Math.sin(ba) * 230, 7.5, 1.8, e.atk * 0.9, '#f43f5e', 'boss_proj_vampire'));
+          this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(ba) * 230, Math.sin(ba) * 230, 7.5, 1.8, this.getEnemyEffAtk(e) * 0.9, '#f43f5e', 'boss_proj_vampire'));
         }
         didMoveCustom = true;
       }
@@ -9252,8 +9421,9 @@ const Game = {
       e.vy = dt > 0.001 ? (e.y - prevEy) / dt : 0;
 
       // Contact damage + on-hit monster effects (skip while Slime King airborne or Scorpion burrowed!)
+      const eAtk = this.getEnemyEffAtk(e);
       if (tp === p && !e.airborne && !e.burrowed && d2 < meleeStopSq) {
-        this.hitPlayer(e.atk * dt * 2.2);
+        this.hitPlayer(eAtk * dt * 2.2);
         if (e.mType === 'scorpion') this.applyPlayerPoison(p, 1, 3.0, 0.018);
         else if (e.mType === 'slime_ice') p.slowed = Math.max(p.slowed || 0, 1.8);
       }
@@ -9287,13 +9457,13 @@ const Game = {
               const cnt = e.phase === 3 ? 18 : e.phase === 2 ? 14 : 10;
               for (let k = 0; k < cnt; k++) {
                 const ba = (Math.PI * 2 / cnt) * k + this.time;
-                this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(ba) * 265, Math.sin(ba) * 265, 9, 2.8, e.atk * 1.05, '#f43f5e', 'boss_proj_vampire'));
+                this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(ba) * 265, Math.sin(ba) * 265, 9, 2.8, eAtk * 1.05, '#f43f5e', 'boss_proj_vampire'));
               }
-              this.telegraphs.push({ x: e.x, y: e.y, r: 125, t: 0, dur: 0.8, dmg: e.atk * 1.45 });
+              this.telegraphs.push({ x: e.x, y: e.y, r: 125, t: 0, dur: 0.8, dmg: eAtk * 1.45 });
             } else if (e.pat === 2) {
               // Bat Rain Telegraphs!
               for (let k = 0; k < e.phase + 3; k++) {
-                this.telegraphs.push({ x: tp.x + rand(-145, 145), y: tp.y + rand(-145, 145), r: 72, t: 0, dur: 0.95, dmg: e.atk * 1.5 });
+                this.telegraphs.push({ x: tp.x + rand(-145, 145), y: tp.y + rand(-145, 145), r: 72, t: 0, dur: 0.95, dmg: eAtk * 1.5 });
               }
             } else {
               // Phase 3: Summon 2 Vampire Bats (cap 6) + spiral crimson burst
@@ -9305,7 +9475,7 @@ const Game = {
                 }
               }
               for (let k = -3; k <= 3; k++) {
-                this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.16) * 330, Math.sin(a + k * 0.16) * 330, 8.5, 2.4, e.atk, '#be123c', 'boss_proj_vampire'));
+                this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.16) * 330, Math.sin(a + k * 0.16) * 330, 8.5, 2.4, eAtk, '#be123c', 'boss_proj_vampire'));
               }
             }
           } else {
@@ -9315,16 +9485,16 @@ const Game = {
             if (e.pat === 0) {
               const cnt = e.phase === 3 ? 18 : e.phase === 2 ? 14 : 9;
               const bCol = (typeof BOSS_AURA_COLORS !== 'undefined' && BOSS_AURA_COLORS[e.bossSprite]) || (e.mType === 'frostgolem' ? '#38bdf8' : '#fb923c');
-              for (let k = 0; k < cnt; k++) { const ba = (Math.PI * 2 / cnt) * k + this.time; this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(ba) * 240, Math.sin(ba) * 240, 8.5, 3, e.atk, bCol, bossProjKey)); }
+              for (let k = 0; k < cnt; k++) { const ba = (Math.PI * 2 / cnt) * k + this.time; this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(ba) * 240, Math.sin(ba) * 240, 8.5, 3, eAtk, bCol, bossProjKey)); }
             } else if (e.pat === 1) {
-              for (let k = 0; k < e.phase + 2; k++) this.telegraphs.push({ x: tp.x + rand(-120, 120), y: tp.y + rand(-120, 120), r: 74, t: 0, dur: 1.05, dmg: e.atk * 1.5 });
+              for (let k = 0; k < e.phase + 2; k++) this.telegraphs.push({ x: tp.x + rand(-120, 120), y: tp.y + rand(-120, 120), r: 74, t: 0, dur: 1.05, dmg: eAtk * 1.5 });
             } else if (e.pat === 3) {
               for (let k = 0; k < 6; k++) {
                 const ra = (Math.PI * 2 / 6) * k + this.time;
-                this.telegraphs.push({ x: e.x + Math.cos(ra) * 165, y: e.y + Math.sin(ra) * 165, r: 72, t: 0, dur: 1.1, dmg: e.atk * 1.65 });
+                this.telegraphs.push({ x: e.x + Math.cos(ra) * 165, y: e.y + Math.sin(ra) * 165, r: 72, t: 0, dur: 1.1, dmg: eAtk * 1.65 });
               }
             } else {
-              for (let k = -2; k <= 2; k++) this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.18) * 315, Math.sin(a + k * 0.18) * 315, 8, 2.4, e.atk, '#f43f5e', bossProjKey));
+              for (let k = -2; k <= 2; k++) this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.18) * 315, Math.sin(a + k * 0.18) * 315, 8, 2.4, eAtk, '#f43f5e', bossProjKey));
             }
           }
         } else if (e.mType === 'goblin_archer' && d2 <= 420 * 420 && (e.aimTimer || 0) <= 0) {
@@ -9338,45 +9508,45 @@ const Game = {
           this.slashArcs.push({ x: e.x, y: e.y, angle: a, r: 38, span: 1.1, life: 0.46, maxLife: 0.46, color: '#fb7185' });
         } else if (e.mType === 'desert_mage' && d2 <= 440 * 440) {
           e.atkCd = 3.2;
-          this.telegraphs.push({ x: tp.x, y: tp.y, r: 62, t: 0, dur: 0.68, dmg: e.atk * 1.15, rootSand: true });
+          this.telegraphs.push({ x: tp.x, y: tp.y, r: 62, t: 0, dur: 0.68, dmg: eAtk * 1.15, rootSand: true });
         } else if (e.mType === 'scarab' && !isRooted && e.specCd <= 0 && (e.scarabWindup || 0) <= 0 && d2 < 360 * 360) {
           e.scarabWindup = 0.55; e.scarabAim = a;
           e.specCd = 4.6; e.atkCd = 1.9;
           Pools.spawnFloat(e.x, e.y - 26, '🪲 LẤY ĐÀ HÚC!', '#facc15', 12, 0.55, false);
         } else if (e.mType === 'bat' && d2 <= 380 * 380) {
           e.atkCd = 2.2;
-          this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(a) * 290, Math.sin(a) * 290, 6.5, 2.2, e.atk, '#f43f5e', 'mob_vampire_bolt'));
+          this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(a) * 290, Math.sin(a) * 290, 6.5, 2.2, eAtk, '#f43f5e', 'mob_vampire_bolt'));
         } else if (e.mType === 'fire_golem' && e.specCd <= 0 && d2 < 165 * 165) {
           e.specCd = 4.2; e.atkCd = 1.8;
-          this.telegraphs.push({ x: e.x, y: e.y, r: 105, t: 0, dur: 0.68, dmg: e.atk * 1.45 });
+          this.telegraphs.push({ x: e.x, y: e.y, r: 105, t: 0, dur: 0.68, dmg: eAtk * 1.45 });
         } else if (e.mType === 'fire_lizard' && d2 <= 390 * 390) {
           e.atkCd = 2.2;
-          this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(a) * 340, Math.sin(a) * 340, 8, 2.0, e.atk * 1.1, '#f97316', 'mob_fireball'));
+          this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(a) * 340, Math.sin(a) * 340, 8, 2.0, eAtk * 1.1, '#f97316', 'mob_fireball'));
         } else if (e.mType === 'ice_mage' && d2 <= 430 * 430) {
           e.atkCd = 2.7;
           e._iceAlt = !e._iceAlt;
           if (e._iceAlt) {
             for (let k = -1; k <= 1; k++) {
-              this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.2) * 305, Math.sin(a + k * 0.2) * 305, 7, 2.0, e.atk * 0.9, '#38bdf8', 'mob_ice_shard'));
+              this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.2) * 305, Math.sin(a + k * 0.2) * 305, 7, 2.0, eAtk * 0.9, '#38bdf8', 'mob_ice_shard'));
             }
           } else {
-            this.addZone({ type: 'frost_field', isHazard: true, x: tp.x, y: tp.y, r: 95, life: 3.5, maxLife: 3.5, tick: 0.3, dmg: Math.round(e.atk * 0.5), color: '#38bdf8' });
+            this.addZone({ type: 'frost_field', isHazard: true, x: tp.x, y: tp.y, r: 95, life: 3.5, maxLife: 3.5, tick: 0.3, dmg: Math.round(eAtk * 0.5), color: '#38bdf8' });
           }
         } else if (e.mType === 'ice_golem' && e.specCd <= 0 && d2 < 165 * 165) {
           e.specCd = 4.4; e.atkCd = 1.9;
-          this.telegraphs.push({ x: e.x, y: e.y, r: 112, t: 0, dur: 0.70, dmg: e.atk * 1.45, iceRing: true });
+          this.telegraphs.push({ x: e.x, y: e.y, r: 112, t: 0, dur: 0.70, dmg: eAtk * 1.45, iceRing: true });
         } else if (e.mType === 'ice_troll' && e.specCd <= 0 && d2 < 145 * 145) {
           e.specCd = 3.8; e.atkCd = 1.8;
-          this.telegraphs.push({ x: tp.x, y: tp.y, r: 80, t: 0, dur: 0.65, dmg: e.atk * 1.45, microStun: true });
+          this.telegraphs.push({ x: tp.x, y: tp.y, r: 80, t: 0, dur: 0.65, dmg: eAtk * 1.45, microStun: true });
         } else if (e.mType === 'toxic_flower_turret' && d2 <= 680 * 680) {
           e.atkCd = 2.4;
           const aimF = this.leadPos(tp, 0.35);
           const fa = Math.atan2(aimF.y - e.y, aimF.x - e.x);
           e.facing = Math.cos(fa) >= 0 ? 1 : -1;
-          this.addEProj(Pools.allocEProj(e.x, e.y - 16, Math.cos(fa) * 320, Math.sin(fa) * 320, 8.5, 2.5, e.atk * 1.15, '#a855f7', 'boss_proj_treant', { poisonStacks: 1 }));
+          this.addEProj(Pools.allocEProj(e.x, e.y - 16, Math.cos(fa) * 320, Math.sin(fa) * 320, 8.5, 2.5, eAtk * 1.15, '#a855f7', 'boss_proj_treant', { poisonStacks: 1 }));
         } else if (e.isElite) {
           e.atkCd = 2.5;
-          this.telegraphs.push({ x: tp.x, y: tp.y, r: 54, t: 0, dur: 0.68, dmg: e.atk * 1.4 });
+          this.telegraphs.push({ x: tp.x, y: tp.y, r: 54, t: 0, dur: 0.68, dmg: eAtk * 1.4 });
         }
       }
     }
@@ -10054,14 +10224,14 @@ const Game = {
               if (!act || act.downed) continue;
               const sr = spinR + (act.r || 18);
               if (distSq(act.x, act.y, e.x, e.y) <= sr * sr) {
-                this.damageActor(act, e.atk * 1.35);
+                this.damageActor(act, this.getEnemyEffAtk(e) * 1.35);
                 const ka = Math.atan2(act.y - e.y, act.x - e.x);
                 this.moveActorClamped(act, act.x + Math.cos(ka) * 95, act.y + Math.sin(ka) * 95);
               }
             }
             for (let k = 0; k < 6; k++) {
               const sa = (Math.PI * 2 / 6) * k + st.angle;
-              this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(sa) * 360, Math.sin(sa) * 360, 9.5, 1.9, e.atk * 0.95, '#d6d3d1', 'boss_proj_bone'));
+              this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(sa) * 360, Math.sin(sa) * 360, 9.5, 1.9, this.getEnemyEffAtk(e) * 0.95, '#d6d3d1', 'boss_proj_bone'));
             }
             e.wlState = null;
             e.atkCd = restCd;
@@ -10110,7 +10280,7 @@ const Game = {
             if (distSq(act.x, act.y, e.x, e.y) <= hr * hr) {
               st.hitIds.add(aid);
               hitTarget = true;
-              this.damageActor(act, e.atk * 1.65);
+              this.damageActor(act, this.getEnemyEffAtk(e) * 1.65);
               act.stunned = Math.max(act.stunned || 0, 0.8);
               const ka = st.angle;
               this.moveActorClamped(act, act.x + Math.cos(ka) * 115, act.y + Math.sin(ka) * 115);
@@ -10171,7 +10341,7 @@ const Game = {
             const pt = clampCamp(lp.x + rand(-24, 24), lp.y + rand(-24, 24));
             this.telegraphs.push({
               shape: 'bomb', fromX: e.x, fromY: e.y - 26, x: pt.x, y: pt.y,
-              r: 85, t: 0, dur: 0.55 + bi * 0.08, dmg: e.atk * 1.35, spawnFirePatch: true
+              r: 85, t: 0, dur: 0.55 + bi * 0.08, dmg: this.getEnemyEffAtk(e) * 1.35, spawnFirePatch: true
             });
           }
           // Remaining 2 (or 4) bombs spread in retreat-blocking arc around/behind player!
@@ -10183,7 +10353,7 @@ const Game = {
             const pt = clampCamp(tp.x + Math.cos(ba) * 145, tp.y + Math.sin(ba) * 145);
             this.telegraphs.push({
               shape: 'bomb', fromX: e.x, fromY: e.y - 26, x: pt.x, y: pt.y,
-              r: 85, t: 0, dur: 0.60 + ri * 0.07, dmg: e.atk * 1.35, spawnFirePatch: true
+              r: 85, t: 0, dur: 0.60 + ri * 0.07, dmg: this.getEnemyEffAtk(e) * 1.35, spawnFirePatch: true
             });
           }
           SFX.play('skill');
@@ -10228,7 +10398,7 @@ const Game = {
         this.telegraphs.push({
           shape: 'cone', x: e.x + Math.cos(ang) * 28, y: e.y + Math.sin(ang) * 28,
           angle: ang, arc: (130 * Math.PI) / 180, r: 165, t: 0, dur: 0.42,
-          dmg: e.atk * 1.45, stunDur: 0.6, vfxOnHit: 'warlord_mace'
+          dmg: this.getEnemyEffAtk(e) * 1.45, stunDur: 0.6, vfxOnHit: 'warlord_mace'
         });
         Pools.spawnFloat(e.x, e.y - 48, '🪓 BỔ CHÙY & XOÁY ĐÁ!', '#fb923c', 14, 0.75, true);
       } else if (skillIdx === 1) {
@@ -10332,20 +10502,20 @@ const Game = {
               if (!act || act.downed) continue;
               const sr = 145 + (act.r || 18);
               if (distSq(act.x, act.y, e.x, e.y) <= sr * sr) {
-                this.damageActor(act, e.atk * 1.55);
+                this.damageActor(act, this.getEnemyEffAtk(e) * 1.55);
               }
             }
             // Expanding Golden Shockwave Ring (40 -> 280px at 460px/s)
             this.addZone({
               type: 'slime_shockwave', isHazard: true,
               x: e.x, y: e.y, r: 40, maxR: 280, expandSpd: 460,
-              life: 0.62, maxLife: 0.62, dmg: e.atk * 1.15, color: '#facc15', hitIds: new Set()
+              life: 0.62, maxLife: 0.62, dmg: this.getEnemyEffAtk(e) * 1.15, color: '#facc15', hitIds: new Set()
             });
             // Golden Slime Puddle (R=115px, 6.0s, 40% slow + DoT every 0.5s)
             this.addZone({
               type: 'slime_puddle', isHazard: true,
               x: e.x, y: e.y, r: 115, life: 6.0, maxLife: 6.0, tick: 0.50,
-              dmg: Math.max(6, Math.round(e.atk * 0.28)), color: '#f59e0b'
+              dmg: Math.max(6, Math.round(this.getEnemyEffAtk(e) * 0.28)), color: '#f59e0b'
             });
             for (let pk = 0; pk < 14; pk++) {
               const pa = rand(0, Math.PI * 2), ps = rand(80, 210);
@@ -10380,7 +10550,7 @@ const Game = {
             const ang = baseAng + (k - half) * fanStep;
             this.addEProj(Pools.allocEProj(
               e.x, e.y - 12, Math.cos(ang) * 340, Math.sin(ang) * 340,
-              15, 2.4, e.atk * 1.15, '#facc15', 'boss_proj_slime',
+              15, 2.4, this.getEnemyEffAtk(e) * 1.15, '#facc15', 'boss_proj_slime',
               { vfxScale: 1.3, splitDist: 260, additive: false }
             ));
           }
@@ -10406,8 +10576,8 @@ const Game = {
           const idx = st.firedPairs++;
           const aCW = st.baseAng + idx * 0.58;
           const aCCW = st.baseAng + Math.PI - idx * 0.58;
-          this.addEProj(Pools.allocEProj(e.x, e.y - 10, Math.cos(aCW) * 350, Math.sin(aCW) * 350, 9.5, 2.4, e.atk * 0.95, '#fde047', 'boss_proj_slime', { vfxScale: 0.9, additive: true }));
-          this.addEProj(Pools.allocEProj(e.x, e.y - 10, Math.cos(aCCW) * 350, Math.sin(aCCW) * 350, 9.5, 2.4, e.atk * 0.95, '#f59e0b', 'boss_proj_slime', { vfxScale: 0.9, additive: true }));
+          this.addEProj(Pools.allocEProj(e.x, e.y - 10, Math.cos(aCW) * 350, Math.sin(aCW) * 350, 9.5, 2.4, this.getEnemyEffAtk(e) * 0.95, '#fde047', 'boss_proj_slime', { vfxScale: 0.9, additive: true }));
+          this.addEProj(Pools.allocEProj(e.x, e.y - 10, Math.cos(aCCW) * 350, Math.sin(aCCW) * 350, 9.5, 2.4, this.getEnemyEffAtk(e) * 0.95, '#f59e0b', 'boss_proj_slime', { vfxScale: 0.9, additive: true }));
         }
         // Final 0.45s warning ring before Crown Burst (R=200px, Stun 0.8s)
         if (!st.burstTelegraphed && st.t >= 1.15) {
@@ -10415,7 +10585,7 @@ const Game = {
           this.telegraphs.push({
             shape: 'circle', goldTint: true,
             x: e.x, y: e.y, r: 200, t: 0, dur: 0.45,
-            dmg: e.atk * 1.65, stunDur: 0.8, vfxOnHit: 'slime_crown_burst'
+            dmg: this.getEnemyEffAtk(e) * 1.65, stunDur: 0.8, vfxOnHit: 'slime_crown_burst'
           });
         }
         if (st.t >= 1.62) {
@@ -10506,7 +10676,7 @@ const Game = {
           st.wave1 = true;
           for (let k = 0; k < 5; k++) {
             const ang = st.angle - halfArc + (halfArc * 2) * (k / 4);
-            this.addEProj(Pools.allocEProj(e.x, e.y - 16, Math.cos(ang) * 360, Math.sin(ang) * 360, 10, 2.2, e.atk * 0.92, '#84cc16', 'boss_proj_treant', { poisonStacks: 1 }));
+            this.addEProj(Pools.allocEProj(e.x, e.y - 16, Math.cos(ang) * 360, Math.sin(ang) * 360, 10, 2.2, this.getEnemyEffAtk(e) * 0.92, '#84cc16', 'boss_proj_treant', { poisonStacks: 1 }));
           }
           SFX.play('shoot');
         }
@@ -10517,7 +10687,7 @@ const Game = {
           const shiftDir = ((e.pat || 0) % 2 === 0) ? 1 : -1;
           for (let k = 0; k < 5; k++) {
             const ang = st.angle - halfArc + step * k + halfStep * shiftDir;
-            this.addEProj(Pools.allocEProj(e.x, e.y - 16, Math.cos(ang) * 360, Math.sin(ang) * 360, 10, 2.2, e.atk * 0.92, '#a855f7', 'boss_proj_treant', { poisonStacks: 1 }));
+            this.addEProj(Pools.allocEProj(e.x, e.y - 16, Math.cos(ang) * 360, Math.sin(ang) * 360, 10, 2.2, this.getEnemyEffAtk(e) * 0.92, '#a855f7', 'boss_proj_treant', { poisonStacks: 1 }));
           }
           SFX.play('shoot');
         }
@@ -10548,7 +10718,7 @@ const Game = {
           const pt = clampDen(lp.x + rand(-55, 55), lp.y + rand(-55, 55));
           this.telegraphs.push({
             shape: 'circle', x: pt.x, y: pt.y, r: 72, t: 0, dur: 0.55,
-            dmg: e.atk * 1.15, poisonStacks: 1, spawnAcidPuddle: true, puddleR: 75, puddleLife: 4.5, puddleSlow: 0.30
+            dmg: this.getEnemyEffAtk(e) * 1.15, poisonStacks: 1, spawnAcidPuddle: true, puddleR: 75, puddleLife: 4.5, puddleSlow: 0.30
           });
         }
         // Check 8% MaxHP interrupt threshold!
@@ -10603,7 +10773,7 @@ const Game = {
           x: e.x, y: e.y, angle: startA, sweepStart: startA, sweepEnd: endA,
           len: 420, w: 38, r: 420, chargeDur: 0.55, totalDur: 1.65,
           t: 0, life: 1.65, maxLife: 1.65, tick: 0.1,
-          dmg: Math.round(e.atk * 0.72), color: '#22c55e'
+          dmg: Math.round(this.getEnemyEffAtk(e) * 0.72), color: '#22c55e'
         });
         Pools.spawnFloat(e.x, e.y - 54, '☢️ XÀ VƯƠNG QUÉT ĐỘC!', '#a855f7', 15, 0.9, true);
         SFX.play('boss');
@@ -10655,7 +10825,7 @@ const Game = {
             e.facing = Math.cos(tAng) >= 0 ? 1 : -1;
             this.telegraphs.push({
               shape: 'line', x: e.x, y: e.y, angle: tAng, len: 240, width: 64, r: 240,
-              t: 0, dur: 0.25, dmg: e.atk * 1.48, armorPen: 0.30, poisonStacks: 2, poisonPct: 0.025,
+              t: 0, dur: 0.25, dmg: this.getEnemyEffAtk(e) * 1.48, armorPen: 0.30, poisonStacks: 2, poisonPct: 0.025,
               vfxOnHit: 'scorpion_tail'
             });
           }
@@ -10687,7 +10857,7 @@ const Game = {
             st.t = 0;
             this.telegraphs.push({
               shape: 'circle', x: e.x, y: e.y, r: 135, t: 0, dur: 0.38,
-              dmg: e.atk * 1.52, stunDur: 0.8, poisonStacks: 1, knockbackFrom: e, knockbackDist: 85,
+              dmg: this.getEnemyEffAtk(e) * 1.52, stunDur: 0.8, poisonStacks: 1, knockbackFrom: e, knockbackDist: 85,
               vfxOnHit: 'scorpion_erupt'
             });
             Pools.spawnFloat(e.x, e.y - 46, '🌋 TRỒI LÊN ĐÁNH ÚP!', '#e879f9', 15, 0.75, true);
@@ -10720,7 +10890,7 @@ const Game = {
             e.facing = Math.cos(ba) >= 0 ? 1 : -1;
             for (let k = -1; k <= 1; k++) {
               const na = ba + k * 0.14;
-              this.addEProj(Pools.allocEProj(e.x, e.y - 10, Math.cos(na) * 540, Math.sin(na) * 540, 8, 1.8, e.atk * 0.85, '#c084fc', 'boss_proj_treant', { poisonStacks: 1 }));
+              this.addEProj(Pools.allocEProj(e.x, e.y - 10, Math.cos(na) * 540, Math.sin(na) * 540, 8, 1.8, this.getEnemyEffAtk(e) * 0.85, '#c084fc', 'boss_proj_treant', { poisonStacks: 1 }));
             }
             SFX.play('shoot');
           }
@@ -10753,7 +10923,7 @@ const Game = {
             this.addZone({
               type: 'acid_puddle', isHazard: true,
               x: pt.x, y: pt.y, r: 75, life: 4.5, maxLife: 4.5, tick: 0.25, slowPct: 0.30,
-              dmg: Math.max(6, Math.round(e.atk * 0.35)), color: '#a855f7'
+              dmg: Math.max(6, Math.round(this.getEnemyEffAtk(e) * 0.35)), color: '#a855f7'
             });
           }
           const actors = this.getActiveActors();
@@ -10764,7 +10934,7 @@ const Game = {
             const hr = e.r + (act.r || 18) + 18;
             if (!st.hitActors.has(aid) && distSq(act.x, act.y, e.x, e.y) <= hr * hr) {
               st.hitActors.add(aid);
-              this.damageActor(act, e.atk * 1.40, false, 0.20);
+              this.damageActor(act, this.getEnemyEffAtk(e) * 1.40, false, 0.20);
               this.applyPlayerPoison(act, 2, 4.0, 0.022);
             }
           }
@@ -10794,7 +10964,7 @@ const Game = {
         e.scState = { kind: 'pincer_tail', stage: 'pincer', t: 0, angle: aimA };
         this.telegraphs.push({
           shape: 'cone', x: e.x, y: e.y, angle: aimA, arc: arcRad, r: 145, t: 0, dur: 0.38,
-          dmg: e.atk * 1.25, pullToward: e, poisonStacks: 1, vfxOnHit: 'scorpion_pincer'
+          dmg: this.getEnemyEffAtk(e) * 1.25, pullToward: e, poisonStacks: 1, vfxOnHit: 'scorpion_pincer'
         });
         Pools.spawnFloat(e.x, e.y - 54, '✂️ SONG KÌM & QUẤT ĐUÔI!', '#a855f7', 15, 0.85, true);
       } else if (skillIdx === 1) {
@@ -10846,7 +11016,7 @@ const Game = {
         if (tr.tick <= 0 && tr.ticksLeft > 0) {
           tr.tick = 0.40;
           tr.ticksLeft--;
-          this.damageActor(tgt, Math.max(8, Math.round(e.atk * 0.45)), true);
+          this.damageActor(tgt, Math.max(8, Math.round(this.getEnemyEffAtk(e) * 0.45)), true);
           this.applyPlayerPoison(tgt, 1, 3.0, 0.016);
           const healAmt = Math.round(e.maxHp * 0.01);
           e.hp = Math.min(e.maxHp, e.hp + healAmt);
@@ -10871,7 +11041,7 @@ const Game = {
             const pt = clampBoss(lp.x + (ci - 1) * 58 + rand(-24, 24), lp.y + (ci === 1 ? -46 : 42) + rand(-20, 20));
             this.telegraphs.push({
               shape: 'circle', x: pt.x, y: pt.y, r: 68, t: 0, dur: 0.45,
-              dmg: e.atk * 1.28, rootDur: 1.2, poisonStacks: 1, vfxOnHit: 'treant_root'
+              dmg: this.getEnemyEffAtk(e) * 1.28, rootDur: 1.2, poisonStacks: 1, vfxOnHit: 'treant_root'
             });
           }
           SFX.play('skill');
@@ -10901,13 +11071,13 @@ const Game = {
               type: 'treant_spore_mine', isHazard: true,
               x: pt.x, y: pt.y, r: 58, expR: 105,
               t: 0, life: 1.8, maxLife: 1.8,
-              dmg: e.atk * 1.35, color: '#a3e635'
+              dmg: this.getEnemyEffAtk(e) * 1.35, color: '#a3e635'
             });
           }
           const orbCnt = isP2 ? 18 : 12;
           for (let oi = 0; oi < orbCnt; oi++) {
             const oa = (Math.PI * 2 / orbCnt) * oi + this.time;
-            this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(oa) * 340, Math.sin(oa) * 340, 9.5, 2.5, e.atk * 0.95, '#4ade80', 'boss_proj_treant', { poisonStacks: 1 }));
+            this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(oa) * 340, Math.sin(oa) * 340, 9.5, 2.5, this.getEnemyEffAtk(e) * 0.95, '#4ade80', 'boss_proj_treant', { poisonStacks: 1 }));
           }
           SFX.play('boss');
         }
@@ -10981,7 +11151,7 @@ const Game = {
         e.trState = { kind: 'branch_sweep', t: 0, swept: false };
         this.telegraphs.push({
           shape: 'cone', x: e.x, y: e.y, angle: aimA, arc: sweepRad, r: 220, t: 0, dur: 0.48,
-          dmg: e.atk * 1.45, knockbackFrom: e, knockbackDist: 105, poisonStacks: 1, vfxOnHit: 'treant_sweep'
+          dmg: this.getEnemyEffAtk(e) * 1.45, knockbackFrom: e, knockbackDist: 105, poisonStacks: 1, vfxOnHit: 'treant_sweep'
         });
         Pools.spawnFloat(e.x, e.y - 56, '🪵 QUÉT CÀNH ĐẠI THỤ 200°!', '#22c55e', 16, 0.9, true);
       }

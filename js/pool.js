@@ -188,11 +188,13 @@ const Pools = {
     pr.vx = opts.vx; pr.vy = opts.vy;
     pr.r = opts.r; pr.life = opts.life;
     pr.mult = opts.mult;
+    pr._baseMult = opts.mult || 0;
     pr.pierce = opts.pierce ?? 1;
     pr.color = opts.color;
     pr.status = opts.status || null;
     pr.vfx = opts.vfx || null;
     pr.homing = !!opts.homing;
+    pr.homingTarget = opts.homingTarget || null;
     pr.explodeR = opts.explodeR || 0;
     pr.knockback = opts.knockback || 0;
     pr.armorBreak = !!opts.armorBreak;
@@ -217,6 +219,12 @@ const Pools = {
     pr.doubleChill = !!opts.doubleChill;
     pr.splitOnHit = opts.splitOnHit || 0;
     pr.splitMult = opts.splitMult || 0;
+    pr.chilledBonusPct = opts.chilledBonusPct || 0;
+    pr.streakHitMap = opts.streakHitMap || null;
+    pr.streakStep = opts.streakStep || 0;
+    pr.streakCap = opts.streakCap || 0;
+    pr.voidRift = !!opts.voidRift;
+    pr.voidRiftMult = opts.voidRiftMult || 0.75;
     pr.chainWind = opts.chainWind || 0;
     pr.healOwnerAndSummons = !!opts.healOwnerAndSummons;
     pr.poisonCloud = !!opts.poisonCloud;
@@ -233,12 +241,21 @@ const Pools = {
   freeProj(pr) {
     if (!pr) return;
     pr.ownerActor = null;
+    pr.homingTarget = null;
     pr.sharedOutHits = null;
     pr.sharedRetHits = null;
     pr.snipeRangeBonus = false;
     pr.splitMult = 0;
     pr.returnMult = 1.0;
     pr.multiHitDecay = 1.0;
+    pr._baseMult = 0;
+    pr.chilledBonusPct = 0;
+    pr.streakHitMap = null;
+    pr.streakStep = 0;
+    pr.streakCap = 0;
+    pr.bounceLeft = 0;
+    pr.voidRift = false;
+    pr.voidRiftMult = 0;
     if (pr.hits) pr.hits.clear();
     if (this.projFree.length < 256) this.projFree.push(pr);
   },

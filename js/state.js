@@ -1595,7 +1595,7 @@ const Account = {
     let atkSpdPct = (heroId === 'sylvan' ? 12 : 0);
     let skillDmgPct = 0;
     let spd = def.base.spd + (heroId === 'sylvan' ? 22 : 0) + best.spd + ach.spd;
-    let lifesteal = (heroId === 'vlad' ? 1.5 : 0) + best.lifesteal + ach.lifesteal;
+    let lifesteal = (heroId === 'vlad' ? 1.0 : 0) + best.lifesteal + ach.lifesteal;
     let cdr = (heroId === 'lyra' ? 10 : 0) + (heroId === 'nova' ? 15 : 0);
 
     // Skill Evolution Tree Passive Stat Bonuses (BASIC branch perks)
@@ -1605,7 +1605,7 @@ const Account = {
         if (heroId === 'kael' || heroId === 'sylvan' || heroId === 'vance') atkSpdPct += 18 * bm.branchPower;
         if (heroId === 'vesper') crit += 15 * bm.branchPower;
         if (heroId === 'ragnar') lifesteal += (bm.branchPower >= 1.2 ? 4 : 3);
-        if (heroId === 'vlad') { lifesteal += 1.5 * bm.branchPower; atkSpdPct += 12 * bm.branchPower; }
+        if (heroId === 'vlad') { lifesteal += 1.0 * bm.branchPower; atkSpdPct += 12 * bm.branchPower; }
       } else if (bm.branch === 'B') {
         if (heroId === 'vance') critDmg += 45 * bm.branchPower;
       }
@@ -1771,7 +1771,7 @@ const Account = {
 
     // Innate Hero Weapon Mastery Bonuses (always active with each hero's weapon class!)
     if (heroId === 'vesper') atkSpdPct += 10;
-    if (heroId === 'vance') critDmg += 20;
+    if (heroId === 'vance') critDmg += 12;
 
     // Seraphina 10-minute Blessing Bonuses
     if (this.blessing && this.blessing.rem > 0) {

@@ -362,12 +362,12 @@ const HEROES = [
     weaponType: 'staff',
     defaultWeaponName: 'Trượng Băng Tinh',
     accent: '#38bdf8',
-    passive: 'Băng Giá Vĩnh Cửu: Tia băng xuyên thấu làm chậm tức thì & gây +35% sát thương lên mục tiêu bị Đóng Băng.',
+    passive: 'Băng Giá Vĩnh Cửu: Tia băng xuyên thấu làm chậm tức thì & gây +20% sát thương lên mục tiêu bị Đóng Băng.',
     base: { hp: 255, atk: 29, def: 12, crit: 16, critDmg: 180, atkSpd: 1.25, spd: 256 },
     skills: {
-      Q: { name: 'Thương Băng Xuyên Thấu', icon: '❄️', cd: 3.4, mp: 22, desc: 'Phóng 3 thương băng xuyên mục tiêu gây 185% ATK & Làm Chậm 45%.' },
-      E: { name: 'Kỷ Băng Hà', icon: '🧊', cd: 7.2, mp: 38, desc: 'Đóng Băng hoàn toàn quái xung quanh 2.4s + tạo Khiên Băng 30% HP (tồn tại 7s).' },
-      R: { name: 'Bão Tuyết Tận Thế', icon: '🌨️', cd: 14.5, mp: 64, desc: 'Gọi bão tuyết cực đại (4s) liên tục đóng băng & gây 580% ATK diện rộng.' }
+      Q: { name: 'Thương Băng Xuyên Thấu', icon: '❄️', cd: 3.4, mp: 22, desc: 'Phóng 3 thương băng xuyên mục tiêu gây 85% ATK mỗi thương (thương 2+ cùng mục tiêu 55% ST) & Làm Chậm.' },
+      E: { name: 'Kỷ Băng Hà', icon: '🧊', cd: 7.2, mp: 38, desc: 'Đóng Băng quái xung quanh (1.1s quái / 0.4s Boss), gây 140% ATK + tạo Khiên Băng cố định 22% Max HP (5s).' },
+      R: { name: 'Bão Tuyết Tận Thế', icon: '🌨️', cd: 14.5, mp: 64, desc: 'Gọi bão tuyết cực đại (4.2s) gây 8×48% ATK (384%) + liên tục Đóng Băng & Làm Chậm.' }
     }
   },
   {
@@ -380,9 +380,9 @@ const HEROES = [
     passive: 'Lõi Năng Lượng: +15% Giảm Hồi Chiêu; mỗi 3 phát bắn giảm 1s hồi Tháp Pháo; Tháp Pháo kế thừa 100% Chí Mạng.',
     base: { hp: 245, atk: 26, def: 11, crit: 18, critDmg: 180, atkSpd: 1.38, spd: 262 },
     skills: {
-      Q: { name: 'Tên Lửa Tầm Nhiệt', icon: '🚀', cd: 3.8, mp: 22, desc: 'Phóng 3 tên lửa tự tìm mục tiêu nổ AoE gây 175% ATK mỗi quả.' },
-      E: { name: 'Tháp Pháo Laser', icon: '🤖', cd: 8.5, mp: 38, desc: 'Đặt Tháp Pháo Tự Động bắn laser liên thanh vào quái trong 20s (tối đa 3 tháp)!' },
-      R: { name: 'Cộng Hưởng Pháo Laser', icon: '⚡', cd: 13.5, mp: 56, desc: 'Tất cả Tháp Pháo [E] trên sân gồng 0.35s rồi đồng loạt bắn Mega Laser dài 900px, rộng 42px xuyên thẳng theo hướng ngắm trong 1.4s!' }
+      Q: { name: 'Tên Lửa Tầm Nhiệt', icon: '🚀', cd: 3.8, mp: 22, desc: 'Phóng 3 tên lửa tự tìm mục tiêu nổ AoE gây 95% ATK mỗi quả.' },
+      E: { name: 'Tháp Pháo Laser', icon: '🤖', cd: 8.5, mp: 38, desc: 'Đặt Tháp Pháo Tự Động bắn laser (0.65s/phát, 55% ATK) trong 20s (tối đa 2 tháp)!' },
+      R: { name: 'Cộng Hưởng Pháo Laser', icon: '⚡', cd: 13.5, mp: 56, desc: 'Tất cả Tháp Pháo [E] gồng 0.35s rồi bắn Mega Laser (36% ATK/đợt × 7 đợt; tia 2+ cùng mục tiêu còn 45% ST)!' }
     }
   },
   {
@@ -392,12 +392,12 @@ const HEROES = [
     weaponType: 'book',
     defaultWeaponName: 'Sách Huyết Tộc',
     accent: '#f43f5e',
-    passive: 'Huyết Mạch Cổ Đại: Mặc định hút 1.5% sát thương gây ra thành Máu (tối đa bằng Max HP, không tạo giáp thừa); đòn đánh gây Chảy Máu.',
+    passive: 'Huyết Mạch Cổ Đại: Mặc định hút 1.0% sát thương gây ra thành Máu (tối đa bằng Max HP, không tạo giáp thừa); đòn đánh 2×56% ATK gây Chảy Máu.',
     base: { hp: 260, atk: 29, def: 11, crit: 20, critDmg: 188, atkSpd: 1.42, spd: 272 },
     skills: {
-      Q: { name: 'Đàn Dơi Huyết Nguyệt', icon: '🦇', cd: 3.5, mp: 20, desc: 'Phóng 4 dơi huyết tộc tự đuổi quái gây 165% ATK + Chảy Máu.' },
-      E: { name: 'Khát Máu Quý Tộc', icon: '🩸', cd: 8.5, mp: 28, desc: 'Tỏa sương đỏ quanh thân (không gây ST): tăng +8% Hút Máu và +20% Tốc Chạy trong 6 giây.' },
-      R: { name: 'Huyết Vực Triệu Dơi', icon: '🌙', cd: 14.0, mp: 58, desc: 'Mở pháp trận đỏ rộng (R=240px, 4.5s) triệu hồi đàn dơi cắn xé liên tục, hồi 1.8% tổng sát thương gây ra.' }
+      Q: { name: 'Đàn Dơi Huyết Nguyệt', icon: '🦇', cd: 3.5, mp: 20, desc: 'Phóng 4 dơi huyết tộc tự đuổi quái gây 75% ATK + Chảy Máu, hồi 0.8% ST gây ra.' },
+      E: { name: 'Khát Máu Quý Tộc', icon: '🩸', cd: 8.5, mp: 28, desc: 'Tỏa sương đỏ quanh thân (không gây ST): tăng +4%..6% Hút Máu và +20% Tốc Chạy trong 6 giây.' },
+      R: { name: 'Huyết Vực Triệu Dơi', icon: '🌙', cd: 14.0, mp: 58, desc: 'Mở pháp trận đỏ rộng (R=240px, 4.5s) cắn xé 10×46% ATK (460%), hồi 0.8% tổng sát thương gây ra.' }
     }
   },
   {
@@ -407,12 +407,12 @@ const HEROES = [
     weaponType: 'gloves',
     defaultWeaponName: 'Găng Tay Đấm Bốc Long Quyền',
     accent: '#fb923c',
-    passive: 'Long Hồn Bùng Cháy: Đánh trúng tích Long Khí (tối đa 5 tầng: +35% ATK & +25% Tốc Đánh); đòn thứ 3 nổ Hỏa Long Quyền!',
+    passive: 'Long Hồn Bùng Cháy: Đánh trúng 2×48% ATK tích Long Khí (tối đa 5 tầng: +25% ATK & +15% Tốc Đánh); đòn thứ 3 nổ Hỏa Long Quyền 95% ATK!',
     base: { hp: 300, atk: 28, def: 14, crit: 18, critDmg: 185, atkSpd: 1.5, spd: 276 },
     skills: {
-      Q: { name: 'Hỏa Long Tức', icon: '🔥', cd: 3.6, mp: 20, desc: 'Phun luồng lửa rồng hình nón rộng (65°, 230px) trong 0.8s gây sát thương liên tục + Thiêu Đốt.' },
-      E: { name: 'Long Hồn Bộc Phát', icon: '🐉', cd: 8.5, mp: 30, desc: 'Bùng cháy hào quang rồng 7s: tăng +35% Sát Thương và kèm tia lửa cháy ở mọi đòn đánh thường.' },
-      R: { name: 'Long Mẫu Giáng Thế', icon: '☄️', cd: 15.0, mp: 60, desc: 'Gọi Long Mẫu bay quét làn lửa khổng lồ (220×900px) xuyên qua Ryujin: tâm làn +40% ST & chậm 45%, hồi ngay 25% Max HP cho Ryujin!' }
+      Q: { name: 'Hỏa Long Tức', icon: '🔥', cd: 3.6, mp: 20, desc: 'Phun luồng lửa rồng hình nón rộng (65°, 230px) trong 0.8s gây 5×48% ATK (240%) + Thiêu Đốt.' },
+      E: { name: 'Long Hồn Bộc Phát', icon: '🐉', cd: 8.5, mp: 30, desc: 'Bùng cháy hào quang rồng 7s: tăng +20% Sát Thương và kèm tia lửa cháy 25% ATK ở mọi đòn đánh thường.' },
+      R: { name: 'Long Mẫu Giáng Thế', icon: '☄️', cd: 15.0, mp: 60, desc: 'Gọi Long Mẫu bay quét làn lửa (220×900px, 270% ATK): tâm làn 1.35x (365% ATK) & chậm 45%, hồi ngay 14% Max HP cho Ryujin!' }
     }
   },
   {
@@ -422,12 +422,12 @@ const HEROES = [
     weaponType: 'gun',
     defaultWeaponName: 'Súng Lục Đồng Cổ',
     accent: '#d97706',
-    passive: 'Mắt Diều Hâu: +20% Sát Thương Chí Mạng; mỗi phát bắn thứ 4 chắc chắn 100% Chí Mạng & xuyên toàn bộ mục tiêu!',
+    passive: 'Mắt Diều Hâu: +12% Sát Thương Chí Mạng; mỗi phát bắn thứ 4 (125% ATK) chắc chắn 100% Chí Mạng & xuyên toàn bộ mục tiêu!',
     base: { hp: 235, atk: 27, def: 10, crit: 22, critDmg: 195, atkSpd: 1.52, spd: 268 },
     skills: {
-      Q: { name: 'Loạt Đạn Bạc', icon: '🔫', cd: 3.3, mp: 18, desc: 'Xả quạt 6 viên đạn bạc tốc độ cao gây 140% ATK mỗi viên.' },
-      E: { name: 'Lộn Nhào & Bom Nổ', icon: '💣', cd: 6.2, mp: 30, desc: 'Lộn né đòn bất tử và ném 2 quả thuốc nổ gây 290% ATK + Choáng.' },
-      R: { name: 'Bão Đạn Khai Hỏa', icon: '🎯', cd: 14.0, mp: 56, desc: 'Kích hoạt Bullet-Time xả 18 phát đạn tầm nhiệt liên hoàn (640% ATK)!' }
+      Q: { name: 'Loạt Đạn Bạc', icon: '🔫', cd: 3.3, mp: 18, desc: 'Xả quạt 5 viên đạn bạc tốc độ cao gây 75% ATK mỗi viên (viên 2+ cùng mục tiêu còn 50% ST).' },
+      E: { name: 'Lộn Nhào & Bom Nổ', icon: '💣', cd: 6.2, mp: 30, desc: 'Lộn né đòn bất tử và ném 2 quả thuốc nổ gây 2×110% ATK + Choáng.' },
+      R: { name: 'Bão Đạn Khai Hỏa', icon: '🎯', cd: 14.0, mp: 56, desc: 'Kích hoạt Bullet-Time 2.2s xả 10 phát đạn tầm nhiệt liên hoàn (42% ATK/viên, ~420% ATK)!' }
     }
   },
   {
@@ -437,12 +437,12 @@ const HEROES = [
     weaponType: 'book',
     defaultWeaponName: 'Sách Hư Không',
     accent: '#a855f7',
-    passive: 'Vết Nứt Vũ Trụ: Xuyên 25% giáp mọi kẻ địch & phóng chùm 3 cầu thiên hà truy đuổi từ Sách Hư Không!',
+    passive: 'Vết Nứt Vũ Trụ: Xuyên 15% giáp mọi kẻ địch & phóng chùm 3 cầu thiên hà (3×42% ATK) truy đuổi từ Sách Hư Không!',
     base: { hp: 220, atk: 32, def: 9, crit: 18, critDmg: 185, atkSpd: 1.28, spd: 262 },
     skills: {
-      Q: { name: 'Tinh Thể Hư Không', icon: '✨', cd: 3.4, mp: 24, desc: 'Phóng 3 quả cầu thiên hà tự đuổi mục tiêu gây 185% ATK.' },
-      E: { name: 'Dịch Chuyển Không Gian', icon: '🌌', cd: 6.4, mp: 38, desc: 'Tức thời dịch chuyển 240px, kích nổ tinh vân 250% ATK ở cả điểm đi & đến!' },
-      R: { name: 'Hố Đen Tận Thế', icon: '🕳️', cd: 15.0, mp: 66, desc: 'Mở Hố Đen hút toàn bộ quái vào tâm 3.2s rồi sụp đổ phát nổ 650% ATK!' }
+      Q: { name: 'Tinh Thể Hư Không', icon: '✨', cd: 3.4, mp: 24, desc: 'Phóng 3 tinh thể hư không tự đuổi mục tiêu gây 3×95% ATK (285%).' },
+      E: { name: 'Dịch Chuyển Không Gian', icon: '🌌', cd: 6.4, mp: 38, desc: 'Tức thời dịch chuyển 240px, kích nổ tinh vân 135% ATK ở cả điểm đi & đến (270%)!' },
+      R: { name: 'Hố Đen Tận Thế', icon: '🕳️', cd: 15.0, mp: 66, desc: 'Mở Hố Đen hút toàn bộ quái vào tâm 3.2s gây 6×35% ATK rồi sụp đổ nổ 220% ATK (430%)!' }
     }
   }
 ];
