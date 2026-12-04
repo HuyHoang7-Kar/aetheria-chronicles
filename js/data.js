@@ -497,18 +497,22 @@ const TREASURE_CHEST_RARITY_WEIGHTS = [
   { rarity: 4, key: 'legendary', chance: 1.0  },
   { rarity: 5, key: 'mythic',    chance: 0.1  }
 ];
-// Hằng số Tổ Đội Quái (Squads), Room Pack Respawn & Chất Lượng Quái (KHÔNG đổi Boss & KHÔNG đổi Drop/EXP/Vàng)
-const ACTIVE_MOB_CAP_SOLO = 14;         // Trần cứng tối đa 14 quái thường hoạt động đồng thời (Solo)
-const ACTIVE_MOB_CAP_COOP = 18;         // Trần cứng tối đa 18 quái thường hoạt động đồng thời (Co-op 2+ người)
-const ROOM_PACK_MIN_SIZE = 3;           // Mỗi phòng/cụm 3–5 con quái
-const ROOM_PACK_MAX_SIZE = 5;
-const ROOM_PACK_RESPAWN_SEC = 60;       // Hồi sinh lại sau đúng 60 giây kể từ khi dọn sạch
-const ROOM_PACK_RESPAWN_DIST = 850;     // Chỉ hồi sinh khi mọi người chơi đứng cách điểm đó >= 850px
+// Hằng số Tổ Đội Quái (Squads), Room Pack Respawn & Chất Lượng Quái / Boss (KHÔNG đổi Drop/EXP/Vàng)
+const ACTIVE_MOB_CAP_SOLO = 28;         // Trần cứng tối đa 28 quái thường hoạt động đồng thời (Solo — x2)
+const ACTIVE_MOB_CAP_COOP = 36;         // Trần cứng tối đa 36 quái thường hoạt động đồng thời (Co-op 2+ người — x2)
+const ROOM_PACK_MIN_SIZE = 6;           // Mỗi phòng/cụm 6–10 con quái (gấp đôi 3–5)
+const ROOM_PACK_MAX_SIZE = 10;
+const ROOM_PACK_RESPAWN_SEC = 8;        // Hồi sinh lại sau đúng 8 giây kể từ khi dọn sạch
+const ROOM_PACK_RESPAWN_DIST = 0;       // Cho phép hồi sinh sau 8s ngay cả khi ở gần (mỗi quái tự giữ khoảng cách an toàn >=145px)
 const SQUAD_ELITE_CHANCE = 0.24;        // ~22%–25% tổ đội có 1 Quái Tinh Anh dẫn đầu
 const MOB_QUALITY_HP_MULT = 2.0;        // Quái thường: HP ×2.0
 const ELITE_QUALITY_HP_MULT = 2.4;      // Quái Tinh Anh: HP ×2.4
 const MOB_QUALITY_ATK_MULT = 1.25;      // Quái thường: ATK ×1.25
 const ELITE_QUALITY_ATK_MULT = 1.35;    // Quái Tinh Anh: ATK ×1.35
+const BOSS_QUALITY_HP_MULT = 2.15;      // Boss Chính / Hộ Vệ Vết Nứt / Boss Sự Kiện: HP ×2.15
+const BOSS_QUALITY_ATK_MULT = 1.45;     // Boss Chính / Hộ Vệ Vết Nứt / Boss Sự Kiện: ATK ×1.45
+const MINIBOSS_QUALITY_HP_MULT = 1.85;  // Mini-Boss (Goblin Warlord, Mãng Xà 5 Đầu, Bọ Cạp Chúa, Rift Ambush): HP ×1.85
+const MINIBOSS_QUALITY_ATK_MULT = 1.35; // Mini-Boss: ATK ×1.35
 const CHAPTER_SQUAD_ROLES = {
   1: { front: ['goblin_club', 'slime_grass'],          back: ['goblin_archer'] },
   2: { front: ['swamp_crab', 'slime_toxic'],           back: ['lizardman'] },

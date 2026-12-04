@@ -522,7 +522,7 @@ const Game = {
     if (m.isRift && !NetMgr.isClient()) {
       const nextFloor = (this.riftState && this.riftState.advanceTo) ? this.riftState.advanceTo : Math.max(1, (Account.maxRiftFloor || 0) + 1);
       const coopScale = this.getCoopScaling();
-      const totalMobs = Math.round((16 + Math.min(28, nextFloor * 3)) * coopScale.mobCountMult);
+      const totalMobs = Math.round((28 + Math.min(48, nextFloor * 5)) * coopScale.mobCountMult);
       const surprisePool = ['laser_monolith', 'void_crystals', 'mimic_ambush', 'blood_frenzy'];
       const surpriseKind = surprisePool[(nextFloor - 1 + randInt(0, 3)) % surprisePool.length];
       const surpriseLabels = {
@@ -636,7 +636,7 @@ const Game = {
       this.rescueState = { x: kx, y: ky, rescued: false, talked: false, ambushIds: [] };
       this.mapNpcs.push({ ...NPCS.knight, x: kx, y: ky, isRescue: true });
       if (!NetMgr.isClient()) {
-        const rescueSquad = this.buildSquadComposition(m.id, 4, { forceElite: Math.random() < SQUAD_ELITE_CHANCE });
+        const rescueSquad = this.buildSquadComposition(m.id, 8, { forceElite: Math.random() < SQUAD_ELITE_CHANCE });
         for (let i = 0; i < rescueSquad.length; i++) {
           const sq = rescueSquad[i];
           const a = (Math.PI * 2 / rescueSquad.length) * i;
@@ -1005,9 +1005,9 @@ const Game = {
     const cx = 900, cy = 860;
 
     if (waveNum < ds.maxWaves) {
-      // Thu gọn mỗi đợt Bí Cảnh còn 4–6 quái chất lượng cao phối hợp Tổ Đội (cận chiến + đánh xa/phép)
+      // Mỗi đợt Bí Cảnh tăng gấp đôi: 8–12 quái chất lượng cao phối hợp Tổ Đội (cận chiến + đánh xa/phép)
       const isCoopParty = !!(NetMgr.isHost() && this.coopPlayers && this.coopPlayers.size > 0);
-      const count = waveNum === 1 ? (isCoopParty ? 5 : 4) : (isCoopParty ? 6 : 5);
+      const count = waveNum === 1 ? (isCoopParty ? 10 : 8) : (isCoopParty ? 12 : 10);
       const squad = this.buildSquadComposition(ds.chapter, count, {
         forceElite: waveNum >= 2 ? true : (Math.random() < SQUAD_ELITE_CHANCE)
       });
@@ -1024,21 +1024,21 @@ const Game = {
       }
       UI.toast(`⚔️ Đợt ${waveNum}/${ds.maxWaves} — ${ds.name}: Quét sạch tổ đội ${count} quái tinh nhuệ!`, 'text-purple-200');
     } else {
-      // Đợt cuối Bí Cảnh: Đúng 1 Thủ Lĩnh Tinh Anh mạnh + 3 cận vệ phối hợp vai trò
+      // Đợt cuối Bí Cảnh: 1 Thủ Lĩnh Tinh Anh siêu mạnh + 6 cận vệ phối hợp vai trò
       const roles = this.getChapterSquadRoles(ds.chapter);
       const leaderType = (roles.front && roles.front.length) ? roles.front[0] : mobTypes[0];
       const leader = this.createMonster(leaderType, lvBase + 5, cx, cy, { mapId: ds.chapter, isElite: true, squadRole: 'front', wtM, coopScale });
       leader.name = `👑 Thủ Lĩnh ${leader.name}`;
-      leader.maxHp = Math.round(leader.maxHp * 2.2);
+      leader.maxHp = Math.round(leader.maxHp * 3.2);
       leader.hp = leader.maxHp;
-      leader.atk = Math.round(leader.atk * 1.18);
+      leader.atk = Math.round(leader.atk * 1.35);
       leader.r = Math.max(leader.r || 20, 34);
       leader.isDomainBoss = true;
       leader.isElite = true;
       this.enemies.push(leader);
       this.slashArcs.push({ x: cx, y: cy, angle: 0, r: 95, life: 0.35, maxLife: 0.35, color: '#fbbf24', full: true });
 
-      const guardCnt = 3;
+      const guardCnt = 6;
       const guardSquad = this.buildSquadComposition(ds.chapter, guardCnt, { forceElite: false });
       for (let i = 0; i < guardSquad.length; i++) {
         const sq = guardSquad[i];
@@ -1052,7 +1052,7 @@ const Game = {
         }));
       }
       SFX.play('boss');
-      UI.toast(`👑 Đợt cuối (${waveNum}/${ds.maxWaves}): ${leader.name} & 3 cận vệ xuất trận!`, 'text-amber-300');
+      UI.toast(`👑 Đợt cuối (${waveNum}/${ds.maxWaves}): ${leader.name} & ${guardCnt} cận vệ xuất trận!`, 'text-amber-300');
     }
 
     if (NetMgr.isHost() && NetMgr.emitDomainState) {
@@ -4021,23 +4021,25 @@ const Game = {
       SFX.play('boss');
       UI.toast('⚡ SỰ KIỆN BẤT NGỜ: Phá hủy toàn bộ 3 Tinh Thể Vết Nứt để dừng Mưa Thiên Thạch!', 'text-fuchsia-300');
     } else if (rs.surpriseKind === 'mimic_ambush') {
-      const mHp = Math.round((650 + lv * 85) * wtM * coopScale.hpMult);
+      const mbHpMult = typeof MINIBOSS_QUALITY_HP_MULT !== 'undefined' ? MINIBOSS_QUALITY_HP_MULT : 1.85;
+      const mbAtkMult = typeof MINIBOSS_QUALITY_ATK_MULT !== 'undefined' ? MINIBOSS_QUALITY_ATK_MULT : 1.35;
+      const mHp = Math.round((650 + lv * 85) * wtM * coopScale.hpMult * mbHpMult);
       this.enemies.push({
         id: Math.random(), name: 'Rương Ác Ma Hư Không', mType: 'mimic', bossSprite: 'mimic_king',
         mapId: RIFT_MAP_ID, isRiftSurpriseMob: true,
         x: clamp(p.x + 220, m.border + 90, m.w - m.border - 90),
         y: clamp(p.y - 120, m.border + 90, m.h - m.border - 90),
         r: 30, level: lv + 2, hp: mHp, maxHp: mHp,
-        atk: Math.round((15 + lv * 2.8) * wtM * coopScale.atkMult), def: Math.round(lv * 1.5),
+        atk: Math.round((15 + lv * 2.8) * wtM * coopScale.atkMult * mbAtkMult), def: Math.round(lv * 1.5),
         spd: 118, isElite: true, isBoss: false, atkCd: 1.6, hitFlash: 0, stun: 0, freeze: 0, slow: 0, root: 0, heavySlow: 0, armorBreak: 0
       });
       rs.totalMobs++; rs.spawnedMobs++;
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 6; i++) {
         const gHp = Math.round((110 + lv * 26) * wtM * coopScale.hpMult);
         this.enemies.push({
           id: Math.random(), mType: 'goblin_club', isRiftSurpriseMob: true, mapId: RIFT_MAP_ID,
-          x: clamp(p.x + rand(-240, 240), m.border + 80, m.w - m.border - 80),
-          y: clamp(p.y + rand(-240, 240), m.border + 80, m.h - m.border - 80),
+          x: clamp(p.x + rand(-260, 260), m.border + 80, m.w - m.border - 80),
+          y: clamp(p.y + rand(-260, 260), m.border + 80, m.h - m.border - 80),
           r: 19, level: lv, hp: gHp, maxHp: gHp,
           atk: Math.round((10 + lv * 2.1) * wtM), def: Math.round(lv * 1.1),
           spd: 132, isElite: true, isBoss: false, atkCd: 1.8, hitFlash: 0, stun: 0, freeze: 0, slow: 0, root: 0, heavySlow: 0, armorBreak: 0
@@ -4048,6 +4050,8 @@ const Game = {
       UI.toast('⚡ SỰ KIỆN BẤT NGỜ: Phục Kích Vua Mimic & Đoàn Goblin Tinh Anh! Tiêu diệt sạch chúng!', 'text-amber-300');
     } else {
       // blood_frenzy
+      const mbHpMult = typeof MINIBOSS_QUALITY_HP_MULT !== 'undefined' ? MINIBOSS_QUALITY_HP_MULT : 1.85;
+      const mbAtkMult = typeof MINIBOSS_QUALITY_ATK_MULT !== 'undefined' ? MINIBOSS_QUALITY_ATK_MULT : 1.35;
       this.activeEvent = {
         type: 'bloodmoon', isRiftSurprise: true,
         title: '🩸 SỰ KIỆN BẤT NGỜ: HUYẾT NGUYỆT CUỒNG SÁT',
@@ -4055,14 +4059,14 @@ const Game = {
         timer: 999, altar: null, gems: 0, bossSpawned: true
       };
       for (let i = 0; i < 2; i++) {
-        const wHp = Math.round((480 + lv * 65) * wtM * coopScale.hpMult);
+        const wHp = Math.round((480 + lv * 65) * wtM * coopScale.hpMult * mbHpMult);
         const side = i === 0 ? -240 : 240;
         this.enemies.push({
           id: Math.random(), name: 'Huyết Lang Hộ Pháp', mType: 'bloodwolf', mapId: RIFT_MAP_ID, isRiftSurpriseMob: true,
           x: clamp(p.x + side, m.border + 90, m.w - m.border - 90),
           y: clamp(p.y + rand(-140, 140), m.border + 90, m.h - m.border - 90),
           r: 28, level: lv + 2, hp: wHp, maxHp: wHp,
-          atk: Math.round((16 + lv * 2.9) * wtM * coopScale.atkMult), def: Math.round(lv * 1.4),
+          atk: Math.round((16 + lv * 2.9) * wtM * coopScale.atkMult * mbAtkMult), def: Math.round(lv * 1.4),
           spd: 134, isElite: true, isBoss: false, atkCd: 1.5, hitFlash: 0, stun: 0, freeze: 0, slow: 0, root: 0, heavySlow: 0, armorBreak: 0
         });
         rs.totalMobs++; rs.spawnedMobs++;
@@ -4080,7 +4084,9 @@ const Game = {
     const lv = 18 + fl * 9;
     const coopScale = this.getCoopScaling();
     const wtM = Math.pow(1.22, fl) * Math.pow(1.35, Account.worldTier - 1);
-    const gHp = Math.round((1800 + lv * 170) * wtM * coopScale.hpMult);
+    const bossHpMult = typeof BOSS_QUALITY_HP_MULT !== 'undefined' ? BOSS_QUALITY_HP_MULT : 2.15;
+    const bossAtkMult = typeof BOSS_QUALITY_ATK_MULT !== 'undefined' ? BOSS_QUALITY_ATK_MULT : 1.45;
+    const gHp = Math.round((1800 + lv * 170) * wtM * coopScale.hpMult * bossHpMult);
     const riftPool = [
       { mType: 'slime', bossSprite: 'slime_king' },
       { mType: 'treant', bossSprite: 'treant' },
@@ -4095,7 +4101,7 @@ const Game = {
       id: Math.random(), name: `Hộ Vệ Vết Nứt [Tầng ${fl}]`, mType: rf.mType,
       bossSprite: rf.bossSprite, mapId: RIFT_MAP_ID, isRiftGuardian: true,
       x: 1200, y: 780, r: 52, level: lv, hp: gHp, maxHp: gHp,
-      atk: Math.round((20 + lv * 3.2) * wtM * coopScale.atkMult), def: Math.round(lv * 1.9),
+      atk: Math.round((20 + lv * 3.2) * wtM * coopScale.atkMult * bossAtkMult), def: Math.round(lv * 1.9),
       spd: 102, isBoss: true, phase: 1, atkCd: 1.5, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0, root: 0, heavySlow: 0, armorBreak: 0
     };
     this.enemies.push(guard); this.activeBoss = guard;
@@ -4182,7 +4188,7 @@ const Game = {
       }
     }
 
-    // Room Pack Respawn tracking (zero-GC; starts 60s + >=850px respawn timer when squad is cleared!)
+    // Room Pack Respawn tracking (zero-GC; starts 8s respawn timer when squad is cleared!)
     if (e.packId && this.roomPacks) {
       for (let pi = 0; pi < this.roomPacks.length; pi++) {
         const pk = this.roomPacks[pi];
@@ -5517,8 +5523,8 @@ const Game = {
     return { front: pool, back: pool };
   },
 
-  /** Build a tactical 3–5 mob squad: 1–2 frontline melee/tank + 1–2 backline ranged/mage/assassin + ~24% chance of 1 Elite leader */
-  buildSquadComposition(mapId, count = 4, opts = {}) {
+  /** Build a tactical 6–10 mob squad: frontline melee/tank + backline ranged/mage/assassin + ~24% chance of 1 Elite leader */
+  buildSquadComposition(mapId, count = 8, opts = {}) {
     const roles = this.getChapterSquadRoles(mapId);
     const frontPool = roles.front && roles.front.length ? roles.front : ['slime_grass'];
     const backPool = roles.back && roles.back.length ? roles.back : frontPool;
@@ -5559,8 +5565,8 @@ const Game = {
     const m = this.currentMap;
     if (!m || m.isHub || m.isRift || m.isDomain) return;
     const rFn = typeof rng === 'function' ? rng : Math.random;
-    const minSz = typeof ROOM_PACK_MIN_SIZE !== 'undefined' ? ROOM_PACK_MIN_SIZE : 3;
-    const maxSz = typeof ROOM_PACK_MAX_SIZE !== 'undefined' ? ROOM_PACK_MAX_SIZE : 5;
+    const minSz = typeof ROOM_PACK_MIN_SIZE !== 'undefined' ? ROOM_PACK_MIN_SIZE : 6;
+    const maxSz = typeof ROOM_PACK_MAX_SIZE !== 'undefined' ? ROOM_PACK_MAX_SIZE : 10;
 
     if (this.dungeon && this.dungeon.rooms) {
       const dg = this.dungeon;
@@ -5609,7 +5615,7 @@ const Game = {
       }
     }
 
-    // Populate nearest packs right away so rooms ahead have squads waiting (strictly respecting activeCap 14/18!)
+    // Populate nearest packs right away so rooms ahead have squads waiting (strictly respecting activeCap 28/36!)
     if (m.spawn) {
       this.roomPacks.sort((a, b) => distSq(a.x, a.y, m.spawn.x, m.spawn.y) - distSq(b.x, b.y, m.spawn.x, m.spawn.y));
     }
@@ -5617,8 +5623,9 @@ const Game = {
     let activeReg = this.countActiveRegularMobs();
     for (let i = 0; i < this.roomPacks.length; i++) {
       const pk = this.roomPacks[i];
-      if (activeReg + pk.packSize > activeCap) break;
-      const spawned = this.spawnSquadAtPack(pk, pk.packSize);
+      const headroom = activeCap - activeReg;
+      if (headroom < minSz) break;
+      const spawned = this.spawnSquadAtPack(pk, Math.min(pk.packSize, headroom));
       activeReg += spawned;
     }
   },
@@ -5631,30 +5638,51 @@ const Game = {
     const activeCap = this.getActiveMobCap();
     const activeReg = this.countActiveRegularMobs();
     const headroom = activeCap - activeReg;
-    const count = Math.min(headroom, Math.max(1, countOverride || pack.remainingCount || pack.packSize || 3));
+    const defaultSz = typeof ROOM_PACK_MIN_SIZE !== 'undefined' ? ROOM_PACK_MIN_SIZE : 6;
+    const count = Math.min(headroom, Math.max(1, countOverride || pack.remainingCount || pack.packSize || defaultSz));
     if (count <= 0) return 0;
 
     const coopScale = this.getCoopScaling();
     const wtM = Math.pow(1.42, Account.worldTier - 1);
     const isBM = this.activeEvent && this.activeEvent.type === 'bloodmoon';
     const squad = this.buildSquadComposition(m.id, count);
+    const actors = this.getActiveActors();
     pack.mobIds.length = 0;
 
-    const maxRoomR = rm ? Math.max(55, Math.min(rm.w, rm.h) * 0.34) : 165;
+    const maxRoomR = rm ? Math.max(60, Math.min(rm.w, rm.h) * 0.38) : 185;
     for (let i = 0; i < squad.length; i++) {
       const sq = squad[i];
       const profR = (typeof MOB_PROFILES !== 'undefined' && MOB_PROFILES[sq.mType]) ? MOB_PROFILES[sq.mType].r : 16;
       const mobR = Math.round(profR * (sq.isElite ? 1.28 : 1.0));
       const a = (Math.PI * 2 / squad.length) * i + rand(-0.22, 0.22);
       const rad = sq.role === 'back'
-        ? rand(Math.min(maxRoomR * 0.72, 105), maxRoomR)
-        : rand(36, Math.min(maxRoomR * 0.56, 85));
+        ? rand(Math.min(maxRoomR * 0.75, 130), maxRoomR)
+        : rand(42, Math.min(maxRoomR * 0.62, 102));
       let ex = clamp(pack.x + Math.cos(a) * rad, m.border + 60, m.w - m.border - 60);
       let ey = clamp(pack.y + Math.sin(a) * rad, m.border + 60, m.h - m.border - 60);
+      // Giữ khoảng cách an toàn >=145px với mọi người chơi khi hồi sinh để không đè lên nhân vật
+      if (actors && actors.length) {
+        for (let ai = 0; ai < actors.length; ai++) {
+          const act = actors[ai];
+          if (!act || act.downed) continue;
+          const dxA = ex - act.x, dyA = ey - act.y;
+          const dSqA = dxA * dxA + dyA * dyA;
+          if (dSqA < 145 * 145) {
+            const pushAng = dSqA > 4 ? Math.atan2(dyA, dxA) : (a + Math.PI);
+            const pushR = Math.min(168, Math.max(118, maxRoomR));
+            ex = clamp(act.x + Math.cos(pushAng) * pushR, m.border + 60, m.w - m.border - 60);
+            ey = clamp(act.y + Math.sin(pushAng) * pushR, m.border + 60, m.h - m.border - 60);
+            if (rm) {
+              ex = clamp(ex, rm.x + mobR + 28, rm.x + rm.w - mobR - 28);
+              ey = clamp(ey, rm.y + mobR + 28, rm.y + rm.h - mobR - 28);
+            }
+          }
+        }
+      }
       if (dg && typeof DungeonGen !== 'undefined') {
-        const safe = DungeonGen.findSafeSpawnPoint(dg, this.dungeonState, ex, ey, mobR, rm, { clearance: 26 });
+        const safe = DungeonGen.findSafeSpawnPoint(dg, this.dungeonState, ex, ey, mobR, rm, { clearance: 24 });
         ex = safe.x; ey = safe.y;
-        if (!DungeonGen.isPointWalkable(dg, this.dungeonState, ex, ey, mobR, 18, rm, true)) continue;
+        if (!DungeonGen.isPointWalkable(dg, this.dungeonState, ex, ey, mobR, 16, rm, true)) continue;
       }
       const lv = randInt(m.lvMin, m.lvMax) + (Account.worldTier - 1) * 15;
       const mob = this.createMonster(sq.mType, lv, ex, ey, {
@@ -5665,6 +5693,9 @@ const Game = {
       });
       this.enemies.push(mob);
       pack.mobIds.push(mob.id);
+      if (pack.wasRespawned) {
+        this.slashArcs.push({ x: ex, y: ey, angle: 0, r: 34, life: 0.25, maxLife: 0.25, color: '#a855f7', full: true });
+      }
     }
 
     if (pack.mobIds.length > 0) {
@@ -5675,7 +5706,7 @@ const Game = {
     return pack.mobIds.length;
   },
 
-  /** Room Pack Respawn tick: enforces hard 14/18 cap + strict 60s & >=850px cleared-pack respawn */
+  /** Room Pack Respawn tick: enforces hard 28/36 cap + fast 8s cleared-pack respawn */
   updateRoomPacks() {
     if (!this.roomPacks || this.roomPacks.length === 0) return;
     const actors = this.getActiveActors();
@@ -5683,12 +5714,12 @@ const Game = {
 
     const activeCap = this.getActiveMobCap();
     let activeReg = this.countActiveRegularMobs();
-    const respawnDistSq = ROOM_PACK_RESPAWN_DIST * ROOM_PACK_RESPAWN_DIST; // 850^2
-    const hibDistSq = 1520 * 1520;
-    const readyMaxDistSq = 1320 * 1320;
-    const initialMinDistSq = 400 * 400;
+    const respawnDistSq = ROOM_PACK_RESPAWN_DIST * ROOM_PACK_RESPAWN_DIST;
+    const hibDistSq = 1380 * 1380;
+    const readyMaxDistSq = 1180 * 1180;
+    const initialMinDistSq = 180 * 180;
 
-    // 1) Reconcile active packs & hibernate untouched far-behind packs to keep active cap free for rooms ahead
+    // 1) Reconcile active packs & hibernate untouched far-behind packs to keep active cap free for rooms near players
     for (let pi = 0; pi < this.roomPacks.length; pi++) {
       const pk = this.roomPacks[pi];
       if (pk.state !== 'active') continue;
@@ -5719,7 +5750,7 @@ const Game = {
         continue;
       }
 
-      // Hibernate pack if all players are > 1520px away so rooms ahead can populate within the 14/18 cap
+      // Hibernate pack if all players are > 1380px away so nearby rooms can respawn promptly within the 28/36 cap
       if (minActorSq > hibDistSq) {
         let canHib = true;
         for (let ei = this.enemies.length - 1; ei >= 0; ei--) {
@@ -5727,7 +5758,7 @@ const Game = {
           if (!en || en.packId !== pk.id) continue;
           for (let ai = 0; ai < actors.length; ai++) {
             const a = actors[ai];
-            if (a && !a.downed && distSq(a.x, a.y, en.x, en.y) <= 1350 * 1350) { canHib = false; break; }
+            if (a && !a.downed && distSq(a.x, a.y, en.x, en.y) <= 1220 * 1220) { canHib = false; break; }
           }
           if (!canHib) break;
         }
@@ -5745,18 +5776,20 @@ const Game = {
       }
     }
 
-    // 2) Cleared packs: transition to 'ready' ONLY after >= 60s AND ALL living players are >= 850px away!
+    // 2) Cleared packs: transition to 'ready' after >= 8s (ROOM_PACK_RESPAWN_SEC)
     for (let pi = 0; pi < this.roomPacks.length; pi++) {
       const pk = this.roomPacks[pi];
       if (pk.state !== 'cleared') continue;
       if ((this.time - pk.clearedAt) < ROOM_PACK_RESPAWN_SEC) continue;
-      let allFarEnough = true;
-      for (let ai = 0; ai < actors.length; ai++) {
-        const a = actors[ai];
-        if (!a || a.downed) continue;
-        if (distSq(a.x, a.y, pk.x, pk.y) < respawnDistSq) { allFarEnough = false; break; }
+      if (respawnDistSq > 0) {
+        let allFarEnough = true;
+        for (let ai = 0; ai < actors.length; ai++) {
+          const a = actors[ai];
+          if (!a || a.downed) continue;
+          if (distSq(a.x, a.y, pk.x, pk.y) < respawnDistSq) { allFarEnough = false; break; }
+        }
+        if (!allFarEnough) continue;
       }
-      if (!allFarEnough) continue;
       const newSize = randInt(ROOM_PACK_MIN_SIZE, ROOM_PACK_MAX_SIZE);
       pk.packSize = newSize;
       pk.remainingCount = newSize;
@@ -5764,25 +5797,39 @@ const Game = {
       pk.state = 'ready';
     }
 
-    // 3) Populate ready packs when player approaches (never popping right on top of player; respawned packs STRICTLY >= 850px!)
-    for (let pi = 0; pi < this.roomPacks.length; pi++) {
-      const pk = this.roomPacks[pi];
-      if (pk.state !== 'ready') continue;
-      const wantCnt = clamp(pk.remainingCount || pk.packSize || ROOM_PACK_MIN_SIZE, 1, ROOM_PACK_MAX_SIZE);
-      if (activeReg + wantCnt > activeCap) continue;
+    // 3) Populate closest ready packs first (prioritizes rooms near players; individual mobs stay >=145px from player)
+    const minPackSz = typeof ROOM_PACK_MIN_SIZE !== 'undefined' ? ROOM_PACK_MIN_SIZE : 6;
+    const maxPackSz = typeof ROOM_PACK_MAX_SIZE !== 'undefined' ? ROOM_PACK_MAX_SIZE : 10;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const headroom = activeCap - activeReg;
+      if (headroom <= 0) break;
+      let bestPk = null;
+      let bestDistSq = readyMaxDistSq + 1;
+      for (let pi = 0; pi < this.roomPacks.length; pi++) {
+        const pk = this.roomPacks[pi];
+        if (pk.state !== 'ready') continue;
+        const rawWant = clamp(pk.remainingCount || pk.packSize || minPackSz, 1, maxPackSz);
+        if (headroom < Math.min(rawWant, minPackSz)) continue;
 
-      let minActorSq = 1e12;
-      for (let ai = 0; ai < actors.length; ai++) {
-        const a = actors[ai];
-        if (!a || a.downed) continue;
-        const d2 = distSq(a.x, a.y, pk.x, pk.y);
-        if (d2 < minActorSq) minActorSq = d2;
+        let minActorSq = 1e12;
+        for (let ai = 0; ai < actors.length; ai++) {
+          const a = actors[ai];
+          if (!a || a.downed) continue;
+          const d2 = distSq(a.x, a.y, pk.x, pk.y);
+          if (d2 < minActorSq) minActorSq = d2;
+        }
+
+        const minReqSq = pk.wasRespawned ? respawnDistSq : initialMinDistSq;
+        if (minActorSq < minReqSq || minActorSq > readyMaxDistSq) continue;
+        if (minActorSq < bestDistSq) {
+          bestDistSq = minActorSq;
+          bestPk = pk;
+        }
       }
-
-      const minReqSq = pk.wasRespawned ? respawnDistSq : initialMinDistSq;
-      if (minActorSq < minReqSq || minActorSq > readyMaxDistSq) continue;
-
-      const spawned = this.spawnSquadAtPack(pk, wantCnt);
+      if (!bestPk) break;
+      const wantCnt = Math.min(headroom, clamp(bestPk.remainingCount || bestPk.packSize || minPackSz, 1, maxPackSz));
+      const spawned = this.spawnSquadAtPack(bestPk, wantCnt);
+      if (spawned <= 0) break;
       activeReg += spawned;
     }
   },
@@ -5841,8 +5888,8 @@ const Game = {
     const wtM = Math.pow(1.42, Account.worldTier - 1);
     const activeCap = this.getActiveMobCap();
     const activeReg = this.countActiveRegularMobs();
-    const desiredCnt = ml.wave === 1 ? 4 : 5;
-    const cnt = Math.min(desiredCnt, Math.max(3, activeCap - activeReg));
+    const desiredCnt = ml.wave === 1 ? 8 : 10;
+    const cnt = Math.min(desiredCnt, Math.max(6, activeCap - activeReg));
     const squad = this.buildSquadComposition(m.id, cnt, { forceElite: ml.wave >= 2 ? true : (Math.random() < SQUAD_ELITE_CHANCE) });
     for (let i = 0; i < squad.length; i++) {
       const sq = squad[i];
@@ -5960,14 +6007,16 @@ const Game = {
       // 50% MIMIC KING TRAP!
       SFX.play('boss');
       const wtM = Math.pow(1.45, Account.worldTier - 1);
-      const hp = Math.round((1300 + lv * 145) * wtM);
+      const bossHpMult = typeof BOSS_QUALITY_HP_MULT !== 'undefined' ? BOSS_QUALITY_HP_MULT : 2.15;
+      const bossAtkMult = typeof BOSS_QUALITY_ATK_MULT !== 'undefined' ? BOSS_QUALITY_ATK_MULT : 1.45;
+      const hp = Math.round((1300 + lv * 145) * wtM * bossHpMult);
       const mPos = (this.dungeon && typeof DungeonGen !== 'undefined')
         ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, cx, cy, 44, null, { clearance: 24 })
         : { x: cx, y: cy };
       const mimic = {
         id: Math.random(), name: 'Vua Rương Quái Vật (Mimic King)', mType: 'mimic', bossSprite: 'mimic_king', mapId: this.currentMap.id,
         x: mPos.x, y: mPos.y, lastSafeX: mPos.x, lastSafeY: mPos.y, r: 44, level: lv + 4, hp, maxHp: hp,
-        atk: Math.round((20 + lv * 3.1) * wtM), def: Math.round(lv * 1.8),
+        atk: Math.round((20 + lv * 3.1) * wtM * bossAtkMult), def: Math.round(lv * 1.8),
         spd: 112, isBoss: true, phase: 1, atkCd: 1.5, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0
       };
       this.enemies.push(mimic); this.activeBoss = mimic;
@@ -6004,8 +6053,8 @@ const Game = {
     const m = this.currentMap;
     const coopScale = this.getCoopScaling();
     const wtM = Math.pow(1.42, Account.worldTier - 1);
-    // Thu gọn mỗi đợt phòng Phong Ấn / Phục Kích còn 4–5 quái phối hợp Tổ Đội
-    const count = sealPillar ? 5 : (waveNum === 2 ? 5 : 4);
+    // Tăng gấp đôi mỗi đợt phòng Phong Ấn / Phục Kích lên 8–10 quái phối hợp Tổ Đội
+    const count = sealPillar ? 10 : (waveNum === 2 ? 10 : 8);
     const squad = this.buildSquadComposition(m.id, count, {
       forceElite: (sealPillar || waveNum === 2) ? true : (Math.random() < SQUAD_ELITE_CHANCE)
     });
@@ -6228,12 +6277,14 @@ const Game = {
     this.slashArcs.push({ x: gc.drumPos.x, y: gc.drumPos.y, angle: 0, r: 165, life: 0.36, maxLife: 0.36, color: '#fb923c', full: true });
     Pools.spawnHitVfx('boss_ult_shockwave', gc.drumPos.x, gc.drumPos.y, 240, 0.36, { additive: true, scaleFrom: 0.35, scaleTo: 1.25, color: '#fb923c' });
 
-    // Spawn Thủ Lĩnh Goblin Bạo Chúa leaping from Commander Tent + 2 Goblin Cận Vệ!
+    // Spawn Thủ Lĩnh Goblin Bạo Chúa leaping from Commander Tent + 4 Goblin Cận Vệ!
     const coopScale = this.getCoopScaling();
     const wtM = Math.pow(1.48, Account.worldTier - 1);
     const lv = Math.max(12, Math.round(m.lvMax * 0.85) + (Account.worldTier - 1) * 18);
-    const hp = Math.round((1350 + lv * 145) * wtM * coopScale.hpMult);
-    const atk = Math.round((20 + lv * 3.0) * wtM * coopScale.atkMult);
+    const mbHpMult = typeof MINIBOSS_QUALITY_HP_MULT !== 'undefined' ? MINIBOSS_QUALITY_HP_MULT : 1.85;
+    const mbAtkMult = typeof MINIBOSS_QUALITY_ATK_MULT !== 'undefined' ? MINIBOSS_QUALITY_ATK_MULT : 1.35;
+    const hp = Math.round((1350 + lv * 145) * wtM * coopScale.hpMult * mbHpMult);
+    const atk = Math.round((20 + lv * 3.0) * wtM * coopScale.atkMult * mbAtkMult);
     const landX = gc.drumPos.x, landY = gc.drumPos.y - 42;
     const warlord = {
       id: Math.random(),
@@ -6259,10 +6310,11 @@ const Game = {
     this.enemies.push(warlord);
     this.activeBoss = warlord;
 
-    // 2 Goblin Cận Vệ leaping beside him
-    for (let gi = 0; gi < 2; gi++) {
-      const gx = clamp(landX + (gi === 0 ? -96 : 96), rm.x + 56, rm.x + rm.w - 56);
-      const gy = clamp(landY + 30, rm.y + 56, rm.y + rm.h - 56);
+    // 4 Goblin Cận Vệ leaping beside him (gấp đôi từ 2)
+    const guardOffsets = [[-96, 30], [96, 30], [-124, -26], [124, -26]];
+    for (let gi = 0; gi < guardOffsets.length; gi++) {
+      const gx = clamp(landX + guardOffsets[gi][0], rm.x + 56, rm.x + rm.w - 56);
+      const gy = clamp(landY + guardOffsets[gi][1], rm.y + 56, rm.y + rm.h - 56);
       const guard = this.createMonster('goblin_club', Math.max(1, lv - 2), gx, gy, {
         mapId: m.id, ownerRoomId: gc.roomId, roomGuard: true, wtM, coopScale
       });
@@ -6309,8 +6361,10 @@ const Game = {
     const coopScale = this.getCoopScaling();
     const wtM = Math.pow(1.48, Account.worldTier - 1);
     const lv = Math.max(24, Math.round(m.lvMax * 0.92) + (Account.worldTier - 1) * 18);
-    const hp = Math.round((isHydra ? (1680 + lv * 175) : (1540 + lv * 162)) * wtM * coopScale.hpMult);
-    const atk = Math.round((isHydra ? (22 + lv * 3.3) : (23 + lv * 3.4)) * wtM * coopScale.atkMult);
+    const mbHpMult = typeof MINIBOSS_QUALITY_HP_MULT !== 'undefined' ? MINIBOSS_QUALITY_HP_MULT : 1.85;
+    const mbAtkMult = typeof MINIBOSS_QUALITY_ATK_MULT !== 'undefined' ? MINIBOSS_QUALITY_ATK_MULT : 1.35;
+    const hp = Math.round((isHydra ? (1680 + lv * 175) : (1540 + lv * 162)) * wtM * coopScale.hpMult * mbHpMult);
+    const atk = Math.round((isHydra ? (22 + lv * 3.3) : (23 + lv * 3.4)) * wtM * coopScale.atkMult * mbAtkMult);
     const sp = DungeonGen.findSafeSpawnPoint(dg, ds, den.spawnPos.x, den.spawnPos.y, 46, rm, { clearance: 24 });
 
     const boss = {
@@ -6579,14 +6633,16 @@ const Game = {
           const coopScale = this.getCoopScaling();
           const wtM = Math.pow(1.48, Account.worldTier - 1), lv = m.lvMax + (Account.worldTier - 1) * 18;
           const isTreantGatekeeper = m.id === 2;
-          const hp = Math.round((1850 + lv * 195) * wtM * coopScale.hpMult * (isTreantGatekeeper ? 1.38 : 1.0));
+          const bossHpMult = typeof BOSS_QUALITY_HP_MULT !== 'undefined' ? BOSS_QUALITY_HP_MULT : 2.15;
+          const bossAtkMult = typeof BOSS_QUALITY_ATK_MULT !== 'undefined' ? BOSS_QUALITY_ATK_MULT : 1.45;
+          const hp = Math.round((1850 + lv * 195) * wtM * coopScale.hpMult * (isTreantGatekeeper ? 1.38 : 1.0) * bossHpMult);
           const bPos = (typeof DungeonGen !== 'undefined')
             ? DungeonGen.findSafeSpawnPoint(dg, ds, dg.bossPos.x, dg.bossPos.y, 52, dg.bossRoom, { clearance: 28 })
             : { x: dg.bossPos.x, y: dg.bossPos.y };
           const boss = {
             id: Math.random(), name: m.bossName, mType: m.bossType, bossSprite: m.bossSprite || null, mapId: m.id,
             x: bPos.x, y: bPos.y, lastSafeX: bPos.x, lastSafeY: bPos.y, r: 52, level: lv, hp, maxHp: hp,
-            atk: Math.round((22 + lv * 3.5) * wtM * coopScale.atkMult * (isTreantGatekeeper ? 1.22 : 1.0)), def: Math.round(lv * (isTreantGatekeeper ? 2.4 : 2.0)),
+            atk: Math.round((22 + lv * 3.5) * wtM * coopScale.atkMult * (isTreantGatekeeper ? 1.22 : 1.0) * bossAtkMult), def: Math.round(lv * (isTreantGatekeeper ? 2.4 : 2.0)),
             spd: isTreantGatekeeper ? 108 : 96, isBoss: true, phase: 1, atkCd: 1.5, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0, armorBreak: 0,
             nextUltTimer: 16
           };
@@ -6968,7 +7024,7 @@ const Game = {
     const m = this.currentMap, p = this.p;
     if (m.isHub || m.isDomain) return;
 
-    // Endless Rift Spawner (Map 8): Squad-based finite army respecting strict 14 (Solo) / 18 (Co-op) active mob cap!
+    // Endless Rift Spawner (Map 8): Squad-based finite army respecting strict 28 (Solo) / 36 (Co-op) active mob cap!
     if (m.isRift && this.riftState) {
       const rs = this.riftState;
       this._riftSpawnCd = Math.max(0, (this._riftSpawnCd || 0) - dt);
@@ -7019,11 +7075,13 @@ const Game = {
         if (!this.enemies.find(e => e.isBoss && e.name === m.bossName)) {
           this.bossReadyAutoSpawn[m.id] = false;
           const wtM = Math.pow(1.48, Account.worldTier - 1), lv = m.lvMax + (Account.worldTier - 1) * 18;
-          const hp = Math.round((1650 + lv * 185) * wtM * coopScale.hpMult);
+          const bossHpMult = typeof BOSS_QUALITY_HP_MULT !== 'undefined' ? BOSS_QUALITY_HP_MULT : 2.15;
+          const bossAtkMult = typeof BOSS_QUALITY_ATK_MULT !== 'undefined' ? BOSS_QUALITY_ATK_MULT : 1.45;
+          const hp = Math.round((1650 + lv * 185) * wtM * coopScale.hpMult * bossHpMult);
           const boss = {
             id: Math.random(), name: m.bossName, mType: m.bossType, bossSprite: m.bossSprite || null, mapId: m.id,
             x: m.bossPos.x, y: m.bossPos.y, r: 52, level: lv, hp, maxHp: hp,
-            atk: Math.round((22 + lv * 3.5) * wtM * coopScale.atkMult), def: Math.round(lv * 2),
+            atk: Math.round((22 + lv * 3.5) * wtM * coopScale.atkMult * bossAtkMult), def: Math.round(lv * 2),
             spd: 92, isBoss: true, phase: 1, atkCd: 1.6, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0, root: 0, heavySlow: 0, armorBreak: 0
           };
           this.enemies.push(boss); this.activeBoss = boss;
@@ -7033,7 +7091,7 @@ const Game = {
       }
     }
 
-    // ĐÃ TẮT SPAWN RỈ RẢ VÔ TẬN SÁT LƯNG NGƯỜI CHƠI -> Room Pack Respawn (60s + >=850px + trần 14/18)
+    // Room Pack Respawn nhanh (8 giây + mỗi cụm 6–10 quái + trần 28/36)
     this._packCheckT = (this._packCheckT || 0) + dt;
     if (this._packCheckT >= 0.35) {
       this._packCheckT = 0;
@@ -9008,11 +9066,13 @@ const Game = {
     ev.bossSpawned = true; ev.timer = 90;
     const lv = Math.max(m.lvMax, Account.heroes[this.p.id].level + 2);
     const wtM = Math.pow(1.48, Account.worldTier - 1);
-    const hp = Math.round((1900 + lv * 180) * wtM);
+    const bossHpMult = typeof BOSS_QUALITY_HP_MULT !== 'undefined' ? BOSS_QUALITY_HP_MULT : 2.15;
+    const bossAtkMult = typeof BOSS_QUALITY_ATK_MULT !== 'undefined' ? BOSS_QUALITY_ATK_MULT : 1.45;
+    const hp = Math.round((1900 + lv * 180) * wtM * bossHpMult);
     const wolf = {
       id: Math.random(), name: 'Huyết Lang Ma Vương', mType: 'bloodwolf', bossSprite: 'bloodwolf', mapId: m.id,
       x: ev.altar.x, y: ev.altar.y, r: 46, level: lv, hp, maxHp: hp,
-      atk: Math.round((24 + lv * 3.5) * wtM), def: Math.round(lv * 1.9),
+      atk: Math.round((24 + lv * 3.5) * wtM * bossAtkMult), def: Math.round(lv * 1.9),
       spd: 124, isBoss: true, phase: 1, atkCd: 1.4, pat: 0, hitFlash: 0, stun: 0, freeze: 0, slow: 0
     };
     this.enemies.push(wolf); this.activeBoss = wolf;
