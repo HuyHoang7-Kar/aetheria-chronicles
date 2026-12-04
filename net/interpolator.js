@@ -292,6 +292,11 @@ const NetInterpolator = (() => {
       lastReconciledSeq = snapSeq;
       const prevHp = localPlayer.hp;
       localPlayer.hp = auth.hp;
+      if (auth.shield > (localPlayer.shield || 0) + 1) {
+        localPlayer.shieldTimer = typeof SHIELD_DURATION_SEC !== 'undefined' ? SHIELD_DURATION_SEC : 7.0;
+      } else if (auth.shield <= 0) {
+        localPlayer.shieldTimer = 0;
+      }
       localPlayer.shield = auth.shield;
       localPlayer.downed = auth.downed;
       localPlayer.downedTimer = auth.downedTimer;

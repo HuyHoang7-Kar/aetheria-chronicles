@@ -1325,7 +1325,7 @@ const NetMgr = (() => {
     } else if (evName === 'TEAM_BUFF') {
       if (typeof Game !== 'undefined' && Game.p) {
         if (d.hp) Game.healActor(Game.p, d.hp);
-        if (d.sh) Game.p.shield = Math.min(Account.heroes[Game.p.id].stats.maxHp, Game.p.shield + d.sh);
+        if (d.sh) Game.grantActorShield(Game.p, d.sh, typeof SHIELD_DURATION_SEC !== 'undefined' ? SHIELD_DURATION_SEC : 7.0);
         if (d.atkSpdDur) Game.p.buffs.bloodRush = Math.max(Game.p.buffs.bloodRush || 0, d.atkSpdDur);
         if (d.atkDur) Game.p.buffs.atk = Math.max(Game.p.buffs.atk || 0, d.atkDur);
         UI.toast(`✨ ${d.by} hỗ trợ hồi phục / tăng sức mạnh cho cả đội!`, 'text-sky-300');

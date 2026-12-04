@@ -276,7 +276,7 @@ const HEROES = [
     base: { hp: 295, atk: 27, def: 15, crit: 14, critDmg: 170, atkSpd: 1.24, spd: 256 },
     skills: {
       Q: { name: 'Trảm Thánh Quang', icon: '⚡', cd: 4.0, mp: 20, desc: 'Phóng sóng kiếm ánh sáng xuyên kẻ địch gây 260% ATK.' },
-      E: { name: 'Khiên Thánh Bảo Hộ', icon: '🛡️', cd: 7.0, mp: 32, desc: 'Tạo Khiên 32% HP, hồi 20% HP và đẩy lùi + gây 185% ATK xung quanh.' },
+      E: { name: 'Khiên Thánh Bảo Hộ', icon: '🛡️', cd: 7.0, mp: 32, desc: 'Tạo Khiên 32% HP (tồn tại 7s), hồi 20% HP và đẩy lùi + gây 185% ATK xung quanh.' },
       R: { name: 'Thiên Phạt Kiếm Trận', icon: '⚔️', cd: 14.0, mp: 55, desc: 'Triệu hồi 5 thanh Thánh Kiếm giáng xuống liên tiếp gây 520% ATK.' }
     }
   },
@@ -351,7 +351,7 @@ const HEROES = [
     base: { hp: 355, atk: 30, def: 17, crit: 13, critDmg: 172, atkSpd: 1.08, spd: 248 },
     skills: {
       Q: { name: 'Chém Cuồng Nộ', icon: '🪓', cd: 4.0, mp: 20, desc: 'Vung rìu vòng cung cực rộng gây 275% ATK và Chảy Máu.' },
-      E: { name: 'Chiến Hống Tạo Giáp', icon: '🛡️', cd: 8.0, mp: 32, desc: 'Gầm vang tạo sóng âm đỏ cam, nhận ngay Giáp Ảo dày 35% Max HP tồn tại 6 giây.' },
+      E: { name: 'Chiến Hống Tạo Giáp', icon: '🛡️', cd: 8.0, mp: 32, desc: 'Gầm vang tạo sóng âm đỏ cam, nhận ngay Giáp Ảo dày 35% Max HP tồn tại 7 giây.' },
       R: { name: 'Rung Chấn Địa Ngục', icon: '🌋', cd: 13.5, mp: 52, desc: 'Đập đất tạo 3 đợt rung chấn cực rộng (260→340px), ST nhẹ (55% ATK/đợt) nhưng hất văng, choáng 1.2s & làm chậm 50% (3s).' }
     }
   },
@@ -366,7 +366,7 @@ const HEROES = [
     base: { hp: 255, atk: 29, def: 12, crit: 16, critDmg: 180, atkSpd: 1.25, spd: 256 },
     skills: {
       Q: { name: 'Thương Băng Xuyên Thấu', icon: '❄️', cd: 3.4, mp: 22, desc: 'Phóng 3 thương băng xuyên mục tiêu gây 185% ATK & Làm Chậm 45%.' },
-      E: { name: 'Kỷ Băng Hà', icon: '🧊', cd: 7.2, mp: 38, desc: 'Đóng Băng hoàn toàn quái xung quanh 2.4s + tạo Khiên Băng 30% HP.' },
+      E: { name: 'Kỷ Băng Hà', icon: '🧊', cd: 7.2, mp: 38, desc: 'Đóng Băng hoàn toàn quái xung quanh 2.4s + tạo Khiên Băng 30% HP (tồn tại 7s).' },
       R: { name: 'Bão Tuyết Tận Thế', icon: '🌨️', cd: 14.5, mp: 64, desc: 'Gọi bão tuyết cực đại (4s) liên tục đóng băng & gây 580% ATK diện rộng.' }
     }
   },
@@ -513,6 +513,11 @@ const BOSS_QUALITY_HP_MULT = 2.15;      // Boss Chính / Hộ Vệ Vết Nứt /
 const BOSS_QUALITY_ATK_MULT = 1.45;     // Boss Chính / Hộ Vệ Vết Nứt / Boss Sự Kiện: ATK ×1.45
 const MINIBOSS_QUALITY_HP_MULT = 1.85;  // Mini-Boss (Goblin Warlord, Mãng Xà 5 Đầu, Bọ Cạp Chúa, Rift Ambush): HP ×1.85
 const MINIBOSS_QUALITY_ATK_MULT = 1.35; // Mini-Boss: ATK ×1.35
+const SHIELD_DURATION_SEC = 7.0;        // Thời gian tồn tại tối đa của mọi loại Giáp Ảo / Khiên (7 giây)
+const HERO_EXP_NEXT_MULT = 2.0;         // Giảm tốc độ lên cấp gấp đôi (EXP yêu cầu mỗi cấp ×2.0)
+function getHeroExpNext(level) {
+  return Math.round(100 * HERO_EXP_NEXT_MULT * Math.pow(1.16, Math.max(0, (Math.floor(level) || 1) - 1)));
+}
 const CHAPTER_SQUAD_ROLES = {
   1: { front: ['goblin_club', 'slime_grass'],          back: ['goblin_archer'] },
   2: { front: ['swamp_crab', 'slime_toxic'],           back: ['lizardman'] },

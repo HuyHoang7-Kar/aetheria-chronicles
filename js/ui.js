@@ -692,7 +692,8 @@ const UI = {
     if (p.id === 'ryujin' && p.qiStacks > 0) buffs.push(`🐉 Long Khí x${p.qiStacks}`);
     if (p.buffs.skelFrenzy > 0) buffs.push('🦴 Đệ Xương Cuồng Nộ!');
     if (p.buffs.necroEmpowered > 0) buffs.push(`💚 Huyết Ấn Tử Linh (${Math.ceil(p.buffs.necroEmpowered)}s)`);
-    if (p.buffs.ragnarShield > 0 && p.shield > 0) buffs.push(`🛡️ Giáp Chiến Hống (${Math.ceil(p.buffs.ragnarShield)}s)`);
+    if (p.buffs.ragnarShield > 0 && p.shield > 0) buffs.push(`🛡️ Giáp Chiến Hống (${Math.ceil(p.shieldTimer || p.buffs.ragnarShield)}s)`);
+    else if ((p.shield || 0) > 0) buffs.push(`🛡️ Giáp Ảo (${Math.ceil(p.shieldTimer || 0)}s)`);
     if (p.buffs.bloodThirst > 0) buffs.push(`🩸 Khát Máu +${(p.buffs.bloodThirstLs || 8).toFixed(1)}% HM (${Math.ceil(p.buffs.bloodThirst)}s)`);
     if (p.buffs.dragonSoul > 0) buffs.push(`🔥 Long Hồn +${Math.round(((p.buffs.dragonSoulMult || 1.35) - 1) * 100)}% ST (${Math.ceil(p.buffs.dragonSoul)}s)`);
     if (p.buffs.sylvanFieldSpd > 0) buffs.push('🌸 Rừng Rậm (+35% TChạy)');

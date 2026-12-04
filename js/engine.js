@@ -1126,14 +1126,19 @@ const Game = {
     return { ok: true, domain: res.domain, items: res.items, resinLeft: Account.resin };
   },
 
-  grantActorShield(actor, rawShield) {
+  grantActorShield(actor, rawShield, duration = (typeof SHIELD_DURATION_SEC !== 'undefined' ? SHIELD_DURATION_SEC : 7.0), opts = null) {
     if (!actor || rawShield <= 0) return 0;
     const st = this.getActorStats(actor);
     const maxHp = st.maxHp || actor.maxHp || 200;
-    const powPct = (st && st.artFlags && st.artFlags.shieldPowerPct) ? st.artFlags.shieldPowerPct : 0;
+    const powPct = (opts && opts.skipPowerBonus) ? 0 : ((st && st.artFlags && st.artFlags.shieldPowerPct) ? st.artFlags.shieldPowerPct : 0);
     const gain = rawShield * (1 + powPct / 100);
-    actor.shield = Math.min(maxHp * 1.25, (actor.shield || 0) + gain);
-    return gain;
+    const capMult = (opts && opts.capMult) ? opts.capMult : (powPct > 0 ? 1.35 : 1.0);
+    const prev = actor.shield || 0;
+    actor.shield = Math.min(maxHp * capMult, prev + gain);
+    const dur = Math.max(0.5, Number(duration) || 7.0);
+    actor.shieldTimer = dur;
+    actor.shieldMaxDur = dur;
+    return Math.max(0, actor.shield - prev);
   },
 
   /* ==================== AETHERIA CITY SUB-ZONES, VILLAGERS & HOUSING ==================== */
@@ -1564,6 +1569,7 @@ const Game = {
     this.p.hp = hd.stats.maxHp;
     this.p.mp = hd.stats.maxMp;
     this.p.shield = 0;
+    this.p.shieldTimer = 0;
     this.p.combo = 0;
     this.p.downed = false;
     this.suspendedMazeState = null;
@@ -1581,6 +1587,7 @@ const Game = {
       this.p.hp = hd.stats.maxHp;
       this.p.mp = hd.stats.maxMp;
       this.p.shield = 0;
+      this.p.shieldTimer = 0;
       this.p.combo = 0;
       this.p.downed = false;
       document.getElementById('deathOverlay').classList.add('hidden');
@@ -1597,7 +1604,8 @@ const Game = {
       : { x: this.mazeCheckpoint.x, y: this.mazeCheckpoint.y };
     this.p.hp = hd.stats.maxHp;
     this.p.mp = hd.stats.maxMp;
-    this.p.shield = Math.round(hd.stats.maxHp * 0.25);
+    this.p.shield = 0;
+    this.grantActorShield(this.p, Math.round(hd.stats.maxHp * 0.25), SHIELD_DURATION_SEC, { skipPowerBonus: true });
     this.p.x = sp.x; this.p.y = sp.y;
     this.p.lastSafeX = sp.x; this.p.lastSafeY = sp.y;
     this.p.iFrame = 2.0;
@@ -2413,7 +2421,7 @@ const Game = {
         pushProj({ x: actor.x + Math.cos(aim) * 20, y: actor.y + Math.sin(aim) * 20, vx: Math.cos(aim) * 640, vy: Math.sin(aim) * 640, r: 16, life: 0.36, mult: 0.72 * dmgScale * basicMod.branchPower, pierce: 6, color: '#93c5fd', vfx: 'holy_wave' });
       }
       if (actor.atkCount % 3 === 0) {
-        if (!visualOnly) actor.shield = Math.min(st.maxHp, (actor.shield || 0) + st.maxHp * 0.08);
+        if (!visualOnly) this.grantActorShield(actor, st.maxHp * 0.08, SHIELD_DURATION_SEC);
         const cnt = basicMod.awakened ? 3 : 1;
         for (let i = 0; i < cnt; i++) {
           const wa = aim + (cnt === 3 ? (i - 1) * 0.26 : 0);
@@ -2623,7 +2631,7 @@ const Game = {
             didHit = true;
             if (heroId === 'kael' && basicMod.branch === 'B') {
               e.armorBreak = Math.max(e.armorBreak || 0, 3.5);
-              actor.shield = Math.min(st.maxHp, (actor.shield || 0) + st.maxHp * 0.025);
+              this.grantActorShield(actor, st.maxHp * 0.025, SHIELD_DURATION_SEC);
             }
             this.hitEnemy(e, mult, meleeStatus, st.atk, extraForceCrit, extraCritMult, actor);
             if (knock > 0 && !e.isBoss && e.hp > 0) {
@@ -2863,7 +2871,7 @@ const Game = {
         } else if (heroId === 'morwen') {
           buffs.necroEmpowered = 7.0;
         } else if (heroId === 'ragnar') {
-          buffs.ragnarShield = 6.0;
+          buffs.ragnarShield = SHIELD_DURATION_SEC;
         } else if (heroId === 'vlad') {
           buffs.bloodThirst = mod.branch === 'B' ? 8.0 : 6.0;
           buffs.bloodThirstSpdBonus = mod.branch === 'A' ? 0.35 : 0.20;
@@ -2884,7 +2892,6 @@ const Game = {
     const dmgScale = (mod.dmgMult || 1.0) * (1 + (st.skillDmg || 0) / 100) * ultBoost;
     const rngScale = (mod.rangeMult || 1.0) * (1 + (afCast.skillRadiusPct || 0) / 100);
     const bp = mod.branchPower || 1.0;
-    const prevShieldCast = actor.shield || 0;
     const prevSummonLenCast = this.summons.length;
     actor._activeHitKind = k;
     const addProj = (opts) => this.projs.push(Pools.allocProj({ ownerId: actorId, ownerActor: actor, flatAtk: st.atk, pierce: 1, status: null, hitKind: k, ...opts }));
@@ -2899,8 +2906,8 @@ const Game = {
         }
       } else if (k === 'E') {
         const shAmt = st.maxHp * 0.32 * dmgScale;
-        actor.shield = Math.min(st.maxHp, (actor.shield || 0) + shAmt);
-        buffs.holyShield = 5.0;
+        this.grantActorShield(actor, shAmt, SHIELD_DURATION_SEC);
+        buffs.holyShield = SHIELD_DURATION_SEC;
         actor.holyShieldExplode = mod.branch === 'A';
         actor.holyShieldAwakened = mod.awakened;
         this.healActor(actor, st.maxHp * 0.2);
@@ -2911,7 +2918,7 @@ const Game = {
           for (const ally of allyTargets) {
             if (ally && !ally.downed && dist(actor.x, actor.y, ally.x, ally.y) < 380) {
               this.healActor(ally, (ally.maxHp || 200) * 0.2);
-              ally.shield = Math.min(ally.maxHp || 200, (ally.shield || 0) + shAmt * shareMult);
+              this.grantActorShield(ally, shAmt * shareMult, SHIELD_DURATION_SEC);
             }
           }
           if (NetMgr.isHost()) NetMgr.emitTeamBuff(st.maxHp * 0.2, shAmt * shareMult, actor.name || 'Kael');
@@ -3156,14 +3163,14 @@ const Game = {
           addZone({ type: 'meteor', x: actor.x + Math.cos(aim) * 140, y: actor.y + Math.sin(aim) * 140, r: 135, t: 0, delay: 0.16, mult: 2.1 * dmgScale, color: '#ea580c', status: 'stun' });
         }
       } else if (k === 'E') {
-        // RAGNAR E REDESIGN: Chiến Hống Tạo Giáp — 35% Max HP Shield (50% Br.A) for 6s + Reflect (Br.B) + Shield-break Stun (Lv.5)!
+        // RAGNAR E REDESIGN: Chiến Hống Tạo Giáp — 35% Max HP Shield (50% Br.A) for 7s + Reflect (Br.B) + Shield-break Stun (Lv.5)!
         const shieldPct = (mod.branch === 'A' ? 0.50 : 0.35) * bp;
         const shAmt = Math.round(st.maxHp * shieldPct);
-        actor.shield = Math.min(st.maxHp, (actor.shield || 0) + shAmt);
-        buffs.ragnarShield = 6.0;
+        const actualSh = Math.round(this.grantActorShield(actor, shAmt, SHIELD_DURATION_SEC)) || shAmt;
+        buffs.ragnarShield = SHIELD_DURATION_SEC;
         buffs.ragnarReflect = mod.branch === 'B';
         buffs.ragnarAwakened = mod.awakened;
-        if (mod.branch === 'B') buffs.tauntAura = 6.0;
+        if (mod.branch === 'B') buffs.tauntAura = SHIELD_DURATION_SEC;
         if (mod.branch === 'A') { actor.rooted = 0; actor.slowed = 0; actor.hazardSlow = false; }
         this.slashArcs.push({ x: actor.x, y: actor.y, angle: 0, r: 165 * rngScale, life: 0.3, maxLife: 0.3, color: '#f97316', full: true });
         for (let k2 = 0; k2 < 16; k2++) {
@@ -3171,8 +3178,8 @@ const Game = {
           Pools.spawnParticle(actor.x, actor.y, Math.cos(pa) * rand(80, 190), Math.sin(pa) * rand(80, 190), 0.38, k2 % 2 === 0 ? '#f97316' : '#ef4444', rand(4, 6.5));
         }
         if (isLocal) {
-          Pools.spawnFloat(actor.x, actor.y - 42, `🛡️ +${fmt(shAmt)} GIÁP!`, '#fb923c', 17, 0.9, true);
-          UI.toast(`🛡️ Chiến Hống Tạo Giáp! Nhận ${fmt(shAmt)} Giáp Ảo (${Math.round(shieldPct * 100)}% HP, 6s)!`, 'text-orange-300');
+          Pools.spawnFloat(actor.x, actor.y - 42, `🛡️ +${fmt(actualSh)} GIÁP!`, '#fb923c', 17, 0.9, true);
+          UI.toast(`🛡️ Chiến Hống Tạo Giáp! Nhận ${fmt(actualSh)} Giáp Ảo (${Math.round(shieldPct * 100)}% HP, ${SHIELD_DURATION_SEC}s)!`, 'text-orange-300');
         }
       } else {
         // RAGNAR R REDESIGN: Rung Chấn Địa Ngục — 3 expanding quake waves (4 w/ Br.A), low DMG (~0.55x ATK) traded for massive Knockback + 1.2s Stun + 50% Slow!
@@ -3205,7 +3212,7 @@ const Game = {
           addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 820, vy: Math.sin(a) * 820, r: 12, life: 0.72, mult: 1.85 * dmgScale, pierce: mod.awakened ? 99 : 6, shatterOnFreeze: mod.branch === 'B', doubleChill: mod.awakened, color: '#38bdf8', status: 'slow', vfx: 'frost_lance' });
         }
       } else if (k === 'E') {
-        actor.shield = Math.min(st.maxHp, (actor.shield || 0) + st.maxHp * 0.32 * dmgScale);
+        this.grantActorShield(actor, st.maxHp * 0.32 * dmgScale, SHIELD_DURATION_SEC);
         if (mod.branch === 'B') buffs.crystalArmor = 5.0;
         this.aoe(actor.x, actor.y, 195 * rngScale, 2.1 * dmgScale, '#7dd3fc', 'freeze', 0, true, st.atk, actor);
         if (mod.branch === 'A') for (const e of this.enemies) if (dist(actor.x, actor.y, e.x, e.y) <= 210) e.freeze = Math.max(e.freeze || 0, 3.6);
@@ -3453,12 +3460,7 @@ const Game = {
       }
     }
     actor._activeHitKind = null;
-    // Ch.III #4 Bọ Hung Hoàng Kim (2pc): +30% Shield Power on any skill-granted shield
-    if (afCast.shieldPowerPct > 0 && (actor.shield || 0) > prevShieldCast) {
-      const gained = actor.shield - prevShieldCast;
-      const maxSh = (st.maxHp || actor.maxHp || 200) * 1.35;
-      actor.shield = Math.min(maxSh, prevShieldCast + gained * (1 + afCast.shieldPowerPct / 100));
-    }
+    // (Shield Power +30% & 7s expiration timer are now unified inside grantActorShield!)
     // Ch.II #3 Linh Hồn Triệu Hồi (2pc/4pc): scale newly spawned Summons/Turrets/Clones HP, DMG & Duration!
     if (this.summons.length > prevSummonLenCast && (afCast.summonHpPct > 0 || afCast.summonDmgPct > 0 || afCast.summonDurBonus > 0)) {
       const hpM = 1 + (afCast.summonHpPct || 0) / 100;
@@ -4725,11 +4727,16 @@ const Game = {
 
   gainExp(hd, amt) {
     hd.exp += amt;
+    hd.expNext = (typeof getHeroExpNext === 'function')
+      ? getHeroExpNext(hd.level)
+      : Math.round(200 * Math.pow(1.16, Math.max(0, (hd.level || 1) - 1)));
     let leveled = false;
     while (hd.exp >= hd.expNext) {
       hd.exp -= hd.expNext;
       hd.level++;
-      hd.expNext = Math.round(100 * Math.pow(1.16, hd.level - 1));
+      hd.expNext = (typeof getHeroExpNext === 'function')
+        ? getHeroExpNext(hd.level)
+        : Math.round(200 * Math.pow(1.16, Math.max(0, hd.level - 1)));
       const spGain = (hd.level % 5 === 0) ? 2 : 1;
       hd.skillPoints = (hd.skillPoints || 0) + spGain;
       leveled = true;
@@ -4812,6 +4819,7 @@ const Game = {
     if (actor.shield > 0) {
       const ab = Math.min(actor.shield, dmg);
       actor.shield -= ab;
+      if (actor.shield <= 0) { actor.shield = 0; actor.shieldTimer = 0; }
       dmg -= ab;
       // Ragnar E Branch B Shield Reflect (115% ATK fire-blood shockwave + Bleed)
       if (actor.buffs && actor.buffs.ragnarShield > 0 && actor.buffs.ragnarReflect && (actor.reflectCd || 0) <= 0) {
@@ -5106,6 +5114,28 @@ const Game = {
     if (actor.acidSlow <= 0) actor.acidSlowAmt = 0;
     actor.stunned = Math.max(0, (actor.stunned || 0) - dt);
 
+    // Unified 7-second Shield Expiration Timer (mọi loại Giáp Ảo / Khiên tự biến mất sau 7 giây)
+    if ((actor.shield || 0) > 0) {
+      if (!(actor.shieldTimer > 0)) actor.shieldTimer = typeof SHIELD_DURATION_SEC !== 'undefined' ? SHIELD_DURATION_SEC : 7.0;
+      actor.shieldTimer = Math.max(0, actor.shieldTimer - dt);
+      if (actor.shieldTimer <= 0) {
+        if (actor.holyShieldExplode && !NetMgr.isClient()) {
+          actor.holyShieldExplode = false;
+          const stSh = this.getActorStats(actor);
+          this.aoe(actor.x, actor.y, 175, 2.0, '#60a5fa', 'stun', 80, true, stSh.atk, actor);
+        }
+        if (actor.buffs && actor.buffs.ragnarAwakened && !NetMgr.isClient()) {
+          actor.buffs.ragnarAwakened = false;
+          const stSh = this.getActorStats(actor);
+          this.aoe(actor.x, actor.y, 190, 1.2, '#fb923c', 'stun', 85, true, stSh.atk, actor);
+        }
+        actor.shield = 0;
+        actor.shieldTimer = 0;
+      }
+    } else {
+      actor.shieldTimer = 0;
+    }
+
     // 28 Artifact Sets Periodic Timers (Ch.I #3 HP Regen every 3s & Ch.VI #2 Ice Shield every 12s!)
     if (!actor.downed && this.currentMap && !this.currentMap.isHub && !NetMgr.isClient()) {
       const stArt = this.getActorStats(actor);
@@ -5200,7 +5230,7 @@ const Game = {
         }
         actor.buffs.ragnarReflect = false;
         actor.buffs.ragnarAwakened = false;
-        if (this.getActorHeroId(actor) === 'ragnar') actor.shield = 0;
+        if (this.getActorHeroId(actor) === 'ragnar') { actor.shield = 0; actor.shieldTimer = 0; }
       }
       // Morwen E Lv.5 Awakening: emit toxic necro pulse every 1.5s around Morwen & each active Skeleton
       if (actor.buffs.necroEmpowered > 0 && actor.buffs.necroAwakened && !NetMgr.isClient()) {
@@ -6099,7 +6129,7 @@ const Game = {
         const ast = this.getActorStats(a);
         a.hp = ast.maxHp || a.maxHp;
         a.mp = ast.maxMp || a.maxMp || 120;
-        a.shield = Math.max(a.shield || 0, Math.round((ast.maxHp || a.maxHp) * 0.25));
+        this.grantActorShield(a, Math.round((ast.maxHp || a.maxHp) * 0.25), SHIELD_DURATION_SEC, { skipPowerBonus: true });
       }
       SFX.play('lvl');
       if (NetMgr.isHost()) {
@@ -7348,7 +7378,7 @@ const Game = {
       p.holyShieldCd = (p.holyShieldCd || 6) - dt;
       if (p.holyShieldCd <= 0) {
         p.holyShieldCd = 6.0;
-        p.shield = Math.min(st.maxHp, p.shield + st.maxHp * 0.15);
+        this.grantActorShield(p, st.maxHp * 0.15, SHIELD_DURATION_SEC);
       }
     }
 

@@ -1350,7 +1350,7 @@ const Account = {
     const startArm = LootSys.createArtifact({ slot: 'armor', rarity: 0, chapter: 1, setId: 'art_ch1_1', customName: 'Giáp Kỵ Sĩ Thảo Nguyên' });
     const steleBonus = Object.keys(this.steleClaimed || {}).length;
     return {
-      id: h.id, level: 1, exp: 0, expNext: 100, statPts: 0,
+      id: h.id, level: 1, exp: 0, expNext: (typeof getHeroExpNext === 'function' ? getHeroExpNext(1) : 200), statPts: 0,
       alloc: { str: 0, agi: 0, int: 0, vit: 0 },
       skillPoints: steleBonus,
       skillLevels: { BASIC: 0, Q: 1, E: 1, R: 1, DASH: 0 },
@@ -2334,6 +2334,11 @@ const Account = {
           if (d.heroes[h.id]) {
             const rawHero = d.heroes[h.id];
             const merged = { ...this.heroes[h.id], ...rawHero };
+            merged.level = Math.max(1, Math.floor(merged.level || 1));
+            merged.exp = Math.max(0, Math.floor(merged.exp || 0));
+            merged.expNext = (typeof getHeroExpNext === 'function')
+              ? getHeroExpNext(merged.level)
+              : Math.round(200 * Math.pow(1.16, Math.max(0, merged.level - 1)));
             const rawSl = rawHero.skillLevels || {};
             merged.skillLevels = {
               BASIC: clamp(Math.floor(rawSl.BASIC || 0), 0, 5),
