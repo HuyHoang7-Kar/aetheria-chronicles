@@ -938,6 +938,7 @@ const LootSys = {
    GRAPHICS QUALITY PRESETS & ACCOUNT PERSISTENCE v5
    ============================================================================ */
 const VFX_QUALITY_STORAGE_KEY = 'aetheria_vfx_quality';
+const FPS_LIMIT_STORAGE_KEY = 'aetheria_fps_limit';
 
 const GRAPHICS_PRESETS = {
   high:   { id: 'high',   label: 'Cao',  maxDpr: 1.75, maxParticles: 120, maxHitVfx: 22, maxFloats: 36, weatherScale: 1.0, ghosts: true,  secondaryGlow: true,  shake: true },
@@ -965,6 +966,16 @@ function loadSavedGraphicsQuality() {
     }
   } catch (e) {}
   return detectDefaultGraphicsQuality();
+}
+
+function loadSavedFpsLimit() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem(FPS_LIMIT_STORAGE_KEY);
+      if (saved === '60' || saved === 'auto') return saved;
+    }
+  } catch (e) {}
+  return 'auto';
 }
 
 function createEmptyMaterialsMap() {
@@ -1036,7 +1047,7 @@ const Account = {
   progress: { kills: 0, bossKills: 0, enhances: 0, maxCombo: 0, coopGames: 0, domainClears: 0 },
   hasExistingSave: false,
   onboardingDismissed: false,
-  settings: { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: loadSavedGraphicsQuality(), controlMode: 'auto' },
+  settings: { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: loadSavedGraphicsQuality(), fpsLimit: loadSavedFpsLimit(), controlMode: 'auto' },
 
   /* ==================== REAL-TIME OFFLINE RESIN REGENERATION (160 MAX, 6 MIN / +1) ==================== */
   syncResin(now = Date.now()) {
@@ -1327,6 +1338,13 @@ const Account = {
     return GRAPHICS_PRESETS[q] || GRAPHICS_PRESETS.high;
   },
 
+  getFpsLimit() {
+    const v = (this.settings && (this.settings.fpsLimit === '60' || this.settings.fpsLimit === 'auto'))
+      ? this.settings.fpsLimit
+      : loadSavedFpsLimit();
+    return v;
+  },
+
   createHeroRecord(h) {
     const startWep = LootSys.createDefaultWeapon(h);
     const startArm = LootSys.createArtifact({ slot: 'armor', rarity: 0, chapter: 1, setId: 'art_ch1_1', customName: 'Giáp Kỵ Sĩ Thảo Nguyên' });
@@ -1380,7 +1398,7 @@ const Account = {
     this.blessing = null;
     this.devilPact = null;
     this.onboardingDismissed = false;
-    this.settings = { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: loadSavedGraphicsQuality(), controlMode: 'auto' };
+    this.settings = { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: loadSavedGraphicsQuality(), fpsLimit: loadSavedFpsLimit(), controlMode: 'auto' };
     this.gems = [
       { uid: 'g_init_1', type: 'ruby', tier: 1 },
       { uid: 'g_init_2', type: 'emerald', tier: 1 },
@@ -2147,6 +2165,9 @@ const Account = {
       if (this.settings && GRAPHICS_PRESETS[this.settings.quality]) {
         localStorage.setItem(VFX_QUALITY_STORAGE_KEY, this.settings.quality);
       }
+      if (this.settings && (this.settings.fpsLimit === '60' || this.settings.fpsLimit === 'auto')) {
+        localStorage.setItem(FPS_LIMIT_STORAGE_KEY, this.settings.fpsLimit);
+      }
       this.hasExistingSave = true;
       if (notify) UI.toast('💾 Đã lưu bảo mật toàn bộ 12 tướng, 7 Chương, Sổ Quái Vật & kho đồ!', 'text-emerald-300');
     } catch (e) {}
@@ -2184,6 +2205,9 @@ const Account = {
         const storedQ = (typeof localStorage !== 'undefined') ? localStorage.getItem(VFX_QUALITY_STORAGE_KEY) : null;
         if (storedQ && GRAPHICS_PRESETS[storedQ]) this.settings.quality = storedQ;
         else if (!GRAPHICS_PRESETS[this.settings.quality]) this.settings.quality = detectDefaultGraphicsQuality();
+        const storedFps = (typeof localStorage !== 'undefined') ? localStorage.getItem(FPS_LIMIT_STORAGE_KEY) : null;
+        if (storedFps === '60' || storedFps === 'auto') this.settings.fpsLimit = storedFps;
+        else if (this.settings.fpsLimit !== '60' && this.settings.fpsLimit !== 'auto') this.settings.fpsLimit = 'auto';
         if (!['auto', 'always', 'off'].includes(this.settings.controlMode)) this.settings.controlMode = 'auto';
         if (typeof Pools !== 'undefined' && Pools.applyQuality) Pools.applyQuality(this.getQualityCaps());
         if (typeof SFX !== 'undefined') {

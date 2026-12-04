@@ -308,7 +308,8 @@ const NetInterpolator = (() => {
         localPlayer.x = auth.tx;
         localPlayer.y = auth.ty;
       } else if (err >= 12) {
-        const pull = 1 - Math.exp(-10 * Math.min(0.05, Math.max(0.016, dt || 0.016)));
+        // Runs once per 20Hz Host snapshot -> fixed pull factor so 60Hz/120Hz/144Hz reconcile identically
+        const pull = 0.16;
         localPlayer.x += (auth.tx - localPlayer.x) * pull;
         localPlayer.y += (auth.ty - localPlayer.y) * pull;
       }

@@ -3139,11 +3139,12 @@ const UI = {
   openGuideSettingsModal() {
     this.openModalShell('guide', '📖 HƯỚNG DẪN CHƠI & CÀI ĐẶT HỆ THỐNG', 'max-w-4xl');
     const curQ = (Account.getQualityCaps ? Account.getQualityCaps().id : 'high');
-    const s = Account.settings || { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: curQ };
+    const curFps = (Account.getFpsLimit ? Account.getFpsLimit() : 'auto');
+    const s = Account.settings || { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: curQ, fpsLimit: curFps };
     const sfxPct = Math.round((s.sfxVol ?? 1) * 100);
     const bgmPct = Math.round((s.bgmVol ?? 0.8) * 100);
     const qDesc = curQ === 'low'
-      ? 'DPR ≤ 1.0 • Tắt thời tiết • Hạt ≤ 30 • Hit-VFX ≤ 8 • Số ST ≤ 16 (Khóa mượt 60 FPS)'
+      ? 'DPR ≤ 1.0 • Tắt thời tiết • Hạt ≤ 30 • Hit-VFX ≤ 8 • Số ST ≤ 16 (Tối ưu hiệu năng cao nhất)'
       : curQ === 'medium'
         ? 'DPR ≤ 1.35 • 50% hạt thời tiết • Hạt ≤ 65 • Hit-VFX ≤ 14 • Số ST ≤ 24 (Mặc định Mobile)'
         : 'DPR ≤ 1.75 • Đầy đủ thời tiết • Hạt ≤ 120 • Hit-VFX ≤ 22 • Số ST ≤ 36 (Mặc định PC)';
@@ -3235,6 +3236,17 @@ const UI = {
               </div>
               <div class="text-[10px] text-slate-400 mt-1">${qDesc}</div>
             </div>
+            <div class="pt-1 border-t border-slate-700/70">
+              <div class="flex items-center justify-between font-bold mb-1.5">
+                <span>⚡ Giới Hạn FPS</span>
+                <span class="text-[11px] font-extrabold ${curFps === '60' ? 'text-sky-300' : 'text-emerald-300'}">${curFps === '60' ? '60 FPS (Tiết kiệm pin)' : 'Tự động (120Hz+)'}</span>
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button onclick="UI.setFpsLimit('auto')" class="rpg-btn py-1.5 px-2 rounded-lg text-[11px] font-extrabold ${curFps !== '60' ? 'bg-emerald-400 text-slate-950' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'}">Tự động (120Hz+)</button>
+                <button onclick="UI.setFpsLimit('60')" class="rpg-btn py-1.5 px-2 rounded-lg text-[11px] font-extrabold ${curFps === '60' ? 'bg-sky-400 text-slate-950' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'}">60 FPS (Tiết kiệm pin)</button>
+              </div>
+              <div class="text-[10px] text-slate-400 mt-1">Tự động chạy đúng tần số quét tự nhiên màn hình (60/120/144Hz+); chế độ 60 FPS giúp giảm nóng máy &amp; tiết kiệm pin.</div>
+            </div>
             <div class="flex items-center justify-between">
               <span class="font-bold">📶 Hiện FPS &amp; Số Thực Thể trên HUD</span>
               <button onclick="UI.toggleSetting('showFps')" class="rpg-btn px-3 py-1 rounded-lg ${s.showFps !== false ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-slate-200'} font-extrabold">
@@ -3317,6 +3329,28 @@ const UI = {
     Account.save(false);
     this.updateNetDiagBadge();
     this.toast(`✨ Chất lượng hiệu ứng: ${caps.label} (DPR ≤${caps.maxDpr}, Hạt ≤${caps.maxParticles}, Hit-VFX ≤${caps.maxHitVfx}, Số ST ≤${caps.maxFloats})`, 'text-amber-300');
+    this.openGuideSettingsModal();
+  },
+
+  setFpsLimit(mode) {
+    const next = mode === '60' ? '60' : 'auto';
+    Account.settings = Account.settings || { sfxVol: 1, bgmVol: 0.8, showFps: true, screenShake: true, quality: detectDefaultGraphicsQuality(), fpsLimit: 'auto', controlMode: 'auto' };
+    Account.settings.fpsLimit = next;
+    try {
+      if (typeof localStorage !== 'undefined' && typeof FPS_LIMIT_STORAGE_KEY !== 'undefined') {
+        localStorage.setItem(FPS_LIMIT_STORAGE_KEY, next);
+      }
+    } catch (e) {}
+    if (typeof Game !== 'undefined') {
+      const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+      Game._fpsCapLastMs = now;
+      Game._fpsFrames = 0;
+      Game._fpsWinStart = now;
+    }
+    this.resetHudCache();
+    Account.save(false);
+    this.updateNetDiagBadge();
+    this.toast(next === '60' ? '🔋 Giới hạn FPS: 60 FPS (Tiết kiệm pin)' : '⚡ Giới hạn FPS: Tự động (120Hz+ theo màn hình)', next === '60' ? 'text-sky-300' : 'text-emerald-300');
     this.openGuideSettingsModal();
   },
 

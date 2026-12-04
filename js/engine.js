@@ -14,7 +14,7 @@ const Game = {
   autoAim: true, autoAtk: false,
   lastTime: 0, time: 0, hitstop: 0, shake: 0, saveTimer: 0, eventTimer: 32,
   camX: 900, camY: 900, camZoom: 1.0, targetCamZoom: 1.0, transitioning: false,
-  dpr: 1, fps: 60, _fpsFrames: 0, _fpsWinStart: 0,
+  dpr: 1, fps: 60, _fpsFrames: 0, _fpsWinStart: 0, _fpsCapLastMs: 0,
   _frameTick: 0, _eProjSeq: 0, MAX_EPROJS: 80,
   _activeActors: [], _coopHeroList: [], _renderList: [],
   _drawEnemies: [], _drawSummons: [], _drawProjs: [], _drawEProjs: [],
@@ -166,9 +166,10 @@ const Game = {
     }
   },
 
-  renderTitleBackdrop(t) {
+  renderTitleBackdrop(t, dt = 0.016) {
     const ctx = this.ctx;
     if (!ctx) return;
+    const stepDt = Math.min(0.05, Math.max(0, dt || 0));
     const w = window.innerWidth || 1280, h = window.innerHeight || 720;
     ctx.save();
     // Sanctuary courtyard tile background
@@ -190,9 +191,9 @@ const Game = {
       weaponRarity: wep ? wep.rarity : 1, weaponSprite: wep ? wep.customSprite : null, scale: 1.28
     });
 
-    // Floating mystical light motes
+    // Floating mystical light motes (dt-scaled for 60Hz / 120Hz / 144Hz+ parity)
     for (const mt of this.titleMotes) {
-      mt.x += mt.vx * 0.016; mt.y += mt.vy * 0.016;
+      mt.x += mt.vx * stepDt; mt.y += mt.vy * stepDt;
       if (mt.y < -15) { mt.y = h + 15; mt.x = rand(0, w); }
       if (mt.x < -15) mt.x = w + 15; if (mt.x > w + 15) mt.x = -15;
       ctx.globalAlpha = mt.a * (0.65 + Math.sin(t * 3 + mt.x * 0.02) * 0.35);
@@ -246,6 +247,7 @@ const Game = {
 
     this.lastTime = performance.now();
     this._fpsWinStart = this.lastTime;
+    this._fpsCapLastMs = this.lastTime;
     requestAnimationFrame(t => this.masterLoop(t));
   },
 
@@ -7101,33 +7103,54 @@ const Game = {
 
   /* ==================== MASTER LOOP ==================== */
   masterLoop(now) {
-    const rawDt = Math.min(0.05, Math.max(0, (now - this.lastTime) / 1000));
+    if (!this.lastTime) {
+      this.lastTime = now;
+      this._fpsCapLastMs = now;
+      this._fpsWinStart = now;
+    }
+
+    // Native refresh-rate unlocked by default ('auto' = 60/120/144Hz+); optional '60' battery-saver cap
+    const fpsLimit = (typeof Account !== 'undefined' && Account.getFpsLimit) ? Account.getFpsLimit() : 'auto';
+    if (fpsLimit === '60') {
+      const targetMs = 1000 / 60;
+      const elapsedCap = now - (this._fpsCapLastMs || 0);
+      if (elapsedCap < targetMs - 1.2) {
+        requestAnimationFrame(t => this.masterLoop(t));
+        return;
+      }
+      this._fpsCapLastMs = elapsedCap > targetMs * 4 ? now : (now - (elapsedCap % targetMs));
+    } else {
+      this._fpsCapLastMs = now;
+    }
+
+    const rawDt = Math.max(0, (now - this.lastTime) / 1000);
+    const dt = Math.min(rawDt, 0.05);
     this.lastTime = now;
-    this.time += rawDt;
+    this.time += dt;
     if (typeof Pools !== 'undefined' && Pools.beginFrame) Pools.beginFrame();
 
     // Rolling FPS counter (+ Co-op diagnostics only when in Co-op!)
     this._fpsFrames++;
     if (now - this._fpsWinStart >= 500) {
-      this.fps = Math.min(240, Math.max(1, Math.round(this._fpsFrames * 1000 / Math.max(1, now - this._fpsWinStart))));
+      this.fps = Math.min(360, Math.max(1, Math.round(this._fpsFrames * 1000 / Math.max(1, now - this._fpsWinStart))));
       this._fpsFrames = 0;
       this._fpsWinStart = now;
     }
     if (NetMgr.isCoop()) NetMgr.recordFrameForFps();
 
     if (this.state === 'TITLE') {
-      this.renderTitleBackdrop(this.time);
+      this.renderTitleBackdrop(this.time, dt);
       if (UI.animateTitleCanvas) UI.animateTitleCanvas(this.time);
     } else if (this.state === 'SELECT') {
-      this.renderTitleBackdrop(this.time);
+      this.renderTitleBackdrop(this.time, dt);
       UI.animateSelectCanvases(this.time);
     } else if (this.state === 'MODAL' || this.state === 'DIALOGUE') {
       if (this.p && this.prevStateBeforeModal === 'PLAYING') this.renderWorld();
-      else this.renderTitleBackdrop(this.time);
+      else this.renderTitleBackdrop(this.time, dt);
       UI.animateModalCanvases(this.time);
     } else if (this.state === 'PLAYING') {
-      if (this.hitstop > 0) this.hitstop -= rawDt;
-      else this.updateCombat(rawDt);
+      if (this.hitstop > 0) this.hitstop = Math.max(0, this.hitstop - dt);
+      else this.updateCombat(dt);
       this.renderWorld();
     } else if (this.state === 'DEAD') {
       this.renderWorld();
@@ -7142,7 +7165,7 @@ const Game = {
     this.saveTimer += dt;
     if (this.saveTimer >= 15) { this.saveTimer = 0; this.syncBackToAccount(); }
     if (m && m.isHub) this.targetCamZoom = this.getDesiredHubZoom();
-    this.camZoom = lerp(this.camZoom || 1, this.targetCamZoom || 1, Math.min(1, dt * 6));
+    this.camZoom = lerp(this.camZoom || 1, this.targetCamZoom || 1, 1 - Math.exp(-6 * dt));
 
     if (this.bossForeshadow) {
       this.bossForeshadow.timer -= dt;
@@ -7193,7 +7216,15 @@ const Game = {
             * ((p.fireSlow || 0) > 0 ? 0.75 : 1)
             * ((p.slimeSlow || 0) > 0 ? 0.60 : 1);
           const spd = p.downed ? 75 : st.spd * (m.isHub ? 1.25 : 1) * (p.dashT > 0 ? 3.0 : 1) * bSpd * (p.hazardSlow ? 0.65 : 1);
-          if (p.dashT > 0 && !p.downed && Account.getQualityCaps().ghosts) Pools.spawnGhost(p.ghosts, p.x, p.y, p.facing, 0.22);
+          if (p.dashT > 0 && !p.downed && Account.getQualityCaps().ghosts) {
+            p._ghostCd = (p._ghostCd || 0) - dt;
+            if (p._ghostCd <= 0) {
+              p._ghostCd = 0.028;
+              Pools.spawnGhost(p.ghosts, p.x, p.y, p.facing, 0.22);
+            }
+          } else {
+            p._ghostCd = 0;
+          }
           this.moveActorClamped(p, p.x + mx * spd * dt, p.y + my * spd * dt);
           if (Math.random() < dt * 8) Pools.spawnParticle(p.x, p.y + 18, rand(-18, 18), rand(-10, 5), 0.22, '#e2e8f0', 3.2);
         }
@@ -7210,8 +7241,9 @@ const Game = {
         if (pr.life <= 0) { Pools.freeProj(pr); Pools.swapPop(this.projs, i); }
       }
 
-      this.camX += (p.x - this.camX) * Math.min(1, dt * 10);
-      this.camY += (p.y - this.camY) * Math.min(1, dt * 10);
+      const camClientAlpha = 1 - Math.exp(-10 * dt);
+      this.camX += (p.x - this.camX) * camClientAlpha;
+      this.camY += (p.y - this.camY) * camClientAlpha;
       const zm = this.camZoom || 1;
       Input.wx = this.camX + (Input.mx - vw / 2) / zm;
       Input.wy = this.camY + (Input.my - vh / 2) / zm;
@@ -7341,8 +7373,9 @@ const Game = {
 
     // Pause action smoothly during 1.85s Boss Awakening Cutscene!
     if (this.bossCutscene) {
-      this.camX += ((this.dungeon && this.dungeon.bossPos ? this.dungeon.bossPos.x : p.x) - this.camX) * Math.min(1, dt * 8);
-      this.camY += ((this.dungeon && this.dungeon.bossPos ? this.dungeon.bossPos.y : p.y) - this.camY) * Math.min(1, dt * 8);
+      const camBossAlpha = 1 - Math.exp(-8 * dt);
+      this.camX += ((this.dungeon && this.dungeon.bossPos ? this.dungeon.bossPos.x : p.x) - this.camX) * camBossAlpha;
+      this.camY += ((this.dungeon && this.dungeon.bossPos ? this.dungeon.bossPos.y : p.y) - this.camY) * camBossAlpha;
       Pools.update(dt);
       this.shake = Math.max(0, this.shake - dt * 24);
       if (NetMgr.isCoop()) NetMgr.tick(dt, this);
@@ -7506,10 +7539,19 @@ const Game = {
       const l = Math.hypot(mx, my);
       if (l > 1) { mx /= l; my /= l; }
       if (Math.abs(mx) > 0.05) p.facing = mx > 0 ? 1 : -1;
-      if (p.dashT > 0 && !p.downed && Account.getQualityCaps().ghosts) Pools.spawnGhost(p.ghosts, p.x, p.y, p.facing, 0.22);
+      if (p.dashT > 0 && !p.downed && Account.getQualityCaps().ghosts) {
+        p._ghostCd = (p._ghostCd || 0) - dt;
+        if (p._ghostCd <= 0) {
+          p._ghostCd = 0.028;
+          Pools.spawnGhost(p.ghosts, p.x, p.y, p.facing, 0.22);
+        }
+      } else {
+        p._ghostCd = 0;
+      }
       if (p.onIce) {
-        p.iceVx = lerp(p.iceVx || 0, mx * spd * 1.15, Math.min(1, dt * 3.5));
-        p.iceVy = lerp(p.iceVy || 0, my * spd * 1.15, Math.min(1, dt * 3.5));
+        const iceAlpha = 1 - Math.exp(-3.5 * dt);
+        p.iceVx = lerp(p.iceVx || 0, mx * spd * 1.15, iceAlpha);
+        p.iceVy = lerp(p.iceVy || 0, my * spd * 1.15, iceAlpha);
       } else {
         p.iceVx = mx * spd; p.iceVy = my * spd;
       }
@@ -7524,8 +7566,9 @@ const Game = {
 
     const camTargetX = (m.isHub && this.hubSubZone === 'house' && this.decorateMode && typeof HOUSE_LAYOUT !== 'undefined') ? HOUSE_LAYOUT.w / 2 : p.x;
     const camTargetY = (m.isHub && this.hubSubZone === 'house' && this.decorateMode && typeof HOUSE_LAYOUT !== 'undefined') ? HOUSE_LAYOUT.h / 2 + 50 : p.y;
-    this.camX += (camTargetX - this.camX) * Math.min(1, dt * 10);
-    this.camY += (camTargetY - this.camY) * Math.min(1, dt * 10);
+    const camAlpha = 1 - Math.exp(-10 * dt);
+    this.camX += (camTargetX - this.camX) * camAlpha;
+    this.camY += (camTargetY - this.camY) * camAlpha;
     const zm = this.camZoom || 1;
     Input.wx = this.camX + (Input.mx - vw / 2) / zm;
     Input.wy = this.camY + (Input.my - vh / 2) / zm;
@@ -8297,7 +8340,8 @@ const Game = {
           }
           if (best) {
             const sp = Math.sqrt(pr.vx * pr.vx + pr.vy * pr.vy) || 520, a = Math.atan2(best.y - pr.y, best.x - pr.x);
-            pr.vx += (Math.cos(a) * sp - pr.vx) * 6.5 * dt; pr.vy += (Math.sin(a) * sp - pr.vy) * 6.5 * dt;
+            const hAlpha = 1 - Math.exp(-6.5 * dt);
+            pr.vx += (Math.cos(a) * sp - pr.vx) * hAlpha; pr.vy += (Math.sin(a) * sp - pr.vy) * hAlpha;
           }
         }
         pr.x += pr.vx * dt; pr.y += pr.vy * dt;
@@ -8582,7 +8626,6 @@ const Game = {
     this.spawnLoop(dt);
     const DESPAWN_SQ = 1350 * 1350;
     const SLEEP_DIST_SQ = 1150 * 1150;
-    const frameTick = this._frameTick;
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i]; if (!e) continue;
       const tp = this.getNearestTargetPlayer(e.x, e.y);
@@ -8593,11 +8636,14 @@ const Game = {
         continue;
       }
 
-      // Offscreen Sleep: non-Boss mobs > 1150px from nearest living player skip separation & run light AI every 15 frames
+      // Offscreen Sleep: non-Boss mobs > 1150px from nearest living player skip separation & run light AI every 0.25s (dt-based for 60/120/144Hz+ parity)
       if (!e.isBoss && d2 > SLEEP_DIST_SQ) {
+        if (!e._sleeping) {
+          e._sleeping = true;
+          e._sleepDt = ((e.netId || i) & 15) * (0.25 / 16);
+        }
         e._sleepDt = (e._sleepDt || 0) + dt;
-        e._sleeping = true;
-        if (((frameTick + ((e.netId || i) & 15)) % 15) !== 0) {
+        if (e._sleepDt < 0.25) {
           e.vx = 0; e.vy = 0;
           continue;
         }

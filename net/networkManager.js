@@ -322,7 +322,7 @@ const NetMgr = (() => {
     const now = Date.now();
     const dt = now - fpsWindowStart;
     if (dt >= 500) {
-      measuredFps = Math.min(240, Math.max(1, Math.round(fpsFrames * 1000 / dt)));
+      measuredFps = Math.min(360, Math.max(1, Math.round(fpsFrames * 1000 / dt)));
       fpsFrames = 0;
       fpsWindowStart = now;
     }
