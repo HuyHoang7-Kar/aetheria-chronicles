@@ -15,7 +15,8 @@ const Game = {
   lastTime: 0, time: 0, hitstop: 0, shake: 0, saveTimer: 0, eventTimer: 32,
   camX: 900, camY: 900, camZoom: 1.0, targetCamZoom: 1.0, transitioning: false,
   dpr: 1, fps: 60, _fpsFrames: 0, _fpsWinStart: 0, _fpsCapLastMs: 0,
-  _frameTick: 0, _eProjSeq: 0, MAX_EPROJS: 80,
+  lowPerfThrottle: false, _autoPerfFrames: 0, _autoPerfWinStart: 0, _lowFpsStreakSec: 0, _highFpsStreakSec: 0, perfFps1s: 60,
+  _frameTick: 0, _eProjSeq: 0, MAX_EPROJS: 80, _projSeq: 0, MAX_PROJS: 65, _zoneSeq: 0, MAX_ZONES: 18,
   _activeActors: [], _coopHeroList: [], _renderList: [],
   _drawEnemies: [], _drawSummons: [], _drawProjs: [], _drawEProjs: [],
   _drawTeammates: [], _downedTeammates: [], _lockMobs: [],
@@ -70,6 +71,127 @@ const Game = {
       Pools.swapPop(this.eProjs, evictIdx);
     }
     this.eProjs.push(ep);
+  },
+
+  /** Toggle auto low-performance throttle mode & rescale Pool limits cleanly */
+  setLowPerfThrottle(active) {
+    const next = !!active;
+    if (this.lowPerfThrottle === next) return;
+    this.lowPerfThrottle = next;
+    if (typeof Pools !== 'undefined' && Pools.applyQuality && typeof Account !== 'undefined' && Account.getQualityCaps) {
+      Pools.applyQuality(Account.getQualityCaps(), next);
+    }
+    if (typeof UI !== 'undefined' && UI.updateNetDiagBadge) UI.updateNetDiagBadge();
+  },
+
+  /**
+   * Auto-FPS Scaler (1.0s rolling window):
+   * - FPS < 38 continuous >= 2.0s while PLAYING -> enable lowPerfThrottle
+   * - FPS > 52 continuous >= 4.0s -> restore normal quality
+   */
+  updateAutoPerfScaler(now, isSampleFrame = true) {
+    const enabled = (typeof Account !== 'undefined' && Account.isAutoLowPerfEnabled)
+      ? Account.isAutoLowPerfEnabled()
+      : true;
+    if (!enabled || this.state !== 'PLAYING') {
+      this._autoPerfFrames = 0;
+      this._autoPerfWinStart = now;
+      this._lowFpsStreakSec = 0;
+      this._highFpsStreakSec = 0;
+      if (!enabled && this.lowPerfThrottle) this.setLowPerfThrottle(false);
+      return;
+    }
+    if (!this._autoPerfWinStart) {
+      this._autoPerfWinStart = now;
+      this._autoPerfFrames = 0;
+    }
+    if (isSampleFrame) this._autoPerfFrames++;
+    const winMs = now - this._autoPerfWinStart;
+    if (winMs < 1000) return;
+    if (winMs > 2500) {
+      // Ignore background-tab pause spikes so switching tabs doesn't trigger throttle
+      this._autoPerfFrames = 0;
+      this._autoPerfWinStart = now;
+      return;
+    }
+    const winSec = winMs / 1000;
+    const avgFps = (this._autoPerfFrames * 1000) / Math.max(1, winMs);
+    this.perfFps1s = Math.min(360, Math.max(1, Math.round(avgFps)));
+    this._autoPerfFrames = 0;
+    this._autoPerfWinStart = now;
+
+    if (!this.lowPerfThrottle) {
+      if (avgFps < 38) {
+        this._lowFpsStreakSec += winSec;
+        if (this._lowFpsStreakSec >= 2.0) {
+          this._lowFpsStreakSec = 0;
+          this._highFpsStreakSec = 0;
+          this.setLowPerfThrottle(true);
+        }
+      } else {
+        this._lowFpsStreakSec = 0;
+      }
+    } else {
+      if (avgFps > 52) {
+        this._highFpsStreakSec += winSec;
+        if (this._highFpsStreakSec >= 4.0) {
+          this._highFpsStreakSec = 0;
+          this._lowFpsStreakSec = 0;
+          this.setLowPerfThrottle(false);
+        }
+      } else {
+        this._highFpsStreakSec = 0;
+      }
+    }
+  },
+
+  /** Hard-cap player/summon projectiles at MAX_PROJS (65): evict oldest secondary bullet first */
+  addProj(pr) {
+    if (!pr) return null;
+    pr._seq = ++this._projSeq;
+    const cap = this.MAX_PROJS || 65;
+    if (this.projs.length >= cap) {
+      let secIdx = -1, secSeq = Infinity;
+      let oldIdx = 0, oldSeq = Infinity;
+      for (let i = 0; i < this.projs.length; i++) {
+        const cur = this.projs[i];
+        const seq = cur._seq || 0;
+        if (seq < oldSeq) { oldSeq = seq; oldIdx = i; }
+        const isSecondary = (cur.hitKind === 'basic' || !!cur.fromRedPassive || !!cur.visualOnly || !cur.hitKind);
+        if (isSecondary && seq < secSeq) { secSeq = seq; secIdx = i; }
+      }
+      const evictIdx = secIdx !== -1 ? secIdx : oldIdx;
+      const evicted = this.projs[evictIdx];
+      Pools.freeProj(evicted);
+      Pools.swapPop(this.projs, evictIdx);
+    }
+    this.projs.push(pr);
+    return pr;
+  },
+
+  /** Hard-cap AoE zones at MAX_ZONES (18): evict oldest minor trail/puddle zone first */
+  addZone(z) {
+    if (!z) return null;
+    z._seq = ++this._zoneSeq;
+    const cap = this.MAX_ZONES || 18;
+    if (this.zones.length >= cap) {
+      let minorIdx = -1, minorSeq = Infinity;
+      let nonCritIdx = -1, nonCritSeq = Infinity;
+      let oldIdx = 0, oldSeq = Infinity;
+      for (let i = 0; i < this.zones.length; i++) {
+        const cur = this.zones[i];
+        const seq = cur._seq || 0;
+        if (seq < oldSeq) { oldSeq = seq; oldIdx = i; }
+        const isMinor = (cur.type === 'dash_trail' || cur.type === 'acid_puddle' || cur.type === 'toxic_puddle' || cur.type === 'goblin_fire_patch' || cur.type === 'slime_puddle');
+        if (isMinor && seq < minorSeq) { minorSeq = seq; minorIdx = i; }
+        const isCritical = (cur.type === 'mega_laser' || cur.type === 'dragon_mother_lane' || cur.type === 'hydra_beam');
+        if (!isCritical && seq < nonCritSeq) { nonCritSeq = seq; nonCritIdx = i; }
+      }
+      const evictIdx = minorIdx !== -1 ? minorIdx : (nonCritIdx !== -1 ? nonCritIdx : oldIdx);
+      Pools.swapPop(this.zones, evictIdx);
+    }
+    this.zones.push(z);
+    return z;
   },
 
   // Host monotonic integer netId generator & deterministic terrain seed
@@ -232,7 +354,7 @@ const Game = {
     if (typeof MobileControls !== 'undefined') MobileControls.init();
     this.resize();
     if (typeof Pools !== 'undefined' && Pools.applyQuality && Account.getQualityCaps) {
-      Pools.applyQuality(Account.getQualityCaps());
+      Pools.applyQuality(Account.getQualityCaps(), !!this.lowPerfThrottle);
     }
     UI.renderTitleScreen();
     UI.renderCharSelect();
@@ -247,6 +369,7 @@ const Game = {
 
     this.lastTime = performance.now();
     this._fpsWinStart = this.lastTime;
+    this._autoPerfWinStart = this.lastTime;
     this._fpsCapLastMs = this.lastTime;
     requestAnimationFrame(t => this.masterLoop(t));
   },
@@ -1760,7 +1883,7 @@ const Game = {
     // DASH Branch B (Lv.2+): Elemental Trail zone left at dash start
     if (dashMod.elemTrail && !this.currentMap.isHub) {
       const elemCol = (typeof SkillTreeSys !== 'undefined' && SkillTreeSys.getHeroTree(actor.heroId || actor.id).color) || '#fb923c';
-      this.zones.push({
+      this.addZone({
         type: 'dash_trail', ownerId: actor.peerId || actor.id, ownerActor: actor,
         x: actor.x, y: actor.y, r: 66, life: 2.6, tick: 0, mult: 0.65, color: elemCol,
         status: dashMod.element === 'frost' ? 'freeze' : dashMod.element === 'poison' ? 'poison' : 'burn'
@@ -2377,7 +2500,7 @@ const Game = {
 
     actor._activeHitKind = 'basic';
     const pushProj = (opts) => {
-      this.projs.push(Pools.allocProj({
+      this.addProj(Pools.allocProj({
         ownerId: actorId,
         ownerActor: actor,
         flatAtk: st.atk,
@@ -2894,8 +3017,8 @@ const Game = {
     const bp = mod.branchPower || 1.0;
     const prevSummonLenCast = this.summons.length;
     actor._activeHitKind = k;
-    const addProj = (opts) => this.projs.push(Pools.allocProj({ ownerId: actorId, ownerActor: actor, flatAtk: st.atk, pierce: 1, status: null, hitKind: k, ...opts }));
-    const addZone = (opts) => this.zones.push({ ownerId: actorId, ownerActor: actor, flatAtk: st.atk, hitKind: k, ...opts });
+    const addProj = (opts) => this.addProj(Pools.allocProj({ ownerId: actorId, ownerActor: actor, flatAtk: st.atk, pierce: 1, status: null, hitKind: k, ...opts }));
+    const addZone = (opts) => this.addZone({ ownerId: actorId, ownerActor: actor, flatAtk: st.atk, hitKind: k, ...opts });
 
     if (heroId === 'kael') {
       if (k === 'Q') {
@@ -3885,7 +4008,7 @@ const Game = {
         if ((a.redBatCd || 0) <= 0) {
           a.redBatCd = 4.0;
           const ba = Math.atan2(e.y - a.y, e.x - a.x);
-          this.projs.push(Pools.allocProj({
+          this.addProj(Pools.allocProj({
             ownerId: ownerIdRp, ownerActor: a, flatAtk: flatAtk ?? st.atk,
             x: a.x, y: a.y, vx: Math.cos(ba) * 560, vy: Math.sin(ba) * 560,
             r: 12, life: 1.35, mult: 1.45 * rPwr, pierce: 1, homing: true,
@@ -4314,7 +4437,7 @@ const Game = {
 
     // Special monster on-death effects: Slime Độc (toxic puddle 2.5s) & Slime Hỏa (fire spark burst!)
     if (e.mType === 'slime_toxic') {
-      this.zones.push({
+      this.addZone({
         type: 'toxic_puddle', isHazard: true, x: e.x, y: e.y, r: 72,
         life: 2.5, maxLife: 2.5, tick: 0.25, dmg: Math.max(8, Math.round((e.atk || 14) * 0.55)), color: '#84cc16'
       });
@@ -6973,14 +7096,14 @@ const Game = {
       if (boss.phase === 3 && !boss.p3ArenaActive) {
         boss.p3ArenaActive = true;
         if (m.id === 4) {
-          this.zones.push({ type: 'blood_bats_domain', x: dg.bossRoom.cx, y: dg.bossRoom.cy, r: 195, life: 12, maxLife: 12, tick: 0, mult: 0, isHazard: true, color: '#be123c' });
+          this.addZone({ type: 'blood_bats_domain', x: dg.bossRoom.cx, y: dg.bossRoom.cy, r: 195, life: 12, maxLife: 12, tick: 0, mult: 0, isHazard: true, color: '#be123c' });
           UI.toast('🦇 BÁ TƯỚC PHÓNG THÍCH BÃO DƠI HUYẾT ẢNH QUANH LÂU ĐÀI!', 'text-rose-400');
         } else if (m.id === 5) {
-          this.zones.push({ type: 'orbital', x: dg.bossRoom.cx, y: dg.bossRoom.cy, r: 165, life: 12, maxLife: 12, tick: 0, mult: 0, isHazard: true, color: '#f97316' });
+          this.addZone({ type: 'orbital', x: dg.bossRoom.cx, y: dg.bossRoom.cy, r: 165, life: 12, maxLife: 12, tick: 0, mult: 0, isHazard: true, color: '#f97316' });
           UI.toast('🌋 SÂN ĐẤU RỰC LỬA! Dung nham trào dâng quanh Điện Hỏa Vương!', 'text-orange-400');
         } else if (m.id === 7) {
-          this.zones.push({ type: 'blackhole', x: dg.bossRoom.cx - 210, y: dg.bossRoom.cy, r: 170, life: 14, maxLife: 14, tick: 0, mult: 0, isHazard: true, color: '#a855f7' });
-          this.zones.push({ type: 'blackhole', x: dg.bossRoom.cx + 210, y: dg.bossRoom.cy, r: 170, life: 14, maxLife: 14, tick: 0, mult: 0, isHazard: true, color: '#a855f7' });
+          this.addZone({ type: 'blackhole', x: dg.bossRoom.cx - 210, y: dg.bossRoom.cy, r: 170, life: 14, maxLife: 14, tick: 0, mult: 0, isHazard: true, color: '#a855f7' });
+          this.addZone({ type: 'blackhole', x: dg.bossRoom.cx + 210, y: dg.bossRoom.cy, r: 170, life: 14, maxLife: 14, tick: 0, mult: 0, isHazard: true, color: '#a855f7' });
           UI.toast('🕳️ SONG HỐ ĐEN HƯ KHÔNG XUẤT HIỆN!', 'text-fuchsia-400');
         }
       }
@@ -7159,13 +7282,14 @@ const Game = {
     this.time += dt;
     if (typeof Pools !== 'undefined' && Pools.beginFrame) Pools.beginFrame();
 
-    // Rolling FPS counter (+ Co-op diagnostics only when in Co-op!)
+    // Rolling FPS counter (+ Auto-FPS Scaler + Co-op diagnostics only when in Co-op!)
     this._fpsFrames++;
     if (now - this._fpsWinStart >= 500) {
       this.fps = Math.min(360, Math.max(1, Math.round(this._fpsFrames * 1000 / Math.max(1, now - this._fpsWinStart))));
       this._fpsFrames = 0;
       this._fpsWinStart = now;
     }
+    this.updateAutoPerfScaler(now, true);
     if (NetMgr.isCoop()) NetMgr.recordFrameForFps();
 
     if (this.state === 'TITLE') {
@@ -7209,10 +7333,12 @@ const Game = {
     // CLIENT MODE: Client-Side Prediction (60 FPS instant response!) + Host Snapshot Interpolation!
     if (NetMgr.isClient()) {
       const vw = window.innerWidth, vh = window.innerHeight;
-      for (const wp of this.weatherPts) {
-        wp.x += wp.vx * dt; wp.y += wp.vy * dt; wp.rot += dt * 1.5;
-        if (wp.x < -20) wp.x = vw + 20; if (wp.x > vw + 20) wp.x = -20;
-        if (wp.y < -20) wp.y = vh + 20; if (wp.y > vh + 20) wp.y = -20;
+      if (!this.lowPerfThrottle) {
+        for (const wp of this.weatherPts) {
+          wp.x += wp.vx * dt; wp.y += wp.vy * dt; wp.rot += dt * 1.5;
+          if (wp.x < -20) wp.x = vw + 20; if (wp.x > vw + 20) wp.x = -20;
+          if (wp.y < -20) wp.y = vh + 20; if (wp.y > vh + 20) wp.y = -20;
+        }
       }
       if (Account.blessing) {
         Account.blessing.rem -= dt;
@@ -7392,10 +7518,12 @@ const Game = {
     }
 
     const vw = window.innerWidth, vh = window.innerHeight;
-    for (const wp of this.weatherPts) {
-      wp.x += wp.vx * dt; wp.y += wp.vy * dt; wp.rot += dt * 1.5;
-      if (wp.x < -20) wp.x = vw + 20; if (wp.x > vw + 20) wp.x = -20;
-      if (wp.y < -20) wp.y = vh + 20; if (wp.y > vh + 20) wp.y = -20;
+    if (!this.lowPerfThrottle) {
+      for (const wp of this.weatherPts) {
+        wp.x += wp.vx * dt; wp.y += wp.vy * dt; wp.rot += dt * 1.5;
+        if (wp.x < -20) wp.x = vw + 20; if (wp.x > vw + 20) wp.x = -20;
+        if (wp.y < -20) wp.y = vh + 20; if (wp.y > vh + 20) wp.y = -20;
+      }
     }
 
     this.updateActorTimers(p, dt);
@@ -7505,7 +7633,7 @@ const Game = {
           }
         } else if (act.whirlBranch === 'B') {
           const axA = this.time * 6;
-          this.projs.push(Pools.allocProj({ ownerId: this.getActorId(act), ownerActor: act, flatAtk: ast.atk, x: act.x, y: act.y, vx: Math.cos(axA) * 560, vy: Math.sin(axA) * 560, r: 12, life: 0.75, mult: 0.9, pierce: 2, color: '#fb923c', status: 'burn', vfx: 'shuriken' }));
+          this.addProj(Pools.allocProj({ ownerId: this.getActorId(act), ownerActor: act, flatAtk: ast.atk, x: act.x, y: act.y, vx: Math.cos(axA) * 560, vy: Math.sin(axA) * 560, r: 12, life: 0.75, mult: 0.9, pierce: 2, color: '#fb923c', status: 'burn', vfx: 'shuriken' }));
         }
         if (act.whirlAwakened && act.buffs.whirl <= dt * 1.6) {
           this.aoe(act.x, act.y, 220, 2.5, '#ef4444', 'burn', 90, true, ast.atk, act);
@@ -7532,7 +7660,7 @@ const Game = {
             aim = Math.atan2(btgt.y - act.y, btgt.x - act.x);
           }
           if (act === p) SFX.play('shoot');
-          this.projs.push(Pools.allocProj({
+          this.addProj(Pools.allocProj({
             ownerId: this.getActorId(act), ownerActor: act, flatAtk: ast.atk,
             x: act.x, y: act.y, vx: Math.cos(aim) * 920, vy: Math.sin(aim) * 920,
             r: 9, life: 1.05, mult: act.bulletAwakened ? 1.12 : 0.95, pierce: act.bulletAwakened ? 3 : 1,
@@ -7678,7 +7806,7 @@ const Game = {
           if (sm.atkCd <= 0) {
             sm.atkCd = sm.overdrive ? 0.28 : 0.52;
             if (sm.isShadowClone) {
-              this.projs.push(Pools.allocProj({ ownerId: this.getActorId(owner), ownerActor: owner, flatAtk: sm.atk, x: sm.x, y: sm.y, vx: Math.cos(sm.aim) * 760, vy: Math.sin(sm.aim) * 760, r: 7.5, life: 0.65, mult: 1.0, pierce: 2, color: '#22d3ee', vfx: 'shuriken' }));
+              this.addProj(Pools.allocProj({ ownerId: this.getActorId(owner), ownerActor: owner, flatAtk: sm.atk, x: sm.x, y: sm.y, vx: Math.cos(sm.aim) * 760, vy: Math.sin(sm.aim) * 760, r: 7.5, life: 0.65, mult: 1.0, pierce: 2, color: '#22d3ee', vfx: 'shuriken' }));
             } else {
               this.beams.push({ x1: sm.x, y1: sm.y - 10, x2: tgt.x, y2: tgt.y, life: 0.14, maxLife: 0.14, color: sm.isDrone ? '#facc15' : '#22d3ee', jagged: true });
               this.hitEnemy(tgt, 1.0, null, sm.atk, false, 1.0, owner, sm.isDrone ? 0.35 : 0);
@@ -7728,7 +7856,7 @@ const Game = {
           if (sm.isArcher && bdSq < 320 * 320) {
             if (sm.atkCd <= 0) {
               sm.atkCd = 0.9 / frenMult;
-              this.projs.push(Pools.allocProj({ ownerId: this.getActorId(owner), ownerActor: owner, flatAtk: sm.atk, x: sm.x, y: sm.y, vx: Math.cos(a) * 680, vy: Math.sin(a) * 680, r: 7, life: 0.65, mult: atkMult, pierce: 1, explodeR: (sm.empowered > 0 && sm.splashPoison) ? 72 : 0, color: '#84cc16', status: 'poison', vfx: 'arrow' }));
+              this.addProj(Pools.allocProj({ ownerId: this.getActorId(owner), ownerActor: owner, flatAtk: sm.atk, x: sm.x, y: sm.y, vx: Math.cos(a) * 680, vy: Math.sin(a) * 680, r: 7, life: 0.65, mult: atkMult, pierce: 1, explodeR: (sm.empowered > 0 && sm.splashPoison) ? 72 : 0, color: '#84cc16', status: 'poison', vfx: 'arrow' }));
             }
           } else if (bdSq > stopR * stopR) {
             const moved = this.moveEntityInWorld(sm.x, sm.y, sm.x + Math.cos(a) * sm.spd * Math.min(1.5, frenMult) * dt, sm.y + Math.sin(a) * sm.spd * Math.min(1.5, frenMult) * dt, sm.r);
@@ -7766,7 +7894,7 @@ const Game = {
           this.shake = Math.max(this.shake, 7);
           Pools.swapPop(this.zones, i);
           if (z.leaveBurn) {
-            this.zones.push({ ownerActor: zOwner, ownerId: z.ownerId, flatAtk: zSt.atk, type: 'dash_trail', x: z.x, y: z.y, r: z.r * 0.72, life: 2.6, maxLife: 2.6, tick: 0, mult: 0.55, color: z.color || '#fb923c', status: 'burn' });
+            this.addZone({ ownerActor: zOwner, ownerId: z.ownerId, flatAtk: zSt.atk, type: 'dash_trail', x: z.x, y: z.y, r: z.r * 0.72, life: 2.6, maxLife: 2.6, tick: 0, mult: 0.55, color: z.color || '#fb923c', status: 'burn' });
           }
         }
         continue;
@@ -7809,7 +7937,7 @@ const Game = {
           if (z.leaveLavaCracks && (z.waveIdx || 0) === 2) {
             for (let fi = 0; fi < 3; fi++) {
               const fa = (Math.PI * 2 / 3) * fi + 0.4;
-              this.zones.push({ ownerActor: zOwner, ownerId: z.ownerId, flatAtk: zSt.atk, type: 'dash_trail', x: z.x + Math.cos(fa) * 145, y: z.y + Math.sin(fa) * 145, r: 95, life: 4.0, maxLife: 4.0, tick: 0, mult: 0.45, color: '#ea580c', status: 'burn' });
+              this.addZone({ ownerActor: zOwner, ownerId: z.ownerId, flatAtk: zSt.atk, type: 'dash_trail', x: z.x + Math.cos(fa) * 145, y: z.y + Math.sin(fa) * 145, r: 95, life: 4.0, maxLife: 4.0, tick: 0, mult: 0.45, color: '#ea580c', status: 'burn' });
             }
           }
         }
@@ -7849,7 +7977,7 @@ const Game = {
         if (z.life <= 0) {
           if (z.leaveElectricBurn) {
             for (const frac of [0.35, 0.72]) {
-              this.zones.push({
+              this.addZone({
                 ownerActor: zOwner, ownerId: z.ownerId, flatAtk: zSt.atk, type: 'dash_trail',
                 x: z.x + Math.cos(z.angle) * (z.len || 900) * frac,
                 y: z.y + Math.sin(z.angle) * (z.len || 900) * frac,
@@ -7955,7 +8083,7 @@ const Game = {
         if (z.life <= 0) {
           if (z.leaveFireSea) {
             for (const frac of [0.25, 0.55, 0.82]) {
-              this.zones.push({
+              this.addZone({
                 ownerActor: zOwner, ownerId: z.ownerId, flatAtk: zSt.atk, type: 'dash_trail',
                 x: z.x + Math.cos(z.angle) * (z.len || 900) * frac,
                 y: z.y + Math.sin(z.angle) * (z.len || 900) * frac,
@@ -8054,7 +8182,7 @@ const Game = {
           if (!z.isHazard && z.awakened) {
             for (let bi = 0; bi < 8; bi++) {
               const ba = (Math.PI * 2 / 8) * bi;
-              this.projs.push(Pools.allocProj({
+              this.addProj(Pools.allocProj({
                 ownerId: z.ownerId, ownerActor: zOwner, flatAtk: z.flatAtk ?? zSt.atk,
                 x: z.x, y: z.y, vx: Math.cos(ba) * 560, vy: Math.sin(ba) * 560,
                 r: 10, life: 1.3, mult: 1.25, pierce: 2, homing: true,
@@ -8126,7 +8254,7 @@ const Game = {
           while (z.puddlesDropped < 3 && spProg >= pThresh[z.puddlesDropped]) {
             z.puddlesDropped++;
             const pdDist = 175 + z.puddlesDropped * 52;
-            this.zones.push({
+            this.addZone({
               type: 'acid_puddle', isHazard: true,
               x: z.x + cosA * pdDist, y: z.y + sinA * pdDist,
               r: 75, life: 4.5, maxLife: 4.5, tick: 0.25, slowPct: 0.30,
@@ -8183,7 +8311,7 @@ const Game = {
               this.applyPlayerPoison(ta, 1, 3.8, 0.022);
             }
           }
-          this.zones.push({
+          this.addZone({
             type: 'acid_puddle', isHazard: true,
             x: z.x, y: z.y, r: expR, life: 5.0, maxLife: 5.0, tick: 0.25, slowPct: 0.35,
             dmg: Math.max(6, Math.round((z.dmg || 32) * 0.28)), color: '#4ade80'
@@ -8424,7 +8552,7 @@ const Game = {
               const sa = (Math.PI * 2 / pr.splitOnHit) * s;
               const spPr = Pools.allocProj({ ownerId: pr.ownerId, ownerActor: prOwner, flatAtk: pr.flatAtk, x: e.x, y: e.y, vx: Math.cos(sa) * 520, vy: Math.sin(sa) * 520, r: 8, life: 0.75, mult: 0.65, pierce: 1, homing: true, explodeR: 65, color: '#e879f9', vfx: 'star_orb' });
               spPr.hits.add(e.id);
-              this.projs.push(spPr);
+              this.addProj(spPr);
             }
           }
           if (pr.chainWind) {
@@ -8443,8 +8571,8 @@ const Game = {
             this.healActor(prOwner, (prSt.maxHp || 200) * 0.04);
             for (const sm of this.summons) if (sm.ownerActor === prOwner) sm.hp = Math.min(sm.maxHp, sm.hp + sm.maxHp * 0.1);
           }
-          if (pr.poisonCloud) this.zones.push({ ownerId: pr.ownerId, ownerActor: prOwner, flatAtk: prSt.atk, type: 'dash_trail', x: e.x, y: e.y, r: 80, life: 3.0, tick: 0, mult: 0.5, color: '#84cc16', status: 'poison' });
-          if (pr.leaveBurn) this.zones.push({ ownerId: pr.ownerId, ownerActor: prOwner, flatAtk: prSt.atk, type: 'dash_trail', x: e.x, y: e.y, r: 85, life: 2.5, tick: 0, mult: 0.55, color: '#fb923c', status: 'burn' });
+          if (pr.poisonCloud) this.addZone({ ownerId: pr.ownerId, ownerActor: prOwner, flatAtk: prSt.atk, type: 'dash_trail', x: e.x, y: e.y, r: 80, life: 3.0, tick: 0, mult: 0.5, color: '#84cc16', status: 'poison' });
+          if (pr.leaveBurn) this.addZone({ ownerId: pr.ownerId, ownerActor: prOwner, flatAtk: prSt.atk, type: 'dash_trail', x: e.x, y: e.y, r: 85, life: 2.5, tick: 0, mult: 0.55, color: '#fb923c', status: 'burn' });
           if (pr.primeShotOnHit && prOwner) prOwner.atkCount = (prOwner.atkCount || 0) + 1;
           if (pr.knockback && !e.isBoss && e.hp > 0) {
             const ka = Math.atan2(pr.vy, pr.vx);
@@ -8572,7 +8700,7 @@ const Game = {
             const pa = rand(0, Math.PI * 2), ps = rand(55, 165);
             Pools.spawnParticle(tg.x, tg.y, Math.cos(pa) * ps, Math.sin(pa) * ps, rand(0.28, 0.55), pk % 2 === 0 ? '#fde047' : '#f97316', rand(3, 5.5));
           }
-          this.zones.push({
+          this.addZone({
             type: 'goblin_fire_patch', isHazard: true,
             x: tg.x, y: tg.y, r: tg.r || 85, life: 3.0, maxLife: 3.0, tick: 0.35,
             dmg: Math.max(6, Math.round((tg.dmg || 30) * 0.22)), color: '#f97316'
@@ -8624,7 +8752,7 @@ const Game = {
           SFX.play('boss');
         }
         if (tg.spawnAcidPuddle) {
-          this.zones.push({
+          this.addZone({
             type: 'acid_puddle', isHazard: true,
             x: tg.x, y: tg.y, r: tg.puddleR || 75, life: tg.puddleLife || 4.5, maxLife: tg.puddleLife || 4.5,
             tick: 0.25, slowPct: tg.puddleSlow || 0.30,
@@ -9041,7 +9169,7 @@ const Game = {
               this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.2) * 305, Math.sin(a + k * 0.2) * 305, 7, 2.0, e.atk * 0.9, '#38bdf8', 'mob_ice_shard'));
             }
           } else {
-            this.zones.push({ type: 'frost_field', isHazard: true, x: tp.x, y: tp.y, r: 95, life: 3.5, maxLife: 3.5, tick: 0.3, dmg: Math.round(e.atk * 0.5), color: '#38bdf8' });
+            this.addZone({ type: 'frost_field', isHazard: true, x: tp.x, y: tp.y, r: 95, life: 3.5, maxLife: 3.5, tick: 0.3, dmg: Math.round(e.atk * 0.5), color: '#38bdf8' });
           }
         } else if (e.mType === 'ice_golem' && e.specCd <= 0 && d2 < 165 * 165) {
           e.specCd = 4.4; e.atkCd = 1.9;
@@ -9527,27 +9655,9 @@ const Game = {
       ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill();
     }
 
-    // Floating Damage Numbers (frustum culled at 160px, zero save/restore, cached font string!)
-    if (Pools.floats.length > 0) {
-      ctx.textAlign = 'center';
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 4;
-      let lastFontSz = -1;
-      for (let i = 0; i < Pools.floats.length; i++) {
-        const fl = Pools.floats[i];
-        if (!isOnScreen(fl.x, fl.y, 160)) continue;
-        const ratio = fl.life / fl.maxLife;
-        const popScale = fl.isCrit && ratio > 0.78 ? 1.28 : 1.0;
-        const fSz = Math.round(fl.size * popScale);
-        if (fSz !== lastFontSz) {
-          ctx.font = `900 ${fSz}px "Baloo 2", sans-serif`;
-          lastFontSz = fSz;
-        }
-        ctx.globalAlpha = fl.life >= 0.5 ? 1 : (fl.life > 0 ? fl.life * 2.0 : 0);
-        ctx.strokeText(fl.text, fl.x, fl.y);
-        ctx.fillStyle = fl.color;
-        ctx.fillText(fl.text, fl.x, fl.y);
-      }
+    // Floating Damage Numbers (batched: max 2 ctx.font sets/frame, zero strokeText on Low/Medium or lowPerfThrottle)
+    if (Pools.floats.length > 0 && typeof drawFloatingDamageNumbers === 'function') {
+      drawFloatingDamageNumbers(ctx, Pools.floats, caps, !!this.lowPerfThrottle);
     }
     ctx.globalAlpha = 1;
 
@@ -9577,7 +9687,7 @@ const Game = {
       }
       if (lockMobs.length > 0) drawOffscreenLockdownArrows(ctx, this.camX, this.camY, w, h, zm, lockMobs, this.time);
     }
-    if (!(m.isHub && this.hubSubZone === 'house') && (!caps || caps.weatherScale > 0)) {
+    if (!(m.isHub && this.hubSubZone === 'house') && !this.lowPerfThrottle && (!caps || caps.weatherScale > 0)) {
       drawWeatherScreen(ctx, m, this.weatherPts, w, h);
     }
 
@@ -10035,13 +10145,13 @@ const Game = {
               }
             }
             // Expanding Golden Shockwave Ring (40 -> 280px at 460px/s)
-            this.zones.push({
+            this.addZone({
               type: 'slime_shockwave', isHazard: true,
               x: e.x, y: e.y, r: 40, maxR: 280, expandSpd: 460,
               life: 0.62, maxLife: 0.62, dmg: e.atk * 1.15, color: '#facc15', hitIds: new Set()
             });
             // Golden Slime Puddle (R=115px, 6.0s, 40% slow + DoT every 0.5s)
-            this.zones.push({
+            this.addZone({
               type: 'slime_puddle', isHazard: true,
               x: e.x, y: e.y, r: 115, life: 6.0, maxLife: 6.0, tick: 0.50,
               dmg: Math.max(6, Math.round(e.atk * 0.28)), color: '#f59e0b'
@@ -10164,7 +10274,7 @@ const Game = {
       } else {
         // Skill 3: Vương Miện Hút Lốc & Xoáy Đạn Hoàng Kim
         e.skState = { kind: 'golden_vortex', t: 0, firedPairs: 0, burstTelegraphed: false, baseAng: Math.atan2(tp.y - e.y, tp.x - e.x) };
-        this.zones.push({
+        this.addZone({
           type: 'slime_vortex', isHazard: true, anchorBoss: e,
           x: e.x, y: e.y, r: 380, life: 1.6, maxLife: 1.6, color: '#facc15'
         });
@@ -10297,7 +10407,7 @@ const Game = {
         const startA = aimA - sweepRad * 0.5 * dirSign;
         const endA = aimA + sweepRad * 0.5 * dirSign;
         e.hyState = { kind: 'venom_beam', t: 0 };
-        this.zones.push({
+        this.addZone({
           type: 'hydra_beam', isHazard: true, anchorBoss: e,
           x: e.x, y: e.y, angle: startA, sweepStart: startA, sweepEnd: endA,
           len: 420, w: 38, r: 420, chargeDur: 0.55, totalDur: 1.65,
@@ -10449,7 +10559,7 @@ const Game = {
           while (st.poolsDropped < 3 && st.traveled >= (st.poolsDropped + 1) * 110) {
             st.poolsDropped++;
             const pt = clampDen(e.x, e.y);
-            this.zones.push({
+            this.addZone({
               type: 'acid_puddle', isHazard: true,
               x: pt.x, y: pt.y, r: 75, life: 4.5, maxLife: 4.5, tick: 0.25, slowPct: 0.30,
               dmg: Math.max(6, Math.round(e.atk * 0.35)), color: '#a855f7'
@@ -10596,7 +10706,7 @@ const Game = {
             } else {
               pt = clampBoss(tp.x + rand(-240, 240), tp.y + rand(-220, 220));
             }
-            this.zones.push({
+            this.addZone({
               type: 'treant_spore_mine', isHazard: true,
               x: pt.x, y: pt.y, r: 58, expR: 105,
               t: 0, life: 1.8, maxLife: 1.8,

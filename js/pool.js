@@ -15,10 +15,10 @@ const Pools = {
   ghostFree: [],
   MAX_PARTICLES: 120,
   MAX_FLOATS: 36,
-  MAX_HIT_VFX: 22,
-  MAX_HIT_VFX_PER_FRAME: 3,
+  MAX_HIT_VFX: 12,
+  MAX_HIT_VFX_PER_FRAME: 2,
   MAX_PARTICLES_PER_FRAME: 12,
-  FLOAT_MERGE_WINDOW: 0.15,
+  FLOAT_MERGE_WINDOW: 0.22,
   _ptWriteIdx: 0,
   _flWriteIdx: 0,
   _hvWriteIdx: 0,
@@ -34,10 +34,13 @@ const Pools = {
     this._nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
   },
 
-  applyQuality(caps) {
+  applyQuality(caps, lowPerfThrottle = (typeof Game !== 'undefined' && !!Game.lowPerfThrottle)) {
     if (!caps) return;
-    this.MAX_PARTICLES = caps.maxParticles ?? 120;
-    this.MAX_HIT_VFX = caps.maxHitVfx ?? 22;
+    const baseParticles = caps.maxParticles ?? 120;
+    this.MAX_PARTICLES = lowPerfThrottle ? Math.max(8, Math.round(baseParticles * 0.40)) : baseParticles;
+    this.MAX_PARTICLES_PER_FRAME = lowPerfThrottle ? 5 : 12;
+    this.MAX_HIT_VFX = Math.min(12, caps.maxHitVfx ?? 12);
+    this.MAX_HIT_VFX_PER_FRAME = 2;
     this.MAX_FLOATS = caps.maxFloats ?? 36;
     while (this.particles.length > this.MAX_PARTICLES) {
       this.particleFree.push(this.particles.pop());
@@ -69,6 +72,7 @@ const Pools = {
 
   spawnFloat(x, y, text, color, size, life, isCrit = false, mergeInfo = null) {
     if (this.MAX_FLOATS <= 0) return null;
+    if (!isCrit && mergeInfo && mergeInfo.dmg > 0 && typeof Game !== 'undefined' && Game.lowPerfThrottle) return null;
     const now = this._nowSec || ((typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001);
     if (mergeInfo && mergeInfo.dmg > 0) {
       const tid = mergeInfo.targetId;

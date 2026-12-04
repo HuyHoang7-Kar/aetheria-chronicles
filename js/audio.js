@@ -10,10 +10,20 @@ const SFX = {
   bgmTimer: null,
   bgmStep: 0,
   currentTrackId: 0,
+  MIN_SFX_INTERVAL_MS: 55,
+  MAX_CONCURRENT_SFX: 6,
+  _lastPlayByType: Object.create(null),
+  _activeVoices: [],
+  _voiceFree: [],
+  _voiceSeq: 0,
+  _sfxBus: null,
 
   setSfxVol(v) {
     this.sfxVol = Math.max(0, Math.min(1, Number(v) || 0));
     this.on = this.sfxVol > 0.01;
+    if (this._sfxBus && this.ctx) {
+      this._sfxBus.gain.setValueAtTime(this.sfxVol, this.ctx.currentTime);
+    }
     const b = document.getElementById('btnSfx');
     if (b) b.textContent = this.on ? '🔊' : '🔇';
   },
@@ -40,7 +50,39 @@ const SFX = {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (AC) this.ctx = new AC();
     }
-    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+    if (this.ctx) {
+      if (!this._sfxBus) {
+        this._sfxBus = this.ctx.createGain();
+        this._sfxBus.gain.setValueAtTime(this.sfxVol, this.ctx.currentTime);
+        this._sfxBus.connect(this.ctx.destination);
+      }
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+    }
+  },
+
+  _pruneVoices(nowMs) {
+    const arr = this._activeVoices;
+    for (let i = arr.length - 1; i >= 0; i--) {
+      if (nowMs >= arr[i].endMs) {
+        const removed = arr[i];
+        const last = arr.pop();
+        if (i < arr.length) arr[i] = last;
+        if (this._voiceFree.length < 16) this._voiceFree.push(removed);
+      }
+    }
+  },
+
+  _releaseVoiceById(vid) {
+    const arr = this._activeVoices;
+    for (let i = arr.length - 1; i >= 0; i--) {
+      if (arr[i].id === vid) {
+        const removed = arr[i];
+        const last = arr.pop();
+        if (i < arr.length) arr[i] = last;
+        if (this._voiceFree.length < 16) this._voiceFree.push(removed);
+        return;
+      }
+    }
   },
 
   toggle() {
@@ -104,18 +146,40 @@ const SFX = {
     }, tr.tempo);
   },
 
+  SFX_DURATIONS_MS: {
+    swing: 85, shoot: 75, freeze: 145, hit: 65, crit: 115,
+    dash: 135, portal: 385, blip: 40, curse: 405, skill: 175,
+    equip: 145, loot: 245, lvl: 485, boss: 455
+  },
+
   play(type, p = 0) {
-    if (!this.on || this.sfxVol <= 0.01) return;
+    if (!this.on || this.sfxVol <= 0.01) return false;
+    const nowMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    const lastMs = this._lastPlayByType[type];
+    if (lastMs !== undefined && (nowMs - lastMs) < this.MIN_SFX_INTERVAL_MS) return false;
+    this._pruneVoices(nowMs);
+    if (this._activeVoices.length >= this.MAX_CONCURRENT_SFX) return false;
+
     this.init();
-    if (!this.ctx) return;
+    if (!this.ctx) return false;
+
+    this._lastPlayByType[type] = nowMs;
+    const durMs = this.SFX_DURATIONS_MS[type] || 150;
+    const vid = ++this._voiceSeq;
+    const vEntry = this._voiceFree.pop() || {};
+    vEntry.id = vid;
+    vEntry.endMs = nowMs + durMs;
+    this._activeVoices.push(vEntry);
+
     const t = this.ctx.currentTime;
     const o = this.ctx.createOscillator();
     const g = this.ctx.createGain();
-    const master = this.ctx.createGain();
-    master.gain.setValueAtTime(this.sfxVol, t);
     o.connect(g);
-    g.connect(master);
-    master.connect(this.ctx.destination);
+    g.connect(this._sfxBus || this.ctx.destination);
+    o.onended = () => {
+      try { o.disconnect(); g.disconnect(); } catch (e) {}
+      this._releaseVoiceById(vid);
+    };
 
     if (type === 'swing') {
       o.type = 'triangle'; o.frequency.setValueAtTime(340, t); o.frequency.exponentialRampToValueAtTime(110, t + 0.08);
@@ -176,6 +240,11 @@ const SFX = {
       o.type = 'sawtooth'; o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.45);
       g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
       o.start(t); o.stop(t + 0.45);
+    } else {
+      o.type = 'sine'; o.frequency.setValueAtTime(360, t);
+      g.gain.setValueAtTime(0.04, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+      o.start(t); o.stop(t + 0.08);
     }
+    return true;
   }
 };

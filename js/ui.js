@@ -787,7 +787,7 @@ const UI = {
     const mobCnt = NetMgr.isClient() ? NetInterpolator.getRemoteEnemies().size : Game.enemies.length;
     const projCnt = (NetMgr.isClient() ? NetInterpolator.getRemoteProjs().size : Game.projs.length + Game.eProjs.length);
     const partCnt = Pools.particles.length;
-    const qShort = caps.id === 'low' ? 'T' : caps.id === 'medium' ? 'TB' : 'C';
+    const qShort = (caps.id === 'low' ? 'T' : caps.id === 'medium' ? 'TB' : 'C') + (Game.lowPerfThrottle ? '⚡' : '');
 
     if (NetMgr.isCoop()) {
       const diag = NetMgr.getDiagnostics();
@@ -3141,14 +3141,15 @@ const UI = {
     this.openModalShell('guide', '📖 HƯỚNG DẪN CHƠI & CÀI ĐẶT HỆ THỐNG', 'max-w-4xl');
     const curQ = (Account.getQualityCaps ? Account.getQualityCaps().id : 'high');
     const curFps = (Account.getFpsLimit ? Account.getFpsLimit() : 'auto');
-    const s = Account.settings || { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: curQ, fpsLimit: curFps };
+    const s = Account.settings || { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, autoLowPerf: true, quality: curQ, fpsLimit: curFps };
+    const autoLowPerfOn = Account.isAutoLowPerfEnabled ? Account.isAutoLowPerfEnabled() : (s.autoLowPerf !== false);
     const sfxPct = Math.round((s.sfxVol ?? 1) * 100);
     const bgmPct = Math.round((s.bgmVol ?? 0.8) * 100);
     const qDesc = curQ === 'low'
       ? 'DPR ≤ 1.0 • Tắt thời tiết • Hạt ≤ 30 • Hit-VFX ≤ 8 • Số ST ≤ 16 (Tối ưu hiệu năng cao nhất)'
       : curQ === 'medium'
-        ? 'DPR ≤ 1.35 • 50% hạt thời tiết • Hạt ≤ 65 • Hit-VFX ≤ 14 • Số ST ≤ 24 (Mặc định Mobile)'
-        : 'DPR ≤ 1.75 • Đầy đủ thời tiết • Hạt ≤ 120 • Hit-VFX ≤ 22 • Số ST ≤ 36 (Mặc định PC)';
+        ? 'DPR ≤ 1.35 • 50% hạt thời tiết • Hạt ≤ 65 • Hit-VFX ≤ 10 • Số ST ≤ 24 (Mặc định Mobile)'
+        : 'DPR ≤ 1.75 • Đầy đủ thời tiết • Hạt ≤ 120 • Hit-VFX ≤ 12 • Số ST ≤ 36 (Mặc định PC)';
     document.getElementById('modalBody').innerHTML = `
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
         <!-- Left: Visual Keycaps Controls & New Player 3-Step Guide -->
@@ -3260,6 +3261,15 @@ const UI = {
                 ${s.screenShake !== false && curQ !== 'low' ? 'BẬT' : 'TẮT'}
               </button>
             </div>
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div class="font-bold">📉 Tự động giảm hiệu ứng khi máy yếu</div>
+                <div class="text-[11px] text-slate-400">Tự hạ 60% hạt, ẩn số thường &amp; ánh sáng phụ khi FPS &lt; 38 liên tục 2s${Game.lowPerfThrottle ? ' <span class="text-amber-300 font-bold">(Đang kích hoạt)</span>' : ''}</div>
+              </div>
+              <button onclick="UI.toggleAutoLowPerf()" class="rpg-btn px-3 py-1 rounded-lg ${autoLowPerfOn ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-slate-200'} font-extrabold shrink-0">
+                ${autoLowPerfOn ? 'BẬT' : 'TẮT'}
+              </button>
+            </div>
             <div class="pt-1 border-t border-slate-700/70">
               <div class="flex items-center justify-between font-bold mb-1.5">
                 <span>📱 Chế Độ Điều Khiển</span>
@@ -3321,7 +3331,7 @@ const UI = {
     } catch (e) {}
     const caps = Account.getQualityCaps();
     Account.settings.screenShake = caps.shake;
-    if (typeof Pools !== 'undefined' && Pools.applyQuality) Pools.applyQuality(caps);
+    if (typeof Pools !== 'undefined' && Pools.applyQuality) Pools.applyQuality(caps, typeof Game !== 'undefined' && !!Game.lowPerfThrottle);
     if (typeof Game !== 'undefined') {
       if (Game.resize) Game.resize();
       if (Game.currentMap && Game.initWeatherParticles) Game.initWeatherParticles(Game.currentMap);
@@ -3372,11 +3382,35 @@ const UI = {
   },
 
   toggleSetting(key) {
-    Account.settings = Account.settings || { sfxVol: 1, bgmVol: 0.8, showFps: true, screenShake: true, quality: detectDefaultGraphicsQuality() };
+    Account.settings = Account.settings || { sfxVol: 1, bgmVol: 0.8, showFps: true, screenShake: true, autoLowPerf: true, quality: detectDefaultGraphicsQuality() };
     Account.settings[key] = !(Account.settings[key] !== false);
     this.resetHudCache();
     Account.save(false);
     this.updateNetDiagBadge();
+    this.openGuideSettingsModal();
+  },
+
+  toggleAutoLowPerf() {
+    const cur = (Account.isAutoLowPerfEnabled ? Account.isAutoLowPerfEnabled() : ((Account.settings || {}).autoLowPerf !== false));
+    const next = !cur;
+    Account.settings = Account.settings || { sfxVol: 1, bgmVol: 0.8, showFps: true, screenShake: true, autoLowPerf: true, quality: detectDefaultGraphicsQuality() };
+    Account.settings.autoLowPerf = next;
+    try {
+      if (typeof localStorage !== 'undefined' && typeof AUTO_LOW_PERF_STORAGE_KEY !== 'undefined') {
+        localStorage.setItem(AUTO_LOW_PERF_STORAGE_KEY, next ? '1' : '0');
+      }
+    } catch (e) {}
+    if (typeof Game !== 'undefined') {
+      Game._lowFpsStreakSec = 0;
+      Game._highFpsStreakSec = 0;
+      if (!next && Game.setLowPerfThrottle) Game.setLowPerfThrottle(false);
+    }
+    this.resetHudCache();
+    Account.save(false);
+    this.updateNetDiagBadge();
+    this.toast(next
+      ? '📉 Đã BẬT tự động giảm hiệu ứng khi máy yếu (<38 FPS)'
+      : '🎨 Đã TẮT tự động giảm hiệu ứng khi máy yếu', next ? 'text-emerald-300' : 'text-amber-300');
     this.openGuideSettingsModal();
   },
 

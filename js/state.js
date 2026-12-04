@@ -939,10 +939,11 @@ const LootSys = {
    ============================================================================ */
 const VFX_QUALITY_STORAGE_KEY = 'aetheria_vfx_quality';
 const FPS_LIMIT_STORAGE_KEY = 'aetheria_fps_limit';
+const AUTO_LOW_PERF_STORAGE_KEY = 'aetheria_auto_low_perf';
 
 const GRAPHICS_PRESETS = {
-  high:   { id: 'high',   label: 'Cao',  maxDpr: 1.75, maxParticles: 120, maxHitVfx: 22, maxFloats: 36, weatherScale: 1.0, ghosts: true,  secondaryGlow: true,  shake: true },
-  medium: { id: 'medium', label: 'Vừa',  maxDpr: 1.35, maxParticles: 65,  maxHitVfx: 14, maxFloats: 24, weatherScale: 0.5, ghosts: true,  secondaryGlow: false, shake: true },
+  high:   { id: 'high',   label: 'Cao',  maxDpr: 1.75, maxParticles: 120, maxHitVfx: 12, maxFloats: 36, weatherScale: 1.0, ghosts: true,  secondaryGlow: true,  shake: true },
+  medium: { id: 'medium', label: 'Vừa',  maxDpr: 1.35, maxParticles: 65,  maxHitVfx: 10, maxFloats: 24, weatherScale: 0.5, ghosts: true,  secondaryGlow: false, shake: true },
   low:    { id: 'low',    label: 'Thấp', maxDpr: 1.0,  maxParticles: 30,  maxHitVfx: 8,  maxFloats: 16, weatherScale: 0,   ghosts: false, secondaryGlow: false, shake: false }
 };
 
@@ -976,6 +977,17 @@ function loadSavedFpsLimit() {
     }
   } catch (e) {}
   return 'auto';
+}
+
+function loadSavedAutoLowPerf() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem(AUTO_LOW_PERF_STORAGE_KEY);
+      if (saved === '0' || saved === 'false') return false;
+      if (saved === '1' || saved === 'true') return true;
+    }
+  } catch (e) {}
+  return true;
 }
 
 function createEmptyMaterialsMap() {
@@ -1047,7 +1059,7 @@ const Account = {
   progress: { kills: 0, bossKills: 0, enhances: 0, maxCombo: 0, coopGames: 0, domainClears: 0 },
   hasExistingSave: false,
   onboardingDismissed: false,
-  settings: { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: loadSavedGraphicsQuality(), fpsLimit: loadSavedFpsLimit(), controlMode: 'auto' },
+  settings: { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: loadSavedGraphicsQuality(), fpsLimit: loadSavedFpsLimit(), autoLowPerf: loadSavedAutoLowPerf(), controlMode: 'auto' },
 
   /* ==================== REAL-TIME OFFLINE RESIN REGENERATION (160 MAX, 6 MIN / +1) ==================== */
   syncResin(now = Date.now()) {
@@ -1345,6 +1357,11 @@ const Account = {
     return v;
   },
 
+  isAutoLowPerfEnabled() {
+    if (this.settings && typeof this.settings.autoLowPerf === 'boolean') return this.settings.autoLowPerf;
+    return loadSavedAutoLowPerf();
+  },
+
   createHeroRecord(h) {
     const startWep = LootSys.createDefaultWeapon(h);
     const startArm = LootSys.createArtifact({ slot: 'armor', rarity: 0, chapter: 1, setId: 'art_ch1_1', customName: 'Giáp Kỵ Sĩ Thảo Nguyên' });
@@ -1398,7 +1415,7 @@ const Account = {
     this.blessing = null;
     this.devilPact = null;
     this.onboardingDismissed = false;
-    this.settings = { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: loadSavedGraphicsQuality(), fpsLimit: loadSavedFpsLimit(), controlMode: 'auto' };
+    this.settings = { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: loadSavedGraphicsQuality(), fpsLimit: loadSavedFpsLimit(), autoLowPerf: loadSavedAutoLowPerf(), controlMode: 'auto' };
     this.gems = [
       { uid: 'g_init_1', type: 'ruby', tier: 1 },
       { uid: 'g_init_2', type: 'emerald', tier: 1 },
@@ -2168,6 +2185,9 @@ const Account = {
       if (this.settings && (this.settings.fpsLimit === '60' || this.settings.fpsLimit === 'auto')) {
         localStorage.setItem(FPS_LIMIT_STORAGE_KEY, this.settings.fpsLimit);
       }
+      if (this.settings) {
+        localStorage.setItem(AUTO_LOW_PERF_STORAGE_KEY, this.settings.autoLowPerf !== false ? '1' : '0');
+      }
       this.hasExistingSave = true;
       if (notify) UI.toast('💾 Đã lưu bảo mật toàn bộ 12 tướng, 7 Chương, Sổ Quái Vật & kho đồ!', 'text-emerald-300');
     } catch (e) {}
@@ -2208,6 +2228,10 @@ const Account = {
         const storedFps = (typeof localStorage !== 'undefined') ? localStorage.getItem(FPS_LIMIT_STORAGE_KEY) : null;
         if (storedFps === '60' || storedFps === 'auto') this.settings.fpsLimit = storedFps;
         else if (this.settings.fpsLimit !== '60' && this.settings.fpsLimit !== 'auto') this.settings.fpsLimit = 'auto';
+        const storedAutoLp = (typeof localStorage !== 'undefined') ? localStorage.getItem(AUTO_LOW_PERF_STORAGE_KEY) : null;
+        if (storedAutoLp === '0' || storedAutoLp === 'false') this.settings.autoLowPerf = false;
+        else if (storedAutoLp === '1' || storedAutoLp === 'true') this.settings.autoLowPerf = true;
+        else if (typeof this.settings.autoLowPerf !== 'boolean') this.settings.autoLowPerf = true;
         if (!['auto', 'always', 'off'].includes(this.settings.controlMode)) this.settings.controlMode = 'auto';
         if (typeof Pools !== 'undefined' && Pools.applyQuality) Pools.applyQuality(this.getQualityCaps());
         if (typeof SFX !== 'undefined') {

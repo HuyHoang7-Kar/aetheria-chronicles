@@ -200,7 +200,8 @@ const AdditiveBatch = {
   pushGlow(x, y, radius, color, alpha = 0.52, critical = false) {
     if (!color || radius <= 0 || this._count >= 160) return;
     const caps = (typeof Account !== 'undefined' && Account.getQualityCaps) ? Account.getQualityCaps() : { secondaryGlow: true };
-    if (!critical && !caps.secondaryGlow) return;
+    const lowPerf = typeof Game !== 'undefined' && !!Game.lowPerfThrottle;
+    if (!critical && (lowPerf || !caps.secondaryGlow)) return;
     if (_camView.active && !isOnScreen(x, y, Math.max(160, radius))) return;
     const s = this._allocSlot();
     s.kind = 0; s.x = x; s.y = y; s.w = radius; s.color = color;
@@ -249,7 +250,8 @@ const AdditiveBatch = {
 function drawGlowSprite(ctx, x, y, radius, color, alpha = 0.52, critical = false) {
   if (!color || radius <= 0) return;
   const caps = (typeof Account !== 'undefined' && Account.getQualityCaps) ? Account.getQualityCaps() : { secondaryGlow: true };
-  if (!critical && !caps.secondaryGlow) return;
+  const lowPerf = typeof Game !== 'undefined' && !!Game.lowPerfThrottle;
+  if (!critical && (lowPerf || !caps.secondaryGlow)) return;
   const gc = GlowCache.get(color);
   if (!gc) return;
   const prevA = ctx.globalAlpha;
@@ -2275,7 +2277,7 @@ function drawSpecialEventObjects(ctx, game, time) {
 
 function drawWeatherScreen(ctx, mapDef, particles, w, h) {
   const caps = (typeof Account !== 'undefined' && Account.getQualityCaps) ? Account.getQualityCaps() : null;
-  if (caps && caps.weatherScale <= 0) return;
+  if ((caps && caps.weatherScale <= 0) || (typeof Game !== 'undefined' && Game.lowPerfThrottle)) return;
   // Subtle biome color tint
   if (mapDef.tint) {
     ctx.fillStyle = mapDef.tint;
@@ -5327,4 +5329,59 @@ function drawAdditiveBatchPass(ctx, zones, beams, slashArcs, projs, eProjs, hitV
   else resetCam();
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
+}
+
+const _floatNormBuf = [];
+const _floatCritBuf = [];
+const FLOAT_FONT_NORMAL = '900 14px "Baloo 2", sans-serif';
+const FLOAT_FONT_CRIT = '900 20px "Baloo 2", sans-serif';
+
+/** Batched Damage-Float Renderer: sets ctx.font at most TWICE/frame (normal + crit), zero strokeText on Low/Medium! */
+function drawFloatingDamageNumbers(ctx, floats, caps = null, lowPerfThrottle = false) {
+  if (!floats || floats.length === 0) return;
+  _floatNormBuf.length = 0;
+  _floatCritBuf.length = 0;
+  for (let i = 0; i < floats.length; i++) {
+    const fl = floats[i];
+    if (!fl || fl.life <= 0) continue;
+    if (lowPerfThrottle && !fl.isCrit) continue;
+    if (!isOnScreen(fl.x, fl.y, 160)) continue;
+    if (fl.isCrit) _floatCritBuf.push(fl);
+    else _floatNormBuf.push(fl);
+  }
+  if (_floatNormBuf.length === 0 && _floatCritBuf.length === 0) return;
+
+  const qId = caps ? caps.id : 'high';
+  const useStroke = !lowPerfThrottle && qId === 'high';
+  const useShadow1px = !useStroke && (qId === 'medium' && !lowPerfThrottle);
+  ctx.textAlign = 'center';
+  if (useStroke) {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4;
+  }
+
+  if (_floatNormBuf.length > 0) {
+    ctx.font = FLOAT_FONT_NORMAL;
+    for (let i = 0; i < _floatNormBuf.length; i++) {
+      const fl = _floatNormBuf[i];
+      ctx.globalAlpha = fl.life >= 0.5 ? 1 : (fl.life > 0 ? fl.life * 2.0 : 0);
+      if (useStroke) ctx.strokeText(fl.text, fl.x, fl.y);
+      else if (useShadow1px) { ctx.fillStyle = INK; ctx.fillText(fl.text, fl.x + 1, fl.y + 1); }
+      ctx.fillStyle = fl.color;
+      ctx.fillText(fl.text, fl.x, fl.y);
+    }
+  }
+
+  if (_floatCritBuf.length > 0) {
+    ctx.font = FLOAT_FONT_CRIT;
+    for (let i = 0; i < _floatCritBuf.length; i++) {
+      const fl = _floatCritBuf[i];
+      ctx.globalAlpha = fl.life >= 0.5 ? 1 : (fl.life > 0 ? fl.life * 2.0 : 0);
+      if (useStroke) ctx.strokeText(fl.text, fl.x, fl.y);
+      else if (useShadow1px || qId === 'low' || lowPerfThrottle) { ctx.fillStyle = INK; ctx.fillText(fl.text, fl.x + 1, fl.y + 1); }
+      ctx.fillStyle = fl.color;
+      ctx.fillText(fl.text, fl.x, fl.y);
+    }
+  }
+  ctx.globalAlpha = 1;
 }
