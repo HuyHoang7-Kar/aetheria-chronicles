@@ -200,17 +200,23 @@ const Pools = {
     pr.extraMult = opts.extraMult || 1;
     pr.extraPen = opts.extraPen || 0;
     pr.longRangeBonus = !!opts.longRangeBonus;
+    pr.snipeRangeBonus = !!opts.snipeRangeBonus;
     pr.originX = opts.originX;
     pr.originY = opts.originY;
     pr.boomerang = !!opts.boomerang;
     pr.boomerangT = opts.boomerangT || 0;
+    pr.returnMult = opts.returnMult || 1.0;
     pr._reversed = false;
+    pr.sharedOutHits = opts.sharedOutHits || null;
+    pr.sharedRetHits = opts.sharedRetHits || null;
+    pr.multiHitDecay = opts.multiHitDecay || 1.0;
     pr.orbitTime = opts.orbitTime || 0;
     pr.bounceLeft = opts.bounceLeft || 0;
     pr.bleedOnCrit = !!opts.bleedOnCrit;
     pr.shatterOnFreeze = !!opts.shatterOnFreeze;
     pr.doubleChill = !!opts.doubleChill;
     pr.splitOnHit = opts.splitOnHit || 0;
+    pr.splitMult = opts.splitMult || 0;
     pr.chainWind = opts.chainWind || 0;
     pr.healOwnerAndSummons = !!opts.healOwnerAndSummons;
     pr.poisonCloud = !!opts.poisonCloud;
@@ -227,6 +233,12 @@ const Pools = {
   freeProj(pr) {
     if (!pr) return;
     pr.ownerActor = null;
+    pr.sharedOutHits = null;
+    pr.sharedRetHits = null;
+    pr.snipeRangeBonus = false;
+    pr.splitMult = 0;
+    pr.returnMult = 1.0;
+    pr.multiHitDecay = 1.0;
     if (pr.hits) pr.hits.clear();
     if (this.projFree.length < 256) this.projFree.push(pr);
   },

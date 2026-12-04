@@ -1590,7 +1590,7 @@ const Account = {
     let hp = def.base.hp + (hd.level - 1) * 26 + best.hp + ach.hp;
     let atk = def.base.atk + (hd.level - 1) * 4.3 + best.atk + ach.atk;
     let defVal = def.base.def + (hd.level - 1) * 1.45 + best.def + ach.def;
-    let crit = def.base.crit + (heroId === 'vesper' ? 10 : 0) + best.crit + ach.crit;
+    let crit = def.base.crit + (heroId === 'vesper' ? 6 : 0) + best.crit + ach.crit;
     let critDmg = def.base.critDmg + best.critDmg + ach.critDmg;
     let atkSpdPct = (heroId === 'sylvan' ? 12 : 0);
     let skillDmgPct = 0;
@@ -1604,7 +1604,7 @@ const Account = {
       if (bm.branch === 'A') {
         if (heroId === 'kael' || heroId === 'sylvan' || heroId === 'vance') atkSpdPct += 18 * bm.branchPower;
         if (heroId === 'vesper') crit += 15 * bm.branchPower;
-        if (heroId === 'ragnar') lifesteal += 8 * bm.branchPower;
+        if (heroId === 'ragnar') lifesteal += (bm.branchPower >= 1.2 ? 4 : 3);
         if (heroId === 'vlad') { lifesteal += 1.5 * bm.branchPower; atkSpdPct += 12 * bm.branchPower; }
       } else if (bm.branch === 'B') {
         if (heroId === 'vance') critDmg += 45 * bm.branchPower;
@@ -1770,7 +1770,7 @@ const Account = {
     artFlags.armorPenPct = Math.min(75, artFlags.armorPenPct);
 
     // Innate Hero Weapon Mastery Bonuses (always active with each hero's weapon class!)
-    if (heroId === 'vesper') atkSpdPct += 18;
+    if (heroId === 'vesper') atkSpdPct += 10;
     if (heroId === 'vance') critDmg += 20;
 
     // Seraphina 10-minute Blessing Bonuses

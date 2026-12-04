@@ -272,12 +272,12 @@ const HEROES = [
     weaponType: 'greatsword',
     defaultWeaponName: 'Đại Kiếm Khởi Nguyên',
     accent: '#60a5fa',
-    passive: 'Ý Chí Thánh Quang: Giảm 12% sát thương nhận vào; đòn thứ 3 phóng Sóng Kiếm Thánh Quang + hồi Khiên 8% HP!',
+    passive: 'Ý Chí Thánh Quang: Giảm 12% sát thương nhận vào, đánh trúng hồi 0.5% Max HP (CD 0.5s); đòn thứ 3 phóng Sóng Kiếm 110% ATK + tạo Khiên 5% Max HP!',
     base: { hp: 295, atk: 27, def: 15, crit: 14, critDmg: 170, atkSpd: 1.24, spd: 256 },
     skills: {
-      Q: { name: 'Trảm Thánh Quang', icon: '⚡', cd: 4.0, mp: 20, desc: 'Phóng sóng kiếm ánh sáng xuyên kẻ địch gây 260% ATK.' },
-      E: { name: 'Khiên Thánh Bảo Hộ', icon: '🛡️', cd: 7.0, mp: 32, desc: 'Tạo Khiên 32% HP (tồn tại 7s), hồi 20% HP và đẩy lùi + gây 185% ATK xung quanh.' },
-      R: { name: 'Thiên Phạt Kiếm Trận', icon: '⚔️', cd: 14.0, mp: 55, desc: 'Triệu hồi 5 thanh Thánh Kiếm giáng xuống liên tiếp gây 520% ATK.' }
+      Q: { name: 'Trảm Thánh Quang', icon: '⚡', cd: 4.0, mp: 20, desc: 'Phóng sóng kiếm ánh sáng xuyên kẻ địch gây 185% ATK.' },
+      E: { name: 'Khiên Thánh Bảo Hộ', icon: '🛡️', cd: 7.0, mp: 32, desc: 'Tạo Khiên 20% Max HP (tồn tại 5s), hồi 12% Max HP và đẩy lùi + gây 125% ATK xung quanh.' },
+      R: { name: 'Thiên Phạt Kiếm Trận', icon: '⚔️', cd: 14.0, mp: 55, desc: 'Triệu hồi 5 thanh Thánh Kiếm giáng xuống liên tiếp gây tổng 475% ATK (5×95%).' }
     }
   },
   {
@@ -287,12 +287,12 @@ const HEROES = [
     weaponType: 'dagger',
     defaultWeaponName: 'Dao Găm Bóng Đêm',
     accent: '#22d3ee',
-    passive: 'Mắt Sát Thủ: +10% Chí Mạng, mọi đòn Chí Mạng gây Xuất Huyết và tăng 25% tốc chạy sau khi hạ quái.',
+    passive: 'Mắt Sát Thủ: +6% Chí Mạng, +10% Tốc Đánh; mọi đòn Chí Mạng gây Xuất Huyết và tăng 25% tốc chạy sau khi hạ quái.',
     base: { hp: 230, atk: 26, def: 9, crit: 25, critDmg: 198, atkSpd: 1.56, spd: 282 },
     skills: {
-      Q: { name: 'Phi Tiêu Bóng Đêm', icon: '✴️', cd: 3.2, mp: 18, desc: 'Phóng quạt 5 phi tiêu xuyên thấu gây 165% ATK mỗi tiêu.' },
-      E: { name: 'Ảnh Bộ Tàng Hình', icon: '👤', cd: 6.5, mp: 30, desc: 'Dịch chuyển nhanh, để phân thân nổ 220% ATK & +45% Chí Mạng (4s).' },
-      R: { name: 'Phân Thân Bóng Đêm', icon: '👥', cd: 14.0, mp: 55, desc: 'Triệu hồi 2 phân thân bóng tối tồn tại 8s, tự áp sát quái và mô phỏng đòn đánh/phi tiêu của Vesper (45% ST, có thể Chí Mạng).' }
+      Q: { name: 'Phi Tiêu Bóng Đêm', icon: '✴️', cd: 3.2, mp: 18, desc: 'Phóng quạt 5 phi tiêu xuyên thấu gây 72% ATK mỗi tiêu (tiêu thứ 2+ cùng mục tiêu gây 55% ST).' },
+      E: { name: 'Ảnh Bộ Tàng Hình', icon: '👤', cd: 6.5, mp: 30, desc: 'Dịch chuyển nhanh, để phân thân nổ 145% ATK & +25% Chí Mạng (4s).' },
+      R: { name: 'Phân Thân Bóng Đêm', icon: '👥', cd: 14.0, mp: 55, desc: 'Triệu hồi 2 phân thân bóng tối tồn tại 8s, tự áp sát đánh (32% ATK) và mô phỏng đòn đánh/phi tiêu của Vesper (30% ATK, có thể Chí Mạng).' }
     }
   },
   {
@@ -302,12 +302,12 @@ const HEROES = [
     weaponType: 'staff',
     defaultWeaponName: 'Trượng Tinh Tú',
     accent: '#c084fc',
-    passive: 'Tinh Tú Cộng Hưởng: Giảm 10% hồi chiêu, +15% bán kính phép và đòn đánh thường nổ lan nguyên tố diện rộng.',
+    passive: 'Tinh Tú Cộng Hưởng: Giảm 10% hồi chiêu, +15% bán kính phép và đòn đánh thường 95% ATK nổ lan nguyên tố 90px.',
     base: { hp: 215, atk: 31, def: 8, crit: 15, critDmg: 175, atkSpd: 1.22, spd: 250 },
     skills: {
-      Q: { name: 'Cầu Tinh Tú', icon: '🔮', cd: 3.8, mp: 24, desc: 'Bắn cầu tinh tú tự tìm mục tiêu và nổ AoE gây 285% ATK.' },
-      E: { name: 'Vòng Xoáy Không Gian', icon: '🌀', cd: 7.5, mp: 38, desc: 'Tạo hố trọng lực kéo toàn bộ quái vào tâm & đốt liên tục (3.5s).' },
-      R: { name: 'Mưa Thiên Thạch', icon: '☄️', cd: 15.0, mp: 65, desc: 'Gọi 5 thiên thạch khổng lồ giáng xuống gây 570% ATK + Thiêu Đốt.' }
+      Q: { name: 'Cầu Tinh Tú', icon: '🔮', cd: 3.8, mp: 24, desc: 'Bắn cầu tinh tú tự tìm mục tiêu và nổ AoE gây 195% ATK.' },
+      E: { name: 'Vòng Xoáy Không Gian', icon: '🌀', cd: 7.5, mp: 38, desc: 'Tạo hố trọng lực kéo toàn bộ quái vào tâm & đốt liên tục 36% ATK/đợt (3.5s, ~288% ATK).' },
+      R: { name: 'Mưa Thiên Thạch', icon: '☄️', cd: 15.0, mp: 65, desc: 'Gọi 5 thiên thạch khổng lồ giáng xuống gây 475% ATK (5×95%) + Thiêu Đốt.' }
     }
   },
   {
@@ -317,12 +317,12 @@ const HEROES = [
     weaponType: 'bow',
     defaultWeaponName: 'Cung Rừng Xanh',
     accent: '#4ade80',
-    passive: 'Gió Rừng Xanh: +12% Tốc Đánh & Tốc Chạy; mũi tên xuyên mục tiêu và tăng +28% ST khi bắn từ xa > 220px.',
+    passive: 'Gió Rừng Xanh: +12% Tốc Đánh & Tốc Chạy; mũi tên xuyên mục tiêu và tăng +25% ST khi bắn từ xa > 220px.',
     base: { hp: 225, atk: 25, def: 9, crit: 20, critDmg: 186, atkSpd: 1.48, spd: 274 },
     skills: {
-      Q: { name: 'Tiễn Xuyên Phá', icon: '🏹', cd: 3.5, mp: 18, desc: 'Bắn mũi tên siêu tốc xuyên mọi mục tiêu trên đường thẳng gây 295% ATK.' },
-      E: { name: 'Hoa Cỏ Trói Buộc', icon: '🌸', cd: 6.5, mp: 28, desc: 'Tung hạt giống bung nở thảm hoa cỏ rực rỡ (R=150px, 3s), lập tức Giữ Chân quái 2.2s (Boss chậm 55%).' },
-      R: { name: 'Bão Mưa Tên', icon: '🌧️', cd: 14.0, mp: 55, desc: 'Trút mưa tên liên tục 3 giây xuống vùng mục tiêu gây tổng 560% ATK.' }
+      Q: { name: 'Tiễn Xuyên Phá', icon: '🏹', cd: 3.5, mp: 18, desc: 'Bắn mũi tên siêu tốc xuyên mọi mục tiêu trên đường thẳng gây 215% ATK.' },
+      E: { name: 'Hoa Cỏ Trói Buộc', icon: '🌸', cd: 6.5, mp: 28, desc: 'Tung hạt giống bung nở thảm hoa cỏ rực rỡ (R=150px, 3s), gây 75% ATK & Giữ Chân quái 1.4s (Boss chậm 35%).' },
+      R: { name: 'Bão Mưa Tên', icon: '🌧️', cd: 14.0, mp: 55, desc: 'Trút mưa tên liên tục 3.2 giây xuống vùng mục tiêu gây 52% ATK/đợt.' }
     }
   },
   {
@@ -332,12 +332,12 @@ const HEROES = [
     weaponType: 'book',
     defaultWeaponName: 'Sách Tử Linh',
     accent: '#84cc16',
-    passive: 'Khế Ước Tử Linh: Đòn đánh từ Sách Tử Linh kèm Độc rỉa máu & kích hoạt Đệ Xương cuồng nộ (+60% Tốc Đánh)!',
+    passive: 'Khế Ước Tử Linh: Đòn đánh 2×52% ATK từ Sách Tử Linh kèm Độc rỉa máu & kích hoạt Đệ Xương cuồng nộ!',
     base: { hp: 240, atk: 28, def: 10, crit: 14, critDmg: 170, atkSpd: 1.22, spd: 252 },
     skills: {
-      Q: { name: 'Linh Hồn Đeo Bám', icon: '💀', cd: 3.8, mp: 22, desc: 'Thả 3 đầu lâu nguyền rủa tự đuổi quái gây 155% ATK + Trúng Độc.' },
-      E: { name: 'Huyết Ấn Tử Linh', icon: '💚', cd: 9.0, mp: 34, desc: 'Tỏa sóng tử khí hồi ngay 18% Max HP & tăng +35% ST, +25% Tốc Đánh cho Morwen và toàn bộ Đệ Xương (7s).' },
-      R: { name: 'Triệu Hồi Đội Quân Xương', icon: '🦴', cd: 14.5, mp: 58, desc: 'Chiêu cuối gọi 4 Chiến Binh Xương tinh nhuệ mang hào quang tử khí tự động càn quét trong 24s!' }
+      Q: { name: 'Linh Hồn Đeo Bám', icon: '💀', cd: 3.8, mp: 22, desc: 'Thả 3 đầu lâu nguyền rủa tự đuổi quái gây 85% ATK mỗi đầu lâu + Trúng Độc.' },
+      E: { name: 'Huyết Ấn Tử Linh', icon: '💚', cd: 9.0, mp: 34, desc: 'Tỏa sóng tử khí hồi ngay 12% Max HP & tăng +22% ST, +25% Tốc Đánh cho Morwen và toàn bộ Đệ Xương (7s).' },
+      R: { name: 'Triệu Hồi Đội Quân Xương', icon: '🦴', cd: 14.5, mp: 58, desc: 'Chiêu cuối gọi 4 Chiến Binh Xương (62% ATK) mang hào quang tử khí tự động càn quét trong 20s!' }
     }
   },
   {
@@ -347,12 +347,12 @@ const HEROES = [
     weaponType: 'axe',
     defaultWeaponName: 'Rìu Chiến Bắc Địa',
     accent: '#f97316',
-    passive: 'Máu Cuồng Chiến: Máu càng thấp càng tăng tới +60% ATK và +22% Hút Máu; bổ rìu hất văng quái cực mạnh.',
+    passive: 'Máu Cuồng Chiến: Máu càng thấp càng tăng tới +35% ATK và +8% Hút Máu; bổ rìu hất văng quái cực mạnh.',
     base: { hp: 355, atk: 30, def: 17, crit: 13, critDmg: 172, atkSpd: 1.08, spd: 248 },
     skills: {
-      Q: { name: 'Chém Cuồng Nộ', icon: '🪓', cd: 4.0, mp: 20, desc: 'Vung rìu vòng cung cực rộng gây 275% ATK và Chảy Máu.' },
-      E: { name: 'Chiến Hống Tạo Giáp', icon: '🛡️', cd: 8.0, mp: 32, desc: 'Gầm vang tạo sóng âm đỏ cam, nhận ngay Giáp Ảo dày 35% Max HP tồn tại 7 giây.' },
-      R: { name: 'Rung Chấn Địa Ngục', icon: '🌋', cd: 13.5, mp: 52, desc: 'Đập đất tạo 3 đợt rung chấn cực rộng (260→340px), ST nhẹ (55% ATK/đợt) nhưng hất văng, choáng 1.2s & làm chậm 50% (3s).' }
+      Q: { name: 'Chém Cuồng Nộ', icon: '🪓', cd: 4.0, mp: 20, desc: 'Vung rìu vòng cung cực rộng gây 195% ATK và Chảy Máu.' },
+      E: { name: 'Chiến Hống Tạo Giáp', icon: '🛡️', cd: 8.0, mp: 32, desc: 'Gầm vang tạo sóng âm đỏ cam, nhận ngay Giáp Ảo dày 22% Max HP tồn tại 5 giây.' },
+      R: { name: 'Rung Chấn Địa Ngục', icon: '🌋', cd: 13.5, mp: 52, desc: 'Đập đất tạo 3 đợt rung chấn cực rộng (260→340px), gây 3×85% ATK, hất văng, Trói 1.4s & Choáng (0.85s quái / 0.30s Boss).' }
     }
   },
   {

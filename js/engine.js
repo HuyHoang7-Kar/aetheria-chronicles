@@ -1636,7 +1636,7 @@ const Game = {
       skillCds: [0, 0, 0],
       buffs: {
         atk: 0, crit: 0, ls: 0, spd: 0, whirl: 0, mist: 0, bulletTime: 0, bulletTick: 0,
-        skelFrenzy: 0, bloodRush: 0, stealthCrit: 0, undying: 0, crystalArmor: 0, dragonForm: 0,
+        skelFrenzy: 0, bloodRush: 0, stealthCrit: 0, vesperEResetWin: 0, undying: 0, crystalArmor: 0, dragonForm: 0,
         sylvanSwift: 0, resonance: 0,
         necroEmpowered: 0, necroDR: 0, necroPulseTick: 0, necroDmgBonus: 0.35, necroSpdBonus: 0.25, necroSplash: false, necroAwakened: false,
         ragnarShield: 0, ragnarReflect: false, ragnarAwakened: false,
@@ -2603,7 +2603,7 @@ const Game = {
     const hasInferno = wep && wep.uniqueEffect === 'inferno_wave';
     const rangeScale = basicMod.rangeMult || 1;
     const effRange = (st.range || 105) * rangeScale * (heroId === 'vlad' && basicMod.branch === 'B' ? 1.25 : 1) * (heroId === 'ryujin' && basicMod.branch === 'B' ? 1.22 : 1);
-    const dmgScale = (basicMod.dmgMult || 1) * (heroId === 'ragnar' && basicMod.awakened && actor.hp < (st.maxHp || actor.maxHp) * 0.4 ? 1.35 : 1);
+    const dmgScale = (basicMod.dmgMult || 1) * (heroId === 'ragnar' && basicMod.awakened && actor.hp < (st.maxHp || actor.maxHp) * 0.4 ? 1.22 : 1);
 
     // Check stealth/primed one-shot empowerments
     const isStealthCrit = buffs.stealthCrit > 0;
@@ -2659,11 +2659,11 @@ const Game = {
         pushProj({ x: actor.x + Math.cos(aim) * 20, y: actor.y + Math.sin(aim) * 20, vx: Math.cos(aim) * 640, vy: Math.sin(aim) * 640, r: 16, life: 0.36, mult: 0.72 * dmgScale * basicMod.branchPower, pierce: 6, color: '#93c5fd', vfx: 'holy_wave' });
       }
       if (actor.atkCount % 3 === 0) {
-        if (!visualOnly) this.grantActorShield(actor, st.maxHp * 0.08, SHIELD_DURATION_SEC);
+        if (!visualOnly) this.grantActorShield(actor, st.maxHp * 0.05, SHIELD_DURATION_SEC);
         const cnt = basicMod.awakened ? 3 : 1;
         for (let i = 0; i < cnt; i++) {
           const wa = aim + (cnt === 3 ? (i - 1) * 0.26 : 0);
-          pushProj({ x: actor.x + Math.cos(wa) * 22, y: actor.y + Math.sin(wa) * 22, vx: Math.cos(wa) * 630, vy: Math.sin(wa) * 630, r: 20, life: 0.54, mult: 1.45 * dmgScale, pierce: 99, color: '#60a5fa', vfx: 'holy_wave' });
+          pushProj({ x: actor.x + Math.cos(wa) * 22, y: actor.y + Math.sin(wa) * 22, vx: Math.cos(wa) * 630, vy: Math.sin(wa) * 630, r: 20, life: 0.54, mult: 1.10 * dmgScale, pierce: 99, color: '#60a5fa', vfx: 'holy_wave' });
         }
       }
     }
@@ -2705,7 +2705,7 @@ const Game = {
         }
         if (nearE) cAim = Math.atan2(nearE.y - sm.y, nearE.x - sm.x);
         sm.aim = cAim;
-        const cloneMult = 0.45 * (sm.dmgScale || 1.0);
+        const cloneMult = 0.30 * (sm.dmgScale || 1.0);
         if (st.ranged) {
           pushProj({ x: sm.x, y: sm.y, vx: Math.cos(cAim) * 840, vy: Math.sin(cAim) * 840, r: 8, life: 0.55, mult: cloneMult, pierce: 2, color: '#22d3ee', status: basicMod.branch === 'B' ? 'bleed' : null, vfx: 'shuriken' });
         } else {
@@ -2741,7 +2741,7 @@ const Game = {
       : (heroId === 'nova' && basicMod.branch === 'B') ? 'burn' : null;
     const shape = st.weaponShape || 'wide_arc';
     const extraForceCrit = isStealthCrit;
-    const extraCritMult = isStealthCrit ? 2.5 : 1.0;
+    const extraCritMult = isStealthCrit ? 1.45 : 1.0;
 
     if (st.ranged) {
       if (actor === this.p) SFX.play('shoot');
@@ -2751,9 +2751,12 @@ const Game = {
       if (shape === 'homing_pair') {
         // Sách (Book): Morwen homing poison skulls, Vlad crimson blood bolts, Nyx 3 galaxy orbs!
         if (heroId === 'morwen') {
-          for (let i = 0; i < 2; i++) {
-            const a = aim + (i === 0 ? -0.18 : 0.18);
-            pushProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 530, vy: Math.sin(a) * 530, r: 10.5, life: 1.25, mult: 0.72 * dmgScale, homing: true, color: '#84cc16', status: 'poison', explodeR: basicMod.branch === 'A' ? 68 : 0, vfx: 'skull' });
+          const isLv5Burst = basicMod.awakened && actor.atkCount % 3 === 0;
+          const cnt = isLv5Burst ? 3 : 2;
+          const novaExplodeR = Math.max(basicMod.branch === 'A' ? 68 : 0, isLv5Burst ? 65 : 0);
+          for (let i = 0; i < cnt; i++) {
+            const a = aim + (cnt === 3 ? (i - 1) * 0.22 : (i === 0 ? -0.18 : 0.18));
+            pushProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 530, vy: Math.sin(a) * 530, r: 10.5, life: 1.25, mult: 0.52 * dmgScale, homing: true, color: '#84cc16', status: 'poison', explodeR: novaExplodeR, vfx: 'skull' });
           }
           if (!visualOnly) {
             actor.buffs = actor.buffs || {};
@@ -2796,11 +2799,11 @@ const Game = {
       } else if (shape === 'orb') {
         // Trượng (Staff) for Lyra: Explosive Elemental Star Orb!
         const spd = (heroId === 'lyra' && basicMod.branch === 'A') ? 760 : 600;
-        let explodeR = 105;
+        let explodeR = 90;
         if (heroId === 'lyra' && basicMod.branch === 'B') explodeR = Math.round(explodeR * 1.35);
         pushProj({
           x: actor.x, y: actor.y, vx: Math.cos(aim) * spd, vy: Math.sin(aim) * spd,
-          r: 12, life: effRange / spd, mult: 1.08 * dmgScale, explodeR,
+          r: 12, life: effRange / spd, mult: 0.95 * dmgScale, explodeR,
           homing: heroId === 'lyra' && basicMod.awakened,
           mpOnHit: (heroId === 'lyra' && basicMod.branch === 'B') ? 2 : 0,
           status: baseStatus, vfx: 'star_orb'
@@ -2817,11 +2820,12 @@ const Game = {
         for (let f = 0; f < fanCnt; f++) {
           const fa = aim + (fanCnt === 3 ? (f - 1) * 0.16 : 0);
           const vanceCritExtra = (vance4th && heroId === 'vance' && basicMod.branch === 'B') ? 1.45 : 1.0;
+          const baseBowGun = heroId === 'sylvan' ? 0.95 : 1.02;
           pushProj({
             x: actor.x + Math.cos(fa) * 18, y: actor.y + Math.sin(fa) * 18,
             vx: Math.cos(fa) * speed, vy: Math.sin(fa) * speed,
             r: vance4th ? 13 : 8.5, life: effRange / speed,
-            mult: (vance4th ? 1.38 : 1.02) * dmgScale, pierce,
+            mult: (vance4th ? 1.38 : baseBowGun) * dmgScale, pierce,
             forceCrit: vance4th || extraForceCrit,
             extraMult: extraCritMult * vanceCritExtra,
             longRangeBonus: heroId === 'sylvan',
@@ -2861,7 +2865,8 @@ const Game = {
       ? SpatialGrid.query(actor.x, actor.y, effRange + 28, _gridBufProj)
       : this.enemies;
     for (let h = 0; h < hitsCount; h++) {
-      const mult = (hitsCount === 2 ? 0.56 : 1.0) * dmgScale;
+      const twoHitBase = heroId === 'vesper' ? 0.48 : 0.56;
+      const mult = (hitsCount === 2 ? twoHitBase : 1.0) * dmgScale;
       for (let ei = 0; ei < cands.length; ei++) {
         const e = cands[ei];
         if (!e || e.hp <= 0) continue;
@@ -2886,7 +2891,7 @@ const Game = {
         }
       }
       if (heroId === 'ragnar' && basicMod.branch === 'B' && actor.atkCount % 3 === 0) {
-        this.aoe(actor.x + Math.cos(aim) * 55, actor.y + Math.sin(aim) * 55, 118, 1.35 * dmgScale, '#f97316', 'bleed', 45, false, st.atk, actor);
+        this.aoe(actor.x + Math.cos(aim) * 55, actor.y + Math.sin(aim) * 55, 118, 1.05 * dmgScale, '#f97316', 'bleed', 45, false, st.atk, actor);
       }
       this.hitDungeonTargets(actor.x + Math.cos(aim) * effRange * 0.5, actor.y + Math.sin(aim) * effRange * 0.5, effRange * 0.65, st.atk, false, shape === 'heavy_arc' || isStealthCrit);
     }
@@ -2896,7 +2901,13 @@ const Game = {
 
   onMeleeHitPassives(actor, st, basicMod = null) {
     const heroId = this.getActorHeroId(actor);
-    if (heroId === 'kael') this.healActor(actor, st.maxHp * 0.014);
+    if (heroId === 'kael') {
+      const nowT = this.time || 0;
+      if (actor._kaelPassiveHealAt === undefined || nowT < actor._kaelPassiveHealAt || (nowT - actor._kaelPassiveHealAt) >= 0.5) {
+        actor._kaelPassiveHealAt = nowT;
+        this.healActor(actor, st.maxHp * 0.005);
+      }
+    }
     if (heroId === 'ryujin') {
       const add = (basicMod && basicMod.branch === 'A') ? 2 : 1;
       actor.qiStacks = Math.min(5, (actor.qiStacks || 0) + add);
@@ -3143,50 +3154,60 @@ const Game = {
         const cnt = mod.branch === 'A' ? 2 : 1;
         for (let i = 0; i < cnt; i++) {
           const a = aim + (cnt === 2 ? (i === 0 ? -0.18 : 0.18) : 0);
-          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 690, vy: Math.sin(a) * 690, r: mod.branch === 'B' ? 46 : 28 * rngScale, life: 0.65, mult: (mod.branch === 'B' ? 3.05 : 2.6) * dmgScale, pierce: 99, color: '#fbbf24', knockback: mod.branch === 'B' ? 90 : 0, armorBreak: mod.branch === 'B', explodeR: mod.awakened ? 95 : 0, vfx: 'holy_wave' });
+          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 690, vy: Math.sin(a) * 690, r: mod.branch === 'B' ? 46 : 28 * rngScale, life: 0.65, mult: (mod.branch === 'B' ? 2.25 : 1.85) * dmgScale, pierce: 99, color: '#fbbf24', knockback: mod.branch === 'B' ? 90 : 0, armorBreak: mod.branch === 'B', explodeR: mod.awakened ? 95 : 0, vfx: 'holy_wave' });
         }
       } else if (k === 'E') {
-        const shAmt = st.maxHp * 0.32 * dmgScale;
+        const shAmt = st.maxHp * 0.20;
         this.grantActorShield(actor, shAmt, SHIELD_DURATION_SEC);
         buffs.holyShield = SHIELD_DURATION_SEC;
         actor.holyShieldExplode = mod.branch === 'A';
         actor.holyShieldAwakened = mod.awakened;
-        this.healActor(actor, st.maxHp * 0.2, { isDirectSkillHeal: true });
-        this.aoe(actor.x, actor.y, 175 * rngScale, 1.85 * dmgScale, '#60a5fa', 'stun', 120, true, st.atk, actor);
+        this.healActor(actor, st.maxHp * 0.12, { isDirectSkillHeal: true });
+        this.aoe(actor.x, actor.y, 175 * rngScale, 1.25 * dmgScale, '#60a5fa', 'stun', 120, true, st.atk, actor);
         if (NetMgr.isHost() || mod.branch === 'B') {
           const shareMult = mod.branch === 'B' ? 0.6 * bp : 0.25;
           const allyTargets = actor === this.p ? [...this.coopPlayers.values()] : [this.p, ...this.coopPlayers.values()].filter(x => x && x !== actor);
           for (const ally of allyTargets) {
             if (ally && !ally.downed && dist(actor.x, actor.y, ally.x, ally.y) < 380) {
-              this.healActor(ally, (ally.maxHp || 200) * 0.2, { isDirectSkillHeal: true });
+              this.healActor(ally, (ally.maxHp || 200) * 0.12, { isDirectSkillHeal: true });
               this.grantActorShield(ally, shAmt * shareMult, SHIELD_DURATION_SEC);
             }
           }
-          if (NetMgr.isHost()) NetMgr.emitTeamBuff(st.maxHp * 0.2, shAmt * shareMult, actor.name || 'Kael');
+          if (NetMgr.isHost()) NetMgr.emitTeamBuff(st.maxHp * 0.12, shAmt * shareMult, actor.name || 'Kael');
         }
       } else {
         if (mod.branch === 'A') {
-          addZone({ type: 'meteor', isHolySword: true, x: tx, y: ty, r: 155 * rngScale, t: 0, delay: 0.32, mult: 2.8 * dmgScale * bp, color: '#fde047', status: 'stun', leaveBurn: true });
+          addZone({ type: 'meteor', isHolySword: true, x: tx, y: ty, r: 155 * rngScale, t: 0, delay: 0.32, mult: 3.8 * dmgScale * bp, color: '#fde047', status: 'stun', leaveBurn: true });
         } else if (mod.branch === 'B') {
-          addZone({ type: 'holy_sanctuary', x: tx, y: ty, r: 190 * rngScale, life: 5.5, maxLife: 5.5, tick: 0, mult: 1.15 * dmgScale, color: '#60a5fa', healTeam: true });
+          addZone({ type: 'holy_sanctuary', x: tx, y: ty, r: 190 * rngScale, life: 5.5, maxLife: 5.5, tick: 0, mult: 0.55 * dmgScale, color: '#60a5fa', healTeam: true, healPct: 0.02 });
         } else {
-          for (let i = 0; i < 5; i++) addZone({ type: 'meteor', isHolySword: true, x: tx + rand(-115, 115), y: ty + rand(-115, 115), r: 88 * rngScale, t: 0, delay: 0.2 + i * 0.14, mult: 1.55 * dmgScale, color: '#fde047', status: 'stun' });
+          for (let i = 0; i < 5; i++) addZone({ type: 'meteor', isHolySword: true, x: tx + rand(-115, 115), y: ty + rand(-115, 115), r: 88 * rngScale, t: 0, delay: 0.2 + i * 0.14, mult: 0.95 * dmgScale, color: '#fde047', status: 'stun' });
         }
         if (mod.awakened) addZone({ type: 'holy_smite', x: tx, y: ty, r: 210, life: 3.0, maxLife: 3.0, tick: 0, mult: 0.9 * dmgScale, color: '#fde047' });
       }
     } else if (heroId === 'vesper') {
       if (k === 'Q') {
-        const half = mod.branch === 'A' ? 4 : 2;
+        const half = mod.branch === 'A' ? 3 : 2;
+        const stepA = mod.branch === 'A' ? 0.14 : 0.15;
+        const qMult = (mod.branch === 'A' ? 0.62 : 0.72) * dmgScale;
+        const qOutHits = new Map();
+        const qRetHits = mod.branch === 'B' ? new Map() : null;
         for (let i = -half; i <= half; i++) {
-          const a = aim + i * (mod.branch === 'A' ? 0.12 : 0.15);
-          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 820, vy: Math.sin(a) * 820, r: 8, life: mod.branch === 'B' ? 0.95 : 0.55, mult: 1.65 * dmgScale, pierce: 5, boomerang: mod.branch === 'B', boomerangT: 0.36, bleedOnCrit: mod.awakened, color: '#22d3ee', vfx: 'shuriken' });
+          const a = aim + i * stepA;
+          addProj({
+            x: actor.x, y: actor.y, vx: Math.cos(a) * 820, vy: Math.sin(a) * 820, r: 8,
+            life: mod.branch === 'B' ? 0.95 : 0.55, mult: qMult, pierce: 5,
+            boomerang: mod.branch === 'B', boomerangT: 0.36, returnMult: mod.branch === 'B' ? 0.65 : 1.0,
+            sharedOutHits: qOutHits, sharedRetHits: qRetHits, multiHitDecay: 0.55,
+            bleedOnCrit: mod.awakened, color: '#22d3ee', vfx: 'shuriken'
+          });
         }
       } else if (k === 'E') {
-        this.aoe(actor.x, actor.y, 148 * rngScale, 2.2 * dmgScale, '#22d3ee', null, 0, true, st.atk, actor);
+        this.aoe(actor.x, actor.y, 148 * rngScale, 1.45 * dmgScale, '#22d3ee', null, 0, true, st.atk, actor);
         this.moveActorClamped(actor, actor.x + Math.cos(aim) * 215, actor.y + Math.sin(aim) * 215);
         actor.iFrame = mod.awakened ? 1.2 : 1.0;
         buffs.crit = 4.0;
-        if (mod.branch === 'A') buffs.stealthCrit = 5.0;
+        if (mod.branch === 'A') { buffs.stealthCrit = 5.0; buffs.vesperEResetWin = 3.0; }
         if (mod.awakened) buffs.spd = 2.5;
         if (mod.branch === 'B') {
           for (let c = -1; c <= 1; c += 2) {
@@ -3215,7 +3236,7 @@ const Game = {
             isAlly: true, isVesperClone: true, mType: 'vesper_clone',
             x: cPos.x, y: cPos.y, r: 16,
             hp: Math.round(st.maxHp * 0.62 * bp), maxHp: Math.round(st.maxHp * 0.62 * bp),
-            atk: Math.round(st.atk * 0.45 * cloneScale),
+            atk: Math.round(st.atk * 0.32 * cloneScale),
             dmgScale: cloneScale,
             spd: 278, atkCd: 0.2, life: cloneDur, maxLife: cloneDur,
             aim, facing: actor.facing,
@@ -3236,19 +3257,19 @@ const Game = {
       if (k === 'Q') {
         addProj({
           x: actor.x, y: actor.y, vx: Math.cos(aim) * (mod.branch === 'B' ? 370 : 490), vy: Math.sin(aim) * (mod.branch === 'B' ? 370 : 490),
-          r: mod.branch === 'B' ? 22 : 15, life: 1.35, mult: 2.85 * dmgScale * (mod.branch === 'B' ? 1.25 : 1), color: '#c084fc', homing: true,
+          r: mod.branch === 'B' ? 22 : 15, life: 1.35, mult: (mod.branch === 'B' ? 2.45 : 1.95) * dmgScale, color: '#c084fc', homing: true,
           explodeR: (mod.branch === 'B' ? 245 : 135) * rs, status: mod.branch === 'B' ? 'stun' : (mod.awakened ? 'burn' : null),
-          splitOnHit: mod.branch === 'A' ? 3 : 0, leaveBurn: mod.awakened, vfx: 'star_orb'
+          splitOnHit: mod.branch === 'A' ? 3 : 0, splitMult: mod.branch === 'A' ? 0.50 * dmgScale : 0, leaveBurn: mod.awakened, vfx: 'star_orb'
         });
       } else if (k === 'E') {
         const dur = 3.5 + (mod.branch === 'A' ? 1.5 : 0);
-        addZone({ type: 'vortex', x: tx, y: ty, r: 175 * rs, life: dur, maxLife: dur, tick: 0, mult: 0.68 * dmgScale, pullPower: mod.branch === 'A' ? 2.1 : 1.0, resonance: mod.branch === 'B', explodeOnEnd: mod.awakened, color: '#a855f7' });
+        addZone({ type: 'vortex', x: tx, y: ty, r: 175 * rs, life: dur, maxLife: dur, tick: 0, mult: 0.36 * dmgScale, pullPower: mod.branch === 'A' ? 2.1 : 1.0, resonance: mod.branch === 'B', explodeOnEnd: mod.awakened, endMult: 2.0, color: '#a855f7' });
       } else {
         if (mod.branch === 'A') {
-          addZone({ type: 'meteor', x: tx, y: ty, r: 195 * rs, t: 0, delay: 0.35, mult: 4.5 * dmgScale * bp, color: '#f97316', status: 'stun', leaveBurn: mod.awakened });
+          addZone({ type: 'meteor', x: tx, y: ty, r: 195 * rs, t: 0, delay: 0.35, mult: 4.6 * dmgScale * bp, color: '#f97316', status: 'stun', leaveBurn: mod.awakened });
         } else {
-          const cnt = mod.branch === 'B' ? 12 : 5;
-          for (let i = 0; i < cnt; i++) addZone({ type: 'meteor', x: tx + rand(-165, 165), y: ty + rand(-165, 165), r: (mod.branch === 'B' ? 88 : 108) * rs, t: 0, delay: 0.18 + i * 0.22, mult: (mod.branch === 'B' ? 1.2 : 1.85) * dmgScale, color: '#f97316', status: 'burn', leaveBurn: mod.awakened });
+          const cnt = mod.branch === 'B' ? 9 : 5;
+          for (let i = 0; i < cnt; i++) addZone({ type: 'meteor', x: tx + rand(-165, 165), y: ty + rand(-165, 165), r: (mod.branch === 'B' ? 88 : 108) * rs, t: 0, delay: 0.18 + i * 0.22, mult: (mod.branch === 'B' ? 0.62 : 0.95) * dmgScale, color: '#f97316', status: 'burn', leaveBurn: mod.awakened });
         }
       }
     } else if (heroId === 'sylvan') {
@@ -3256,12 +3277,12 @@ const Game = {
         const sp = mod.branch === 'A' ? 1320 : 1060;
         addProj({
           x: actor.x, y: actor.y, vx: Math.cos(aim) * sp, vy: Math.sin(aim) * sp, r: 14, life: 0.9,
-          mult: 2.95 * dmgScale, pierce: 99, color: '#4ade80', originX: actor.x, originY: actor.y,
-          longRangeBonus: mod.branch === 'B', chainWind: mod.branch === 'A' ? 3 : 0, armorPen: mod.awakened ? 1.0 : 0,
+          mult: 2.15 * dmgScale, pierce: 99, color: '#4ade80', originX: actor.x, originY: actor.y,
+          longRangeBonus: true, snipeRangeBonus: mod.branch === 'B', chainWind: mod.branch === 'A' ? 3 : 0, armorPen: mod.awakened ? 1.0 : 0,
           status: mod.awakened ? 'stun' : null, vfx: 'arrow'
         });
       } else if (k === 'E') {
-        // SYLVAN E REDESIGN: Hoa Cỏ Trói Buộc — Blooming flowers & vines, r=150px (3s), Roots 2.2s (Boss 55% slow)!
+        // SYLVAN E: Hoa Cỏ Trói Buộc — Blooming flowers & vines, r=150px (3s), Roots 1.4s (Boss 35% slow)!
         const castDist = Math.min(420, dist(actor.x, actor.y, tx, ty));
         const fx = actor.x + Math.cos(aim) * Math.max(85, castDist);
         const fy = actor.y + Math.sin(aim) * Math.max(85, castDist);
@@ -3269,7 +3290,7 @@ const Game = {
         const fZone = {
           type: 'flower_bind', x: fx, y: fy, r: fRad,
           life: 3.0, maxLife: 3.0, tick: 0.45,
-          mult: (mod.branch === 'A' ? 0.62 : 0.28) * dmgScale * bp,
+          mult: (mod.branch === 'A' ? 0.38 : 0.28) * dmgScale * bp,
           rootDur: 1.40,
           poisonDot: mod.branch === 'A',
           speedAura: mod.branch === 'B',
@@ -3286,7 +3307,7 @@ const Game = {
           if (dist(fx, fy, e.x, e.y) <= fRad + e.r) {
             fZone.rootedIds.add(e.id);
             this.applyEnemyCC(e, 'root', 1.40);
-            this.hitEnemy(e, 0.95 * dmgScale, mod.branch === 'A' ? 'poison' : null, st.atk, false, 1.0, actor);
+            this.hitEnemy(e, 0.75 * dmgScale, mod.branch === 'A' ? 'poison' : null, st.atk, false, 1.0, actor);
           }
         }
         this.slashArcs.push({ x: fx, y: fy, angle: 0, r: fRad, life: 0.32, maxLife: 0.32, color: '#4ade80', full: true });
@@ -3296,19 +3317,20 @@ const Game = {
           Pools.spawnParticle(fx + Math.cos(pa) * pr2, fy + Math.sin(pa) * pr2, rand(-35, 35), rand(-55, -15), 0.7, petalCols[p2 % petalCols.length], rand(3.5, 6));
         }
       } else {
-        addZone({ type: 'rain', x: tx, y: ty, r: 190 * rngScale, life: 3.2, maxLife: 3.2, tick: 0, mult: 0.75 * dmgScale, chase: mod.branch === 'A', fragile: mod.branch === 'B', awakened: mod.awakened, color: '#4ade80' });
+        addZone({ type: 'rain', x: tx, y: ty, r: 190 * rngScale, life: 3.2, maxLife: 3.2, tick: 0, mult: 0.52 * dmgScale, chase: mod.branch === 'A', fragile: mod.branch === 'B', awakened: mod.awakened, color: '#4ade80' });
       }
     } else if (heroId === 'morwen') {
       if (k === 'Q') {
         const cnt = mod.branch === 'A' ? 5 : 3;
+        const qMult = (mod.branch === 'A' ? 0.65 : 0.85) * dmgScale;
         for (let i = 0; i < cnt; i++) {
           const a = aim + (i - (cnt - 1) / 2) * 0.28;
-          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 480, vy: Math.sin(a) * 480, r: 11, life: 1.5, mult: 1.55 * dmgScale, homing: true, color: '#84cc16', status: 'poison', healOwnerAndSummons: mod.branch === 'B', poisonCloud: mod.awakened, vfx: 'skull' });
+          addProj({ x: actor.x, y: actor.y, vx: Math.cos(a) * 480, vy: Math.sin(a) * 480, r: 11, life: 1.5, mult: qMult, homing: true, color: '#84cc16', status: 'poison', healOwnerAndSummons: mod.branch === 'B', poisonCloud: mod.awakened, vfx: 'skull' });
         }
       } else if (k === 'E') {
-        // MORWEN E REDESIGN: Huyết Ấn Tử Linh — Heal 18% (26% Br.A) Max HP + +35% DMG & +25% ASPD (7s) for Morwen & ALL Skeletons!
-        const healPct = (mod.branch === 'A' ? 0.26 : 0.18) * bp;
-        const dmgBonus = (mod.branch === 'B' ? 0.55 : 0.35) * bp;
+        // MORWEN E: Huyết Ấn Tử Linh — Heal 12% (16% Br.A) Max HP + +22% (+32% Br.B) DMG & +25% (+40% Br.B) ASPD (7s) for Morwen & ALL Skeletons!
+        const healPct = (mod.branch === 'A' ? 0.16 : 0.12) * bp;
+        const dmgBonus = (mod.branch === 'B' ? 0.32 : 0.22) * bp;
         const spdBonus = (mod.branch === 'B' ? 0.40 : 0.25) * bp;
         this.healActor(actor, st.maxHp * healPct, { isDirectSkillHeal: true });
         buffs.necroEmpowered = 7.0;
@@ -3342,8 +3364,8 @@ const Game = {
       } else {
         // MORWEN R REDESIGN (swapped from E & upgraded to Ultimate!): Triệu Hồi Đội Quân Xương (4 strong Skeleton Warriors w/ Necro Aura!)
         const isGolem = mod.branch === 'B';
-        const cap = mod.branch === 'A' ? 6 : (isGolem ? 2 : 4);
-        const cnt = isGolem ? 2 : (mod.branch === 'A' ? 6 : 4);
+        const cap = mod.branch === 'A' ? 5 : (isGolem ? 2 : 4);
+        const cnt = isGolem ? 2 : (mod.branch === 'A' ? 5 : 4);
         const awakenBoost = mod.awakened ? 1.25 : 1.0;
         // Trim excess skeletons belonging to this actor
         const mySkels = this.summons.filter(s => s.isAlly && !s.isTurret && !s.isVesperClone && s.ownerId === actorId);
@@ -3366,11 +3388,11 @@ const Game = {
             isAlly: true, isBoneGolem: isGolem, isArcher, hasNecroAura: true,
             x: sPos.x, y: sPos.y, r: isGolem ? 24 : 16,
             hp: smHp, maxHp: smHp,
-            atk: Math.round(st.atk * (isGolem ? 1.25 : 0.92) * dmgScale * awakenBoost),
-            spd: isGolem ? 192 : 248, atkCd: 0, life: 28, maxLife: 28,
+            atk: Math.round(st.atk * (isGolem ? 0.88 : 0.62) * dmgScale * awakenBoost),
+            spd: isGolem ? 192 : 248, atkCd: 0, life: 20, maxLife: 20,
             frenzy: mod.awakened ? 6.0 : 0,
             empowered: buffs.necroEmpowered > 0 ? buffs.necroEmpowered : 0,
-            empDmg: buffs.necroEmpowered > 0 ? (1 + (buffs.necroDmgBonus || 0.35)) : 1,
+            empDmg: buffs.necroEmpowered > 0 ? (1 + (buffs.necroDmgBonus || 0.22)) : 1,
             empSpd: buffs.necroEmpowered > 0 ? (1 + (buffs.necroSpdBonus || 0.25)) : 1,
             necroDR: buffs.necroDR || 0,
             splashPoison: !!(buffs.necroEmpowered > 0 && buffs.necroSplash),
@@ -3391,15 +3413,15 @@ const Game = {
           this.slashArcs.push({ x: actor.x, y: actor.y, angle: aim + (s * 0.45 - 0.22), r: rcR, span: 1.4, life: 0.22, maxLife: 0.22, color: '#f97316', vfxKey: 'slash_fire_axe' });
           for (let ei = 0; ei < cands.length; ei++) {
             const e = cands[ei];
-            if (e && e.hp > 0 && dist(actor.x, actor.y, e.x, e.y) <= rcR + e.r) this.hitEnemy(e, (swings === 2 ? 1.6 : 2.75) * dmgScale, 'bleed', st.atk, false, 1.0, actor);
+            if (e && e.hp > 0 && dist(actor.x, actor.y, e.x, e.y) <= rcR + e.r) this.hitEnemy(e, (swings === 2 ? 1.15 : 1.95) * dmgScale, 'bleed', st.atk, false, 1.0, actor);
           }
         }
         if (mod.branch === 'B' || mod.awakened) {
-          addZone({ type: 'meteor', x: actor.x + Math.cos(aim) * 140, y: actor.y + Math.sin(aim) * 140, r: 135, t: 0, delay: 0.16, mult: 2.1 * dmgScale, color: '#ea580c', status: 'stun' });
+          addZone({ type: 'meteor', x: actor.x + Math.cos(aim) * 140, y: actor.y + Math.sin(aim) * 140, r: 135, t: 0, delay: 0.16, mult: 1.35 * dmgScale, color: '#ea580c', status: 'stun' });
         }
       } else if (k === 'E') {
-        // RAGNAR E REDESIGN: Chiến Hống Tạo Giáp — 35% Max HP Shield (50% Br.A) for 7s + Reflect (Br.B) + Shield-break Stun (Lv.5)!
-        const shieldPct = (mod.branch === 'A' ? 0.50 : 0.35) * bp;
+        // RAGNAR E: Chiến Hống Tạo Giáp — 22% Max HP Shield (30% Br.A) for 5s + Reflect (Br.B) + Shield-break Stun (Lv.5)!
+        const shieldPct = (mod.branch === 'A' ? 0.30 : 0.22) * bp;
         const shAmt = Math.round(st.maxHp * shieldPct);
         const actualSh = Math.round(this.grantActorShield(actor, shAmt, SHIELD_DURATION_SEC)) || shAmt;
         buffs.ragnarShield = SHIELD_DURATION_SEC;
@@ -3429,7 +3451,7 @@ const Game = {
             life: wi * 0.32 + 0.38, maxLife: wi * 0.32 + 0.38,
             detonated: false,
             waveIdx: wi,
-            mult: 0.55 * dmgScale,
+            mult: (mod.branch === 'A' ? 0.80 : 0.85) * dmgScale,
             knockback: 115,
             armorBreakWave: mod.branch === 'B',
             fragileWave: mod.branch === 'B',
@@ -3942,16 +3964,16 @@ const Game = {
     const freyaFrozenBonus = (heroId === 'freya' && e.freeze > 0) ? 1.35 : 1.0;
     const kaelAwakenedAtk = (heroId === 'kael' && (a.shield || 0) > 0 && this.getActorSkillMods(a, 'E').awakened) ? 1.25 : 1.0;
     const artShieldedAtk = (af.shieldedAtkPct > 0 && (a.shield || 0) > 0) ? (1 + af.shieldedAtkPct / 100) : 1.0; // Ch.III #4 Bọ Hung Hoàng Kim
-    const necroBoost = buffs.necroEmpowered > 0 ? (1 + (buffs.necroDmgBonus || 0.35)) : 1.0;
+    const necroBoost = buffs.necroEmpowered > 0 ? (1 + (buffs.necroDmgBonus || 0.22)) : 1.0;
     const dragonSoulBoost = buffs.dragonSoul > 0 ? (buffs.dragonSoulMult || 1.35) : 1.0;
 
-    let atk = (flatAtk ?? st.atk) * (1 + ragnarMissing * 0.6 + artBerserkMissing * 0.50 + ryujinBoost + feverBoost) * (buffs.atk > 0 ? 1.35 : 1) * kaelAwakenedAtk * artShieldedAtk * necroBoost * dragonSoulBoost;
+    let atk = (flatAtk ?? st.atk) * (1 + ragnarMissing * 0.35 + artBerserkMissing * 0.50 + ryujinBoost + feverBoost) * (buffs.atk > 0 ? 1.35 : 1) * kaelAwakenedAtk * artShieldedAtk * necroBoost * dragonSoulBoost;
 
     // 28 Artifact Set conditional Crit & DMG bonuses
     const isEnemyCC = (e.slow > 0 || e.freeze > 0 || e.stun > 0 || e.root > 0 || e.heavySlow > 0 || e.frostRedSlow > 0);
     const isEnemyChilled = (e.slow > 0 || e.freeze > 0 || e.frostRedSlow > 0 || e.heavySlow > 0);
     const critChance = (st.crit ?? st.critRate ?? 14)
-      + (buffs.crit > 0 ? 45 : 0)
+      + (buffs.crit > 0 ? 25 : 0)
       + (heroId === 'vesper' && this.getActorSkillMods(a, 'BASIC').branch === 'A' ? 15 : 0)
       + (af.frostCritBonus > 0 && isEnemyChilled ? af.frostCritBonus : 0); // Ch.VI #1 Băng Tâm Tuyệt Đối
     const isCrit = forceCrit || (Math.random() * 100 < critChance);
@@ -4196,16 +4218,13 @@ const Game = {
       Pools.spawnParticle(e.x, e.y - 8, Math.cos(pa) * ps, Math.sin(pa) * ps, 0.25, pCol, isCrit ? 4.5 : 3);
     }
 
-    const ragnarInnateLs = (heroId === 'ragnar') ? ragnarMissing * 15 : 0;
+    const ragnarInnateLs = (heroId === 'ragnar') ? ragnarMissing * 8 : 0;
     const vladEBoostLs = (buffs.bloodThirst > 0) ? (buffs.bloodThirstLs || 8) : 0;
     const artBerserkLs = artBerserkMissing * 16; // Ch.VI #4 Cuồng Nộ Bắc Địa (4pc: up to +16% Lifesteal at low HP)
-    const totalLs = Math.min(20, (st.lifesteal || 0) + (buffs.ls > 0 ? 18 : 0) + vladEBoostLs + ragnarMissing * 22 + ragnarInnateLs + artBerserkLs);
+    const totalLs = Math.min(20, (st.lifesteal || 0) + (buffs.ls > 0 ? 18 : 0) + vladEBoostLs + ragnarInnateLs + artBerserkLs);
     if (totalLs > 0) this.healActor(a, dmg * (totalLs / 100));
 
     if (e.hp <= 0) {
-      if (heroId === 'vesper' && this.getActorSkillMods(a, 'E').branch === 'A') {
-        a.cd.E = 0; if (a.skillCds) a.skillCds[1] = 0;
-      }
       this.killEnemy(e, a);
     }
     return dmg;
@@ -4395,7 +4414,15 @@ const Game = {
 
     Account.progress.kills++;
     ka.buffs = ka.buffs || {};
-    if (kaHero === 'vesper') ka.buffs.spd = 2.0;
+    if (kaHero === 'vesper') {
+      ka.buffs.spd = 2.0;
+      if (ka.buffs.vesperEResetWin > 0 && this.getActorSkillMods(ka, 'E').branch === 'A') {
+        ka.cd = ka.cd || {};
+        ka.cd.E = 0;
+        if (ka.skillCds) ka.skillCds[1] = 0;
+        ka.buffs.vesperEResetWin = 0;
+      }
+    }
     if (kaSt.sets && kaSt.sets.blood6) {
       this.healActor(ka, (kaSt.maxHp || ka.maxHp || 200) * 0.12);
       ka.buffs.bloodRush = 4.0;
@@ -5259,7 +5286,7 @@ const Game = {
       skillLevels, skillBranches,
       buffs: {
         atk: 0, crit: 0, ls: 0, spd: 0, whirl: 0, mist: 0, bulletTime: 0, bulletTick: 0,
-        skelFrenzy: 0, bloodRush: 0, stealthCrit: 0, undying: 0, crystalArmor: 0, dragonForm: 0,
+        skelFrenzy: 0, bloodRush: 0, stealthCrit: 0, vesperEResetWin: 0, undying: 0, crystalArmor: 0, dragonForm: 0,
         sylvanSwift: 0, tauntAura: 0, holyShield: 0, resonance: 0,
         necroEmpowered: 0, necroDR: 0, necroPulseTick: 0, necroDmgBonus: 0.35, necroSpdBonus: 0.25, necroSplash: false, necroAwakened: false,
         ragnarShield: 0, ragnarReflect: false, ragnarAwakened: false,
@@ -7918,7 +7945,7 @@ const Game = {
           for (let ei = 0; ei < sc.length; ei++) if (distSq(sm.x, sm.y, sc[ei].x, sc[ei].y) <= BG_SQ) sc[ei].armorBreak = 5.5;
         } else if (sm.isVesperClone && sm.explodeBleed) {
           const oSt = this.getActorStats(owner);
-          this.aoe(sm.x, sm.y, 148, 2.2 * (sm.dmgScale || 1), '#a855f7', 'bleed', 45, true, oSt.atk, owner);
+          this.aoe(sm.x, sm.y, 148, 1.35 * (sm.dmgScale || 1), '#a855f7', 'bleed', 45, true, oSt.atk, owner);
           for (let k2 = 0; k2 < 12; k2++) {
             const pa = (Math.PI * 2 / 12) * k2;
             Pools.spawnParticle(sm.x, sm.y, Math.cos(pa) * rand(80, 190), Math.sin(pa) * rand(80, 190), 0.36, k2 % 2 === 0 ? '#a855f7' : '#22d3ee', rand(3.5, 6));
@@ -7975,7 +8002,7 @@ const Game = {
           } else if (sm.atkCd <= 0) {
             sm.atkCd = 0.72;
             const oSt = this.getActorStats(owner);
-            this.hitEnemy(tgt, 0.45 * (sm.dmgScale || 1), null, oSt.atk, false, 1.0, owner);
+            this.hitEnemy(tgt, 0.32 * (sm.dmgScale || 1), null, oSt.atk, false, 1.0, owner);
             this.slashArcs.push({ x: sm.x, y: sm.y, angle: a, r: 54, span: 1.2, life: 0.14, maxLife: 0.14, color: '#a855f7', xSlash: true });
           }
         } else if (distSq(sm.x, sm.y, owner.x, owner.y) > 85 * 85) {
@@ -8058,7 +8085,7 @@ const Game = {
             if (!e || e.hp <= 0) continue;
             const qr = z.r + e.r;
             if (distSq(z.x, z.y, e.x, e.y) <= qr * qr) {
-              this.hitEnemy(e, z.mult || 0.55, null, z.flatAtk ?? zSt.atk, false, 1.0, zOwner);
+              this.hitEnemy(e, z.mult || 0.85, null, z.flatAtk ?? zSt.atk, false, 1.0, zOwner);
               if (e.hp > 0) {
                 this.applyEnemyCC(e, 'stun', e.isBoss ? 0.30 : 0.85);
                 this.applyEnemyCC(e, 'root', 1.40);
@@ -8585,7 +8612,7 @@ const Game = {
               for (let ai = 0; ai < activeActors.length; ai++) {
                 const ally = activeActors[ai];
                 if (ally && !ally.downed && distSq(ally.x, ally.y, z.x, z.y) <= zrSq) {
-                  this.healActor(ally, (ally.maxHp || 200) * 0.045, { isDirectSkillHeal: true });
+                  this.healActor(ally, (ally.maxHp || 200) * (z.healPct || 0.02), { isDirectSkillHeal: true });
                   ally.buffs = ally.buffs || {}; ally.buffs.resonance = 0.5;
                 }
               }
@@ -8595,12 +8622,12 @@ const Game = {
         }
         if (z.life <= 0) {
           if (!z.isHazard && (z.type === 'blackhole' || z.explodeOnEnd)) {
-            const endMult = z.novaEnd ? 7.2 : 3.8;
+            const endMult = z.endMult !== undefined ? z.endMult : (z.novaEnd ? 7.2 : 3.8);
             this.aoe(z.x, z.y, z.r * 1.15, endMult, z.color || '#e879f9', 'stun', 0, true, z.flatAtk ?? zSt.atk, zOwner);
             Pools.spawnHitVfx('fx_explosion_void', z.x, z.y, Math.max(150, z.r * 2.1), 0.30, { angle: rand(0, 6.28), additive: true, scaleFrom: 0.55, scaleTo: 1.25, color: z.color || '#e879f9' });
             this.shake = Math.max(this.shake, 11);
           } else if (z.awakened && z.type === 'rain') {
-            this.aoe(z.x, z.y, z.r, 2.2, '#4ade80', 'stun', 0, true, z.flatAtk ?? zSt.atk, zOwner);
+            this.aoe(z.x, z.y, z.r, 1.5, '#4ade80', 'stun', 0, true, z.flatAtk ?? zSt.atk, zOwner);
           }
           Pools.swapPop(this.zones, i);
         }
@@ -8668,15 +8695,39 @@ const Game = {
             this.aoe(pr.x, pr.y, pr.explodeR, pr.mult, pr.color, pr.status || null, pr.knockback || 0, pr.hitKind !== 'basic', pr.flatAtk ?? prSt.atk, prOwner);
             if (pr.vfx === 'star_orb' || pr.vfx === 'galaxy_orb' || pr.vfx === 'void_crystal') {
               Pools.spawnHitVfx('fx_explosion_void', pr.x, pr.y, Math.max(100, pr.explodeR * 1.75), 0.28, { angle: rand(0, 6.28), additive: true, scaleFrom: 0.55, scaleTo: 1.2, color: pr.color || '#c084fc' });
+            } else if (pr.vfx === 'skull') {
+              this.slashArcs.push({ x: pr.x, y: pr.y, angle: 0, r: pr.explodeR, life: 0.22, maxLife: 0.22, color: '#84cc16', full: true });
+              for (let pk2 = 0; pk2 < 8; pk2++) {
+                const pa = (Math.PI * 2 / 8) * pk2;
+                Pools.spawnParticle(pr.x, pr.y, Math.cos(pa) * rand(55, 130), Math.sin(pa) * rand(55, 130), 0.30, '#84cc16', 4);
+              }
             } else if (pr.vfx === 'rocket' || pr.vfx === 'bullet' || pr.vfx === 'vance4th' || pr.vfx === 'inferno_wave' || pr.vfx === 'dragon_wave' || pr.status === 'burn') {
               Pools.spawnHitVfx('fx_explosion_fire', pr.x, pr.y, Math.max(96, pr.explodeR * 1.65), 0.28, { angle: rand(0, 6.28), additive: false, scaleFrom: 0.55, scaleTo: 1.15, color: pr.color || '#f97316' });
             }
             prOwner._activeHitKind = prevPKind;
           } else {
-            const extraMult = (pr.longRangeBonus && pr.originX !== undefined && distSq(pr.originX, pr.originY, e.x, e.y) > 220 * 220) ? 1.55 : 1.0;
+            let extraMult = 1.0;
+            if (pr.originX !== undefined) {
+              const dSqOrigin = distSq(pr.originX, pr.originY, e.x, e.y);
+              if (pr.snipeRangeBonus) {
+                if (dSqOrigin > 220 * 220) {
+                  extraMult = 1.25 + clamp((Math.sqrt(dSqOrigin) - 220) / 330, 0, 1) * 0.30;
+                }
+              } else if (pr.longRangeBonus && dSqOrigin > 220 * 220) {
+                extraMult = 1.25;
+              }
+            }
+            const mhMap = pr._reversed ? pr.sharedRetHits : pr.sharedOutHits;
+            let multiHitScale = 1.0;
+            if (mhMap) {
+              const prevCnt = mhMap.get(e.id) || 0;
+              if (prevCnt >= 1) multiHitScale = pr.multiHitDecay || 0.55;
+              mhMap.set(e.id, prevCnt + 1);
+            }
+            const retScale = (pr._reversed && pr.returnMult) ? pr.returnMult : 1.0;
             const prevPKind = prOwner._activeHitKind;
             if (pr.hitKind) prOwner._activeHitKind = pr.hitKind;
-            const dealt = this.hitEnemy(e, pr.mult, pr.status || null, pr.flatAtk ?? prSt.atk, !!pr.forceCrit, (pr.extraMult || 1) * extraMult, prOwner, pr.extraPen || 0, !!pr.fromRedPassive);
+            const dealt = this.hitEnemy(e, pr.mult * multiHitScale * retScale, pr.status || null, pr.flatAtk ?? prSt.atk, !!pr.forceCrit, (pr.extraMult || 1) * extraMult, prOwner, pr.extraPen || 0, !!pr.fromRedPassive);
             prOwner._activeHitKind = prevPKind;
             if (pr.drainHealPct && dealt > 0) this.healActor(prOwner, dealt * pr.drainHealPct);
             else if (pr.drainHeal) this.healActor(prOwner, (prSt.maxHp || 200) * 0.02);
@@ -8686,7 +8737,7 @@ const Game = {
           if (pr.splitOnHit) {
             for (let s = 0; s < pr.splitOnHit; s++) {
               const sa = (Math.PI * 2 / pr.splitOnHit) * s;
-              const spPr = Pools.allocProj({ ownerId: pr.ownerId, ownerActor: prOwner, flatAtk: pr.flatAtk, x: e.x, y: e.y, vx: Math.cos(sa) * 520, vy: Math.sin(sa) * 520, r: 8, life: 0.75, mult: 0.65, pierce: 1, homing: true, explodeR: 65, color: '#e879f9', vfx: 'star_orb' });
+              const spPr = Pools.allocProj({ ownerId: pr.ownerId, ownerActor: prOwner, flatAtk: pr.flatAtk, hitKind: pr.hitKind, x: e.x, y: e.y, vx: Math.cos(sa) * 520, vy: Math.sin(sa) * 520, r: 8, life: 0.75, mult: pr.splitMult || 0.65, pierce: 1, homing: true, explodeR: 65, color: '#e879f9', vfx: 'star_orb' });
               spPr.hits.add(e.id);
               this.addProj(spPr);
             }
@@ -8699,13 +8750,13 @@ const Game = {
               const ne = chCands[ci];
               if (ne && ne !== e && ne.hp > 0 && distSq(e.x, e.y, ne.x, ne.y) < CHAIN_SQ) {
                 chained++; this.beams.push({ x1: e.x, y1: e.y, x2: ne.x, y2: ne.y, life: 0.16, maxLife: 0.16, color: '#4ade80', jagged: true });
-                this.hitEnemy(ne, pr.mult * 0.55, null, pr.flatAtk ?? prSt.atk, false, 1.0, prOwner);
+                this.hitEnemy(ne, pr.mult * 0.40, null, pr.flatAtk ?? prSt.atk, false, 1.0, prOwner);
               }
             }
           }
           if (pr.healOwnerAndSummons) {
-            this.healActor(prOwner, (prSt.maxHp || 200) * 0.04);
-            for (const sm of this.summons) if (sm.ownerActor === prOwner) sm.hp = Math.min(sm.maxHp, sm.hp + sm.maxHp * 0.1);
+            this.healActor(prOwner, (prSt.maxHp || 200) * 0.015);
+            for (const sm of this.summons) if (sm.ownerActor === prOwner) sm.hp = Math.min(sm.maxHp, sm.hp + sm.maxHp * 0.04);
           }
           if (pr.poisonCloud) this.addZone({ ownerId: pr.ownerId, ownerActor: prOwner, flatAtk: prSt.atk, type: 'dash_trail', x: e.x, y: e.y, r: 80, life: 3.0, tick: 0, mult: 0.5, color: '#84cc16', status: 'poison' });
           if (pr.leaveBurn) this.addZone({ ownerId: pr.ownerId, ownerActor: prOwner, flatAtk: prSt.atk, type: 'dash_trail', x: e.x, y: e.y, r: 85, life: 2.5, tick: 0, mult: 0.55, color: '#fb923c', status: 'burn' });
