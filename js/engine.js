@@ -264,6 +264,10 @@ const Game = {
   BOSS_RESPAWN_SEC: 180,  // Boss spawns / respawns every 3 minutes (180s)
   bossWaitingRespawn: {}, // mapId -> true while waiting for 3-minute timer to finish
   bossReadyAutoSpawn: {}, // mapId -> true when 3-minute timer just completed
+  mapElapsed: 0,
+  _stalkerCheckAcc: 0,
+  _stalkerPendingAmbush: null,
+  stalkerDarknessActive: false,
   nearbyInteract: null,
 
   // Aetheria City, Sanctuary & Player Housing state
@@ -305,10 +309,14 @@ const Game = {
   },
 
   getMiniBossCooldownSec(miniBossId = 'goblin_warlord') {
-    if (typeof Account !== 'undefined' && Account.getBossRespawnRemainingSec) {
-      return Account.getBossRespawnRemainingSec(miniBossId);
+    let rem = (typeof Account !== 'undefined' && Account.getBossRespawnRemainingSec)
+      ? Account.getBossRespawnRemainingSec(miniBossId)
+      : 0;
+    if (miniBossId === 'desert_stalker' && typeof Account !== 'undefined' && Account.lastStalkerAmbushAt > 0) {
+      const ambushRem = Math.max(0, (Account.lastStalkerAmbushAt + MINIBOSS_RESPAWN_MS - Date.now()) / 1000);
+      if (ambushRem > rem) rem = ambushRem;
     }
-    return 0;
+    return rem;
   },
 
   /** Predictive lead-aim helper so Boss & Mini-Boss skills intercept moving targets cleanly */
@@ -692,6 +700,10 @@ const Game = {
     this._packCheckT = 0;
     this._riftSpawnCd = 0;
     this.eventTimer = 28;
+    this.mapElapsed = 0;
+    this._stalkerCheckAcc = 0;
+    this._stalkerPendingAmbush = null;
+    this.stalkerDarknessActive = false;
 
     // Endless Rift initialization (Map 7): Full-Clear All Monsters + Mandatory Surprise Event + Guardian!
     if (m.isRift && !NetMgr.isClient()) {
@@ -808,7 +820,7 @@ const Game = {
         }
       }
       if (m.id === 1 && !m.isDomain) this.syncStoryEntitiesForMap();
-      this.monolith = { x: dg.monolithPos.x, y: dg.monolithPos.y, radius: 380, active: false, done: false, timer: 45, wave: 0, laserAngle: 0 };
+      this.monolith = { x: dg.monolithPos.x, y: dg.monolithPos.y, radius: 380, triggered: false, active: false, done: false, timer: 45, wave: 0, laserAngle: 0 };
       this.devilShrine = { x: dg.shrinePos.x, y: dg.shrinePos.y, used: false };
       if (dg.shadeRoomPos) {
         const shP = DungeonGen.findSafeSpawnPoint(dg, this.dungeonState, dg.shadeRoomPos.x, dg.shadeRoomPos.y, 18);
@@ -885,7 +897,8 @@ const Game = {
       rescueState: this.rescueState,
       mazeCheckpoint: this.mazeCheckpoint,
       ch2GuideTimer: this.ch2GuideTimer || 0,
-      eventTimer: this.eventTimer || 28
+      eventTimer: this.eventTimer || 28,
+      mapElapsed: this.mapElapsed || 0
     };
   },
 
@@ -987,6 +1000,10 @@ const Game = {
       this.mazeCheckpoint = sms.mazeCheckpoint || null;
       this.ch2GuideTimer = sms.ch2GuideTimer || 0;
       this.eventTimer = sms.eventTimer || 28;
+      this.mapElapsed = sms.mapElapsed || 0;
+      this._stalkerCheckAcc = 0;
+      this._stalkerPendingAmbush = null;
+      this.stalkerDarknessActive = !!(sms.dungeonState && sms.dungeonState.stalkerState === 'active' && this.enemies.some(e => e && e.mType === 'desert_stalker' && e.hp > 0));
       this.riftState = null;
       this.suspendedMazeState = null;
       this._domainExitGrace = 1.25;
@@ -1093,6 +1110,8 @@ const Game = {
     this.props = []; this.mapNpcs = [];
     this.activeBoss = null; this.activeEvent = null;
     this.monolith = null; this.devilShrine = null; this.rescueState = null;
+    this._stalkerPendingAmbush = null;
+    this.stalkerDarknessActive = false;
     this.roomPacks = [];
     this.bossForeshadow = null; this.bossCutscene = null; this.bossUlt = null;
     this.camZoom = 1.0; this.targetCamZoom = 1.0;
@@ -2235,10 +2254,6 @@ const Game = {
       const bdCd = NetMgr.isClient() ? ((snap && snap.bdc) || 0) : this.getMiniBossCooldownSec('bone_dragon');
       if (bdCd > 0) return 'bone_dragon';
     }
-    if (dg.stalkerTotem && dg.stalkerTotem.totemPos && dist(p.x, p.y, dg.stalkerTotem.totemPos.x, dg.stalkerTotem.totemPos.y) <= 135) {
-      const dsCd = NetMgr.isClient() ? ((snap && snap.dsc) || 0) : this.getMiniBossCooldownSec('desert_stalker');
-      if (dsCd > 0) return 'desert_stalker';
-    }
     if (dg.bossPos && dist(p.x, p.y, dg.bossPos.x, dg.bossPos.y) <= 145) {
       const bCd = NetMgr.isClient() ? ((snap && snap.bc) || 0) : this.getBossCooldownSec(m.id);
       if (bCd > 0) return getBossRespawnKey(m.id);
@@ -2317,7 +2332,12 @@ const Game = {
    */
   getEnemyEffAtk(e) {
     if (!e) return 0;
-    return (e.atk || 0) * ((e.voidWeak || 0) > 0 ? 0.80 : 1.0);
+    let atk = (e.atk || 0) * ((e.voidWeak || 0) > 0 ? 0.80 : 1.0);
+    if (e.mType === 'bloodwolf' && e.maxHp > 0) {
+      const missingHpPct = Math.max(0, Math.min(1, 1 - e.hp / e.maxHp));
+      atk *= (1 + missingHpPct * 0.85);
+    }
+    return atk;
   },
 
   applyEnemyCC(e, status, customDur = null, opts = null) {
@@ -2631,23 +2651,6 @@ const Game = {
         }
         return;
       }
-      if (dg.stalkerTotem && dg.stalkerTotem.totemPos && ds.stalkerState !== 'active' && dist(p.x, p.y, dg.stalkerTotem.totemPos.x, dg.stalkerTotem.totemPos.y) <= 114) {
-        const dsCd = NetMgr.isClient()
-          ? ((NetInterpolator.getLastSnapshot && NetInterpolator.getLastSnapshot() && NetInterpolator.getLastSnapshot().dsc) || 0)
-          : Math.ceil(this.getMiniBossCooldownSec('desert_stalker'));
-        const hasTok = Account.getMaterialCount('boss_reset_token') > 0;
-        if (dsCd > 0) {
-          const mm = String(Math.floor(dsCd / 60)).padStart(2, '0'), ss = String(dsCd % 60).padStart(2, '0');
-          if (hasTok) {
-            this.nearbyInteract = { kind: 'use_boss_reset_token', bossKey: 'desert_stalker', label: `⏳ Bệ Thờ Báo Tử (${mm}:${ss}) — [F / T] Dùng Lệnh Bài Tái Chiến!` };
-          } else {
-            this.nearbyInteract = { kind: 'info', label: `⏳ Sát Thủ Báo Tử hồi sinh sau ${mm}:${ss} (10 phút)` };
-          }
-        } else {
-          this.nearbyInteract = { kind: 'stalker_totem', label: '👁️ Chạm Bệ Thờ Triệu Hồi Sát Thủ Báo Tử [F]' };
-        }
-        return;
-      }
       if (dg.bossPos && (ds.bossRitualState === 'idle' || ds.bossRitualState === 'defeated') && dist(p.x, p.y, dg.bossPos.x, dg.bossPos.y) <= 118) {
         const bCd = NetMgr.isClient()
           ? ((NetInterpolator.getLastSnapshot && NetInterpolator.getLastSnapshot() && NetInterpolator.getLastSnapshot().bc) || 0)
@@ -2676,12 +2679,6 @@ const Game = {
           return;
         }
       }
-    }
-
-    // 4. Cursed Monolith (Event 2)
-    if (this.monolith && !this.monolith.active && !this.monolith.done && dist(p.x, p.y, this.monolith.x, this.monolith.y) <= 92) {
-      this.nearbyInteract = { kind: 'monolith', label: 'Kích hoạt Đấu Trường Phong Ấn (45s)' };
-      return;
     }
 
     // 5. Devil's Bargain Shrine (Event 5)
@@ -2752,7 +2749,7 @@ const Game = {
       UI.openMapModal();
     } else if (it.kind === 'portal') {
       this.teleportToMap(it.target);
-    } else if (['campfire', 'shortcut_lever', 'stele', 'maze_chest', 'boss_ritual', 'goblin_war_drum', 'hydra_nest', 'scorpion_nest', 'bone_dragon_nest', 'stalker_totem'].includes(it.kind)) {
+    } else if (['campfire', 'shortcut_lever', 'stele', 'maze_chest', 'boss_ritual', 'goblin_war_drum', 'hydra_nest', 'scorpion_nest', 'bone_dragon_nest'].includes(it.kind)) {
       if (NetMgr.isClient()) {
         NetMgr.sendClientAction({ type: 'INTERACT', kind: it.kind });
       } else {
@@ -2760,12 +2757,6 @@ const Game = {
       }
     } else if (it.kind === 'use_boss_reset_token') {
       this.tryUseBossResetToken(it.bossKey);
-    } else if (it.kind === 'monolith') {
-      if (NetMgr.isClient()) {
-        NetMgr.sendClientAction({ type: 'INTERACT', kind: 'monolith' });
-      } else {
-        this.startMonolithEvent();
-      }
     } else if (it.kind === 'devil') {
       UI.openDevilPactModal();
     } else if (it.kind === 'caravan_chest') {
@@ -3319,12 +3310,6 @@ const Game = {
         const bp = dg.boneGraveyard.nestPos, br = r + 40;
         if (distSq(x, y, bp.x, bp.y) <= br * br && this.getMiniBossCooldownSec('bone_dragon') <= 0) {
           this.startBoneDragonEncounter();
-        }
-      }
-      if (dg.stalkerTotem && dg.stalkerTotem.totemPos && ds.stalkerState !== 'active') {
-        const stp = dg.stalkerTotem.totemPos, str = r + 36;
-        if (distSq(x, y, stp.x, stp.y) <= str * str && this.getMiniBossCooldownSec('desert_stalker') <= 0) {
-          this.startDesertStalkerEncounter(true);
         }
       }
     }
@@ -4630,7 +4615,7 @@ const Game = {
 
     if (rs.surpriseKind === 'laser_monolith') {
       this.monolith = {
-        x: 1200, y: 1200, radius: 520, active: true, done: false,
+        x: 1200, y: 1200, radius: 520, triggered: true, active: true, done: false,
         timer: 18, wave: 1, laserAngle: 0, isRiftSurprise: true
       };
       for (let i = 0; i < 4; i++) {
@@ -5013,11 +4998,6 @@ const Game = {
       }
     }
 
-    if (this.activeEvent && this.activeEvent.type === 'bloodmoon' && !this.activeEvent.bossSpawned) {
-      const cnt = e.isElite ? 3 : 1;
-      for (let g = 0; g < cnt; g++) this.pickups.push({ x: e.x + rand(-22, 22), y: e.y + rand(-22, 22), kind: 'bloodgem', life: 45 });
-    }
-
     const greedGoldMult = (typeof Account !== 'undefined' && Account.getGreedGoldMult) ? Account.getGreedGoldMult() : 1.0;
     const greedDropMult = (typeof Account !== 'undefined' && Account.getGreedDropMult) ? Account.getGreedDropMult() : 1.0;
     const expGain = Math.round((25 + e.level * 6.8) * (e.isBoss ? (e.isMiniBoss ? 11 : 18) : e.isElite ? 3.5 : 1) * wtM * fortuneMult);
@@ -5393,13 +5373,16 @@ const Game = {
       if (this.activeBoss === e) this.activeBoss = null;
       Account.progress.bossKills++;
       if (Account.recordMiniBossDefeat) Account.recordMiniBossDefeat('desert_stalker');
+      Account.lastStalkerAmbushAt = Date.now();
       Account.setBossRespawn('desert_stalker', MINIBOSS_RESPAWN_MS);
       this.bossWaitingRespawn.desert_stalker = true;
+      this.stalkerDarknessActive = false;
+      this._stalkerPendingAmbush = null;
       if (this.dungeon && this.dungeonState) {
         this.dungeonState.stalkerState = 'defeated';
         if (NetMgr.isHost() && this.getSerializableDungeonState) NetMgr.emitDungeonState(this.getSerializableDungeonState());
       }
-      UI.toast('👁️ Hạ Sát Thủ Báo Tử Sa Mạc! Sẽ hồi sinh sau 10 phút.', 'text-rose-300');
+      UI.toast('👁️ Hạ Bóng Ma Sát Thủ Sa Mạc! Màn đêm tan biến — phục kích mới sẵn sàng sau 10 phút.', 'text-rose-300');
       Account.save(false);
       return;
     } else if (isChapterBoss) {
@@ -6180,10 +6163,6 @@ const Game = {
         this.openCaravanChest();
         return;
       }
-      if (data.kind === 'monolith') {
-        this.startMonolithEvent();
-        return;
-      }
       if (this.executeDungeonInteract) this.executeDungeonInteract(data.kind || '', data, cp);
       return;
     }
@@ -6437,10 +6416,20 @@ const Game = {
 
   /* ==================== 5 SPECIAL EVENTS LOGIC ==================== */
   startMonolithEvent() {
-    const ml = this.monolith; if (!ml || ml.active || ml.done) return;
-    ml.active = true; ml.timer = 45; ml.wave = 0; ml.laserAngle = 0;
+    const ml = this.monolith;
+    if (!ml || ml.triggered || ml.active || ml.done) return;
+    ml.triggered = true; ml.active = true; ml.timer = 45; ml.wave = 0; ml.laserAngle = 0;
     SFX.play('boss');
-    UI.toast('⛓️ ĐẤU TRƯỜNG PHONG ẤN KÍCH HOẠT! Sống sót 45s & né 2 tia Laser xoay!', 'text-purple-300');
+    this.shake = Math.max(this.shake, 7);
+    this.slashArcs.push({ x: ml.x, y: ml.y, angle: 0, r: 165, life: 0.36, maxLife: 0.36, color: '#c084fc', full: true });
+    Pools.spawnHitVfx('fx_explosion_void', ml.x, ml.y, 190, 0.34, { additive: true, scaleFrom: 0.45, scaleTo: 1.35, color: '#c084fc' });
+    for (let k = 0; k < 14; k++) {
+      const ang = (Math.PI * 2 / 14) * k;
+      const spd = rand(110, 230);
+      Pools.spawnParticle(ml.x, ml.y - 16, Math.cos(ang) * spd, Math.sin(ang) * spd, rand(0.38, 0.68), k % 2 === 0 ? '#e879f9' : '#fb7185', rand(4.5, 8));
+    }
+    Pools.spawnFloat(ml.x, ml.y - 68, '⚡ CỘT ĐÁ CỔ KÍCH HOẠT!', '#e879f9', 18, 1.35, true);
+    UI.toast('⛓️ CỘT ĐÁ CỔ TỰ ĐỘNG KÍCH HOẠT! Sống sót 45s & né 2 tia Laser xoay!', 'text-purple-300');
     this.spawnMonolithWave();
   },
 
@@ -6876,15 +6865,23 @@ const Game = {
     return { x: Math.round(soft.x), y: Math.round(soft.y) };
   },
 
-  findEventFloorPointNearPlayer(minDist = 190, maxDist = 250, rad = 40) {
+  findEventFloorPointNearPlayer(minDist = 190, maxDist = 240, rad = 40, preferAng = null) {
     const m = this.currentMap, p = this.p;
     if (!m || !p) return { x: 1000, y: 1000 };
     const dg = this.dungeon, ds = this.dungeonState;
     const pRm = (dg && typeof DungeonGen !== 'undefined') ? DungeonGen.findRoomAt(dg, p.x, p.y) : null;
     const pad = (m.border || 60) + rad + 6;
-    const avoidBossRoom = dg && dg.bossRoom && (!pRm || pRm.id !== dg.bossRoom.id);
-    const radii = [220, 200, 240, minDist, maxDist];
-    const baseAng = rand(0, Math.PI * 2);
+    const avoidBossRoom = !!(dg && dg.bossRoom && (!pRm || pRm.id !== dg.bossRoom.id));
+    const midDist = Math.round((minDist + maxDist) * 0.5);
+    const radii = [midDist, minDist + 10, maxDist - 10, minDist, maxDist];
+    const angles = [];
+    if (preferAng !== null && isFinite(preferAng)) {
+      const offsets = [0, 0.32, -0.32, 0.65, -0.65, 1.0, -1.0, 1.4, -1.4, 1.85, -1.85, 2.35, -2.35, Math.PI];
+      for (const off of offsets) angles.push(preferAng + off);
+    } else {
+      const baseAng = rand(0, Math.PI * 2);
+      for (let ai = 0; ai < 24; ai++) angles.push(baseAng + (Math.PI * 2 / 24) * ai);
+    }
 
     const testCandidate = (cx, cy, rCheck, clr, roomLock) => {
       if (cx < pad || cx > m.w - pad || cy < pad || cy > m.h - pad) return false;
@@ -6895,20 +6892,27 @@ const Game = {
       return true;
     };
 
-    for (const clr of [12, 4]) {
+    const passes = [
+      { lock: pRm, clr: 12 },
+      { lock: null, clr: 8 },
+      { lock: null, clr: 4 }
+    ];
+    for (const pass of passes) {
       for (const rRing of radii) {
-        for (let ai = 0; ai < 24; ai++) {
-          const ang = baseAng + (Math.PI * 2 / 24) * ai;
+        for (const ang of angles) {
           const cx = p.x + Math.cos(ang) * rRing;
           const cy = p.y + Math.sin(ang) * rRing;
-          if (testCandidate(cx, cy, clr >= 10 ? rad : Math.max(24, rad - 10), clr, pRm)) {
+          if (testCandidate(cx, cy, pass.clr >= 10 ? rad : Math.max(22, rad - 10), pass.clr, pass.lock)) {
             return { x: Math.round(cx), y: Math.round(cy) };
           }
         }
       }
     }
-    if (pRm) return this.resolveEventSpawnPoint(pRm.cx, pRm.cy, rad, 60, pRm);
-    return this.resolveEventSpawnPoint(clamp(p.x + Math.cos(baseAng) * 210, pad, m.w - pad), clamp(p.y + Math.sin(baseAng) * 210, pad, m.h - pad), rad, 60);
+    if (pRm && (!avoidBossRoom || pRm.id !== dg.bossRoom.id)) {
+      return this.resolveEventSpawnPoint(pRm.cx, pRm.cy, rad, 60, pRm);
+    }
+    const fbAng = angles[0] || 0;
+    return this.resolveEventSpawnPoint(clamp(p.x + Math.cos(fbAng) * midDist, pad, m.w - pad), clamp(p.y + Math.sin(fbAng) * midDist, pad, m.h - pad), rad, 60);
   },
 
   spawnBoss(cfg = {}) {
@@ -7025,12 +7029,12 @@ const Game = {
     UI.toast(`⛓️ Đấu Trường Phong Ấn — Đợt quái ${ml.wave}/3!`, 'text-fuchsia-300');
   },
 
-  triggerRandomEvent() {
+  triggerRandomEvent(forcedType = null) {
     if (this.currentMap.isHub || this.currentMap.isDomain || this.activeEvent || (this.monolith && this.monolith.active)) return;
     const m = this.currentMap, p = this.p;
     const pRm = (this.dungeon && typeof DungeonGen !== 'undefined') ? DungeonGen.findRoomAt(this.dungeon, p.x, p.y) : null;
     const pool = ['bloodmoon', 'meteor_storm', 'caravan'];
-    const type = pool[randInt(0, pool.length - 1)];
+    const type = (forcedType && pool.includes(forcedType)) ? forcedType : pool[randInt(0, pool.length - 1)];
     const safePt = (tx, ty, rad = 20, rmLock = null) => {
       if (this.dungeon && typeof DungeonGen !== 'undefined') {
         const sp = DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, tx, ty, rad, rmLock, { clearance: 22 });
@@ -7041,19 +7045,15 @@ const Game = {
     };
 
     if (type === 'bloodmoon') {
-      let altarPos;
-      if (this.dungeon && pRm && !pRm.secret && pRm.type !== 'boss') {
-        const ba = rand(0, Math.PI * 2), br = rand(140, 220);
-        altarPos = safePt(clamp(p.x + Math.cos(ba) * br, pRm.x + 64, pRm.x + pRm.w - 64), clamp(p.y + Math.sin(ba) * br, pRm.y + 64, pRm.y + pRm.h - 64), 26, pRm);
-      } else {
-        altarPos = safePt(clamp(p.x + rand(-240, 240), m.border + 220, m.w - m.border - 220), clamp(p.y + rand(-240, 240), m.border + 220, m.h - m.border - 220), 26);
-      }
+      const spot = this.findEventFloorPointNearPlayer(190, 240, 46);
       this.activeEvent = {
         type: 'bloodmoon', title: '🩸 HUYẾT NGUYỆT GIÁNG LÂM',
-        desc: 'Tầm nhìn thu hẹp! Gom 20 Huyết Ngọc về Bàn Thờ Máu triệu hồi Huyết Lang Ma Vương!',
-        timer: 65, x: altarPos.x, y: altarPos.y, altar: { x: altarPos.x, y: altarPos.y }, gems: 0, bossSpawned: false
+        desc: 'Huyết Lang Vương đã giáng lâm ngay lập tức! Máu càng thấp càng cuồng nộ!',
+        timer: 90, x: spot.x, y: spot.y, altar: null, gems: 0, bossSpawned: true
       };
       SFX.play('curse');
+      this.summonBloodwolfBoss({ immediate: true, aroundPlayer: true, spawnPos: spot });
+      UI.toast('🩸 HUYẾT NGUYỆT GIÁNG LÂM! HUYẾT LANG MA VƯƠNG ĐÃ XUẤT HIỆN NGAY LẬP TỨC!', 'text-rose-400');
     } else if (type === 'meteor_storm') {
       const crystals = [];
       for (let i = 0; i < 3; i++) {
@@ -7421,16 +7421,6 @@ const Game = {
       this.startBoneDragonEncounter();
       return true;
     }
-    if (kind === 'stalker_totem' && dg.stalkerTotem) {
-      if (ds.stalkerState === 'active') return false;
-      const dsCd = Math.ceil(this.getMiniBossCooldownSec('desert_stalker'));
-      if (dsCd > 0) {
-        UI.toast(`⏳ Sát Thủ Báo Tử Sa Mạc đang hồi sinh (${dsCd}s)!`, 'text-rose-300');
-        return false;
-      }
-      this.startDesertStalkerEncounter(true);
-      return true;
-    }
     if (kind === 'use_boss_reset_token') {
       const bk = (payload && payload.bossKey) || this.getNearbyResettableBossKey();
       if (!bk) return false;
@@ -7454,7 +7444,7 @@ const Game = {
       } else if (bk === 'desert_stalker') {
         this.bossWaitingRespawn.desert_stalker = false;
         if (ds.stalkerState === 'defeated') ds.stalkerState = 'idle';
-        UI.toast('⏳ Đã dùng Lệnh Bài Tái Chiến! Sát Thủ Báo Tử sẵn sàng tái xuất tại Bệ Thờ!', 'text-rose-300');
+        UI.toast('⏳ Đã dùng Lệnh Bài Tái Chiến! Sát Thủ Sa Mạc sẵn sàng phục kích trở lại!', 'text-rose-300');
       } else {
         const chM = String(bk).match(/^boss_ch(\d+)$/);
         const mid = chM ? Number(chM[1]) : m.id;
@@ -7682,17 +7672,92 @@ const Game = {
     return true;
   },
 
-  startDesertStalkerEncounter(fromTotem = false) {
-    if (!this.dungeon || !this.dungeonState) return false;
-    const dg = this.dungeon, ds = this.dungeonState, m = this.currentMap;
-    if (ds.stalkerState === 'active') return false;
-    const stObj = dg.stalkerTotem;
+  getStalkerAmbushChance(elapsed = this.mapElapsed) {
+    const extraTicks = elapsed > 20 ? Math.floor((elapsed - 20) / 2.0) : 0;
+    return Math.min(0.25, 0.04 + extraTicks * 0.02);
+  },
+
+  canTriggerStalkerAmbush(now = Date.now()) {
+    const m = this.currentMap, ds = this.dungeonState;
+    if (!m || m.id !== 3 || m.isHub || m.isDomain || m.isRift || NetMgr.isClient()) return false;
+    if ((this.mapElapsed || 0) < 12) return false;
+    if (this.bossCutscene || (ds && ds.bossRitualState === 'active')) return false;
+    if (this.enemies && this.enemies.some(e => e && e.hp > 0 && (e.mType === 'sand_sorcerer' || e.mType === 'desert_stalker'))) return false;
+    if (this._stalkerPendingAmbush || this.stalkerDarknessActive || (ds && (ds.stalkerState === 'active' || ds.stalkerState === 'ambush'))) return false;
+    if ((now - ((typeof Account !== 'undefined' && Account.lastStalkerAmbushAt) || 0)) < 600000) return false;
+    if (this.getMiniBossCooldownSec('desert_stalker') > 0) return false;
+    return true;
+  },
+
+  triggerDesertStalkerAmbush(now = Date.now()) {
+    if (typeof Account !== 'undefined') {
+      Account.lastStalkerAmbushAt = now;
+      Account.setBossRespawn('desert_stalker', MINIBOSS_RESPAWN_MS);
+      this.bossWaitingRespawn.desert_stalker = true;
+      Account.save(false);
+    }
+    if (this.dungeonState) this.dungeonState.stalkerState = 'ambush';
+    this.stalkerDarknessActive = true;
+    this._stalkerPendingAmbush = { timer: 1.2 };
+    SFX.play('curse');
+    this.shake = Math.max(this.shake, 7);
+    if (this.p) Pools.spawnFloat(this.p.x, this.p.y - 68, '⚠️ MÀN ĐÊM ẬP ĐẾN!', '#ef4444', 19, 1.4, true);
+    UI.toast('⚠️ MÀN ĐÊM ẬP ĐẾN... SÁT THỦ SA MẠC ĐANG Ở NGAY ĐÂY!', 'text-rose-400');
+    if (NetMgr.isHost() && this.getSerializableDungeonState) NetMgr.emitDungeonState(this.getSerializableDungeonState());
+    return true;
+  },
+
+  updateDesertStalkerAmbushScheduler(dt, now = Date.now()) {
+    if (this._stalkerPendingAmbush) {
+      this._stalkerPendingAmbush.timer -= dt;
+      if (this._stalkerPendingAmbush.timer <= 0) {
+        this._stalkerPendingAmbush = null;
+        this.startDesertStalkerEncounter(false);
+      }
+      return;
+    }
+    const hasAliveStalker = !!(this.enemies && this.enemies.some(e => e && e.mType === 'desert_stalker' && e.hp > 0));
+    if (this.stalkerDarknessActive && !hasAliveStalker && (!this.dungeonState || this.dungeonState.stalkerState !== 'ambush')) {
+      this.stalkerDarknessActive = false;
+      if (this.dungeonState && this.dungeonState.stalkerState === 'active') this.dungeonState.stalkerState = 'idle';
+    }
+    if (!this.canTriggerStalkerAmbush(now)) {
+      this._stalkerCheckAcc = 0;
+      return;
+    }
+    this._stalkerCheckAcc = (this._stalkerCheckAcc || 0) + dt;
+    while (this._stalkerCheckAcc >= 2.0) {
+      this._stalkerCheckAcc -= 2.0;
+      if (Math.random() < this.getStalkerAmbushChance(this.mapElapsed)) {
+        this.triggerDesertStalkerAmbush(now);
+        break;
+      }
+    }
+  },
+
+  startDesertStalkerEncounter() {
+    if (!this.currentMap || !this.dungeonState) return false;
+    const ds = this.dungeonState, m = this.currentMap;
+    if (ds.stalkerState === 'active' && this.enemies && this.enemies.some(e => e && e.mType === 'desert_stalker' && e.hp > 0)) return false;
     ds.stalkerState = 'active';
-    const spawnAnchor = (fromTotem && stObj && stObj.spawnPos) ? stObj.spawnPos : (this.p ? { x: this.p.x + 160, y: this.p.y - 60 } : m.spawn);
-    const rm = (fromTotem && stObj) ? stObj.room : null;
+    this.stalkerDarknessActive = true;
+    this._stalkerPendingAmbush = null;
+    if (typeof Account !== 'undefined' && !(Account.lastStalkerAmbushAt > 0 && (Date.now() - Account.lastStalkerAmbushAt) < 600000)) {
+      Account.lastStalkerAmbushAt = Date.now();
+      Account.setBossRespawn('desert_stalker', MINIBOSS_RESPAWN_MS);
+      this.bossWaitingRespawn.desert_stalker = true;
+      Account.save(false);
+    }
+    const targetP = this.p || (this.getActiveActors && this.getActiveActors()[0]);
+    const hasVel = targetP && (((targetP.vx || 0) * (targetP.vx || 0) + (targetP.vy || 0) * (targetP.vy || 0)) > 100);
+    const backAng = hasVel
+      ? Math.atan2(-targetP.vy, -targetP.vx)
+      : (targetP && (targetP.facing || 1) >= 0 ? Math.PI : 0);
+    const spawnAnchor = targetP ? this.findEventFloorPointNearPlayer(200, 260, 42, backAng) : m.spawn;
     SFX.play('boss');
     this.shake = Math.max(this.shake, 9);
     this.slashArcs.push({ x: spawnAnchor.x, y: spawnAnchor.y, angle: 0, r: 165, life: 0.34, maxLife: 0.34, color: '#f43f5e', full: true });
+    Pools.spawnHitVfx('fx_explosion_void', spawnAnchor.x, spawnAnchor.y, 175, 0.32, { additive: true, scaleFrom: 0.5, scaleTo: 1.3, color: '#f43f5e' });
     const coopScale = this.getCoopScaling();
     const wtM = Math.pow(1.48, Account.worldTier - 1);
     const lv = Math.max(36, Math.round(m.lvMax * 0.92) + (Account.worldTier - 1) * 18);
@@ -7707,12 +7772,10 @@ const Game = {
       mapId: m.id,
       spawnX: spawnAnchor.x,
       spawnY: spawnAnchor.y,
-      room: rm,
       clearance: 24,
-      isEventBoss: !fromTotem,
+      isEventBoss: true,
       isMiniBoss: true,
       miniBossKey: 'desert_stalker',
-      ownerRoomId: rm && stObj ? stObj.roomId : undefined,
       r: 42,
       level: lv,
       hp,
@@ -7723,10 +7786,9 @@ const Game = {
     if (boss) {
       boss.isMiniBoss = true;
       boss.miniBossKey = 'desert_stalker';
-      if (rm && stObj) boss.ownerRoomId = stObj.roomId;
-      UI.toast('👁️ BÓNG TỐI ẬP XUỐNG! SÁT THỦ BÁO TỬ SA MẠC xuất hiện từ bão cát!', 'text-rose-300');
+      UI.toast('👁️ BÓNG TỐI ẬP XUỐNG! SÁT THỦ SA MẠC ĐÃ TẬP KÍCH TỪ PHÍA SAU!', 'text-rose-300');
       if (NetMgr.isHost()) {
-        NetMgr.emitBossSpawn(boss.name, lv, m.id);
+        NetMgr.emitBossSpawn(boss.name, lv, m.id, boss.x, boss.y, true, boss.mType);
         NetMgr.emitDungeonState(this.getSerializableDungeonState());
       }
     }
@@ -7738,7 +7800,10 @@ const Game = {
       const snap = NetInterpolator && NetInterpolator.getLastSnapshot ? NetInterpolator.getLastSnapshot() : null;
       return !!(snap && snap.sdk);
     }
-    return !!(this.dungeonState && this.dungeonState.stalkerState === 'active' && this.enemies && this.enemies.some(e => e && e.mType === 'desert_stalker' && e.hp > 0));
+    if (this.stalkerDarknessActive || this._stalkerPendingAmbush) return true;
+    const ds = this.dungeonState;
+    if (ds && ds.stalkerState === 'ambush') return true;
+    return !!(ds && ds.stalkerState === 'active' && this.enemies && this.enemies.some(e => e && e.mType === 'desert_stalker' && e.hp > 0));
   },
 
   triggerBossForeshadow(mapId, sealCount) {
@@ -7928,7 +7993,15 @@ const Game = {
     if (dState.hd) ds.hydraDenState = dState.hd;
     if (dState.sd) ds.scorpionDenState = dState.sd;
     if (dState.bd) ds.boneGraveyardState = dState.bd;
-    if (dState.st) ds.stalkerState = dState.st;
+    if (dState.st) {
+      const prevSt = ds.stalkerState;
+      ds.stalkerState = dState.st;
+      this.stalkerDarknessActive = (dState.st === 'ambush' || dState.st === 'active');
+      if (prevSt !== 'ambush' && dState.st === 'ambush') {
+        SFX.play('curse');
+        UI.toast('⚠️ MÀN ĐÊM ẬP ĐẾN... SÁT THỦ SA MẠC ĐANG Ở NGAY ĐÂY!', 'text-rose-400');
+      }
+    }
     if (dState.ch2) ds.ch2Seals = dState.ch2;
     if (dState.pc) {
       ds.pillarCracked = dState.pc.map(Boolean);
@@ -8696,7 +8769,7 @@ const Game = {
                 this.dungeonState.stalkerState = 'idle';
                 if (NetMgr.isHost() && this.getSerializableDungeonState) NetMgr.emitDungeonState(this.getSerializableDungeonState());
               }
-              UI.toast('👁️ Sát Thủ Báo Tử Sa Mạc tại Chương III đã hồi sinh!', 'text-rose-300');
+              UI.toast('👁️ Bóng Ma Sát Thủ Sa Mạc đã sẵn sàng phục kích trở lại!', 'text-rose-300');
             } else {
               const chM = bKey.match(/^boss_ch(\d+)$/);
               if (chM) {
@@ -8770,6 +8843,26 @@ const Game = {
       if (NetMgr.isCoop()) NetMgr.tick(dt, this);
       UI.updateHUD();
       return;
+    }
+
+    if (!m.isHub) this.mapElapsed = (this.mapElapsed || 0) + dt;
+
+    // Cột Đá Cổ: tự động kích hoạt ngay trên khung hình đầu tiên khi bất kỳ người chơi nào bước vào vùng kích hoạt R=145px
+    if (this.monolith && !this.monolith.triggered && !this.monolith.active && !this.monolith.done && !NetMgr.isClient()) {
+      const ml = this.monolith;
+      const trigSq = 145 * 145;
+      const actors = this.getActiveActors();
+      for (let ai = 0; ai < actors.length; ai++) {
+        const act = actors[ai];
+        if (act && !act.downed && distSq(act.x, act.y, ml.x, ml.y) <= trigSq) {
+          this.startMonolithEvent();
+          break;
+        }
+      }
+    }
+
+    if (!NetMgr.isClient()) {
+      this.updateDesertStalkerAmbushScheduler(dt);
     }
 
     if (this.monolith && this.monolith.active) {
@@ -10364,6 +10457,23 @@ const Game = {
 
       const slowMult = (e.heavySlow > 0 ? (e.isBoss ? 0.65 : 0.55) : (e.slow > 0 ? 0.65 : 1.0)) * (e.runeSlow > 0 ? 0.80 : 1.0) * (e.frostRedSlow > 0 ? 0.65 : 1.0) * (e.shellTimer > 0 ? 0.35 : 1.0);
       const isRooted = e.root > 0;
+      const wolfMissingHp = (e.mType === 'bloodwolf' && e.maxHp > 0) ? Math.max(0, Math.min(1, 1 - e.hp / e.maxHp)) : 0;
+      const wolfSpdMult = wolfMissingHp > 0 ? (1 + wolfMissingHp * 0.45) : 1.0;
+      if (e.mType === 'bloodwolf' && e.maxHp > 0) {
+        const wPct = e.hp / e.maxHp;
+        if (wPct < 0.60 && !e._wolfRage60) {
+          e._wolfRage60 = true;
+          SFX.play('boss');
+          Pools.spawnFloat(e.x, e.y - 66, '🩸 HUYẾT LANG CUỒNG NỘ!', '#f43f5e', 18, 1.35, true);
+          UI.toast('🩸 HUYẾT LANG CUỒNG NỘ (<60% HP): Tăng tốc chạy, tốc đánh & sát thương!', 'text-rose-400');
+        }
+        if (wPct < 0.30 && !e._wolfRage30) {
+          e._wolfRage30 = true;
+          SFX.play('boss');
+          Pools.spawnFloat(e.x, e.y - 68, '🩸 HUYẾT LANG CUỒNG NỘ TỘT ĐỘ!', '#ef4444', 20, 1.5, true);
+          UI.toast('🩸 HUYẾT LANG CUỒNG NỘ (<30% HP): Điên cuồng khát máu!', 'text-rose-500');
+        }
+      }
 
       if (e.isCaravan && this.activeEvent && this.activeEvent.exitPortal) {
         if (!isRooted) {
@@ -10513,7 +10623,7 @@ const Game = {
 
         if (moveDir !== 0 || strafeAmt !== 0 || pushX !== 0 || pushY !== 0) {
           const cosA = Math.cos(a), sinA = Math.sin(a);
-          const baseSpd = e.spd * slowMult;
+          const baseSpd = e.spd * slowMult * wolfSpdMult;
           const vx = cosA * baseSpd * moveDir - sinA * baseSpd * strafeAmt + pushX;
           const vy = sinA * baseSpd * moveDir + cosA * baseSpd * strafeAmt + pushY;
           const moved = this.moveEntityInWorld(e.x, e.y, e.x + vx * dt, e.y + vy * dt, e.r);
@@ -10609,7 +10719,9 @@ const Game = {
               }
             }
           } else {
-            e.atkCd = e.phase === 3 ? 0.98 : e.phase === 2 ? 1.28 : 1.75;
+            e.atkCd = e.mType === 'bloodwolf'
+              ? Math.max(0.45, 1.45 * (1 - wolfMissingHp * 0.40))
+              : (e.phase === 3 ? 0.98 : e.phase === 2 ? 1.28 : 1.75);
             e.pat = (e.pat + 1) % (e.phase === 3 ? 4 : 3);
             const bossProjKey = this.getBossProjVfxKey(e);
             if (e.pat === 0) {
@@ -10782,57 +10894,33 @@ const Game = {
     const hp = Math.round((1900 + lv * 180) * wtM * bossHpMult);
     const atk = Math.round((24 + lv * 3.5) * wtM * bossAtkMult);
 
-    const hasMapCenter = !opts.aroundPlayer && ev && (
-      (ev.altar && isFinite(ev.altar.x) && isFinite(ev.altar.y)) ||
-      (isFinite(ev.x) && isFinite(ev.y))
-    );
-
-    const doSpawnWolf = (sx, sy, isAmbush = false) => {
-      const wolf = this.spawnBoss({
-        name: 'Huyết Lang Ma Vương',
-        mType: 'bloodwolf',
-        bossSprite: 'bloodwolf',
-        spawnX: sx,
-        spawnY: sy,
-        isEventBoss: true,
-        eventType: 'bloodmoon',
-        r: 46,
-        level: lv,
-        hp,
-        atk,
-        def: Math.round(lv * 1.9),
-        spd: 124,
-        atkCd: 1.4
-      });
-      if (wolf) {
-        this.slashArcs.push({ x: wolf.x, y: wolf.y, angle: 0, r: 120, life: 0.34, maxLife: 0.34, color: '#f43f5e', full: true });
-        Pools.spawnHitVfx('fx_explosion_void', wolf.x, wolf.y, 170, 0.32, { additive: true, scaleFrom: 0.55, scaleTo: 1.25, color: '#f43f5e' });
-        UI.toast(
-          isAmbush
-            ? '🐺 HUYẾT LANG MA VƯƠNG ĐÃ NHẢY RA TỪ VÒNG HUYẾT NGUYỆT!'
-            : '🐺 ĐỦ 20 HUYẾT NGỌC! BOSS ẨN HUYẾT LANG MA VƯƠNG ĐÃ GIÁNG LÂM!',
-          'text-rose-400'
-        );
-      }
-      return wolf;
-    };
-
-    if (hasMapCenter) {
-      const rawX = ev.altar ? ev.altar.x : ev.x;
-      const rawY = ev.altar ? ev.altar.y : ev.y;
-      return doSpawnWolf(rawX, rawY, false);
-    }
-
-    // Sự kiện Huyết Nguyệt kích hoạt theo thời gian/trạng thái quanh người chơi -> ô sàn trống cách người chơi 190–250px + vòng cảnh báo đỏ 0.6s!
-    const spot = this.findEventFloorPointNearPlayer(190, 250, 40);
-    SFX.play('curse');
-    UI.toast('🩸 ÁC THÚ HUYẾT NGUYỆT SẮP GIÁNG LÂM! Tránh vòng cảnh báo đỏ (0.6s)!', 'text-rose-400');
-    this.telegraphs.push({
-      x: spot.x, y: spot.y, r: 74, t: 0, dur: 0.6, dmg: 0,
-      visualOnly: true,
-      onComplete: () => doSpawnWolf(spot.x, spot.y, true)
+    const spot = (opts.spawnPos && isFinite(opts.spawnPos.x) && isFinite(opts.spawnPos.y))
+      ? opts.spawnPos
+      : this.findEventFloorPointNearPlayer(190, 240, 46);
+    const wolf = this.spawnBoss({
+      name: 'Huyết Lang Ma Vương',
+      mType: 'bloodwolf',
+      bossSprite: 'bloodwolf',
+      spawnX: spot.x,
+      spawnY: spot.y,
+      isEventBoss: true,
+      eventType: 'bloodmoon',
+      r: 46,
+      level: lv,
+      hp,
+      atk,
+      def: Math.round(lv * 1.9),
+      spd: 124,
+      atkCd: 1.45
     });
-    return null;
+    if (wolf) {
+      SFX.play('curse');
+      this.shake = Math.max(this.shake, 9);
+      this.slashArcs.push({ x: wolf.x, y: wolf.y, angle: 0, r: 125, life: 0.36, maxLife: 0.36, color: '#ef4444', full: true });
+      Pools.spawnHitVfx('fx_explosion_void', wolf.x, wolf.y, 180, 0.34, { additive: true, scaleFrom: 0.55, scaleTo: 1.3, color: '#ef4444' });
+      Pools.spawnFloat(wolf.x, wolf.y - 68, '🐺 HUYẾT LANG GIÁNG LÂM!', '#f43f5e', 18, 1.3, true);
+    }
+    return wolf;
   },
 
   /* ==================== RENDER WORLD (FRUSTUM CULLING + 2-PASS ADDITIVE BATCHING) ==================== */
@@ -11282,37 +11370,13 @@ const Game = {
     }
 
     const isBloodMoonNow = (this.activeEvent && this.activeEvent.type === 'bloodmoon') || (cEvView && cEvView.k === 'bloodmoon');
-    if (isBloodMoonNow) {
-      const px = w / 2 + (p.x - this.camX) * zm, py = h / 2 + (p.y - this.camY) * zm;
-      const rad = 360 * zm;
-      const bmMask = GradientSpriteCache.getBloodMoonMask();
-      if (bmMask) {
-        const x0 = px - rad, y0 = py - rad, x1 = px + rad, y1 = py + rad;
-        ctx.fillStyle = 'rgba(18, 4, 12, 0.94)';
-        if (y0 > 0) ctx.fillRect(0, 0, w, y0);
-        if (y1 < h) ctx.fillRect(0, y1, w, h - y1);
-        const midY = Math.max(0, y0), midH = Math.max(0, Math.min(h, y1) - midY);
-        if (x0 > 0 && midH > 0) ctx.fillRect(0, midY, x0, midH);
-        if (x1 < w && midH > 0) ctx.fillRect(x1, midY, w - x1, midH);
-        ctx.drawImage(bmMask, x0, y0, rad * 2, rad * 2);
-      }
-    }
-
     const isSandstormBlind = (p.sandstormBlind || 0) > 0 && (p.sandstormImmune || 0) <= 0;
-    if (isSandstormBlind) {
+    const isStalkerDark = !!(this.isStalkerDarknessActive && this.isStalkerDarknessActive());
+    if (isBloodMoonNow || isSandstormBlind || isStalkerDark) {
       const px = w / 2 + (p.x - this.camX) * zm, py = h / 2 + (p.y - this.camY) * zm;
-      const rad = 250 * zm;
-      const sandMask = GradientSpriteCache.getSandstormBlindMask();
-      if (sandMask) {
-        const x0 = px - rad, y0 = py - rad, x1 = px + rad, y1 = py + rad;
-        ctx.fillStyle = 'rgba(26, 17, 6, 0.93)';
-        if (y0 > 0) ctx.fillRect(0, 0, w, y0);
-        if (y1 < h) ctx.fillRect(0, y1, w, h - y1);
-        const midY = Math.max(0, y0), midH = Math.max(0, Math.min(h, y1) - midY);
-        if (x0 > 0 && midH > 0) ctx.fillRect(0, midY, x0, midH);
-        if (x1 < w && midH > 0) ctx.fillRect(x1, midY, w - x1, midH);
-        ctx.drawImage(sandMask, x0, y0, rad * 2, rad * 2);
-      }
+      if (isBloodMoonNow) this.drawScreenVisionMask(ctx, w, h, px, py, 360 * zm, GradientSpriteCache.getBloodMoonMask(), 'rgba(18, 4, 12, 0.94)');
+      if (isSandstormBlind) this.drawScreenVisionMask(ctx, w, h, px, py, 250 * zm, GradientSpriteCache.getSandstormBlindMask(), 'rgba(26, 17, 6, 0.93)');
+      if (isStalkerDark) this.drawScreenVisionMask(ctx, w, h, px, py, 235 * zm, GradientSpriteCache.getStalkerDarknessMask(), 'rgba(8, 5, 16, 0.94)');
     }
 
     // Throttle Minimap redraw to 10Hz (every 100ms) instead of 60Hz!
@@ -11320,6 +11384,18 @@ const Game = {
       this._minimapLastTime = this.time;
       this.renderMinimap();
     }
+  },
+
+  drawScreenVisionMask(ctx, w, h, px, py, rad, maskCanvas, outerFill) {
+    if (!maskCanvas) return;
+    const x0 = px - rad, y0 = py - rad, x1 = px + rad, y1 = py + rad;
+    ctx.fillStyle = outerFill;
+    if (y0 > 0) ctx.fillRect(0, 0, w, y0);
+    if (y1 < h) ctx.fillRect(0, y1, w, h - y1);
+    const midY = Math.max(0, y0), midH = Math.max(0, Math.min(h, y1) - midY);
+    if (x0 > 0 && midH > 0) ctx.fillRect(0, midY, x0, midH);
+    if (x1 < w && midH > 0) ctx.fillRect(x1, midY, w - x1, midH);
+    ctx.drawImage(maskCanvas, x0, y0, rad * 2, rad * 2);
   },
 
   renderMinimap() {

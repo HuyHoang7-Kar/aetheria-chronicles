@@ -1067,6 +1067,7 @@ const Account = {
   maxUnlockedChapter: 1,
   bossRespawnAt: {}, // legacy mapId -> Unix ms mirror
   bossRespawns: {},  // { [bossKey]: respawnTimestampMs } (20p Boss Map / 10p Mini-Boss)
+  lastStalkerAmbushAt: 0, // Unix ms khi Sát Thủ Sa Mạc bắt đầu phục kích (cứng 10 phút cooldown)
   ch2SealsBroken: { hydra: false, scorpion: false }, // Song Độc Phong Ấn Ch.II
   ch2TreantUnlocked: false,                           // Mở khóa vĩnh viễn Bàn Thờ Cổ Thụ sau lần đầu phá đủ 2/2 ấn
   gold: 900,
@@ -1298,6 +1299,7 @@ const Account = {
   clearBossRespawn(keyOrMapId) {
     const k = this.normalizeBossKey(keyOrMapId);
     if (this.bossRespawns) delete this.bossRespawns[k];
+    if (k === 'desert_stalker') this.lastStalkerAmbushAt = 0;
     const chM = k.match(/^boss_ch(\d+)$/);
     if (chM && this.bossRespawnAt) delete this.bossRespawnAt[Number(chM[1])];
     this.save(false);
@@ -1477,6 +1479,7 @@ const Account = {
     this.maxUnlockedChapter = 1;
     this.bossRespawnAt = {};
     this.bossRespawns = {};
+    this.lastStalkerAmbushAt = 0;
     this.ch2SealsBroken = { hydra: false, scorpion: false };
     this.ch2TreantUnlocked = false;
     this.gold = 900;
@@ -2448,6 +2451,7 @@ const Account = {
         maxUnlockedChapter: this.maxUnlockedChapter,
         bossRespawnAt: this.bossRespawnAt,
         bossRespawns: this.bossRespawns || {},
+        lastStalkerAmbushAt: this.lastStalkerAmbushAt || 0,
         ch2SealsBroken: this.ch2SealsBroken || { hydra: false, scorpion: false },
         ch2TreantUnlocked: !!this.ch2TreantUnlocked,
         gold: this.gold, essence: this.essence, potions: this.getPotionCount('potion_hp'),
@@ -2556,6 +2560,7 @@ const Account = {
       if (!this.isMapUnlocked(this.currentMapId)) this.currentMapId = 0;
       if (d.bossRespawnAt) this.bossRespawnAt = { ...d.bossRespawnAt };
       this.bossRespawns = {};
+    this.lastStalkerAmbushAt = 0;
       if (d.bossRespawns && typeof d.bossRespawns === 'object') {
         for (const [bk, ts] of Object.entries(d.bossRespawns)) {
           if (typeof ts === 'number' && ts > 0) this.bossRespawns[bk] = ts;
@@ -2567,6 +2572,14 @@ const Account = {
           const bk = this.normalizeBossKey(Number(midStr));
           if (typeof ts === 'number' && ts > (this.bossRespawns[bk] || 0)) this.bossRespawns[bk] = ts;
         }
+      }
+      this.lastStalkerAmbushAt = (typeof d.lastStalkerAmbushAt === 'number' && isFinite(d.lastStalkerAmbushAt) && d.lastStalkerAmbushAt > 0)
+        ? d.lastStalkerAmbushAt : 0;
+      const stalkerUntil = this.lastStalkerAmbushAt > 0 ? this.lastStalkerAmbushAt + MINIBOSS_RESPAWN_MS : 0;
+      if (stalkerUntil > (this.bossRespawns.desert_stalker || 0)) {
+        this.bossRespawns.desert_stalker = stalkerUntil;
+      } else if ((this.bossRespawns.desert_stalker || 0) > Date.now() && !this.lastStalkerAmbushAt) {
+        this.lastStalkerAmbushAt = this.bossRespawns.desert_stalker - MINIBOSS_RESPAWN_MS;
       }
       this.ch2SealsBroken = {
         hydra: !!(d.ch2SealsBroken && d.ch2SealsBroken.hydra),

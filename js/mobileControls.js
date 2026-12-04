@@ -569,9 +569,7 @@ const MobileControls = {
       hydra_nest: '🐍',
       scorpion_nest: '🦂',
       bone_dragon_nest: '🐉',
-      stalker_totem: '👁️',
       use_boss_reset_token: '⏳',
-      monolith: '⛓️',
       devil: '😈',
       info: 'ℹ️'
     };
@@ -588,7 +586,6 @@ const MobileControls = {
     else if (it.kind === 'hydra_nest') label = 'Đánh Thức Mãng Xà';
     else if (it.kind === 'scorpion_nest') label = 'Khiêu Chiến Bọ Cạp';
     else if (it.kind === 'bone_dragon_nest') label = 'Đánh Thức Rồng Xương';
-    else if (it.kind === 'stalker_totem') label = 'Gọi Sát Thủ Báo Tử';
     else if (it.kind === 'use_boss_reset_token') label = 'Dùng Lệnh Bài Tái Chiến';
     else if (it.kind === 'portal') label = it.unlocked === false ? 'Cổng khóa' : 'Vào Cổng';
     else if (it.kind === 'maze_domain_portal') label = 'Vào Bí Cảnh';

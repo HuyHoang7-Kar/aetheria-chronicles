@@ -68,7 +68,7 @@ const MINIBOSS_DEFS = {
     bossSprite: 'desert_stalker',
     matId: 'miniboss_mat_2',
     respawnMs: MINIBOSS_RESPAWN_MS,
-    nestLabel: 'Cọc Báo Tử Sát Thủ'
+    nestLabel: 'Phục Kích Sa Mạc Bất Ngờ'
   }
 };
 const getMiniBossDefForChapter = (chapter) => Object.values(MINIBOSS_DEFS).find(mb => mb.chapter === Number(chapter)) || null;
@@ -1189,7 +1189,7 @@ const BESTIARY_DEFS = [
   { id: 'ice_troll',       chapter: 'Ch.VI',  name: 'Troll Băng',          icon: '👹', target: 12, bonusKey: 'hp',       bonusVal: 75,  bonusLabel: '+75 Máu vĩnh viễn',       bio: 'Quái thú hung hãn vung chùy băng gây choáng nhẹ và tự hồi máu khi không bị đánh.' },
   // Ch.VII & Hidden Bosses
   { id: 'golem',           chapter: 'Ch.VII', name: 'Golem Hư Không',      icon: '🗿', target: 12, bonusKey: 'def',      bonusVal: 10,  bonusLabel: '+10 Thủ (DEF) vĩnh viễn', bio: 'Cự nhân đá mang lõi tinh vân Hư Không, phòng thủ kiên cố trong Vực Thẳm.' },
-  { id: 'bloodwolf',       chapter: 'Sự Kiện',name: 'Huyết Lang Ma Vương', icon: '🐺', target: 1,  bonusKey: 'lifesteal',bonusVal: 3,   bonusLabel: '+3% Hút Máu vĩnh viễn',   bio: 'Ác thú ẩn chỉ xuất hiện khi hiến tế đủ 20 Huyết Ngọc trong sự kiện Huyết Nguyệt.' },
+  { id: 'bloodwolf',       chapter: 'Sự Kiện',name: 'Huyết Lang Ma Vương', icon: '🐺', target: 1,  bonusKey: 'lifesteal',bonusVal: 3,   bonusLabel: '+3% Hút Máu vĩnh viễn',   bio: 'Ác thú xuất hiện ngay khi Huyết Nguyệt giáng lâm; máu càng thấp càng cuồng nộ.' },
   { id: 'mimic',           chapter: 'Sự Kiện',name: 'Vua Rương Quái Vật',  icon: '🧰', target: 1,  bonusKey: 'atk',      bonusVal: 20,  bonusLabel: '+20 Công (ATK) vĩnh viễn',bio: 'Kẻ giả dạng Rương Khổng Lồ cuối Đoàn Quái Kho Báu để nuốt chửng kẻ tham lam.' }
 ];
 

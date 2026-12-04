@@ -836,6 +836,7 @@ const UI = {
       timer: Game.riftState.timer
     } : null) : null;
 
+    const cEvView = NetMgr.isClient() && NetInterpolator.getEventView ? NetInterpolator.getEventView() : null;
     if (pVote) {
       const tm = getMapDef(pVote.targetMapId);
       this._setHidden('hudEvent', false);
@@ -860,11 +861,20 @@ const UI = {
       this._setText('hudEventTitle', `⛓️ ĐẤU TRƯỜNG PHONG ẤN (Đợt ${Game.monolith.wave}/3)`);
       this._setText('hudEventDesc', 'Sống sót trong vòng năng lượng & né 2 tia Laser xoay tròn!');
       this._setText('hudEventTimer', Math.ceil(Game.monolith.timer) + 's');
+    } else if (cEvView && cEvView.k === 'ml') {
+      this._setHidden('hudEvent', false);
+      this._setText('hudEventTitle', `⛓️ ĐẤU TRƯỜNG PHONG ẤN (Đợt ${cEvView.w}/3)`);
+      this._setText('hudEventDesc', 'Sống sót trong vòng năng lượng & né 2 tia Laser xoay tròn!');
+      this._setText('hudEventTimer', Math.ceil(cEvView.t) + 's');
+    } else if (cEvView && cEvView.k === 'bloodmoon') {
+      this._setHidden('hudEvent', false);
+      this._setText('hudEventTitle', '🩸 HUYẾT NGUYỆT GIÁNG LÂM');
+      this._setText('hudEventDesc', 'Huyết Lang Vương đang săn mồi! Máu càng thấp càng cuồng nộ!');
+      this._setText('hudEventTimer', Math.ceil(cEvView.t) + 's');
     } else if (Game.activeEvent) {
       this._setHidden('hudEvent', false);
       this._setText('hudEventTitle', Game.activeEvent.title);
-      const extra = Game.activeEvent.type === 'bloodmoon' ? ` [Huyết Ngọc: ${Game.activeEvent.gems}/20]`
-        : Game.activeEvent.type === 'meteor_storm' ? ` [Tinh Thể còn: ${Game.activeEvent.crystals.filter(c => c.hp > 0).length}/3]` : '';
+      const extra = Game.activeEvent.type === 'meteor_storm' ? ` [Tinh Thể còn: ${Game.activeEvent.crystals.filter(c => c.hp > 0).length}/3]` : '';
       this._setText('hudEventDesc', Game.activeEvent.desc + extra);
       this._setText('hudEventTimer', Math.ceil(Game.activeEvent.timer) + 's');
     } else {
@@ -881,7 +891,13 @@ const UI = {
     if (bossEntity) {
       this._setHidden('hudBoss', false);
       this._setText('hudBossName', `☠️ ${bossEntity.name || m.bossName} (Lv.${bossEntity.level || 1})`);
-      this._setText('hudBossPhase', `Giai đoạn ${bossEntity.phase || 1}/3${bossEntity.phase === 3 ? ' 🔥 CUỒNG NỘ' : ''}`);
+      let phaseText = `Giai đoạn ${bossEntity.phase || 1}/3${bossEntity.phase === 3 ? ' 🔥 CUỒNG NỘ' : ''}`;
+      if (bossEntity.mType === 'bloodwolf') {
+        const wolfMiss = bossEntity.maxHp > 0 ? clamp(1 - bossEntity.hp / bossEntity.maxHp, 0, 1) : 0;
+        const wolfPct = Math.round(wolfMiss * 85);
+        phaseText = `Giai đoạn ${bossEntity.phase || 1}/3 · 🩸 Cuồng Nộ +${wolfPct}%`;
+      }
+      this._setText('hudBossPhase', phaseText);
       this._setWidth('hudBossBar', clamp(bossEntity.hp / (bossEntity.maxHp || 1) * 100, 0, 100).toFixed(1) + '%');
       this._setText('hudBossHp', `${fmt(bossEntity.hp)} / ${fmt(bossEntity.maxHp)}`);
     } else {

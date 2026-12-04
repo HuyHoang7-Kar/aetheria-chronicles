@@ -269,8 +269,8 @@ const DungeonGen = (() => {
       if (scorpKey) typeMap.set(scorpKey, 'scorpion_den');
     }
 
-    // Chapter III (Sa Mạc Pharaoh): Reserve Nghĩa Địa Cổ Long (bone_graveyard) & Cọc Báo Tử Sát Thủ (stalker_shrine)
-    if (mapId === 3 && remaining.length >= 2) {
+    // Chapter III (Sa Mạc Pharaoh): Chỉ giữ Nghĩa Địa Cổ Long (bone_graveyard); Sát Thủ Sa Mạc phục kích bất ngờ mọi nơi!
+    if (mapId === 3 && remaining.length >= 1) {
       const parseCR = (k) => { const p = k.split(','); return mapMacro(Number(p[0]), Number(p[1])); };
       // Nghĩa Địa Cổ Long: prefer peripheral / lowest-degree branch
       let graveIdx = 0, bestGraveScore = 999;
@@ -282,17 +282,6 @@ const DungeonGen = (() => {
       }
       const graveKey = remaining.splice(graveIdx, 1)[0];
       if (graveKey) typeMap.set(graveKey, 'bone_graveyard');
-
-      // Cọc Báo Tử Sát Thủ: opposite corner from Nghĩa Địa Cổ Long
-      const gPos = graveKey ? parseCR(graveKey) : { mc: 0, mr: 0 };
-      let stalkerIdx = 0, bestStalkerDist = -1;
-      for (let i = 0; i < remaining.length; i++) {
-        const { mc, mr } = parseCR(remaining[i]);
-        const d = Math.hypot(mc - gPos.mc, mr - gPos.mr);
-        if (d > bestStalkerDist) { bestStalkerDist = d; stalkerIdx = i; }
-      }
-      const stalkerKey = remaining.splice(stalkerIdx, 1)[0];
-      if (stalkerKey) typeMap.set(stalkerKey, 'stalker_shrine');
     }
 
     // Pick 1-2 Lockdown Rooms
@@ -571,7 +560,7 @@ const DungeonGen = (() => {
       if (!rm.roomTag && rm.type === 'boss') rm.roomTag = 'BOSS_MAIN';
     }
     for (const rm of rooms) {
-      if (!rm.roomTag && (rm.type === 'goblin_camp' || rm.type === 'hydra_den' || rm.type === 'scorpion_den' || rm.type === 'bone_graveyard' || rm.type === 'stalker_shrine')) {
+      if (!rm.roomTag && (rm.type === 'goblin_camp' || rm.type === 'hydra_den' || rm.type === 'scorpion_den' || rm.type === 'bone_graveyard')) {
         rm.roomTag = 'MINIBOSS';
       }
     }
@@ -1250,16 +1239,6 @@ const DungeonGen = (() => {
           spawnPos: { x: nestPos.x, y: nestPos.y - 36 },
           gates: boneGraveGates,
           corridors: boneGraveCorridors
-        };
-      }
-      const stalkerRoom = rooms.find(r => r.type === 'stalker_shrine');
-      if (stalkerRoom) {
-        const totemPos = safePlace(stalkerRoom.cx, stalkerRoom.cy, 24, stalkerRoom);
-        dgBase.stalkerTotem = {
-          roomId: stalkerRoom.id,
-          room: { x: stalkerRoom.x, y: stalkerRoom.y, w: stalkerRoom.w, h: stalkerRoom.h, cx: stalkerRoom.cx, cy: stalkerRoom.cy },
-          totemPos,
-          spawnPos: { x: totemPos.x, y: totemPos.y - 40 }
         };
       }
     }
