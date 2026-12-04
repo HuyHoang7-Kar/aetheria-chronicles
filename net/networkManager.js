@@ -1095,8 +1095,15 @@ const NetMgr = (() => {
       NetInterpolator.clearMapEntities();
       const domainId = d.dom || '';
       const seed = d.sd || 1;
+      const portalPos = (d.px || d.py) ? { x: d.px, y: d.py } : null;
       if (typeof Game !== 'undefined' && Game.enterArtifactDomain) {
-        Game.enterArtifactDomain(domainId, true, seed);
+        Game.enterArtifactDomain(domainId, true, seed, portalPos);
+      }
+    } else if (evName === 'EXIT_DOMAIN') {
+      awaitingMapReady = true;
+      NetInterpolator.clearMapEntities();
+      if (typeof Game !== 'undefined' && Game.exitDomainToMaze) {
+        Game.exitDomainToMaze(true, (d.px || d.py) ? { x: d.px, y: d.py } : null, d.m, d.sd);
       }
     } else if (evName === 'DOMAIN_STATE') {
       if (typeof Game !== 'undefined' && Game.applyNetDomainState) {
@@ -1432,11 +1439,28 @@ const NetMgr = (() => {
     hostSend(SyncProtocol.encodeEvent('CHANGE_MAP', { m: mapId, sd: seed }));
   }
 
-  function emitEnterDomain(domainId, seed = 1) {
+  function emitEnterDomain(domainId, seed = 1, portalPos = null) {
     if (!isHost() || peers.size === 0) return;
     const now = Date.now();
     for (const p of peers.values()) { p.mapReady = false; p.mapWaitStart = now; }
-    hostSend(SyncProtocol.encodeEvent('ENTER_DOMAIN', { dom: domainId, sd: seed }));
+    hostSend(SyncProtocol.encodeEvent('ENTER_DOMAIN', {
+      dom: domainId,
+      sd: seed,
+      px: portalPos ? Math.round(portalPos.x) : 0,
+      py: portalPos ? Math.round(portalPos.y) : 0
+    }));
+  }
+
+  function emitExitDomain(mapId, seed, x, y) {
+    if (!isHost() || peers.size === 0) return;
+    const now = Date.now();
+    for (const p of peers.values()) { p.mapReady = false; p.mapWaitStart = now; }
+    hostSend(SyncProtocol.encodeEvent('EXIT_DOMAIN', {
+      m: mapId || 1,
+      sd: seed || 1,
+      px: Math.round(x || 0),
+      py: Math.round(y || 0)
+    }));
   }
 
   function emitDomainState(dState) {
@@ -1748,7 +1772,7 @@ const NetMgr = (() => {
     createRoom, joinRoom, hostStartGame, markHostStartedFromBattle,
     clientSetReady, reenterClientBattle, syncMyProfile, syncHeroStats, sendClientAction, notifyClientHeal, notifyMapReady, requestMapChange, requestDomainChange,
     disconnect, tick, recordFrameForFps, sendChat, showChatBubble, queueClientAction,
-    emitChangeMap, emitMapChange, emitEnterDomain, emitDomainState, emitBossSpawn, emitSkillCast, emitCombatVfx, emitDmgPopup, emitVfxHit, emitVfxAoe,
+    emitChangeMap, emitMapChange, emitEnterDomain, emitExitDomain, emitDomainState, emitBossSpawn, emitSkillCast, emitCombatVfx, emitDmgPopup, emitVfxHit, emitVfxAoe,
     emitDungeonState, emitBossForeshadow, emitBossRitual, emitBossDefeated, emitPlayerTeleport,
     emitPersonalLoot, emitHubSubZone, emitHouseLayout, emitTeamBuff, emitDowned, emitRevived,
     getInviteLink, getAutoJoinRoomFromURL, getDiagnostics,

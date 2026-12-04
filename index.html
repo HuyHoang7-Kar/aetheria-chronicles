@@ -248,7 +248,7 @@
         <div class="flex flex-wrap items-center justify-between text-[11px] font-extrabold mt-1 gap-1">
           <span class="flex flex-wrap items-center gap-2">
             <span class="text-amber-400">🪙<span id="hudGold">0</span></span>
-            <span class="text-sky-300 cursor-pointer hover:text-sky-200 transition" onclick="UI.openDomainModal()" title="Nhựa Nguyên Chất (Hồi +1 mỗi 6 phút • Mở Rương Bí Cảnh tốn 20 Nhựa)">🌙<span id="hudResin">160/160</span><span id="hudResinTimer" class="text-[9px] text-cyan-200/90 ml-1"></span></span>
+            <span class="text-sky-300" title="Nhựa Nguyên Chất (Hồi +1 mỗi 6 phút • Mở Rương Bí Cảnh trong Mê Cung tốn 20 Nhựa)">🌙<span id="hudResin">160/160</span><span id="hudResinTimer" class="text-[9px] text-cyan-200/90 ml-1"></span></span>
             <span class="text-cyan-300">✨<span id="hudEss">0</span></span>
             <span class="text-yellow-300" title="Chìa Khóa Rương Vàng">🗝️<span id="hudKeys">0</span></span>
           </span>
@@ -286,6 +286,10 @@
   <div id="bossAwakenBanner" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-50 rpg-panel px-6 py-3 bg-black/90 border-amber-400 text-center shadow-2xl pointer-events-none"></div>
   <div id="bossArenaWarning" class="hidden fixed top-24 left-1/2 -translate-x-1/2 z-35 rpg-panel px-5 py-2 bg-rose-950/95 border-rose-400 text-rose-200 font-black text-base animate-pulse pointer-events-none"></div>
   <div id="hudLockdownBanner" class="hidden fixed top-24 left-1/2 -translate-x-1/2 z-30 rpg-panel px-4 py-1.5 bg-rose-950/95 border-rose-400 text-rose-200 font-black text-xs pointer-events-none shadow-lg"></div>
+  <div id="domainActionBar" class="hidden fixed bottom-24 left-1/2 -translate-x-1/2 z-35 flex flex-wrap items-center justify-center gap-2 pointer-events-auto">
+    <button onclick="UI.replayDomainBtn()" class="rpg-btn px-4 py-2 rounded-xl bg-gradient-to-r from-purple-400 to-fuchsia-400 text-slate-950 text-xs font-extrabold shadow-lg">🔁 Đánh Lại Ngay</button>
+    <button onclick="UI.exitDomainToMazeBtn()" class="rpg-btn px-4 py-2 rounded-xl bg-gradient-to-r from-sky-300 to-cyan-400 text-slate-950 text-xs font-extrabold shadow-lg">🚪 Bước Ra Cổng (Về Mê Cung)</button>
+  </div>
 
   <!-- Top-Center: Map Indicator, Hub Return, Quick Actions, Event & Boss Bar -->
   <div id="hudTopCenter" class="hud-top-center absolute top-3 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 w-full max-w-2xl px-3">

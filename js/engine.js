@@ -416,6 +416,7 @@ const Game = {
       NetMgr.emitChangeMap(id, nextSeed);
       this.portalVote = null;
     }
+    this.suspendedMazeState = null;
     this.transitioning = true;
     SFX.play('portal');
     const fade = document.getElementById('mapFadeOverlay');
@@ -675,8 +676,61 @@ const Game = {
     Account.save(false);
   },
 
-  /* ==================== ARTIFACT DOMAINS (28 PLAYABLE ARENAS — 4 PER CHAPTER) ==================== */
-  enterArtifactDomain(domainId, fromHostSync = false, forcedSeed = null) {
+  /* ==================== ARTIFACT DOMAINS (28 PLAYABLE ARENAS — 4 PORTALS PER CHAPTER MAZE) ==================== */
+  freezeMazeState(portalPos = null) {
+    if (!this.dungeon || !this.currentMap || this.currentMap.isDomain) return;
+    const pPos = portalPos || (this.p ? { x: this.p.x, y: this.p.y } : { x: this.currentMap.spawn.x, y: this.currentMap.spawn.y });
+    this.suspendedMazeState = {
+      mapId: this.currentMap.id,
+      mapSeed: this.mapSeed,
+      currentMap: this.currentMap,
+      dungeon: this.dungeon,
+      dungeonState: this.dungeonState,
+      portalPos: { x: pPos.x, y: pPos.y },
+      enemies: this.enemies ? [...this.enemies] : [],
+      props: this.props ? [...this.props] : [],
+      mapNpcs: this.mapNpcs ? [...this.mapNpcs] : [],
+      loots: this.loots ? [...this.loots] : [],
+      pickups: this.pickups ? [...this.pickups] : [],
+      roomPacks: this.roomPacks ? [...this.roomPacks] : [],
+      activeBoss: this.activeBoss,
+      activeEvent: this.activeEvent,
+      monolith: this.monolith,
+      devilShrine: this.devilShrine,
+      rescueState: this.rescueState,
+      mazeCheckpoint: this.mazeCheckpoint,
+      ch2GuideTimer: this.ch2GuideTimer || 0,
+      eventTimer: this.eventTimer || 28
+    };
+  },
+
+  clearDomainTransientEntities() {
+    for (let i = 0; i < (this.projs ? this.projs.length : 0); i++) Pools.freeProj(this.projs[i]);
+    for (let i = 0; i < (this.eProjs ? this.eProjs.length : 0); i++) Pools.freeEProj(this.eProjs[i]);
+    this.enemies = []; this.summons = []; this.projs = []; this.eProjs = [];
+    this.telegraphs = []; this.zones = []; this.loots = []; this.pickups = [];
+    this.slashArcs = []; this.beams = [];
+    this.activeBoss = null; this.activeEvent = null;
+    this.bossForeshadow = null; this.bossCutscene = null; this.bossUlt = null;
+    if (typeof Pools !== 'undefined') Pools.clear();
+  },
+
+  computeSafeMazeExitPos(portalPos) {
+    const dg = this.dungeon, ds = this.dungeonState;
+    const px = portalPos ? portalPos.x : (this.currentMap.spawn ? this.currentMap.spawn.x : 500);
+    const py = portalPos ? portalPos.y : (this.currentMap.spawn ? this.currentMap.spawn.y : 500);
+    if (!dg || typeof DungeonGen === 'undefined') return { x: px, y: py + 75 };
+    const rm = DungeonGen.findRoomAt(dg, px, py);
+    let dx = (rm ? rm.cx : dg.w * 0.5) - px;
+    let dy = (rm ? rm.cy : dg.h * 0.5) - py;
+    const len = Math.hypot(dx, dy);
+    if (len < 6) { dx = 0; dy = 1; } else { dx /= len; dy /= len; }
+    const tx = px + dx * 75;
+    const ty = py + dy * 75;
+    return DungeonGen.findSafeSpawnPoint(dg, ds, tx, ty, 18, rm, { clearance: 20 });
+  },
+
+  enterArtifactDomain(domainId, fromHostSync = false, forcedSeed = null, portalPos = null) {
     if (this.transitioning && !fromHostSync) return false;
     const dom = getDomainDef(domainId);
     if (!dom) return false;
@@ -691,8 +745,9 @@ const Game = {
       return false;
     }
     const nextSeed = forcedSeed || (((Date.now() & 0xfffff) ^ (dom.chapter * 1337 + dom.index * 97)) >>> 0) || 1;
+    const resolvedPortalPos = portalPos || (this.suspendedMazeState && this.suspendedMazeState.portalPos) || (this.p ? { x: this.p.x, y: this.p.y } : null);
     if (NetMgr.isHost() && NetMgr.emitEnterDomain) {
-      NetMgr.emitEnterDomain(dom.id, nextSeed);
+      NetMgr.emitEnterDomain(dom.id, nextSeed, resolvedPortalPos);
       this.portalVote = null;
     }
     this.transitioning = true;
@@ -700,7 +755,118 @@ const Game = {
     const fade = document.getElementById('mapFadeOverlay');
     if (fade) fade.style.opacity = '1';
     setTimeout(() => {
+      if (this.dungeon && this.currentMap && !this.currentMap.isDomain) {
+        this.freezeMazeState(resolvedPortalPos);
+      }
       this.loadDomainInstance(dom.id, nextSeed);
+      if (fade) fade.style.opacity = '0';
+      setTimeout(() => { this.transitioning = false; }, 350);
+    }, 350);
+    return true;
+  },
+
+  exitDomainToMaze(fromHostSync = false, forcedExitPos = null, fallbackMapId = null, fallbackSeed = null) {
+    if (this.transitioning && !fromHostSync) return false;
+    if (NetMgr.isClient() && !fromHostSync) {
+      UI.toast('🌐 Chỉ Chủ phòng mới có thể đưa cả đội bước ra Cổng về Mê Cung!', 'text-cyan-300');
+      return false;
+    }
+    const sms = this.suspendedMazeState;
+    if (!sms) {
+      if (fallbackMapId && fallbackMapId > 0) {
+        this.teleportToMap(fallbackMapId, true, fallbackSeed || 1);
+      } else {
+        this.teleportToMap(0, fromHostSync);
+      }
+      return true;
+    }
+
+    const doRestore = () => {
+      this.clearDomainTransientEntities();
+      this.domainState = null;
+      this.mapSeed = sms.mapSeed;
+      this.currentMap = sms.currentMap;
+      this.dungeon = sms.dungeon;
+      this.dungeonState = sms.dungeonState;
+      this.enemies = sms.enemies || [];
+      this.props = sms.props || [];
+      this.mapNpcs = sms.mapNpcs || [];
+      this.loots = sms.loots || [];
+      this.pickups = sms.pickups || [];
+      this.roomPacks = sms.roomPacks || [];
+      this.activeBoss = sms.activeBoss || null;
+      this.activeEvent = sms.activeEvent || null;
+      this.monolith = sms.monolith || null;
+      this.devilShrine = sms.devilShrine || null;
+      this.rescueState = sms.rescueState || null;
+      this.mazeCheckpoint = sms.mazeCheckpoint || null;
+      this.ch2GuideTimer = sms.ch2GuideTimer || 0;
+      this.eventTimer = sms.eventTimer || 28;
+      this.riftState = null;
+      this.suspendedMazeState = null;
+      this._domainExitGrace = 1.25;
+
+      const exitPos = forcedExitPos || this.computeSafeMazeExitPos(sms.portalPos);
+      const rm = (this.dungeon && typeof DungeonGen !== 'undefined') ? DungeonGen.findRoomAt(this.dungeon, exitPos.x, exitPos.y) : null;
+      if (this.p) {
+        this.p.x = exitPos.x; this.p.y = exitPos.y;
+        this.p.lastSafeX = exitPos.x; this.p.lastSafeY = exitPos.y;
+        this.p.vx = 0; this.p.vy = 0;
+        this.p.downed = false; this.p.downedTimer = 0; this.p.reviveProg = 0;
+        this.p.iFrame = 1.2;
+        this.camX = exitPos.x; this.camY = exitPos.y;
+      }
+      for (const cp of this.coopPlayers.values()) {
+        const cPos = (this.dungeon && typeof DungeonGen !== 'undefined')
+          ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, exitPos.x + rand(-28, 28), exitPos.y + rand(-28, 28), 18, rm, { clearance: 18 })
+          : { x: exitPos.x + rand(-28, 28), y: exitPos.y + rand(-28, 28) };
+        cp.x = cPos.x; cp.y = cPos.y;
+        cp.lastSafeX = cPos.x; cp.lastSafeY = cPos.y;
+        cp.vx = 0; cp.vy = 0;
+        cp.downed = false; cp.downedTimer = 0; cp.reviveProg = 0;
+        cp.iFrame = 1.2;
+      }
+
+      if (typeof MapChunkCache !== 'undefined') MapChunkCache.clear();
+      if (typeof WallRowCache !== 'undefined') WallRowCache.clear();
+      if (typeof SpatialGrid !== 'undefined') SpatialGrid.rebuild(this.enemies);
+      if (typeof UI !== 'undefined' && UI.resetHudCache) UI.resetHudCache();
+      if (typeof UI !== 'undefined' && UI.updateDomainActionBar) UI.updateDomainActionBar();
+      this.camZoom = 1.0; this.targetCamZoom = 1.0;
+      this._minimapLastTime = -1;
+      this.setLetterbox(false);
+      SFX.setTrack(this.currentMap.id);
+      this.initWeatherParticles(this.currentMap);
+      if (NetMgr.isClient() && typeof NetInterpolator !== 'undefined' && NetInterpolator.clearMapEntities) {
+        NetInterpolator.clearMapEntities();
+      }
+      if (NetMgr.isHost() && NetMgr.emitDungeonState && this.getSerializableDungeonState) {
+        NetMgr.emitDungeonState(this.getSerializableDungeonState());
+      }
+      if (NetMgr.isClient() && NetMgr.notifyMapReady) NetMgr.notifyMapReady(this.currentMap.id);
+      if (typeof UI !== 'undefined' && UI.updateHUD) UI.updateHUD();
+      UI.toast(`🚪 Đã quay lại ${this.currentMap.name} (nguyên vẹn tiến độ Mê Cung)!`, 'text-sky-300');
+      return exitPos;
+    };
+
+    const precomputedExit = forcedExitPos || (() => {
+      const prevD = this.dungeon, prevDs = this.dungeonState, prevM = this.currentMap;
+      this.dungeon = sms.dungeon; this.dungeonState = sms.dungeonState; this.currentMap = sms.currentMap;
+      const pos = this.computeSafeMazeExitPos(sms.portalPos);
+      this.dungeon = prevD; this.dungeonState = prevDs; this.currentMap = prevM;
+      return pos;
+    })();
+
+    if (NetMgr.isHost() && NetMgr.emitExitDomain) {
+      NetMgr.emitExitDomain(sms.mapId, sms.mapSeed, precomputedExit.x, precomputedExit.y);
+    }
+
+    this.transitioning = true;
+    SFX.play('portal');
+    const fade = document.getElementById('mapFadeOverlay');
+    if (fade) fade.style.opacity = '1';
+    setTimeout(() => {
+      doRestore();
       if (fade) fade.style.opacity = '0';
       setTimeout(() => { this.transitioning = false; }, 350);
     }, 350);
@@ -1374,6 +1540,7 @@ const Game = {
     this.telegraphs = []; this.zones = []; this.beams = []; this.slashArcs = [];
     this.loots = []; this.pickups = []; this.activeBoss = null; this.activeEvent = null;
     this.portalVote = null; this.transitioning = false;
+    this.suspendedMazeState = null;
     Pools.clear();
 
     document.getElementById('modalBackdrop').classList.add('hidden');
@@ -1397,6 +1564,7 @@ const Game = {
     this.p.shield = 0;
     this.p.combo = 0;
     this.p.downed = false;
+    this.suspendedMazeState = null;
     document.getElementById('deathOverlay').classList.add('hidden');
     this.state = 'PLAYING';
     this.loadMapInstance(0, true);
@@ -1404,7 +1572,21 @@ const Game = {
   },
 
   respawnAtCampfire() {
-    if (!this.p || !this.mazeCheckpoint) { this.respawnAtHub(); return; }
+    if (!this.p) { this.respawnAtHub(); return; }
+    if (this.currentMap && this.currentMap.isDomain && this.suspendedMazeState) {
+      const hd = Account.heroes[this.p.id];
+      Account.computeHeroStats(this.p.id);
+      this.p.hp = hd.stats.maxHp;
+      this.p.mp = hd.stats.maxMp;
+      this.p.shield = 0;
+      this.p.combo = 0;
+      this.p.downed = false;
+      document.getElementById('deathOverlay').classList.add('hidden');
+      this.state = 'PLAYING';
+      this.exitDomainToMaze();
+      return;
+    }
+    if (!this.mazeCheckpoint) { this.respawnAtHub(); return; }
     const hd = Account.heroes[this.p.id];
     Account.computeHeroStats(this.p.id);
     const cfRm = this.dungeon ? DungeonGen.findRoomAt(this.dungeon, this.mazeCheckpoint.x, this.mazeCheckpoint.y) : null;
@@ -1816,7 +1998,7 @@ const Game = {
 
     // 2. Hub Waystone
     if (m.isHub && (this.hubSubZone || 'city') === 'city' && m.waystone && dist(p.x, p.y, m.waystone.x, m.waystone.y) <= 95) {
-      this.nearbyInteract = { kind: 'waystone', label: 'Mở Bàn Đá Dịch Chuyển (7 Chương + Bí Cảnh + Vô Tận)' };
+      this.nearbyInteract = { kind: 'waystone', label: 'Mở Bàn Đá Dịch Chuyển (7 Chương + Vô Tận)' };
       return;
     }
 
@@ -1825,16 +2007,31 @@ const Game = {
       const rt = this.domainState.rewardTree;
       if (dist(p.x, p.y, rt.x, rt.y) <= 105) {
         const lbl = this.domainState.claimed
-          ? `🌳 Đã nhận thưởng — Bấm [F] để Đánh Lại / Về Thành Phố`
+          ? `🌳 Đã nhận thưởng — Bấm [F] để Đánh Lại / Về Mê Cung`
           : `🌳 Mở Cây Cổ Thụ Thưởng (${DOMAIN_RESIN_COST} Nhựa — 2~3 Thánh Di Vật ${this.domainState.setName})`;
         this.nearbyInteract = { kind: 'domain_reward_tree', label: lbl };
         return;
       }
     }
 
+    // 2c. 4 Artifact Domain Portals inside Chapter Maze (dist < 95px)
+    if (this.dungeon && this.dungeon.mazeDomainPortals && !m.isDomain && (this._domainExitGrace || 0) <= 0) {
+      for (let i = 0; i < this.dungeon.mazeDomainPortals.length; i++) {
+        const dp = this.dungeon.mazeDomainPortals[i];
+        if (dp && dist(p.x, p.y, dp.x, dp.y) <= 95) {
+          this.nearbyInteract = { kind: 'maze_domain_portal', portal: dp, label: `🌀 Vào Bí Cảnh: ${dp.setName}` };
+          return;
+        }
+      }
+    }
+
     // 3. Portals
     if (m.returnPortal && dist(p.x, p.y, m.returnPortal.x, m.returnPortal.y) <= 82) {
-      this.nearbyInteract = { kind: 'portal', target: 0, label: 'Quay về Thánh Địa Aetheria' };
+      if (m.isDomain) {
+        this.nearbyInteract = { kind: 'domain_exit_portal', label: '🚪 Bước Ra Cổng (Về Mê Cung)' };
+      } else {
+        this.nearbyInteract = { kind: 'portal', target: 0, label: 'Quay về Thánh Địa Aetheria' };
+      }
       return;
     }
     if (m.nextPortal && dist(p.x, p.y, m.nextPortal.x, m.nextPortal.y) <= 85) {
@@ -2009,8 +2206,10 @@ const Game = {
       UI.openQuestModal();
     } else if (it.kind === 'coop_board') {
       UI.openCoopModal();
-    } else if (it.kind === 'domain_portal') {
-      UI.openDomainModal();
+    } else if (it.kind === 'maze_domain_portal') {
+      UI.openDomainConfirmModal(it.portal);
+    } else if (it.kind === 'domain_exit_portal') {
+      UI.exitDomainToMazeBtn();
     } else if (it.kind === 'domain_reward_tree') {
       UI.openDomainRewardModal();
     } else if (it.kind === 'furniture_shop') {
@@ -4726,7 +4925,12 @@ const Game = {
         actor.hp = 0; Input.keys = {}; Input.atk = false;
         this.state = 'DEAD';
         const cfBtn = document.getElementById('btnRespawnCampfire');
-        if (cfBtn) cfBtn.classList.toggle('hidden', !this.mazeCheckpoint);
+        if (cfBtn) {
+          const canDomainGate = !!(this.currentMap && this.currentMap.isDomain && this.suspendedMazeState);
+          cfBtn.classList.toggle('hidden', !this.mazeCheckpoint && !canDomainGate);
+          if (canDomainGate) cfBtn.textContent = '🚪 Hồi Sinh Trước Cổng Mê Cung';
+          else if (this.mazeCheckpoint) cfBtn.textContent = '🔥 Hồi Sinh Tại Lửa Trại Mê Cung';
+        }
         document.getElementById('deathOverlay').classList.remove('hidden');
         Account.save(false);
       }
@@ -5236,6 +5440,13 @@ const Game = {
           cp.hp = cp.maxHp; cp.downed = false; cp.x = cpCf.x; cp.y = cpCf.y; cp.lastSafeX = cpCf.x; cp.lastSafeY = cpCf.y;
           NetMgr.emitPlayerTeleport(cp.id, m.id, cp.x, cp.y);
         }
+        return;
+      }
+      if (this.currentMap && this.currentMap.isDomain && this.suspendedMazeState) {
+        UI.toast('💀 Cả đội gục ngã trong Bí Cảnh! Đưa toàn đội về trước Cổng Mê Cung...', 'text-rose-400');
+        this.p.hp = hostSt.maxHp; this.p.downed = false;
+        for (const cp of this.coopPlayers.values()) { cp.hp = cp.maxHp; cp.downed = false; }
+        this.exitDomainToMaze();
         return;
       }
       UI.toast('💀 CẢ ĐỘI ĐÃ GỤC NGÃ! Đưa toàn bộ tổ đội trở về Thánh Địa...', 'text-rose-400');
@@ -6262,6 +6473,9 @@ const Game = {
         s: !!(Account.ch2SealsBroken && Account.ch2SealsBroken.scorpion),
         u: Account.isCh2TreantUnlocked ? Account.isCh2TreantUnlocked() : false
       },
+      dp: (this.dungeon && this.dungeon.mazeDomainPortals)
+        ? this.dungeon.mazeDomainPortals.map(p => ({ id: p.domainId, x: Math.round(p.x), y: Math.round(p.y), r: p.roomId }))
+        : null,
       lm
     };
   },
@@ -6324,6 +6538,23 @@ const Game = {
     if (dState.ic && dState.ic.length > 0) {
       ds.iceCrystalsHp = [...dState.ic];
       if (dg.iceCrystals) dg.iceCrystals.forEach((c, i) => { if (dState.ic[i] !== undefined) c.hp = dState.ic[i]; });
+    }
+    if (Array.isArray(dState.dp) && dState.dp.length > 0) {
+      dg.mazeDomainPortals = dState.dp.map((item, idx) => {
+        const dom = typeof getDomainDef === 'function' ? getDomainDef(item.id) : null;
+        return {
+          index: idx,
+          domainId: item.id,
+          setId: dom ? dom.setId : item.id,
+          setName: dom ? dom.setName : item.id,
+          name: dom ? dom.name : item.id,
+          icon: dom ? dom.icon : '🌀',
+          color: dom ? dom.color : '#38bdf8',
+          roomId: item.r ?? 0,
+          x: item.x,
+          y: item.y
+        };
+      });
     }
     ds.activeLockdownInfo = dState.lm || null;
   },
@@ -6848,6 +7079,7 @@ const Game = {
 
   updateCombat(dt) {
     this._frameTick = (this._frameTick || 0) + 1;
+    if (this._domainExitGrace > 0) this._domainExitGrace = Math.max(0, this._domainExitGrace - dt);
     const p = this.p, hd = Account.heroes[p.id], st = hd.stats, m = this.currentMap;
     this.saveTimer += dt;
     if (this.saveTimer >= 15) { this.saveTimer = 0; this.syncBackToAccount(); }
@@ -8833,7 +9065,10 @@ const Game = {
 
     const hubInCity = !m.isHub || (this.hubSubZone || 'city') === 'city';
     if (m.isHub && hubInCity && m.waystone && isOnScreen(m.waystone.x, m.waystone.y, 160)) drawWaystone(ctx, m.waystone.x, m.waystone.y, this.time);
-    if (m.returnPortal && isOnScreen(m.returnPortal.x, m.returnPortal.y, 160)) drawPortal(ctx, m.returnPortal.x, m.returnPortal.y, '🏛️ Cổng Về Thành Phố', true, '#38bdf8', this.time);
+    if (m.returnPortal && isOnScreen(m.returnPortal.x, m.returnPortal.y, 160)) {
+      const rpLabel = m.isDomain ? '🚪 Bước Ra Cổng (Về Mê Cung) [F]' : '🏛️ Cổng Về Thành Phố';
+      drawPortal(ctx, m.returnPortal.x, m.returnPortal.y, rpLabel, true, '#38bdf8', this.time);
+    }
     if (m.nextPortal && hubInCity && isOnScreen(m.nextPortal.x, m.nextPortal.y, 160)) {
       const bossDead = m.isHub || !!(Account.defeatedBossMaps && Account.defeatedBossMaps[m.id]) || !!(this.dungeonState && this.dungeonState.bossRitualState === 'defeated');
       const unl = bossDead && Account.isMapUnlocked(m.nextPortal.targetMapId);

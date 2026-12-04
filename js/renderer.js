@@ -3793,6 +3793,64 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
       });
     }
   }
+
+  // 13. 4 Artifact Domain Portals embedded directly inside this Chapter Maze (60 FPS, ZERO shadowBlur!)
+  if (dg.mazeDomainPortals && dg.mazeDomainPortals.length > 0) {
+    const hubImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.propSprites) ? SpriteMgr.propSprites.waypoint_hub : null;
+    for (let dpi = 0; dpi < dg.mazeDomainPortals.length; dpi++) {
+      const dp = dg.mazeDomainPortals[dpi];
+      if (!dp) continue;
+      if (viewRect && (dp.x + 150 < viewRect.left || dp.x - 150 > viewRect.right || dp.y + 150 < viewRect.top || dp.y - 150 > viewRect.bottom)) continue;
+      const isNear = game && game.nearbyInteract && game.nearbyInteract.kind === 'maze_domain_portal' && game.nearbyInteract.portal && game.nearbyInteract.portal.domainId === dp.domainId;
+      const col = dp.color || '#38bdf8';
+      renderList.push({
+        y: dp.y + 14,
+        fn: () => {
+          ctx.save();
+          ctx.translate(dp.x, dp.y);
+          // Rotating dashed magic circle under the portal (scaleY = 0.72, ZERO shadowBlur)
+          ctx.save();
+          ctx.scale(1, 0.72);
+          if (typeof SpriteMgr !== 'undefined' && SpriteMgr.drawVfx) {
+            SpriteMgr.drawVfx(ctx, 'zone_vortex', 0, 0, 120, 120, time * 1.1, 0.38, false);
+          }
+          ctx.rotate(time * 0.9);
+          ctx.strokeStyle = col;
+          ctx.lineWidth = isNear ? 3.0 : 2.2;
+          ctx.globalAlpha = isNear ? 0.95 : 0.72;
+          ctx.setLineDash([10, 7]);
+          ctx.beginPath();
+          ctx.arc(0, 0, 44, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+
+          // Ground shadow + Waypoint/Portal sprite
+          ctx.fillStyle = 'rgba(10, 7, 20, 0.45)';
+          ctx.beginPath(); ctx.ellipse(0, 14, 34, 12, 0, 0, Math.PI * 2); ctx.fill();
+          if (hubImg && hubImg.complete && hubImg.naturalWidth > 0) {
+            const targetH = 82;
+            const targetW = targetH * (hubImg.naturalWidth / Math.max(1, hubImg.naturalHeight));
+            drawGlowSprite(ctx, 0, -24, 52, col, isNear ? 0.42 : 0.25);
+            ctx.drawImage(getFastSprite(hubImg), -targetW * 0.5, -targetH + 18, targetW, targetH);
+          } else if (typeof drawPortal === 'function') {
+            drawPortal(ctx, 0, 0, '', true, col, time);
+          }
+
+          // Clean label above portal
+          ctx.textAlign = 'center';
+          ctx.font = '900 12px Nunito';
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = 4;
+          const lbl = isNear ? `🌀 ${dp.setName} [F: Vào Bí Cảnh]` : `🌀 Bí Cảnh: ${dp.setName}`;
+          ctx.strokeText(lbl, 0, -76);
+          ctx.fillStyle = isNear ? '#fde047' : '#e0f2fe';
+          ctx.fillText(lbl, 0, -76);
+          ctx.restore();
+        }
+      });
+    }
+  }
 }
 
 /** Standalone helper preserved for compatibility / non-sorted quick draws */
@@ -3956,6 +4014,32 @@ function drawDungeonMinimap(mc, game) {
     mc.strokeStyle = '#4ade80'; mc.lineWidth = 2; mc.setLineDash([4, 3]);
     mc.beginPath(); mc.moveTo(game.p.x * sx, game.p.y * sy); mc.lineTo(dg.bossPos.x * sx, dg.bossPos.y * sy); mc.stroke();
     mc.restore();
+  }
+  // 4 Artifact Domain Portals on Minimap (Sky-Blue Diamond #38bdf8 — distinct from Orange/Red Skulls!)
+  if (dg.mazeDomainPortals) {
+    for (let i = 0; i < dg.mazeDomainPortals.length; i++) {
+      const dp = dg.mazeDomainPortals[i];
+      if (!dp) continue;
+      const dx = dp.x * sx, dy = dp.y * sy;
+      mc.save();
+      mc.translate(dx, dy);
+      mc.fillStyle = '#38bdf8';
+      mc.strokeStyle = '#14101f';
+      mc.lineWidth = 1.3;
+      mc.beginPath();
+      mc.moveTo(0, -5.2);
+      mc.lineTo(5.2, 0);
+      mc.lineTo(0, 5.2);
+      mc.lineTo(-5.2, 0);
+      mc.closePath();
+      mc.fill();
+      mc.stroke();
+      mc.fillStyle = '#e0f2fe';
+      mc.beginPath();
+      mc.arc(0, 0, 1.6, 0, Math.PI * 2);
+      mc.fill();
+      mc.restore();
+    }
   }
   if (dg.bossPos) {
     const bx = dg.bossPos.x * sx, by = dg.bossPos.y * sy;

@@ -540,6 +540,7 @@ const UI = {
     } else {
       this._setHidden('hudDungeonTracker', true);
     }
+    this.updateDomainActionBar();
 
     let shownLd = false;
     if (Game.dungeon && Game.dungeonState && Game.state === 'PLAYING') {
@@ -1386,10 +1387,10 @@ const UI = {
             <div class="mt-2 pt-2 border-t border-slate-800 text-[10px] space-y-1.5">
               <div class="flex items-center justify-between">
                 <span class="font-extrabold text-purple-300">🌀 BỘ THÁNH DI VẬT ĐANG KÍCH HOẠT (2 / 4 MÓN)</span>
-                <button onclick="UI.openDomainModal()" class="text-[9px] px-1.5 py-0.5 rounded bg-purple-900/80 border border-purple-400/50 text-purple-200 font-extrabold hover:brightness-110">🌀 Farm Bí Cảnh</button>
+                <span class="text-[9px] text-sky-300 font-bold">Tìm Cổng Bí Cảnh trong Mê Cung Ch.I–VII</span>
               </div>
               ${(!st.activeArtifactSets || st.activeArtifactSets.length === 0)
-                ? `<div class="text-slate-400">Chưa mặc Thánh Di Vật thuộc Bộ. Vào <b>Bí Cảnh Thánh Di Vật</b> để farm 28 Bộ!</div>`
+                ? `<div class="text-slate-400">Chưa mặc Thánh Di Vật thuộc Bộ. Hãy bước vào <b>4 Cổng Bí Cảnh</b> nằm ngay trong Mê Cung từng Chương để farm 28 Bộ!</div>`
                 : st.activeArtifactSets.map(as => {
                     const badgeTxt = as.active4 ? `✓ (4/4) ${as.name}` : as.active2 ? `✓ (2/4) ${as.name}` : `○ (${as.count}/4) ${as.name}`;
                     const bdrCls = as.active4 ? 'border-amber-400/75 bg-amber-950/25' : as.active2 ? 'border-emerald-500/60 bg-emerald-950/20' : 'border-slate-800 bg-slate-950/80';
@@ -2841,29 +2842,17 @@ const UI = {
 
   claimStoryBtn(qid) { if (Account.claimStoryQuest(qid)) this.openQuestModal(); },
 
-  /* ==================== 9-MAP WAYSTONE ATLAS + 28 ARTIFACT DOMAINS ==================== */
-  openMapModal(tab = 'chapters', domainCh = null) {
+  /* ==================== 9-MAP WAYSTONE ATLAS (4 DOMAIN PORTALS INSIDE EACH CHAPTER MAZE) ==================== */
+  openMapModal() {
     Account.syncResin(Date.now());
-    this.waystoneTab = tab === 'domains' ? 'domains' : 'chapters';
-    if (domainCh !== null && domainCh !== undefined) {
-      this.domainSelectedChapter = clamp(Math.floor(Number(domainCh) || 1), 1, 7);
-    } else if (!this.domainSelectedChapter) {
-      this.domainSelectedChapter = clamp(Account.maxUnlockedChapter || 1, 1, 7);
-    }
-    const isDom = this.waystoneTab === 'domains';
-    this.openModalShell('map', isDom ? '🌀 BÍ CẢNH THÁNH DI VẬT (28 BỘ — 4 BÍ CẢNH / CHƯƠNG)' : '🗺️ BÀN ĐÁ DỊCH CHUYỂN — 7 CHƯƠNG, BÍ CẢNH THÁNH DI VẬT & WORLD TIER', 'max-w-6xl');
+    this.openModalShell('map', '🗺️ BÀN ĐÁ DỊCH CHUYỂN — 7 CHƯƠNG, VÔ TẬN & WORLD TIER', 'max-w-6xl');
     const coopClientBanner = NetMgr.isClient()
-      ? `<div class="rpg-card p-2.5 mb-3 bg-cyan-950/60 border-cyan-400/70 text-xs font-extrabold text-cyan-200">🌐 Bạn đang ở chế độ Co-op (Thành viên) — Chủ phòng điều khiển dịch chuyển cả đội. Khi dọn xong Bí Cảnh, mỗi người tự mở Rương 20 Nhựa cá nhân!</div>`
+      ? `<div class="rpg-card p-2.5 mb-3 bg-cyan-950/60 border-cyan-400/70 text-xs font-extrabold text-cyan-200">🌐 Bạn đang ở chế độ Co-op (Thành viên) — Chủ phòng điều khiển dịch chuyển cả đội. Khi dọn xong Bí Cảnh trong Mê Cung, mỗi người tự mở Rương 20 Nhựa cá nhân!</div>`
       : '';
-    const tabBar = `
+    const resinBar = `
       <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-3 border-b-2 border-[#372d52]">
-        <div class="flex flex-wrap gap-2">
-          <button onclick="UI.openMapModal('chapters')" class="rpg-btn px-4 py-2 rounded-xl text-xs font-extrabold ${!isDom ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200'}">
-            🗺️ 7 Chương &amp; Vô Tận
-          </button>
-          <button onclick="UI.openMapModal('domains')" class="rpg-btn px-4 py-2 rounded-xl text-xs font-extrabold ${isDom ? 'bg-gradient-to-r from-purple-400 to-fuchsia-400 text-slate-950' : 'bg-slate-800 text-purple-200'}">
-            🌀 Bí Cảnh Thánh Di Vật (28 Bộ)
-          </button>
+        <div class="text-xs font-extrabold text-purple-200">
+          🌀 <b>28 Bí Cảnh Thánh Di Vật</b> đã đặt trực tiếp thành <b>4 Cổng Bí Cảnh</b> bên trong Mê Cung từng Chương (I–VII)
         </div>
         <div class="flex items-center gap-2 text-xs font-extrabold">
           <span class="px-2.5 py-1 rounded-lg bg-slate-950 border border-sky-500/50 text-sky-300">
@@ -2873,14 +2862,9 @@ const UI = {
         </div>
       </div>`;
 
-    if (isDom) {
-      document.getElementById('modalBody').innerHTML = `${coopClientBanner}${tabBar}${this.renderDomainAtlasHTML(this.domainSelectedChapter)}`;
-      return;
-    }
-
     document.getElementById('modalBody').innerHTML = `
       ${coopClientBanner}
-      ${tabBar}
+      ${resinBar}
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div class="lg:col-span-8 rpg-card p-3 space-y-2 text-xs">
           <h3 class="font-cartoon text-lg text-sky-300 font-extrabold">1 Thánh Địa An Toàn + 7 Chương Chiến Đấu + Hầm Ngục Vô Tận</h3>
@@ -2899,6 +2883,10 @@ const UI = {
               : m.id === 2
                 ? ` • 🐍 ${hyCd > 0 ? fmtT(hyCd) : 'Sẵn sàng'} / 🦂 ${scCd > 0 ? fmtT(scCd) : 'Sẵn sàng'}`
                 : '';
+            const chDoms = (!m.isHub && !m.isRift && typeof getChapterDomains === 'function') ? getChapterDomains(m.id) : [];
+            const domHint = chDoms.length
+              ? `<div class="text-[10px] text-sky-300/90 mt-0.5 truncate">🌀 4 Bộ Thánh Di Vật trong Mê Cung: ${chDoms.map(d => `${d.icon} ${d.setName}`).join(' • ')}</div>`
+              : '';
             return `
               <div class="flex items-center justify-between p-2.5 rounded-xl border ${cur ? 'border-amber-400 bg-slate-950/90' : !unl ? 'border-slate-900 bg-slate-950/45 opacity-55 grayscale-[40%]' : 'border-slate-800 bg-slate-950/85'} gap-2">
                 <div class="flex items-center gap-2.5 min-w-0">
@@ -2911,8 +2899,9 @@ const UI = {
                       ${!unl ? '🔒 ' : ''}${m.chapter} — ${m.name} ${cur ? '(ĐANG Ở ĐÂY)' : ''}
                     </div>
                     <div class="text-[11px] text-slate-400 truncate">
-                      ${m.isHub ? 'An toàn • 4 NPC, Bàn Luyện Kim, Bàn Đá Dịch Chuyển & Cổng Bí Cảnh' : m.isRift ? `Diệt sạch 100% quái + Vượt Sự Kiện Bất Ngờ + Hạ Hộ Vệ • Kỷ lục: Tầng ${Account.maxRiftFloor || 0}` : `Lv ${m.lvMin}–${m.lvMax} • Boss (20p/lần): ${m.bossName} ${Account.defeatedBossMaps[m.id] ? '✓' : ''}${bCdStr}${mbStr}`}
+                      ${m.isHub ? 'An toàn • 4 NPC, Bàn Luyện Kim & Bàn Đá Dịch Chuyển' : m.isRift ? `Diệt sạch 100% quái + Vượt Sự Kiện Bất Ngờ + Hạ Hộ Vệ • Kỷ lục: Tầng ${Account.maxRiftFloor || 0}` : `Lv ${m.lvMin}–${m.lvMax} • Boss (20p/lần): ${m.bossName} ${Account.defeatedBossMaps[m.id] ? '✓' : ''}${bCdStr}${mbStr}`}
                     </div>
+                    ${domHint}
                     ${!unl && prev ? `<div class="text-[10px] text-rose-400 font-extrabold">🔒 Hạ gục ${prev.bossName} để mở khóa</div>` : ''}
                   </div>
                 </div>
@@ -2937,32 +2926,36 @@ const UI = {
       </div>`;
   },
 
-  openDomainModal(chapter = null) {
-    this.openMapModal('domains', chapter);
-  },
-
-  renderDomainAtlasHTML(chapter = 1) {
-    const ch = clamp(Math.floor(Number(chapter) || 1), 1, 7);
-    const chMap = getMapDef(ch);
-    const chUnlocked = Account.isMapUnlocked(ch);
-    const prevMap = ch > 1 ? getMapDef(ch - 1) : null;
-    const domains = getChapterDomains(ch);
-    const canDaily = Account.canClaimDailyResin();
+  openDomainConfirmModal(portal) {
+    if (!portal) return;
+    Account.syncResin(Date.now());
+    const dom = getDomainDef(portal.domainId);
+    if (!dom) return;
     const hasEnoughResin = Account.resin >= DOMAIN_RESIN_COST;
-
-    return `
+    const isClient = typeof NetMgr !== 'undefined' && NetMgr.isClient && NetMgr.isClient();
+    const px = Math.round(portal.x || 0), py = Math.round(portal.y || 0);
+    this.openModalShell('domain_confirm', `🌀 CỔNG BÍ CẢNH — ${dom.name.toUpperCase()}`, 'max-w-xl');
+    document.getElementById('modalBody').innerHTML = `
       <div class="space-y-3 text-xs">
-        <!-- Resin Status & Condensed Resin Bar -->
-        <div class="rpg-card p-3 bg-gradient-to-r from-indigo-950/85 via-slate-950/90 to-purple-950/80 border-purple-500/50 flex flex-wrap items-center justify-between gap-2">
+        <div class="rpg-card p-3.5 border-2 border-purple-500/60 bg-slate-950/90 space-y-2">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="font-cartoon text-lg font-extrabold" style="color:${dom.color}">${dom.icon} ${dom.name}</div>
+              <div class="text-xs font-extrabold text-amber-200 mt-0.5">
+                Bộ Thánh Di Vật: <span style="color:${dom.color}">${dom.setName}</span> (Chương ${dom.chapter})
+              </div>
+            </div>
+            <span class="px-2.5 py-1 rounded-lg bg-slate-900 border border-sky-500/50 text-sky-300 font-black shrink-0">
+              🌙 ${Account.resin} / ${RESIN_MAX} (Tốn ${DOMAIN_RESIN_COST})
+            </span>
+          </div>
+          <div class="p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 space-y-1 text-[11px]">
+            <div class="text-emerald-300"><b>• Bộ 2 món:</b> ${dom.b2}</div>
+            <div class="text-amber-300"><b>• Bộ 4 món:</b> ${dom.b4}</div>
+          </div>
           <div>
-            <div class="font-cartoon text-base font-extrabold text-sky-300">
-              🌙 Nhựa Nguyên Chất: <span class="${hasEnoughResin ? 'text-white' : 'text-rose-400'}">${Account.resin} / ${RESIN_MAX}</span>
-              <span class="text-xs font-sans text-cyan-300 ml-1.5">${Account.resin < RESIN_MAX ? `⏳ Hồi +1 sau ${Account.formatResinCountdown()} (6 phút/Nhựa — hồi cả khi tắt game)` : '✅ Đã hồi đầy!'}</span>
-            </div>
-            <div class="text-[11px] text-slate-300 mt-0.5">
-              Rương Bí Cảnh tốn <b class="text-amber-300">${DOMAIN_RESIN_COST} Nhựa</b> • Rơi <b class="text-emerald-300">2–3 Thánh Di Vật (+0)</b> đúng Bộ (Áo Giáp / Mũ / Giày / Nhẫn / Cổ Vật)
-            </div>
-            <div class="flex flex-wrap gap-1 mt-1 text-[10px] font-black">
+            <div class="text-[11px] text-slate-300 font-bold mb-1">Tỷ lệ phẩm chất Rương Thưởng (+0, rơi 2–3 món):</div>
+            <div class="flex flex-wrap gap-1 text-[10px] font-black">
               <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">Trắng 40%</span>
               <span class="px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300">Xanh lá 30%</span>
               <span class="px-1.5 py-0.5 rounded bg-sky-950 text-sky-300">Xanh dương 20%</span>
@@ -2971,112 +2964,40 @@ const UI = {
               <span class="px-1.5 py-0.5 rounded bg-rose-950 text-rose-300">Đỏ 1%</span>
             </div>
           </div>
-          <div class="flex flex-wrap items-center gap-1.5">
-            <button onclick="UI.useCondensedResinBtn('domains')" ${(Account.condensedResin || 0) <= 0 ? 'disabled' : ''}
-                    class="rpg-btn px-3 py-2 rounded-xl font-extrabold ${(Account.condensedResin || 0) > 0 ? 'bg-gradient-to-b from-sky-300 to-cyan-500 text-slate-950' : 'bg-slate-800 text-slate-500 cursor-not-allowed'}">
-              🧪 Nhựa Cô Đặc (+40) • x${Account.condensedResin || 0}
-            </button>
-            <button onclick="UI.claimDailyResinBtn('domains')" ${!canDaily ? 'disabled' : ''}
-                    class="rpg-btn px-3 py-2 rounded-xl font-extrabold ${canDaily ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-400 cursor-not-allowed'}">
-              ${canDaily ? '🎁 Quà Ngày (+1 🌙)' : '✓ Đã nhận quà ngày'}
-            </button>
-          </div>
+          ${!hasEnoughResin ? `<div class="p-2 rounded-lg bg-rose-950/70 border border-rose-500/70 text-rose-200 font-bold">⚠️ Hiện có ${Account.resin}/${RESIN_MAX} Nhựa (&lt; ${DOMAIN_RESIN_COST}). Bạn vẫn có thể vào đánh thử nhưng cần ${DOMAIN_RESIN_COST} Nhựa để mở Rương Thưởng!</div>` : ''}
+          ${isClient ? `<div class="p-2 rounded-lg bg-cyan-950/70 border border-cyan-400/60 text-cyan-200 font-bold">🌐 Chủ phòng xác nhận vào cổng sẽ đưa cả đội cùng tiến vào Bí Cảnh!</div>` : ''}
         </div>
-
-        <!-- 7 Chapter Selector Tabs -->
-        <div class="flex flex-wrap gap-1.5">
-          ${[1, 2, 3, 4, 5, 6, 7].map(c => {
-            const cm = getMapDef(c);
-            const unl = Account.isMapUnlocked(c);
-            const active = c === ch;
-            return `
-              <button onclick="UI.openMapModal('domains', ${c})"
-                      class="rpg-btn px-3 py-1.5 rounded-xl font-extrabold border ${active ? 'bg-amber-400 text-slate-950 border-white' : unl ? 'bg-slate-900 text-slate-200 border-slate-700 hover:bg-slate-800' : 'bg-slate-950/60 text-slate-500 border-slate-800 opacity-65'}">
-                ${unl ? cm.icon : '🔒'} Ch.${c} • ${cm.name.split(' ').slice(0, 2).join(' ')}
-              </button>`;
-          }).join('')}
-        </div>
-
-        ${!chUnlocked ? `
-          <div class="p-3 rounded-xl bg-rose-950/60 border border-rose-500/70 text-rose-200 font-extrabold">
-            🔒 Chương ${ch} (${chMap.name}) chưa mở khóa! Hãy đánh bại <b>${prevMap ? prevMap.bossName : 'Boss Chương trước'}</b> để mở 4 Bí Cảnh của Chương này.
-          </div>` : ''}
-
-        <!-- 4 Artifact Domains for Selected Chapter -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-          ${domains.map(dom => `
-            <div class="rpg-card p-3 flex flex-col justify-between gap-2.5 border-2 ${chUnlocked ? 'border-slate-700 hover:border-purple-400/75' : 'border-slate-900 opacity-60 grayscale-[35%]'}">
-              <div>
-                <div class="flex items-start justify-between gap-2">
-                  <div>
-                    <div class="font-cartoon text-base font-extrabold leading-tight" style="color:${dom.color}">
-                      ${dom.icon} ${dom.name}
-                    </div>
-                    <div class="text-[11px] font-black text-amber-200 mt-0.5">
-                      Bộ Thánh Di Vật: <span style="color:${dom.color}">${dom.setName}</span> (Ch.${dom.chapter})
-                    </div>
-                  </div>
-                  <span class="px-2 py-0.5 rounded-lg bg-slate-950 border border-slate-700 text-[10px] font-black text-sky-300 shrink-0">
-                    🌙 ${dom.resinCost} Nhựa
-                  </span>
-                </div>
-                <div class="mt-2 space-y-1 bg-slate-950/80 p-2 rounded-lg border border-slate-800 text-[11px]">
-                  <div class="text-emerald-300"><b>(2 món):</b> ${dom.b2}</div>
-                  <div class="text-amber-300"><b>(4 món):</b> ${dom.b4}</div>
-                </div>
-                <div class="mt-1.5 flex items-center justify-between text-[10px] text-slate-400">
-                  <span>5 ô rơi: 🛡️ Giáp • 👑 Mũ • 👢 Giày • 💍 Nhẫn • 🔮 Cổ Vật</span>
-                  <span>⚔️ 3 đợt + Thủ Lĩnh</span>
-                </div>
-              </div>
-              <button onclick="UI.enterDomainBtn('${dom.id}')" ${(!chUnlocked && !NetMgr.isClient()) ? 'disabled' : ''}
-                      class="rpg-btn w-full py-2.5 rounded-xl font-extrabold text-xs ${!chUnlocked ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : hasEnoughResin ? 'bg-gradient-to-r from-purple-400 to-fuchsia-400 text-slate-950' : 'bg-slate-700 text-amber-200 border border-amber-400/50'}">
-                ${!chUnlocked
-                  ? '🔒 Khóa — Hạ Boss Chương trước'
-                  : hasEnoughResin
-                    ? `🌀 Vào Bí Cảnh • ${dom.setName}`
-                    : `⚔️ Vào Đánh Thử (Thiếu Nhựa mở rương: ${Account.resin}/${DOMAIN_RESIN_COST})`}
-              </button>
-            </div>
-          `).join('')}
+        <div class="flex items-center justify-end gap-2">
+          <button onclick="UI.closeModal()" class="rpg-btn px-4 py-2.5 rounded-xl bg-slate-700 text-slate-100 font-extrabold">Đóng</button>
+          <button onclick="UI.confirmEnterMazeDomain('${dom.id}', ${px}, ${py})"
+                  class="rpg-btn px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-400 to-fuchsia-400 text-slate-950 font-extrabold">
+            ${isClient ? '📨 Đề Xuất Chủ Phòng Vào' : '⚔️ Bước Vào Bí Cảnh'}
+          </button>
         </div>
       </div>`;
   },
 
-  enterDomainBtn(domainId) {
-    const dom = getDomainDef(domainId);
-    if (!dom) return;
-    if (!NetMgr.isClient() && !Account.isMapUnlocked(dom.chapter)) {
-      const prev = dom.chapter > 1 ? getMapDef(dom.chapter - 1) : null;
-      return this.toast(`🔒 Hạ gục ${prev ? prev.bossName : 'Boss trước'} để mở khóa Bí Cảnh Chương ${dom.chapter}!`, 'text-rose-400');
-    }
+  confirmEnterMazeDomain(domainId, px = 0, py = 0) {
     this.closeModal();
-    if (Game.state !== 'PLAYING' || !Game.p) {
-      Game.enterBattle(Account.activeHeroId);
-      setTimeout(() => Game.enterArtifactDomain(dom.id), 120);
-    } else {
-      Game.enterArtifactDomain(dom.id);
-    }
+    Game.enterArtifactDomain(domainId, false, null, { x: px, y: py });
   },
 
-  useCondensedResinBtn(source = 'domains') {
+  useCondensedResinBtn(source = 'quest') {
     const res = Account.useCondensedResin();
     if (!res.ok) return this.toast(res.msg, 'text-rose-400');
     SFX.play('lvl');
     this.toast(`🌙 Đã dùng 1 Nhựa Cô Đặc! +${res.gained} Nhựa (Hiện có ${res.resin}/${RESIN_MAX}).`, 'text-sky-300');
-    if (source === 'quest') this.openQuestModal();
-    else if (source === 'reward') this.openDomainRewardModal();
-    else this.openMapModal('domains', this.domainSelectedChapter);
+    if (source === 'reward') this.openDomainRewardModal();
+    else this.openQuestModal();
   },
 
-  claimDailyResinBtn(source = 'domains') {
+  claimDailyResinBtn(source = 'quest') {
     const res = Account.claimDailyResin();
     if (!res.ok) return this.toast(res.msg, 'text-amber-300');
     SFX.play('lvl');
     this.toast(`🎁 Đã nhận Thưởng Ngày: +1 Nhựa Cô Đặc (+40 Nhựa)! (Đang có x${res.condensedResin})`, 'text-emerald-300');
-    if (source === 'quest') this.openQuestModal();
-    else if (source === 'reward') this.openDomainRewardModal();
-    else this.openMapModal('domains', this.domainSelectedChapter);
+    if (source === 'reward') this.openDomainRewardModal();
+    else this.openQuestModal();
   },
 
   openDomainRewardModal() {
@@ -3144,16 +3065,13 @@ const UI = {
 
         <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
           <button onclick="UI.replayDomainBtn()" class="rpg-btn flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-r from-purple-400 to-fuchsia-400 text-slate-950 font-extrabold">
-            🔄 Đánh Lại Bí Cảnh Này
-          </button>
-          <button onclick="UI.openDomainModal(${dom.chapter})" class="rpg-btn py-2.5 px-3 rounded-xl bg-slate-700 text-slate-100 font-extrabold">
-            🌀 Đổi Bí Cảnh
+            🔁 Đánh Lại Ngay
           </button>
           <button onclick="UI.openInventory()" class="rpg-btn py-2.5 px-3 rounded-xl bg-amber-400 text-slate-950 font-extrabold">
             🎒 Mở Kho Đồ
           </button>
-          <button onclick="UI.closeModal(); Game.teleportToMap(0);" class="rpg-btn py-2.5 px-3 rounded-xl bg-sky-500 text-slate-950 font-extrabold">
-            🏛️ Về Thành Phố
+          <button onclick="UI.exitDomainToMazeBtn()" class="rpg-btn py-2.5 px-3 rounded-xl bg-sky-500 text-slate-950 font-extrabold">
+            🚪 Bước Ra Cổng (Về Mê Cung)
           </button>
         </div>
       </div>`;
@@ -3170,8 +3088,34 @@ const UI = {
   replayDomainBtn() {
     const domId = Game.domainState ? Game.domainState.domainId : null;
     if (!domId) return;
+    if (typeof NetMgr !== 'undefined' && NetMgr.isClient && NetMgr.isClient()) {
+      this.toast('🌐 Chỉ Chủ phòng mới có thể khởi động lại Bí Cảnh cho cả đội!', 'text-cyan-300');
+      return;
+    }
     this.closeModal();
     Game.enterArtifactDomain(domId);
+  },
+
+  exitDomainToMazeBtn() {
+    if (typeof NetMgr !== 'undefined' && NetMgr.isClient && NetMgr.isClient()) {
+      this.toast('🌐 Chỉ Chủ phòng mới có thể đưa cả đội bước ra Cổng về Mê Cung!', 'text-cyan-300');
+      return;
+    }
+    this.closeModal();
+    if (Game.exitDomainToMaze) Game.exitDomainToMaze();
+    else Game.teleportToMap(0);
+  },
+
+  updateDomainActionBar() {
+    const bar = document.getElementById('domainActionBar');
+    if (!bar) return;
+    const show = !!(
+      typeof Game !== 'undefined' &&
+      Game.state === 'PLAYING' &&
+      Game.currentMap && Game.currentMap.isDomain &&
+      Game.domainState && Game.domainState.claimed
+    );
+    bar.classList.toggle('hidden', !show);
   },
 
   waystoneGo(mapId) {

@@ -554,6 +554,9 @@ const MobileControls = {
       weapon_rack: '⚔️',
       campfire: '🔥',
       portal: '🚪',
+      maze_domain_portal: '🌀',
+      domain_exit_portal: '🚪',
+      domain_reward_tree: '🌳',
       rift_next: '🌀',
       waystone: '🪨',
       shortcut_lever: '⚙️',
@@ -583,6 +586,9 @@ const MobileControls = {
     else if (it.kind === 'scorpion_nest') label = 'Khiêu Chiến Bọ Cạp';
     else if (it.kind === 'use_boss_reset_token') label = 'Dùng Lệnh Bài Tái Chiến';
     else if (it.kind === 'portal') label = it.unlocked === false ? 'Cổng khóa' : 'Vào Cổng';
+    else if (it.kind === 'maze_domain_portal') label = 'Vào Bí Cảnh';
+    else if (it.kind === 'domain_exit_portal') label = 'Ra Cổng';
+    else if (it.kind === 'domain_reward_tree') label = 'Nhận Thưởng';
     else if (it.kind === 'rift_next') label = `Vào Cổng T.${Game.riftState ? Game.riftState.floor + 1 : ''}`;
     else if (it.kind === 'waystone') label = 'Bàn Đá';
     else if (it.kind === 'boss_ritual') label = 'Triệu Hồi Boss';

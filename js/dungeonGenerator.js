@@ -681,6 +681,7 @@ const DungeonGen = (() => {
       goblinCamp: null,
       hydraDen: null,
       scorpionDen: null,
+      mazeDomainPortals: [],
       bossPos: { x: bossRoom.cx, y: bossRoom.cy }
     };
 
@@ -889,6 +890,101 @@ const DungeonGen = (() => {
     dgBase.monolithPos = safePlace(monolithRoom.cx, monolithRoom.cy, 24, monolithRoom);
     dgBase.shrinePos = safePlace(shrineRoom.cx, shrineRoom.cy, 22, shrineRoom);
     dgBase.knightPos = safePlace(knightRoom.cx, knightRoom.cy, 22, knightRoom);
+
+    // 4 Artifact Domain Portals placed directly inside 4 spread-out maze quadrants (NW, NE, SW, SE)
+    // Strict >= 280px distance from spawn, bossPos, bossRoom, walls & Mini-Boss dens!
+    if (mapId >= 1 && mapId <= 7 && typeof getChapterDomains === 'function') {
+      const chDoms = getChapterDomains(mapId);
+      const midXY = WORLD_SIZE * 0.5;
+      const quadrants = [
+        { name: 'NW', sx: -1, sy: -1 },
+        { name: 'NE', sx:  1, sy: -1 },
+        { name: 'SW', sx: -1, sy:  1 },
+        { name: 'SE', sx:  1, sy:  1 }
+      ];
+      const forbiddenPts = [
+        dgBase.spawn,
+        dgBase.bossPos,
+        dgBase.goblinCamp && dgBase.goblinCamp.drumPos,
+        dgBase.hydraDen && dgBase.hydraDen.nestPos,
+        dgBase.scorpionDen && dgBase.scorpionDen.nestPos
+      ].filter(Boolean);
+      const isSafeFromLandmarks = (x, y, usedPortals) => {
+        for (let fi = 0; fi < forbiddenPts.length; fi++) {
+          const fp = forbiddenPts[fi];
+          const dx = x - fp.x, dy = y - fp.y;
+          if (dx * dx + dy * dy < 280 * 280) return false;
+        }
+        for (let ui = 0; ui < usedPortals.length; ui++) {
+          const up = usedPortals[ui];
+          const dx = x - up.x, dy = y - up.y;
+          if (dx * dx + dy * dy < 280 * 280) return false;
+        }
+        return true;
+      };
+      const eligibleRooms = rooms.filter(r =>
+        !r.secret &&
+        r.type !== 'boss' &&
+        r.type !== 'entrance' &&
+        r.type !== 'goblin_camp' &&
+        r.type !== 'hydra_den' &&
+        r.type !== 'scorpion_den'
+      );
+      const usedRoomIds = new Set();
+      const placedPortals = [];
+      for (let qi = 0; qi < chDoms.length && qi < 4; qi++) {
+        const dom = chDoms[qi];
+        const q = quadrants[qi];
+        const scored = eligibleRooms.map(r => {
+          const inQ = ((r.cx < midXY) === (q.sx < 0)) && ((r.cy < midXY) === (q.sy < 0));
+          const typePref = (r.type === 'combat' || r.type === 'hazard' || r.type === 'vestibule') ? 0 : 1;
+          const usedPen = usedRoomIds.has(r.id) ? 2 : 0;
+          const dCenter = Math.hypot(r.cx - (midXY + q.sx * 900), r.cy - (midXY + q.sy * 900));
+          return { r, score: (usedPen * 10000) + ((inQ ? 0 : 1) * 3000) + (typePref * 800) + dCenter };
+        }).sort((a, b) => a.score - b.score);
+
+        let chosenPos = null;
+        let chosenRm = null;
+        for (let si = 0; si < scored.length && !chosenPos; si++) {
+          const rm = scored[si].r;
+          const offsets = [
+            [0, 0],
+            [q.sx * 115, q.sy * 115],
+            [-q.sx * 115, q.sy * 115],
+            [q.sx * 115, -q.sy * 115],
+            [0, q.sy * 130],
+            [q.sx * 130, 0]
+          ];
+          for (let oi = 0; oi < offsets.length; oi++) {
+            const tx = rm.cx + offsets[oi][0];
+            const ty = rm.cy + offsets[oi][1];
+            const cand = safePlace(tx, ty, 24, rm);
+            if (isPointWalkable(dgBase, null, cand.x, cand.y, 24, 16, rm, true) && isSafeFromLandmarks(cand.x, cand.y, placedPortals)) {
+              chosenPos = cand;
+              chosenRm = rm;
+              break;
+            }
+          }
+        }
+        if (chosenPos && chosenRm) {
+          usedRoomIds.add(chosenRm.id);
+          const pObj = {
+            index: qi,
+            domainId: dom.id,
+            setId: dom.setId,
+            setName: dom.setName,
+            name: dom.name,
+            icon: dom.icon,
+            color: dom.color,
+            roomId: chosenRm.id,
+            x: chosenPos.x,
+            y: chosenPos.y
+          };
+          placedPortals.push(pObj);
+          dgBase.mazeDomainPortals.push(pObj);
+        }
+      }
+    }
     return dgBase;
   }
 
@@ -1180,6 +1276,7 @@ const DungeonGen = (() => {
     for (const sp of (dungeon.sealPillars || [])) testPt(`seal_${sp.index}`, sp, 20, dungeon.rooms[sp.roomId], true);
     for (const st of (dungeon.secretSteles || [])) testPt(`stele_${st.id}`, st, 20, dungeon.rooms[st.roomId], true);
     for (const ch of (dungeon.chests || [])) testPt(`chest_${ch.id}`, ch, 18, dungeon.rooms[ch.roomId], true);
+    for (const dp of (dungeon.mazeDomainPortals || [])) testPt(`domain_${dp.domainId}`, dp, 22, dungeon.rooms[dp.roomId], true);
     return { ok: checks.length === 0, failures: checks };
   }
 
