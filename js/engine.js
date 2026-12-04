@@ -14,7 +14,63 @@ const Game = {
   autoAim: true, autoAtk: false,
   lastTime: 0, time: 0, hitstop: 0, shake: 0, saveTimer: 0, eventTimer: 32,
   camX: 900, camY: 900, camZoom: 1.0, targetCamZoom: 1.0, transitioning: false,
-  fps: 60, _fpsFrames: 0, _fpsWinStart: 0,
+  dpr: 1, fps: 60, _fpsFrames: 0, _fpsWinStart: 0,
+  _frameTick: 0, _eProjSeq: 0, MAX_EPROJS: 80,
+  _activeActors: [], _coopHeroList: [], _renderList: [],
+  _drawEnemies: [], _drawSummons: [], _drawProjs: [], _drawEProjs: [],
+  _drawTeammates: [], _downedTeammates: [], _lockMobs: [],
+
+  getActiveActors(out) {
+    const arr = out || this._activeActors;
+    arr.length = 0;
+    if (this.p) arr.push(this.p);
+    if (NetMgr.isHost()) {
+      for (const cp of this.coopPlayers.values()) arr.push(cp);
+    }
+    return arr;
+  },
+
+  countAliveMobsByType(mType) {
+    let cnt = 0;
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const en = this.enemies[i];
+      if (en && en.mType === mType && en.hp > 0) cnt++;
+    }
+    return cnt;
+  },
+
+  /** Hard-cap enemy projectiles at MAX_EPROJS (80): evict oldest far bullet from player first */
+  addEProj(ep) {
+    if (!ep) return;
+    ep._seq = ++this._eProjSeq;
+    const cap = this.MAX_EPROJS || 80;
+    if (this.eProjs.length >= cap) {
+      const p = this.p;
+      const px = p ? p.x : 0, py = p ? p.y : 0;
+      const FAR_SQ = 420 * 420;
+      let farOldIdx = -1, farOldSeq = Infinity;
+      let fallbackIdx = 0, fallbackScore = -Infinity;
+      for (let i = 0; i < this.eProjs.length; i++) {
+        const cur = this.eProjs[i];
+        const dx = cur.x - px, dy = cur.y - py;
+        const d2 = dx * dx + dy * dy;
+        const seq = cur._seq || 0;
+        if (d2 > FAR_SQ && seq < farOldSeq) {
+          farOldSeq = seq;
+          farOldIdx = i;
+        }
+        const score = d2 + (this._eProjSeq - seq) * 2000;
+        if (score > fallbackScore) {
+          fallbackScore = score;
+          fallbackIdx = i;
+        }
+      }
+      const evictIdx = farOldIdx !== -1 ? farOldIdx : fallbackIdx;
+      Pools.freeEProj(this.eProjs[evictIdx]);
+      Pools.swapPop(this.eProjs, evictIdx);
+    }
+    this.eProjs.push(ep);
+  },
 
   // Host monotonic integer netId generator & deterministic terrain seed
   nextNetId: 1,
@@ -145,13 +201,14 @@ const Game = {
     }
     ctx.globalAlpha = 1;
 
-    // Soft dark vignette for crisp title & button contrast
-    const vig = ctx.createRadialGradient(cx, h * 0.45, Math.min(w, h) * 0.14, cx, h * 0.5, Math.max(w, h) * 0.72);
-    vig.addColorStop(0, 'rgba(14, 10, 28, 0.48)');
-    vig.addColorStop(0.65, 'rgba(12, 8, 24, 0.78)');
-    vig.addColorStop(1, 'rgba(7, 5, 16, 0.94)');
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, w, h);
+    // Soft dark vignette for crisp title & button contrast (cached offscreen canvas!)
+    const vig = (typeof GradientSpriteCache !== 'undefined') ? GradientSpriteCache.getTitleVignette() : null;
+    if (vig) {
+      ctx.drawImage(vig, 0, 0, w, h);
+    } else {
+      ctx.fillStyle = 'rgba(10, 7, 22, 0.72)';
+      ctx.fillRect(0, 0, w, h);
+    }
     ctx.restore();
   },
 
@@ -194,9 +251,14 @@ const Game = {
 
   resize() {
     if (!this.canvas || !this.ctx) return;
+    const isMobile = (typeof isMobileDevice === 'function')
+      ? isMobileDevice()
+      : ((typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) || window.innerWidth <= 900);
     const caps = (typeof Account !== 'undefined' && Account.getQualityCaps) ? Account.getQualityCaps() : null;
-    const maxDpr = caps ? caps.maxDpr : 1.5;
+    const defaultCap = isMobile ? 1.35 : 1.75;
+    const maxDpr = caps ? caps.maxDpr : defaultCap;
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    this.dpr = dpr;
     this.canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
     this.canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
     if (this.ctx.setTransform) this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1364,24 +1426,25 @@ const Game = {
       return MobileControls.getSmartAim(p);
     }
     if (this.autoAim) {
-      // Aim at nearest enemy OR Void Meteor Rift Crystal (supports both Host & Co-op Client!)
-      let best = null, bd = 640;
-      const enemyList = NetMgr.isClient()
-        ? [...NetInterpolator.getRemoteEnemies().values()]
+      // Aim at nearest enemy OR Void Meteor Rift Crystal (squared distance, zero array spread!)
+      let best = null, bdSq = 640 * 640;
+      const enemyIter = NetMgr.isClient()
+        ? NetInterpolator.getRemoteEnemies().values()
         : this.enemies;
-      for (const e of enemyList) {
-        if (e.hp <= 0) continue;
-        const d = dist(p.x, p.y, e.x, e.y);
-        if (d < bd) { bd = d; best = e; }
+      for (const e of enemyIter) {
+        if (!e || e.hp <= 0) continue;
+        const d2 = distSq(p.x, p.y, e.x, e.y);
+        if (d2 < bdSq) { bdSq = d2; best = e; }
       }
       const cEv = NetMgr.isClient() && NetInterpolator.getEventView ? NetInterpolator.getEventView() : null;
       const crystals = (cEv && cEv.k === 'meteor_storm')
         ? (cEv.cr || [])
         : (this.activeEvent && this.activeEvent.type === 'meteor_storm' ? (this.activeEvent.crystals || []) : []);
-      for (const cr of crystals) {
-        if (cr.hp <= 0) continue;
-        const d = dist(p.x, p.y, cr.x, cr.y);
-        if (d < bd) { bd = d; best = cr; }
+      for (let i = 0; i < crystals.length; i++) {
+        const cr = crystals[i];
+        if (!cr || cr.hp <= 0) continue;
+        const d2 = distSq(p.x, p.y, cr.x, cr.y);
+        if (d2 < bdSq) { bdSq = d2; best = cr; }
       }
       if (best) return Math.atan2(best.y - p.y, best.x - p.x);
     }
@@ -1393,8 +1456,9 @@ const Game = {
     if (!p || !m || m.isHub || p.downed) return false;
     const st = Account.heroes[p.id].stats;
     const maxD = Math.max((st.range || 100) + 90, 520);
+    const maxDSq = maxD * maxD;
     for (const e of NetInterpolator.getRemoteEnemies().values()) {
-      if (e.hp > 0 && dist(p.x, p.y, e.x, e.y) < maxD) return true;
+      if (e.hp > 0 && distSq(p.x, p.y, e.x, e.y) < maxDSq) return true;
     }
     return false;
   },
@@ -1605,7 +1669,12 @@ const Game = {
       }
       return cnt;
     }
-    return this.enemies.filter(e => e.isGoblinCampGuard && e.hp > 0).length;
+    let cnt = 0;
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (e && e.isGoblinCampGuard && e.hp > 0) cnt++;
+    }
+    return cnt;
   },
 
   getCh2DenAliveGuards(kind) {
@@ -1621,7 +1690,12 @@ const Game = {
       return cnt;
     }
     const flag = kind === 'hydra' ? 'isHydraDenGuard' : 'isScorpionDenGuard';
-    return this.enemies.filter(e => e[flag] && e.hp > 0).length;
+    let cnt = 0;
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (e && e[flag] && e.hp > 0) cnt++;
+    }
+    return cnt;
   },
 
   healPlayer(amt) {
@@ -1854,7 +1928,9 @@ const Game = {
           if (m.id === 2 && !ch2Unlocked) {
             this.nearbyInteract = { kind: 'info', label: `🔒 Phải đánh bại Mãng Xà 5 Đầu và Bọ Cạp Chúa Đầm Lầy (${ch2Count}/2) để phá phong ấn Cổ Thụ!` };
           } else if (m.id === 6 && ds.iceCrystalsHp.some(hp => hp > 0)) {
-            this.nearbyInteract = { kind: 'info', label: `❄️ Hãy đánh vỡ 3 Trụ Băng quanh phòng trước (${ds.iceCrystalsHp.filter(h => h <= 0).length}/3)!` };
+            let brokenIce = 0;
+            for (let ic = 0; ic < ds.iceCrystalsHp.length; ic++) if (ds.iceCrystalsHp[ic] <= 0) brokenIce++;
+            this.nearbyInteract = { kind: 'info', label: `❄️ Hãy đánh vỡ 3 Trụ Băng quanh phòng trước (${brokenIce}/3)!` };
           } else {
             this.nearbyInteract = { kind: 'boss_ritual', label: `☠️ Kích Hoạt Nghi Thức Triệu Hồi: ${m.bossName}!` };
           }
@@ -2312,7 +2388,8 @@ const Game = {
       for (let ei = 0; ei < cands.length; ei++) {
         const e = cands[ei];
         if (!e || e.hp <= 0) continue;
-        if (dist(actor.x, actor.y, e.x, e.y) <= effRange + e.r) {
+        const reach = effRange + e.r;
+        if (distSq(actor.x, actor.y, e.x, e.y) <= reach * reach) {
           const da = Math.abs(Math.atan2(Math.sin(Math.atan2(e.y - actor.y, e.x - actor.x) - aim), Math.cos(Math.atan2(e.y - actor.y, e.x - actor.x) - aim)));
           if (da < arcSpan) {
             didHit = true;
@@ -2361,9 +2438,10 @@ const Game = {
       if (!e || e.hp <= 0) continue;
       const t = clamp(((e.x - x1) * dx + (e.y - y1) * dy) / len2, 0, 1);
       const px = x1 + t * dx, py = y1 + t * dy;
-      if (dist(px, py, e.x, e.y) <= width + e.r) this.hitEnemy(e, mult, status, st.atk, false, 1.0, actor);
+      const hr = width + e.r;
+      if (distSq(px, py, e.x, e.y) <= hr * hr) this.hitEnemy(e, mult, status, st.atk, false, 1.0, actor);
     }
-    this.hitDungeonTargets((x1 + x2) / 2, (y1 + y2) / 2, Math.max(width, Math.hypot(dx, dy) / 2), st.atk * mult, false, false);
+    this.hitDungeonTargets((x1 + x2) / 2, (y1 + y2) / 2, Math.max(width, Math.sqrt(len2) * 0.5), st.atk * mult, false, false);
   },
 
   hitDungeonTargets(x, y, r, atkVal, isSkillAoe = false, isHeavy = false) {
@@ -2371,10 +2449,11 @@ const Game = {
       this.hitRiftCrystalsInRadius(x, y, r, 1, atkVal);
     }
     if (this.dungeon && this.dungeon.secretWalls) {
+      const swR = r + 14, swRSq = swR * swR;
       for (const sw of this.dungeon.secretWalls) {
         if (sw.opened) continue;
         const cx = clamp(x, sw.x, sw.x + sw.w), cy = clamp(y, sw.y, sw.y + sw.h);
-        if (dist(x, y, cx, cy) <= r + 14) {
+        if (distSq(x, y, cx, cy) <= swRSq) {
           sw.hp = Math.max(0, sw.hp - (isSkillAoe ? 3 : isHeavy ? 1.5 : 1));
           for (let k = 0; k < 5; k++) Pools.spawnParticle(sw.cx + rand(-18, 18), sw.cy + rand(-18, 18), rand(-90, 90), rand(-90, 90), 0.35, '#a8a29e', 4.5);
           if (sw.hp <= 0) {
@@ -2402,9 +2481,10 @@ const Game = {
       }
     }
     if (this.dungeon && this.dungeon.iceCrystals && this.dungeon.iceCrystals.length > 0 && !NetMgr.isClient()) {
+      const icR = r + 28, icRSq = icR * icR;
       for (let i = 0; i < this.dungeon.iceCrystals.length; i++) {
         const ic = this.dungeon.iceCrystals[i];
-        if (ic.hp > 0 && dist(x, y, ic.x, ic.y) <= r + 28) {
+        if (ic.hp > 0 && distSq(x, y, ic.x, ic.y) <= icRSq) {
           ic.hp = Math.max(0, ic.hp - 1);
           if (this.dungeonState && this.dungeonState.iceCrystalsHp) this.dungeonState.iceCrystalsHp[i] = ic.hp;
           const shCnt = ic.hp <= 0 ? 18 : 6;
@@ -2432,20 +2512,20 @@ const Game = {
     if (this.dungeon && this.dungeonState && !NetMgr.isClient()) {
       const ds = this.dungeonState, dg = this.dungeon;
       if (dg.goblinCamp && dg.goblinCamp.drumPos && ds.goblinCampState !== 'active') {
-        const dp = dg.goblinCamp.drumPos;
-        if (dist(x, y, dp.x, dp.y) <= r + 36 && this.getMiniBossCooldownSec('goblin_warlord') <= 0 && this.getGoblinCampAliveGuards() <= 0) {
+        const dp = dg.goblinCamp.drumPos, dr = r + 36;
+        if (distSq(x, y, dp.x, dp.y) <= dr * dr && this.getMiniBossCooldownSec('goblin_warlord') <= 0 && this.getGoblinCampAliveGuards() <= 0) {
           this.startGoblinWarlordEncounter();
         }
       }
       if (dg.hydraDen && dg.hydraDen.nestPos && ds.hydraDenState !== 'active') {
-        const np = dg.hydraDen.nestPos;
-        if (dist(x, y, np.x, np.y) <= r + 38 && this.getMiniBossCooldownSec('swamp_hydra') <= 0 && this.getCh2DenAliveGuards('hydra') <= 0) {
+        const np = dg.hydraDen.nestPos, nr = r + 38;
+        if (distSq(x, y, np.x, np.y) <= nr * nr && this.getMiniBossCooldownSec('swamp_hydra') <= 0 && this.getCh2DenAliveGuards('hydra') <= 0) {
           this.startCh2MiniBossEncounter('hydra');
         }
       }
       if (dg.scorpionDen && dg.scorpionDen.nestPos && ds.scorpionDenState !== 'active') {
-        const sp = dg.scorpionDen.nestPos;
-        if (dist(x, y, sp.x, sp.y) <= r + 38 && this.getMiniBossCooldownSec('swamp_scorpion_boss') <= 0 && this.getCh2DenAliveGuards('scorpion') <= 0) {
+        const sp = dg.scorpionDen.nestPos, sr = r + 38;
+        if (distSq(x, y, sp.x, sp.y) <= sr * sr && this.getMiniBossCooldownSec('swamp_scorpion_boss') <= 0 && this.getCh2DenAliveGuards('scorpion') <= 0) {
           this.startCh2MiniBossEncounter('scorpion');
         }
       }
@@ -2456,11 +2536,13 @@ const Game = {
     const ev = this.activeEvent;
     if (!ev || ev.type !== 'meteor_storm' || !ev.crystals) return;
     const atk = flatAtk ?? Account.heroes[this.p.id].stats.atk;
-    for (const cr of ev.crystals) {
-      if (cr.hp > 0 && dist(x, y, cr.x, cr.y) <= r + 24) {
+    const crR = r + 24, crRSq = crR * crR;
+    for (let i = 0; i < ev.crystals.length; i++) {
+      const cr = ev.crystals[i];
+      if (cr.hp > 0 && distSq(x, y, cr.x, cr.y) <= crRSq) {
         const dmg = Math.round(atk * mult);
         cr.hp -= dmg;
-        Pools.spawnFloat(cr.x, cr.y - 36, '-' + fmt(dmg), '#e879f9', 15, 0.6, false);
+        Pools.spawnFloat(cr.x, cr.y - 36, '-' + fmt(dmg), '#e879f9', 15, 0.6, false, { targetId: 'cr_' + i, dmg, prefix: '-' });
         if (cr.hp <= 0) {
           SFX.play('lvl');
           UI.toast('💎 Đã phá hủy 1 Tinh Thể Vết Nứt!', 'text-fuchsia-300');
@@ -3345,7 +3427,8 @@ const Game = {
     for (let i = 0; i < cands.length; i++) {
       const e = cands[i];
       if (!e || e.hp <= 0) continue;
-      if (dist(x, y, e.x, e.y) <= r + e.r) {
+      const rr = r + e.r;
+      if (distSq(x, y, e.x, e.y) <= rr * rr) {
         if (isSkill && st.sets && st.sets.void6) e.armorBreak = 4.0;
         this.hitEnemy(e, mult * skillBonus, status, flatAtk, false, 1.0, actor);
         if (knockback > 0 && !e.isBoss && e.hp > 0) {
@@ -3498,7 +3581,9 @@ const Game = {
         const vCands = (typeof SpatialGrid !== 'undefined' && SpatialGrid._used.length > 0) ? SpatialGrid.query(e.x, e.y, vR + 24, _gridBufAoe) : this.enemies;
         for (let vi = 0; vi < vCands.length; vi++) {
           const ne = vCands[vi];
-          if (ne && ne.hp > 0 && dist(e.x, e.y, ne.x, ne.y) <= vR + ne.r) {
+          if (!ne || ne.hp <= 0) continue;
+          const vr = vR + ne.r;
+          if (distSq(e.x, e.y, ne.x, ne.y) <= vr * vr) {
             this.hitEnemy(ne, 1.15, null, flatAtk ?? st.atk, false, 1.0, a, 0, true);
           }
         }
@@ -3531,11 +3616,13 @@ const Game = {
           const gCands = (typeof SpatialGrid !== 'undefined' && SpatialGrid._used.length > 0) ? SpatialGrid.query(e.x, e.y, waveR + 24, _gridBufAoe) : this.enemies;
           for (let gi = 0; gi < gCands.length; gi++) {
             const ne = gCands[gi];
-            if (!ne || ne.hp <= 0 || dist(e.x, e.y, ne.x, ne.y) > waveR + ne.r) continue;
+            if (!ne || ne.hp <= 0) continue;
+            const wr = waveR + ne.r;
+            if (distSq(e.x, e.y, ne.x, ne.y) > wr * wr) continue;
             ne.hp -= waveDmg;
             ne.hitFlash = 0.1;
             ne.stun = Math.max(ne.stun || 0, 0.6 * rPwr);
-            Pools.spawnFloat(ne.x, ne.y - 26, `💛${fmt(waveDmg)}`, '#fde047', 14, 0.72, false);
+            Pools.spawnFloat(ne.x, ne.y - 26, `💛${fmt(waveDmg)}`, '#fde047', 14, 0.72, false, { targetId: ne.id, dmg: waveDmg, prefix: '💛' });
             if (ne !== e && ne.hp <= 0) this.killEnemy(ne, a);
           }
         }
@@ -3591,7 +3678,9 @@ const Game = {
           const lCands = (typeof SpatialGrid !== 'undefined' && SpatialGrid._used.length > 0) ? SpatialGrid.query(e.x, e.y, lR + 24, _gridBufAoe) : this.enemies;
           for (let li = 0; li < lCands.length; li++) {
             const ne = lCands[li];
-            if (ne && ne.hp > 0 && dist(e.x, e.y, ne.x, ne.y) <= lR + ne.r) {
+            if (!ne || ne.hp <= 0) continue;
+            const lr = lR + ne.r;
+            if (distSq(e.x, e.y, ne.x, ne.y) <= lr * lr) {
               this.hitEnemy(ne, 0.75 * rPwr, 'burn', flatAtk ?? st.atk, false, 1.0, a, 0, true);
             }
           }
@@ -3630,7 +3719,8 @@ const Game = {
 
     if (a === this.p) SFX.play(isCrit ? 'crit' : 'hit');
     const floatCol = shellScale < 1 ? '#94a3b8' : isCrit ? '#fde047' : (status === 'burn' ? '#fb923c' : status === 'freeze' ? '#7dd3fc' : '#ffffff');
-    Pools.spawnFloat(e.x + rand(-12, 12), e.y - 26, (shellScale < 1 ? '🛡️' : '') + fmt(dmg) + (isCrit ? '!' : ''), floatCol, isCrit ? 20 : 14, 0.76, isCrit);
+    const floatPrefix = shellScale < 1 ? '🛡️' : '';
+    Pools.spawnFloat(e.x + rand(-12, 12), e.y - 26, floatPrefix + fmt(dmg) + (isCrit ? '!' : ''), floatCol, isCrit ? 20 : 14, 0.76, isCrit, { targetId: e.id, dmg, prefix: floatPrefix });
     const ownerId = this.getActorId(a);
     if (NetMgr.isHost()) NetMgr.emitDmgPopup(e.x, e.y, dmg, isCrit, floatCol, ownerId);
 
@@ -3794,8 +3884,12 @@ const Game = {
     if (!rs.surpriseTriggered && rs.spawnedMobs >= rs.totalMobs) {
       this.triggerRiftSurpriseEvent();
     }
-    if (!rs.guardianSpawned && rs.spawnedMobs >= rs.totalMobs && rs.surpriseTriggered && this.enemies.filter(e => !e.isBoss).length <= 4) {
-      this.spawnRiftGuardian();
+    if (!rs.guardianSpawned && rs.spawnedMobs >= rs.totalMobs && rs.surpriseTriggered) {
+      let nonBossCnt = 0;
+      for (let i = this.enemies.length - 1; i >= 0; i--) {
+        if (this.enemies[i] && !this.enemies[i].isBoss) nonBossCnt++;
+      }
+      if (nonBossCnt <= 4) this.spawnRiftGuardian();
     }
     if (rs.surpriseTriggered && !rs.surpriseCleared && (rs.surpriseKind === 'mimic_ambush' || rs.surpriseKind === 'blood_frenzy')) {
       if (!this.enemies.some(e => e.isRiftSurpriseMob)) {
@@ -3841,7 +3935,15 @@ const Game = {
     }
 
     // Morwen R Awakening: killing enemy inside Deathfield spawns an extra Skeleton
-    if (!e.isBoss && this.zones.some(z => z.type === 'deathfield' && z.summonOnKill && dist(e.x, e.y, z.x, z.y) <= z.r)) {
+    if (!e.isBoss) {
+      let inDeathfield = false;
+      for (let zi = this.zones.length - 1; zi >= 0; zi--) {
+        const z = this.zones[zi];
+        if (z && z.type === 'deathfield' && z.summonOnKill && distSq(e.x, e.y, z.x, z.y) <= z.r * z.r) {
+          inDeathfield = true; break;
+        }
+      }
+      if (inDeathfield) {
       const mSt = this.getActorStats(ka);
       const sPos = (this.dungeon && typeof DungeonGen !== 'undefined')
         ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, e.x, e.y, 15, null, { clearance: 16, skipObjects: true })
@@ -3851,6 +3953,7 @@ const Game = {
         x: sPos.x, y: sPos.y, r: 15, hp: Math.round(mSt.maxHp * 0.5), maxHp: Math.round(mSt.maxHp * 0.5),
         atk: Math.round(mSt.atk * 0.78), spd: 235, atkCd: 0, life: 16, frenzy: 3, hitFlash: 0
       });
+      }
     }
 
     // Dungeon Seal Pillar & Lockdown Room progression (Chapters I-VI)
@@ -3858,12 +3961,15 @@ const Game = {
       let stateDirty = false;
       if (this.dungeon.sealPillars) {
         for (const sp of this.dungeon.sealPillars) {
-          if (!sp.broken && sp.mobIds && sp.mobIds.includes(e.id)) {
-            sp.mobIds = sp.mobIds.filter(id => id !== e.id);
+          if (!sp.broken && sp.mobIds) {
+            const mIdx = sp.mobIds.indexOf(e.id);
+            if (mIdx !== -1) {
+            Pools.swapPop(sp.mobIds, mIdx);
             if (sp.mobIds.length === 0) {
               sp.broken = true;
               this.dungeonState.brokenSeals[sp.index] = true;
-              const brokenCount = this.dungeonState.brokenSeals.filter(Boolean).length;
+              let brokenCount = 0;
+              for (let bi = 0; bi < this.dungeonState.brokenSeals.length; bi++) if (this.dungeonState.brokenSeals[bi]) brokenCount++;
               stateDirty = true;
               SFX.play('lvl');
               this.triggerBossForeshadow(m.id, brokenCount);
@@ -3879,20 +3985,25 @@ const Game = {
                 UI.toast('🔓 ĐÃ PHÁ ĐỦ 3/3 TRỤ PHONG ẤN! Xích Điện Boss đã vỡ tan!', 'text-amber-300');
               }
             }
+            }
           }
         }
       }
       if (this.dungeonState.lockedRooms) {
         this.dungeonState.lockedRoomMobs = this.dungeonState.lockedRoomMobs || {};
-        for (const [rmIdStr, isLocked] of Object.entries(this.dungeonState.lockedRooms)) {
-          if (!isLocked) continue;
+        for (const rmIdStr in this.dungeonState.lockedRooms) {
+          if (!this.dungeonState.lockedRooms[rmIdStr]) continue;
           const rmId = Number(rmIdStr);
           const prevIds = this.dungeonState.lockedRoomMobs[rmIdStr] || [];
           if (e.ownerRoomId === rmId || prevIds.includes(e.id)) {
-            const aliveRoomMobs = this.enemies.filter(mMob => mMob.ownerRoomId === rmId && mMob.hp > 0);
-            this.dungeonState.lockedRoomMobs[rmIdStr] = aliveRoomMobs.map(mMob => mMob.id);
+            const aliveIds = [];
+            for (let ei = this.enemies.length - 1; ei >= 0; ei--) {
+              const mMob = this.enemies[ei];
+              if (mMob && mMob.ownerRoomId === rmId && mMob.hp > 0) aliveIds.push(mMob.id);
+            }
+            this.dungeonState.lockedRoomMobs[rmIdStr] = aliveIds;
             stateDirty = true;
-            if (aliveRoomMobs.length === 0) {
+            if (aliveIds.length === 0) {
               const waveDone = (this.dungeonState.lockdownWave && this.dungeonState.lockdownWave[rmId]) || 1;
               const rm = this.dungeon.rooms[rmId];
               if (waveDone === 1 && rm && this.spawnDungeonRoomWave) {
@@ -3961,9 +4072,12 @@ const Game = {
         const pa = (Math.PI * 2 / 10) * k2;
         Pools.spawnParticle(e.x, e.y, Math.cos(pa) * rand(90, 180), Math.sin(pa) * rand(90, 180), 0.36, k2 % 2 === 0 ? '#f97316' : '#fde047', rand(3.5, 6));
       }
-      const victims = [this.p, ...(NetMgr.isHost() ? [...this.coopPlayers.values()] : [])];
-      for (const v of victims) {
-        if (v && !v.downed && dist(e.x, e.y, v.x, v.y) <= 84 + (v.r || 18)) {
+      const victims = this.getActiveActors();
+      for (let vi = 0; vi < victims.length; vi++) {
+        const v = victims[vi];
+        if (!v || v.downed) continue;
+        const vr = 84 + (v.r || 18);
+        if (distSq(e.x, e.y, v.x, v.y) <= vr * vr) {
           this.damageActor(v, Math.max(10, Math.round((e.atk || 18) * 1.05)));
         }
       }
@@ -3987,12 +4101,15 @@ const Game = {
       }
     }
 
-    if (this.rescueState && !this.rescueState.rescued && this.rescueState.ambushIds.includes(e.id)) {
-      this.rescueState.ambushIds = this.rescueState.ambushIds.filter(id => id !== e.id);
-      if (this.rescueState.ambushIds.length === 0) {
-        this.rescueState.rescued = true;
-        SFX.play('lvl');
-        UI.toast('🛡️ Đã giải cứu Kỵ Sĩ Lạc Lối! Lại gần nhấn [F] để nhận Chìa Khóa Vàng!', 'text-yellow-300');
+    if (this.rescueState && !this.rescueState.rescued && this.rescueState.ambushIds) {
+      const rIdx = this.rescueState.ambushIds.indexOf(e.id);
+      if (rIdx !== -1) {
+        Pools.swapPop(this.rescueState.ambushIds, rIdx);
+        if (this.rescueState.ambushIds.length === 0) {
+          this.rescueState.rescued = true;
+          SFX.play('lvl');
+          UI.toast('🛡️ Đã giải cứu Kỵ Sĩ Lạc Lối! Lại gần nhấn [F] để nhận Chìa Khóa Vàng!', 'text-yellow-300');
+        }
       }
     }
 
@@ -4420,10 +4537,14 @@ const Game = {
 
     // Ragnar E Branch B Taunt Aura reduces damage taken by nearby Co-op allies by 20%
     let tauntScale = 1.0;
-    const checkRagnars = [this.p, ...this.coopPlayers.values()];
-    for (const r of checkRagnars) {
-      if (r && r !== actor && !r.downed && r.buffs && r.buffs.tauntAura > 0 && dist(r.x, r.y, actor.x, actor.y) < 340) {
-        tauntScale = 0.80; break;
+    const TAUNT_SQ = 340 * 340;
+    if (this.p && this.p !== actor && !this.p.downed && this.p.buffs && this.p.buffs.tauntAura > 0 && distSq(this.p.x, this.p.y, actor.x, actor.y) < TAUNT_SQ) {
+      tauntScale = 0.80;
+    } else if (this.coopPlayers.size > 0) {
+      for (const r of this.coopPlayers.values()) {
+        if (r && r !== actor && !r.downed && r.buffs && r.buffs.tauntAura > 0 && distSq(r.x, r.y, actor.x, actor.y) < TAUNT_SQ) {
+          tauntScale = 0.80; break;
+        }
       }
     }
     const necroDrScale = (actor.buffs && actor.buffs.necroDR > 0) ? 0.75 : 1.0;
@@ -4463,12 +4584,14 @@ const Game = {
       let scHit = false;
       for (let si = 0; si < scCands.length; si++) {
         const ne = scCands[si];
-        if (!ne || ne.hp <= 0 || dist(actor.x, actor.y, ne.x, ne.y) > 185 + ne.r) continue;
+        if (!ne || ne.hp <= 0) continue;
+        const sr = 185 + ne.r;
+        if (distSq(actor.x, actor.y, ne.x, ne.y) > sr * sr) continue;
         ne.hp -= scRefDmg;
         ne.hitFlash = 0.10;
         ne.poison = Math.max(ne.poison || 0, 4.0);
         ne.poisonDmg = Math.max(ne.poisonDmg || 0, Math.max(6, Math.round((st.atk || 25) * 0.42)));
-        Pools.spawnFloat(ne.x, ne.y - 26, `🦂${fmt(scRefDmg)}`, '#c084fc', 14, 0.75, false);
+        Pools.spawnFloat(ne.x, ne.y - 26, `🦂${fmt(scRefDmg)}`, '#c084fc', 14, 0.75, false, { targetId: ne.id, dmg: scRefDmg, prefix: '🦂' });
         scHit = true;
         if (ne.hp <= 0) this.killEnemy(ne, actor);
       }
@@ -4483,10 +4606,12 @@ const Game = {
       let hitAnyRef = false;
       for (let ri = 0; ri < rCands.length; ri++) {
         const ne = rCands[ri];
-        if (!ne || ne.hp <= 0 || dist(actor.x, actor.y, ne.x, ne.y) > 175 + ne.r) continue;
+        if (!ne || ne.hp <= 0) continue;
+        const rr = 175 + ne.r;
+        if (distSq(actor.x, actor.y, ne.x, ne.y) > rr * rr) continue;
         ne.hp -= refDmg;
         ne.hitFlash = 0.1;
-        Pools.spawnFloat(ne.x, ne.y - 24, `🪨${fmt(refDmg)}`, '#f87171', 14, 0.7, false);
+        Pools.spawnFloat(ne.x, ne.y - 24, `🪨${fmt(refDmg)}`, '#f87171', 14, 0.7, false, { targetId: ne.id, dmg: refDmg, prefix: '🪨' });
         hitAnyRef = true;
         if (ne.hp <= 0) this.killEnemy(ne, actor);
       }
@@ -4502,7 +4627,7 @@ const Game = {
       actor.hitFlash = 0.14;
       if (isLocal) {
         this.shake = Math.max(this.shake, 6);
-        Pools.spawnFloat(actor.x, actor.y - 30, '-' + fmt(dmg), '#f87171', 16, 0.72, false);
+        Pools.spawnFloat(actor.x, actor.y - 30, '-' + fmt(dmg), '#f87171', 16, 0.72, false, { targetId: 'p_' + this.getActorId(actor), dmg, prefix: '-' });
       } else if (NetMgr.isHost()) {
         NetMgr.emitDmgPopup(actor.x, actor.y - 24, dmg, false, '#f87171', this.getActorId(actor));
       }
@@ -4523,10 +4648,11 @@ const Game = {
           UI.toast('👑 BẤT HOẠI VÔ CỰC kích hoạt! Hồi sinh 65% HP & bất tử 2.5s!', 'text-fuchsia-300');
         }
         if (!NetMgr.isClient()) {
-          for (const ne of this.enemies) {
+          const REV_KB_SQ = 220 * 220;
+          for (let ei = this.enemies.length - 1; ei >= 0; ei--) {
+            const ne = this.enemies[ei];
             if (!ne || ne.hp <= 0 || ne.isBoss) continue;
-            const d = dist(actor.x, actor.y, ne.x, ne.y);
-            if (d < 220) {
+            if (distSq(actor.x, actor.y, ne.x, ne.y) < REV_KB_SQ) {
               const ka = Math.atan2(ne.y - actor.y, ne.x - actor.x);
               const moved = this.moveEntityInWorld ? this.moveEntityInWorld(ne.x, ne.y, ne.x + Math.cos(ka) * 140, ne.y + Math.sin(ka) * 140, ne.r) : { x: ne.x + Math.cos(ka) * 140, y: ne.y + Math.sin(ka) * 140 };
               ne.x = moved.x; ne.y = moved.y;
@@ -4564,7 +4690,12 @@ const Game = {
   getCoopScaling() {
     if (NetMgr.isClient()) {
       const rp = typeof NetInterpolator !== 'undefined' ? NetInterpolator.getRemotePlayers() : null;
-      const alive = rp && rp.size > 0 ? [...rp.values()].filter(x => !x.downed).length : 1;
+      let alive = 0;
+      if (rp && rp.size > 0) {
+        for (const x of rp.values()) if (!x.downed) alive++;
+      } else {
+        alive = 1;
+      }
       return SyncProtocol.getScaling(Math.max(1, alive));
     }
     if (!NetMgr.isHost()) return SyncProtocol.getScaling(1);
@@ -4982,9 +5113,15 @@ const Game = {
         if (inp.e) { this.castSkill('E', cp, cp.aimAngle); inp.e = false; }
         if (inp.r) { this.castSkill('R', cp, cp.aimAngle); inp.r = false; }
 
-        if (!m.isHub) {
-          for (const e of this.enemies) {
-            if (cp.iFrame <= 0 && dist(e.x, e.y, cp.x, cp.y) < e.r + cp.r + 4) {
+        if (!m.isHub && cp.iFrame <= 0) {
+          const cpCands = (typeof SpatialGrid !== 'undefined' && SpatialGrid._used.length > 0)
+            ? SpatialGrid.query(cp.x, cp.y, (cp.r || 18) + 64, _gridBufSep)
+            : this.enemies;
+          for (let ei = 0; ei < cpCands.length; ei++) {
+            const e = cpCands[ei];
+            if (!e || e.hp <= 0) continue;
+            const cr = e.r + cp.r + 4;
+            if (distSq(e.x, e.y, cp.x, cp.y) < cr * cr) {
               this.damageCoopPlayer(cp, e.atk * dt * 1.9);
             }
           }
@@ -4993,21 +5130,24 @@ const Game = {
     }
 
     // 2. Downed Countdown (25s) & Revive Mechanics (Hold [F] within 90px for 2.5s!)
-    const allHeroes = [
-      { id: NetMgr.getLocalId(), ref: this.p, maxHp: hostSt.maxHp, holdingF: !!Input.keys['f'], name: NetMgr.getLocalName() },
-      ...[...this.coopPlayers.values()].map(cp => ({
-        id: cp.id, ref: cp, maxHp: cp.maxHp,
-        holdingF: !!(NetMgr.getPeers().get(cp.id) && NetMgr.getPeers().get(cp.id).input && NetMgr.getPeers().get(cp.id).input.f),
-        name: cp.name
-      }))
-    ];
+    const allHeroes = this._coopHeroList;
+    allHeroes.length = 0;
+    allHeroes.push({ id: NetMgr.getLocalId(), ref: this.p, maxHp: hostSt.maxHp, holdingF: !!Input.keys['f'], name: NetMgr.getLocalName() });
+    const peersMap = NetMgr.getPeers();
+    for (const cp of this.coopPlayers.values()) {
+      const po = peersMap.get(cp.id);
+      allHeroes.push({ id: cp.id, ref: cp, maxHp: cp.maxHp, holdingF: !!(po && po.input && po.input.f), name: cp.name });
+    }
 
-    for (const h of allHeroes) {
+    const REVIVE_SQ = 90 * 90;
+    for (let hi = 0; hi < allHeroes.length; hi++) {
+      const h = allHeroes[hi];
       if (!h.ref.downed) continue;
       let beingRevived = false;
-      for (const helper of allHeroes) {
+      for (let hj = 0; hj < allHeroes.length; hj++) {
+        const helper = allHeroes[hj];
         if (helper.id === h.id || helper.ref.downed) continue;
-        if (helper.holdingF && dist(helper.ref.x, helper.ref.y, h.ref.x, h.ref.y) <= 90) {
+        if (helper.holdingF && distSq(helper.ref.x, helper.ref.y, h.ref.x, h.ref.y) <= REVIVE_SQ) {
           beingRevived = true;
           h.ref.reviveProg = (h.ref.reviveProg || 0) + dt / 2.5;
           if (h.ref.reviveProg >= 1) {
@@ -5027,7 +5167,8 @@ const Game = {
     }
 
     // Check Total Party Wipe
-    const aliveCount = allHeroes.filter(h => !h.ref.downed).length;
+    let aliveCount = 0;
+    for (let hi = 0; hi < allHeroes.length; hi++) if (!allHeroes[hi].ref.downed) aliveCount++;
     if (aliveCount === 0 && allHeroes.length > 0 && !m.isHub) {
       if (this.mazeCheckpoint && this.dungeon) {
         UI.toast('🔥 Cả đội gục ngã! Hồi sinh tại Lửa Trại trong Mê Cung!', 'text-amber-300');
@@ -5056,12 +5197,13 @@ const Game = {
     // 3. Synchronized Portal Ready Countdown (strict Boss-kill lock!)
     const bossClearedForPortal = m.isHub || !!(Account.defeatedBossMaps && Account.defeatedBossMaps[m.id]);
     if (m.nextPortal && bossClearedForPortal && Account.isMapUnlocked(m.nextPortal.targetMapId)) {
-      const px = m.nextPortal.x, py = m.nextPortal.y;
+      const px = m.nextPortal.x, py = m.nextPortal.y, PORTAL_SQ = 105 * 105;
       let atPortal = 0, aliveTotal = 0;
-      for (const h of allHeroes) {
+      for (let hi = 0; hi < allHeroes.length; hi++) {
+        const h = allHeroes[hi];
         if (h.ref.downed) continue;
         aliveTotal++;
-        if (dist(h.ref.x, h.ref.y, px, py) <= 105) atPortal++;
+        if (distSq(h.ref.x, h.ref.y, px, py) <= PORTAL_SQ) atPortal++;
       }
       if (atPortal > 0) {
         if (!this.portalVote) this.portalVote = { targetMapId: m.nextPortal.targetMapId, count: atPortal, total: aliveTotal, countdown: 5.0 };
@@ -5258,12 +5400,12 @@ const Game = {
 
   getNearestTargetPlayer(x, y) {
     let best = this.p;
-    let bestD = (this.p && !this.p.downed) ? dist(x, y, this.p.x, this.p.y) : 999999;
+    let bestDSq = (this.p && !this.p.downed) ? distSq(x, y, this.p.x, this.p.y) : 1e12;
     if (NetMgr.isHost()) {
       for (const cp of this.coopPlayers.values()) {
         if (cp.downed) continue;
-        const d = dist(x, y, cp.x, cp.y);
-        if (d < bestD) { bestD = d; best = cp; }
+        const d2 = distSq(x, y, cp.x, cp.y);
+        if (d2 < bestDSq) { bestDSq = d2; best = cp; }
       }
     }
     return best || this.p;
@@ -5853,8 +5995,9 @@ const Game = {
       return;
     }
 
-    const actors = [p, ...(NetMgr.isHost() ? [...this.coopPlayers.values()] : [])];
-    for (const a of actors) {
+    const actors = this.getActiveActors();
+    for (let ai = 0; ai < actors.length; ai++) {
+      const a = actors[ai];
       if (!a) continue;
       if (typeof DungeonGen !== 'undefined' && DungeonGen.isPointStuckInWall(dg, ds, a.x, a.y, Math.max(10, (a.r || 18) - 4))) {
         this.moveActorClamped(a, a.x, a.y);
@@ -5886,7 +6029,7 @@ const Game = {
       // Ch.I Goblin Camp: Spawn 4 Goblin Guards (2 Club + 2 Archer) naturally when player enters/approaches camp!
       if (dg.goblinCamp && !ds.goblinCampGuardsSpawned && ds.goblinCampState !== 'active') {
         const gc = dg.goblinCamp;
-        const nearCamp = actors.some(a => a && !a.downed && dist(a.x, a.y, gc.drumPos.x, gc.drumPos.y) <= 460);
+        const nearCamp = actors.some(a => a && !a.downed && distSq(a.x, a.y, gc.drumPos.x, gc.drumPos.y) <= 460 * 460);
         if (nearCamp) {
           ds.goblinCampGuardsSpawned = true;
           const wtM = Math.pow(1.48, Account.worldTier - 1);
@@ -5907,7 +6050,7 @@ const Game = {
       // Ch.II Nhánh Tây — Hang Mãng Xà & Nhánh Đông — Hố Bọ Cạp Độc: Spawn 4 guards naturally on approach!
       if (dg.hydraDen && !ds.hydraGuardsSpawned && ds.hydraDenState !== 'active') {
         const hd = dg.hydraDen;
-        if (actors.some(a => a && !a.downed && dist(a.x, a.y, hd.nestPos.x, hd.nestPos.y) <= 480)) {
+        if (actors.some(a => a && !a.downed && distSq(a.x, a.y, hd.nestPos.x, hd.nestPos.y) <= 480 * 480)) {
           ds.hydraGuardsSpawned = true;
           const wtM = Math.pow(1.48, Account.worldTier - 1);
           const coopScale = this.getCoopScaling();
@@ -5925,7 +6068,7 @@ const Game = {
       }
       if (dg.scorpionDen && !ds.scorpionGuardsSpawned && ds.scorpionDenState !== 'active') {
         const sd = dg.scorpionDen;
-        if (actors.some(a => a && !a.downed && dist(a.x, a.y, sd.nestPos.x, sd.nestPos.y) <= 480)) {
+        if (actors.some(a => a && !a.downed && distSq(a.x, a.y, sd.nestPos.x, sd.nestPos.y) <= 480 * 480)) {
           ds.scorpionGuardsSpawned = true;
           const wtM = Math.pow(1.48, Account.worldTier - 1);
           const coopScale = this.getCoopScaling();
@@ -5979,12 +6122,15 @@ const Game = {
       if (this._lockdownFailsafeT >= 0.5) {
         this._lockdownFailsafeT = 0;
         let firstActiveLock = null;
-        for (const [rmIdStr, isLocked] of Object.entries(ds.lockedRooms || {})) {
-          if (!isLocked) continue;
+        for (const rmIdStr in ds.lockedRooms) {
+          if (!ds.lockedRooms[rmIdStr]) continue;
           const rmId = Number(rmIdStr);
           const rm = dg.rooms[rmId];
-          const aliveRoomMobs = this.enemies.filter(mob => mob.ownerRoomId === rmId && mob.hp > 0);
-          for (const mob of aliveRoomMobs) {
+          const aliveIds = [];
+          for (let ei = this.enemies.length - 1; ei >= 0; ei--) {
+            const mob = this.enemies[ei];
+            if (!mob || mob.ownerRoomId !== rmId || mob.hp <= 0) continue;
+            aliveIds.push(mob.id);
             const invalidPos = !isFinite(mob.x) || !isFinite(mob.y);
             const stuckOrOut = !invalidPos && typeof DungeonGen !== 'undefined' && (
               DungeonGen.isPointStuckInWall(dg, ds, mob.x, mob.y, Math.max(10, (mob.r || 16) - 3)) ||
@@ -6003,9 +6149,9 @@ const Game = {
             }
           }
           ds.lockedRoomMobs = ds.lockedRoomMobs || {};
-          ds.lockedRoomMobs[rmIdStr] = aliveRoomMobs.map(mob => mob.id);
+          ds.lockedRoomMobs[rmIdStr] = aliveIds;
           const waveDone = (ds.lockdownWave && ds.lockdownWave[rmId]) || 1;
-          if (aliveRoomMobs.length === 0) {
+          if (aliveIds.length === 0) {
             if (waveDone === 1 && rm && this.spawnDungeonRoomWave) {
               ds.lockdownWave[rmId] = 2;
               ds.lockedRoomMobs[rmIdStr] = this.spawnDungeonRoomWave(rm, 2);
@@ -6034,7 +6180,7 @@ const Game = {
               UI.toast('🔓 Đã dọn sạch phòng phục kích! Cửa mở!', 'text-emerald-300');
             }
           } else if (!firstActiveLock) {
-            firstActiveLock = { id: rmId, w: waveDone, c: aliveRoomMobs.length };
+            firstActiveLock = { id: rmId, w: waveDone, c: aliveIds.length };
           }
         }
         ds.activeLockdownInfo = firstActiveLock;
@@ -6042,26 +6188,33 @@ const Game = {
 
       p.hazardSlow = false; p.onIce = false;
       if (dg.hazards) {
-        for (const hz of dg.hazards) {
+        for (let hi = 0; hi < dg.hazards.length; hi++) {
+          const hz = dg.hazards[hi];
           if (hz.kind === 'bramble') {
             if (Math.abs(p.x - hz.x) < hz.w / 2 && Math.abs(p.y - hz.y) < hz.h / 2) p.hazardSlow = true;
           } else if (hz.kind === 'spikes') {
             hz.timer = (hz.timer + dt) % hz.period;
             hz.active = hz.timer < 0.7;
-            if (hz.active && dist(p.x, p.y, hz.x, hz.y) < hz.r + p.r) this.hitPlayer(p.maxHp * 0.14 * dt * 2.5);
+            const sr = hz.r + p.r;
+            if (hz.active && distSq(p.x, p.y, hz.x, hz.y) < sr * sr) this.hitPlayer(p.maxHp * 0.14 * dt * 2.5);
           } else if (hz.kind === 'mud') {
-            if (dist(p.x, p.y, hz.x, hz.y) < hz.r) {
+            if (distSq(p.x, p.y, hz.x, hz.y) < hz.r * hz.r) {
               p.hazardSlow = true;
               if (Math.random() < dt * 1.2) this.hitPlayer(p.maxHp * 0.04);
             }
           } else if (hz.kind === 'spore_bomb' && hz.cd <= 0) {
-            if (!hz.armed && dist(p.x, p.y, hz.x, hz.y) < hz.r + 36) hz.armed = true;
+            const ar = hz.r + 36;
+            if (!hz.armed && distSq(p.x, p.y, hz.x, hz.y) < ar * ar) hz.armed = true;
             if (hz.armed) {
               hz.fuse -= dt;
               if (hz.fuse <= 0) {
                 hz.armed = false; hz.fuse = 0.85; hz.cd = 4.2;
-                this.slashArcs.push({ x: hz.x, y: hz.y, angle: 0, r: hz.r * 1.6, life: 0.28, maxLife: 0.28, color: '#84cc16', full: true });
-                for (const a of actors) if (a && dist(a.x, a.y, hz.x, hz.y) <= hz.r * 1.6) this.damageActor(a, (a.maxHp || 200) * 0.15);
+                const br = hz.r * 1.6, brSq = br * br;
+                this.slashArcs.push({ x: hz.x, y: hz.y, angle: 0, r: br, life: 0.28, maxLife: 0.28, color: '#84cc16', full: true });
+                for (let ai = 0; ai < actors.length; ai++) {
+                  const a = actors[ai];
+                  if (a && distSq(a.x, a.y, hz.x, hz.y) <= brSq) this.damageActor(a, (a.maxHp || 200) * 0.15);
+                }
               }
             }
           } else if (hz.kind === 'spore_bomb' && hz.cd > 0) {
@@ -6072,23 +6225,25 @@ const Game = {
               this.moveActorClamped(p, p.x + (hz.dir || hz.dx || 1) * 88 * dt, p.y);
             }
           } else if (hz.kind === 'sea_mist') {
-            if (dist(p.x, p.y, hz.x, hz.y) < hz.r) p.hazardSlow = true;
+            if (distSq(p.x, p.y, hz.x, hz.y) < hz.r * hz.r) p.hazardSlow = true;
           } else if (hz.kind === 'blood_rune') {
             hz.timer = (hz.timer + dt) % (hz.period || 3.3);
             hz.active = hz.timer < 0.72;
-            if (hz.active && dist(p.x, p.y, hz.x, hz.y) < hz.r + p.r) this.hitPlayer(p.maxHp * 0.16 * dt * 2.4);
+            const br = hz.r + p.r;
+            if (hz.active && distSq(p.x, p.y, hz.x, hz.y) < br * br) this.hitPlayer(p.maxHp * 0.16 * dt * 2.4);
           } else if (hz.kind === 'lava_pool') {
             const inPool = p.x >= hz.x && p.x <= hz.x + hz.w && p.y >= hz.y && p.y <= hz.y + hz.h;
             const onBridge = hz.bridges && hz.bridges.some(br => p.x >= br.x && p.x <= br.x + br.w && p.y >= br.y && p.y <= br.y + br.h);
             if (inPool && !onBridge) this.hitPlayer(p.maxHp * 0.22 * dt * 2.5);
           } else if (hz.kind === 'ice_patch') {
+            const ir = hz.r || 95;
             const onPatch = (hz.w && hz.h)
               ? (p.x >= hz.x && p.x <= hz.x + hz.w && p.y >= hz.y && p.y <= hz.y + hz.h)
-              : (dist(p.x, p.y, hz.x, hz.y) < (hz.r || 95));
+              : (distSq(p.x, p.y, hz.x, hz.y) < ir * ir);
             if (onPatch) p.onIce = true;
           } else if (hz.kind === 'void_crack') {
             hz.timer = (hz.timer + dt) % (hz.period || 3.4);
-            if (hz.timer < dt * 1.5 && dist(p.x, p.y, hz.x, hz.y) < 380) {
+            if (hz.timer < dt * 1.5 && distSq(p.x, p.y, hz.x, hz.y) < 380 * 380) {
               this.telegraphs.push({ x: hz.x, y: hz.y, r: hz.r + 36, t: 0, dur: 1.0, dmg: Math.round(p.maxHp * 0.16) });
             }
           }
@@ -6227,10 +6382,16 @@ const Game = {
     // Chapter Bosses in Dungeon Mode are summoned cleanly via the Boss Altar Ritual [F]!
     if (!this.dungeon) {
       const bossCd = this.getBossCooldownSec(m.id);
-      const nearArena = m.bossPos && (
-        dist(p.x, p.y, m.bossPos.x, m.bossPos.y) < 480 ||
-        (NetMgr.isHost() && [...this.coopPlayers.values()].some(cp => !cp.downed && dist(cp.x, cp.y, m.bossPos.x, m.bossPos.y) < 480))
-      );
+      let nearArena = false;
+      if (m.bossPos) {
+        const ARENA_SQ = 480 * 480;
+        if (distSq(p.x, p.y, m.bossPos.x, m.bossPos.y) < ARENA_SQ) nearArena = true;
+        else if (NetMgr.isHost()) {
+          for (const cp of this.coopPlayers.values()) {
+            if (!cp.downed && distSq(cp.x, cp.y, m.bossPos.x, m.bossPos.y) < ARENA_SQ) { nearArena = true; break; }
+          }
+        }
+      }
       if (!this.activeBoss && m.bossPos && bossCd <= 0 && (nearArena || this.bossReadyAutoSpawn[m.id])) {
         if (!this.enemies.find(e => e.isBoss && e.name === m.bossName)) {
           this.bossReadyAutoSpawn[m.id] = false;
@@ -6251,7 +6412,7 @@ const Game = {
 
     const maxMobs = Math.round((this.dungeon ? 14 : 20) * coopScale.mobCountMult);
     if (this.enemies.length >= maxMobs) return;
-    if (dist(p.x, p.y, m.spawn.x, m.spawn.y) < 280) return;
+    if (distSq(p.x, p.y, m.spawn.x, m.spawn.y) < 280 * 280) return;
 
     const a = rand(0, Math.PI * 2), d = rand(380, 620);
     let ex = clamp(p.x + Math.cos(a) * d, m.border + 60, m.w - m.border - 60);
@@ -6268,7 +6429,7 @@ const Game = {
       ex = safe.x; ey = safe.y;
       if (!DungeonGen.isPointWalkable(this.dungeon, this.dungeonState, ex, ey, mobR, 20, rm, true)) return;
     }
-    if (dist(ex, ey, m.spawn.x, m.spawn.y) < 300) return;
+    if (distSq(ex, ey, m.spawn.x, m.spawn.y) < 300 * 300) return;
 
     const wtM = Math.pow(1.42, Account.worldTier - 1);
     const lv = randInt(m.lvMin, m.lvMax) + (Account.worldTier - 1) * 15;
@@ -6284,6 +6445,7 @@ const Game = {
     const rawDt = Math.min(0.05, Math.max(0, (now - this.lastTime) / 1000));
     this.lastTime = now;
     this.time += rawDt;
+    if (typeof Pools !== 'undefined' && Pools.beginFrame) Pools.beginFrame();
 
     // Rolling FPS counter (+ Co-op diagnostics only when in Co-op!)
     this._fpsFrames++;
@@ -6315,6 +6477,7 @@ const Game = {
   },
 
   updateCombat(dt) {
+    this._frameTick = (this._frameTick || 0) + 1;
     const p = this.p, hd = Account.heroes[p.id], st = hd.stats, m = this.currentMap;
     this.saveTimer += dt;
     if (this.saveTimer >= 15) { this.saveTimer = 0; this.syncBackToAccount(); }
@@ -6402,7 +6565,7 @@ const Game = {
         this.beams[i].life -= dt;
         if (this.beams[i].life <= 0) Pools.swapPop(this.beams, i);
       }
-      this.zones = [];
+      this.zones.length = 0;
       this.shake = Math.max(0, this.shake - dt * 24);
       this._resinTickAcc = (this._resinTickAcc || 0) + dt;
       if (this._resinTickAcc >= 1.0) { this._resinTickAcc = 0; Account.syncResin(Date.now()); }
@@ -6428,7 +6591,7 @@ const Game = {
 
     // Monitor Wall-Clock Real-Time Respawn Timers: Chapter Bosses (20m) & Mini-Bosses (10m)
     if (Account.bossRespawns) {
-      for (const bKey of Object.keys(Account.bossRespawns)) {
+      for (const bKey in Account.bossRespawns) {
         const rem = Account.getBossRespawnRemainingSec(bKey);
         if (rem > 0) {
           this.bossWaitingRespawn[bKey] = true;
@@ -6540,7 +6703,7 @@ const Game = {
         const x2 = ml.x + Math.cos(la) * ml.radius, y2 = ml.y + Math.sin(la) * ml.radius;
         const dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy || 1;
         const t = clamp(((p.x - x1) * dx + (p.y - y1) * dy) / len2, 0, 1);
-        if (dist(x1 + t * dx, y1 + t * dy, p.x, p.y) < 20) this.hitPlayer(st.maxHp * 0.35 * dt * 3);
+        if (distSq(x1 + t * dx, y1 + t * dy, p.x, p.y) < 400) this.hitPlayer(st.maxHp * 0.35 * dt * 3);
       }
       if (ml.timer <= 0) {
         ml.active = false; ml.done = true;
@@ -6571,8 +6734,11 @@ const Game = {
             this.telegraphs.push({ x: tx, y: ty, r: 85, t: 0, dur: 1.5, dmg: Math.round(st.maxHp * 0.24), friendlyFire: true });
           }
         } else if (ev.type === 'caravan') {
-          const aliveGobs = this.enemies.filter(e => e.isCaravan);
-          if (aliveGobs.length === 0 && !ev.chest) {
+          let hasCaravan = false;
+          for (let ei = this.enemies.length - 1; ei >= 0; ei--) {
+            if (this.enemies[ei] && this.enemies[ei].isCaravan) { hasCaravan = true; break; }
+          }
+          if (!hasCaravan && !ev.chest) {
             ev.chest = { x: ev.exitPortal.x, y: ev.exitPortal.y, opened: false };
             ev.desc = 'Rương Khổng Lồ đã xuất hiện tại Cổng Thoát! Lại gần bấm [F] để mở!';
             ev.timer = Math.max(ev.timer, 35);
@@ -6588,8 +6754,9 @@ const Game = {
     if (m.isRift && this.riftState) this.checkRiftFloorClear();
 
     // Active continuous buffs & Red Weapon Passive cooldowns for ALL Host/Client actors
-    const activeActors = [p, ...(NetMgr.isHost() ? [...this.coopPlayers.values()] : [])];
-    for (const act of activeActors) {
+    const activeActors = this.getActiveActors();
+    for (let ai = 0; ai < activeActors.length; ai++) {
+      const act = activeActors[ai];
       if (!act || act.downed) continue;
       if (act.redGoldCd > 0) act.redGoldCd = Math.max(0, act.redGoldCd - dt);
       if (act.redSandCd > 0) act.redSandCd = Math.max(0, act.redSandCd - dt);
@@ -6600,11 +6767,15 @@ const Game = {
       if (act.buffs.whirl > 0 && Math.floor(this.time * 12) !== Math.floor((this.time - dt) * 12)) {
         this.aoe(act.x, act.y, 155, 0.78, '#f97316', null, 0, true, ast.atk, act);
         if (act.whirlBranch === 'A') {
-          for (const e of this.enemies) {
-            const d = dist(act.x, act.y, e.x, e.y);
-            if (!e.isBoss && d < 260 && d > 25) {
-              const pa = Math.atan2(act.y - e.y, act.x - e.x);
-              const moved = this.moveEntityInWorld(e.x, e.y, e.x + Math.cos(pa) * 190 * dt, e.y + Math.sin(pa) * 190 * dt, e.r);
+          const PULL_MAX_SQ = 260 * 260, PULL_MIN_SQ = 25 * 25;
+          for (let ei = this.enemies.length - 1; ei >= 0; ei--) {
+            const e = this.enemies[ei];
+            if (!e || e.isBoss || e.hp <= 0) continue;
+            const pdx = act.x - e.x, pdy = act.y - e.y;
+            const d2 = pdx * pdx + pdy * pdy;
+            if (d2 < PULL_MAX_SQ && d2 > PULL_MIN_SQ) {
+              const inv = (190 * dt) / Math.sqrt(d2);
+              const moved = this.moveEntityInWorld(e.x, e.y, e.x + pdx * inv, e.y + pdy * inv, e.r);
               e.x = moved.x; e.y = moved.y;
               this.clampMobToOwnerRoom(e);
             }
@@ -6618,9 +6789,14 @@ const Game = {
         }
       }
       if (act.buffs.mist > 0 && Math.floor(this.time * 8) !== Math.floor((this.time - dt) * 8)) {
-        for (const e of [...this.enemies]) if (dist(act.x, act.y, e.x, e.y) <= 98 + e.r) {
-          this.hitEnemy(e, act.mistDamage ? 1.15 : 0.65, 'bleed', ast.atk, false, 1.0, act);
-          this.healActor(act, (ast.maxHp || 200) * (act.mistDamage ? 0.065 : 0.04));
+        for (let ei = this.enemies.length - 1; ei >= 0; ei--) {
+          const e = this.enemies[ei];
+          if (!e || e.hp <= 0) continue;
+          const mr = 98 + e.r;
+          if (distSq(act.x, act.y, e.x, e.y) <= mr * mr) {
+            this.hitEnemy(e, act.mistDamage ? 1.15 : 0.65, 'bleed', ast.atk, false, 1.0, act);
+            this.healActor(act, (ast.maxHp || 200) * (act.mistDamage ? 0.065 : 0.04));
+          }
         }
       }
       if (act.buffs.bulletTime > 0) {
@@ -6697,7 +6873,14 @@ const Game = {
     if (m.isHub && (this.hubSubZone || 'city') === 'city') this.updateCityVillagers(dt);
     this.detectInteractable();
 
-    const hasTargetNearby = this.autoAtk && !m.isHub && !p.downed && this.enemies.some(e => dist(p.x, p.y, e.x, e.y) < Math.max(st.range + 70, 500));
+    let hasTargetNearby = false;
+    if (this.autoAtk && !m.isHub && !p.downed) {
+      const autoR = Math.max(st.range + 70, 500), autoRSq = autoR * autoR;
+      for (let ei = this.enemies.length - 1; ei >= 0; ei--) {
+        const en = this.enemies[ei];
+        if (en && distSq(p.x, p.y, en.x, en.y) < autoRSq) { hasTargetNearby = true; break; }
+      }
+    }
     if (!p.downed && !this.decorateMode && (Input.atk || Input.keys['j'] || hasTargetNearby) && p.attackCd <= 0) this.performAttack(p);
 
     // Allied Summons (Skeletons, Kamikaze Bone Golems, Vesper Shadow Clones, Nova Turrets & Drones)
@@ -6714,9 +6897,12 @@ const Game = {
       if (!sm.isTurret && sm.hp > 0 && typeof SpatialGrid !== 'undefined') {
         const hitNear = SpatialGrid.query(sm.x, sm.y, (sm.r || 16) + 24, _gridBufSep);
         const dr = sm.necroDR > 0 ? 0.75 : 1.0;
+        const smBaseR = (sm.r || 16) + 3;
         for (let ei = 0; ei < hitNear.length; ei++) {
           const ce = hitNear[ei];
-          if (ce && ce.hp > 0 && dist(sm.x, sm.y, ce.x, ce.y) < (sm.r || 16) + ce.r + 3) {
+          if (!ce || ce.hp <= 0) continue;
+          const cr = smBaseR + ce.r;
+          if (distSq(sm.x, sm.y, ce.x, ce.y) < cr * cr) {
             sm.hp -= (ce.atk || 10) * dt * 0.9 * dr;
             sm.hitFlash = 0.08;
           }
@@ -6727,7 +6913,8 @@ const Game = {
         if (sm.isBoneGolem) {
           this.aoe(sm.x, sm.y, 145, 2.0, '#84cc16', 'poison', 55, true, sm.atk, owner);
           const sc = SpatialGrid.query(sm.x, sm.y, 150, _gridBufAoe);
-          for (let ei = 0; ei < sc.length; ei++) if (dist(sm.x, sm.y, sc[ei].x, sc[ei].y) <= 150) sc[ei].armorBreak = 5.5;
+          const BG_SQ = 150 * 150;
+          for (let ei = 0; ei < sc.length; ei++) if (distSq(sm.x, sm.y, sc[ei].x, sc[ei].y) <= BG_SQ) sc[ei].armorBreak = 5.5;
         } else if (sm.isVesperClone && sm.explodeBleed) {
           const oSt = this.getActorStats(owner);
           this.aoe(sm.x, sm.y, 148, 2.2 * (sm.dmgScale || 1), '#a855f7', 'bleed', 45, true, oSt.atk, owner);
@@ -6743,13 +6930,14 @@ const Game = {
         const oa = this.time * 2.4 + (sm.orbitIdx || 0) * Math.PI;
         sm.x = owner.x + Math.cos(oa) * 52; sm.y = owner.y + Math.sin(oa) * 52;
       }
-      let tgt = null, bd = sm.isTurret ? 460 : 540;
-      const smCands = SpatialGrid.query(sm.x, sm.y, bd, _gridBufHom);
+      const searchR = sm.isTurret ? 460 : 540;
+      let tgt = null, bdSq = searchR * searchR;
+      const smCands = SpatialGrid.query(sm.x, sm.y, searchR, _gridBufHom);
       for (let ei = 0; ei < smCands.length; ei++) {
         const e = smCands[ei];
         if (!e || e.hp <= 0) continue;
-        const d = dist(sm.x, sm.y, e.x, e.y);
-        if (d < bd) { bd = d; tgt = e; }
+        const d2 = distSq(sm.x, sm.y, e.x, e.y);
+        if (d2 < bdSq) { bdSq = d2; tgt = e; }
       }
       if (sm.isTurret) {
         if (tgt) {
@@ -6764,9 +6952,11 @@ const Game = {
             }
           }
         }
-        if (sm.electricLink && !sm.isDrone) {
-          for (const other of this.summons) {
-            if (other !== sm && other.electricLink && other.id > sm.id && dist(sm.x, sm.y, other.x, other.y) < 320 && Math.floor(this.time * 5) !== Math.floor((this.time - dt) * 5)) {
+        if (sm.electricLink && !sm.isDrone && Math.floor(this.time * 5) !== Math.floor((this.time - dt) * 5)) {
+          const LINK_SQ = 320 * 320;
+          for (let oi = 0; oi < this.summons.length; oi++) {
+            const other = this.summons[oi];
+            if (other !== sm && other.electricLink && other.id > sm.id && distSq(sm.x, sm.y, other.x, other.y) < LINK_SQ) {
               this.beams.push({ x1: sm.x, y1: sm.y - 8, x2: other.x, y2: other.y - 8, life: 0.2, maxLife: 0.2, color: '#38bdf8', jagged: true });
               this.hitLine(sm.x, sm.y, other.x, other.y, 26, 0.75, 'stun', owner);
             }
@@ -6777,7 +6967,8 @@ const Game = {
         if (tgt) {
           const a = Math.atan2(tgt.y - sm.y, tgt.x - sm.x);
           sm.aim = a; sm.facing = Math.cos(a) >= 0 ? 1 : -1;
-          if (bd > sm.r + tgt.r + 10) {
+          const stopR = sm.r + tgt.r + 10;
+          if (bdSq > stopR * stopR) {
             const moved = this.moveEntityInWorld(sm.x, sm.y, sm.x + Math.cos(a) * sm.spd * dt, sm.y + Math.sin(a) * sm.spd * dt, sm.r);
             sm.x = moved.x; sm.y = moved.y;
           } else if (sm.atkCd <= 0) {
@@ -6786,7 +6977,7 @@ const Game = {
             this.hitEnemy(tgt, 0.45 * (sm.dmgScale || 1), null, oSt.atk, false, 1.0, owner);
             this.slashArcs.push({ x: sm.x, y: sm.y, angle: a, r: 54, span: 1.2, life: 0.14, maxLife: 0.14, color: '#a855f7', xSlash: true });
           }
-        } else if (dist(sm.x, sm.y, owner.x, owner.y) > 85) {
+        } else if (distSq(sm.x, sm.y, owner.x, owner.y) > 85 * 85) {
           const a = Math.atan2(owner.y - sm.y, owner.x - sm.x);
           sm.aim = a; sm.facing = Math.cos(a) >= 0 ? 1 : -1;
           const moved = this.moveEntityInWorld(sm.x, sm.y, sm.x + Math.cos(a) * sm.spd * dt, sm.y + Math.sin(a) * sm.spd * dt, sm.r);
@@ -6800,12 +6991,13 @@ const Game = {
         if (tgt) {
           const a = Math.atan2(tgt.y - sm.y, tgt.x - sm.x);
           sm.aim = a; sm.facing = Math.cos(a) >= 0 ? 1 : -1;
-          if (sm.isArcher && bd < 320) {
+          const stopR = sm.r + tgt.r + 6;
+          if (sm.isArcher && bdSq < 320 * 320) {
             if (sm.atkCd <= 0) {
               sm.atkCd = 0.9 / frenMult;
               this.projs.push(Pools.allocProj({ ownerId: this.getActorId(owner), ownerActor: owner, flatAtk: sm.atk, x: sm.x, y: sm.y, vx: Math.cos(a) * 680, vy: Math.sin(a) * 680, r: 7, life: 0.65, mult: atkMult, pierce: 1, explodeR: (sm.empowered > 0 && sm.splashPoison) ? 72 : 0, color: '#84cc16', status: 'poison', vfx: 'arrow' }));
             }
-          } else if (bd > sm.r + tgt.r + 6) {
+          } else if (bdSq > stopR * stopR) {
             const moved = this.moveEntityInWorld(sm.x, sm.y, sm.x + Math.cos(a) * sm.spd * Math.min(1.5, frenMult) * dt, sm.y + Math.sin(a) * sm.spd * Math.min(1.5, frenMult) * dt, sm.r);
             sm.x = moved.x; sm.y = moved.y;
           } else if (sm.atkCd <= 0) {
@@ -6816,7 +7008,7 @@ const Game = {
             }
             this.slashArcs.push({ x: sm.x, y: sm.y, angle: a, r: 44, span: 1.1, life: 0.14, maxLife: 0.14, color: sm.empowered > 0 ? '#fde047' : sm.frenzy > 0 ? '#facc15' : '#84cc16' });
           }
-        } else if (dist(sm.x, sm.y, owner.x, owner.y) > 95) {
+        } else if (distSq(sm.x, sm.y, owner.x, owner.y) > 95 * 95) {
           const a = Math.atan2(owner.y - sm.y, owner.x - sm.x);
           sm.facing = Math.cos(a) >= 0 ? 1 : -1;
           const moved = this.moveEntityInWorld(sm.x, sm.y, sm.x + Math.cos(a) * sm.spd * dt, sm.y + Math.sin(a) * sm.spd * dt, sm.r);
@@ -6863,7 +7055,8 @@ const Game = {
           for (let ei = 0; ei < qCands.length; ei++) {
             const e = qCands[ei];
             if (!e || e.hp <= 0) continue;
-            if (dist(z.x, z.y, e.x, e.y) <= z.r + e.r) {
+            const qr = z.r + e.r;
+            if (distSq(z.x, z.y, e.x, e.y) <= qr * qr) {
               this.hitEnemy(e, z.mult || 0.55, null, z.flatAtk ?? zSt.atk, false, 1.0, zOwner);
               if (e.hp > 0) {
                 e.stun = Math.max(e.stun || 0, e.isBoss ? 0.45 : 1.2);
@@ -6897,13 +7090,14 @@ const Game = {
         z.t += dt; z.life -= dt; z.tick -= dt;
         const firing = z.t >= (z.chargeDur || 0.35);
         if (firing && z.autoTrack && this.enemies.length > 0) {
-          let bestE = null, bestD = z.len || 900;
-          const tCands = SpatialGrid.query(z.x, z.y, bestD, _gridBufHom);
+          const maxLen = z.len || 900;
+          let bestE = null, bestDSq = maxLen * maxLen;
+          const tCands = SpatialGrid.query(z.x, z.y, maxLen, _gridBufHom);
           for (let ei = 0; ei < tCands.length; ei++) {
             const ce = tCands[ei];
             if (!ce || ce.hp <= 0) continue;
-            const cd = dist(z.x, z.y, ce.x, ce.y);
-            if (cd < bestD) { bestD = cd; bestE = ce; }
+            const d2 = distSq(z.x, z.y, ce.x, ce.y);
+            if (d2 < bestDSq) { bestDSq = d2; bestE = ce; }
           }
           if (bestE) {
             const wantA = Math.atan2(bestE.y - z.y, bestE.x - z.x);
@@ -6949,7 +7143,8 @@ const Game = {
           for (let ei = 0; ei < cands.length; ei++) {
             const e = cands[ei];
             if (!e || e.hp <= 0) continue;
-            if (dist(z.x, z.y, e.x, e.y) <= z.r + e.r) {
+            const dr = z.r + e.r;
+            if (distSq(z.x, z.y, e.x, e.y) <= dr * dr) {
               const ea = Math.atan2(e.y - z.y, e.x - z.x);
               const da = Math.abs(Math.atan2(Math.sin(ea - z.angle), Math.cos(ea - z.angle)));
               if (da <= (z.halfAngle || 0.57) + 0.12) {
@@ -7047,7 +7242,8 @@ const Game = {
         for (let ei = 0; ei < fCands.length; ei++) {
           const e = fCands[ei];
           if (!e || e.hp <= 0) continue;
-          if (dist(e.x, e.y, z.x, z.y) <= z.r + e.r) {
+          const fr = z.r + e.r;
+          if (distSq(e.x, e.y, z.x, z.y) <= fr * fr) {
             if (z.rootedIds && !z.rootedIds.has(e.id)) {
               z.rootedIds.add(e.id);
               if (e.isBoss) { e.heavySlow = Math.max(e.heavySlow || 0, z.rootDur || 2.2); e.slow = Math.max(e.slow || 0, z.rootDur || 2.2); }
@@ -7055,7 +7251,8 @@ const Game = {
             }
           }
         }
-        if (z.speedAura && zOwner && dist(zOwner.x, zOwner.y, z.x, z.y) <= z.r + 80) {
+        const spAuraR = z.r + 80;
+        if (z.speedAura && zOwner && distSq(zOwner.x, zOwner.y, z.x, z.y) <= spAuraR * spAuraR) {
           zOwner.buffs = zOwner.buffs || {};
           zOwner.buffs.sylvanFieldSpd = 0.4;
         }
@@ -7064,7 +7261,9 @@ const Game = {
           if (z.poisonDot) {
             for (let ei = 0; ei < fCands.length; ei++) {
               const e = fCands[ei];
-              if (e && e.hp > 0 && dist(e.x, e.y, z.x, z.y) <= z.r + e.r) {
+              if (!e || e.hp <= 0) continue;
+              const fr = z.r + e.r;
+              if (distSq(e.x, e.y, z.x, z.y) <= fr * fr) {
                 this.hitEnemy(e, z.mult || 0.6, 'poison', z.flatAtk ?? zSt.atk, false, 1.0, zOwner);
               }
             }
@@ -7074,7 +7273,9 @@ const Game = {
           if (z.awakened) {
             for (let ei = 0; ei < fCands.length; ei++) {
               const e = fCands[ei];
-              if (e && e.hp > 0 && dist(e.x, e.y, z.x, z.y) <= z.r + e.r) {
+              if (!e || e.hp <= 0) continue;
+              const fr = z.r + e.r;
+              if (distSq(e.x, e.y, z.x, z.y) <= fr * fr) {
                 if (e.isBoss) e.heavySlow = Math.max(e.heavySlow || 0, 1.0);
                 else { e.root = Math.max(e.root || 0, 1.0); e.rootedTimer = e.root; }
               }
@@ -7092,14 +7293,19 @@ const Game = {
         if (z.tick <= 0) {
           z.tick = z.tickInterval || 0.38;
           if (z.isHazard) {
-            for (const ta of activeActors) if (ta && !ta.downed && dist(ta.x, ta.y, z.x, z.y) <= z.r) this.damageActor(ta, (ta.maxHp || 200) * 0.085);
+            const zrSq = z.r * z.r;
+            for (let ai = 0; ai < activeActors.length; ai++) {
+              const ta = activeActors[ai];
+              if (ta && !ta.downed && distSq(ta.x, ta.y, z.x, z.y) <= zrSq) this.damageActor(ta, (ta.maxHp || 200) * 0.085);
+            }
           } else {
             let totalDmg = 0;
             const bCands = SpatialGrid.query(z.x, z.y, z.r, _gridBufProj);
             for (let ei = 0; ei < bCands.length; ei++) {
               const e = bCands[ei];
               if (!e || e.hp <= 0) continue;
-              if (dist(e.x, e.y, z.x, z.y) <= z.r + e.r) {
+              const br = z.r + e.r;
+              if (distSq(e.x, e.y, z.x, z.y) <= br * br) {
                 if (z.armorBreakDomain) e.armorBreak = Math.max(e.armorBreak || 0, 4.0);
                 if (z.slowDomain) e.slow = Math.max(e.slow || 0, 2.0);
                 const dealt = this.hitEnemy(e, z.mult || 0.85, 'bleed', z.flatAtk ?? zSt.atk, false, 1.0, zOwner);
@@ -7132,9 +7338,11 @@ const Game = {
         z.life -= dt; z.tick -= dt;
         // Continuous slow while standing inside Goblin Burning Patch (-25%), Slime Puddle (-40%), or Swamp Acid Puddle (-30% to -35%)
         if (z.type === 'goblin_fire_patch' || z.type === 'slime_puddle' || z.type === 'acid_puddle') {
-          for (const ta of activeActors) {
+          for (let ai = 0; ai < activeActors.length; ai++) {
+            const ta = activeActors[ai];
             if (!ta || ta.downed) continue;
-            if (dist(ta.x, ta.y, z.x, z.y) <= z.r + (ta.r || 18)) {
+            const hr = z.r + (ta.r || 18);
+            if (distSq(ta.x, ta.y, z.x, z.y) <= hr * hr) {
               if (z.type === 'goblin_fire_patch') ta.fireSlow = Math.max(ta.fireSlow || 0, 0.35);
               else if (z.type === 'slime_puddle') ta.slimeSlow = Math.max(ta.slimeSlow || 0, 0.45);
               else {
@@ -7146,9 +7354,11 @@ const Game = {
         }
         if (z.tick <= 0) {
           z.tick = z.type === 'slime_puddle' ? 0.50 : 0.45;
-          for (const ta of activeActors) {
+          for (let ai = 0; ai < activeActors.length; ai++) {
+            const ta = activeActors[ai];
             if (!ta || ta.downed) continue;
-            if (dist(ta.x, ta.y, z.x, z.y) <= z.r + (ta.r || 18)) {
+            const hr = z.r + (ta.r || 18);
+            if (distSq(ta.x, ta.y, z.x, z.y) <= hr * hr) {
               if (z.type === 'frost_field') {
                 ta.slowed = Math.max(ta.slowed || 0, 1.0);
                 this.damageActor(ta, z.dmg || Math.round((ta.maxHp || 200) * 0.05));
@@ -7215,7 +7425,13 @@ const Game = {
       if (z.type === 'treant_spore_mine') {
         z.t = (z.t || 0) + dt; z.life -= dt;
         const armed = z.t >= 0.25;
-        const triggered = armed && activeActors.some(ta => ta && !ta.downed && dist(ta.x, ta.y, z.x, z.y) <= 75);
+        let triggered = false;
+        if (armed) {
+          for (let ai = 0; ai < activeActors.length; ai++) {
+            const ta = activeActors[ai];
+            if (ta && !ta.downed && distSq(ta.x, ta.y, z.x, z.y) <= 75 * 75) { triggered = true; break; }
+          }
+        }
         if (triggered || z.life <= 0) {
           const expR = z.expR || 105;
           this.slashArcs.push({ x: z.x, y: z.y, angle: 0, r: expR, life: 0.30, maxLife: 0.30, color: '#a3e635', full: true });
@@ -7225,9 +7441,11 @@ const Game = {
             Pools.spawnParticle(z.x, z.y, Math.cos(pa) * ps, Math.sin(pa) * ps, 0.36, pk % 2 === 0 ? '#a3e635' : '#a855f7', 4.2);
           }
           SFX.play('skill');
-          for (const ta of activeActors) {
+          for (let ai = 0; ai < activeActors.length; ai++) {
+            const ta = activeActors[ai];
             if (!ta || ta.downed) continue;
-            if (dist(ta.x, ta.y, z.x, z.y) <= expR + (ta.r || 18)) {
+            const hr = expR + (ta.r || 18);
+            if (distSq(ta.x, ta.y, z.x, z.y) <= hr * hr) {
               this.damageActor(ta, z.dmg || 32);
               this.applyPlayerPoison(ta, 1, 3.8, 0.022);
             }
@@ -7243,17 +7461,20 @@ const Game = {
       }
 
       if (z.type === 'slime_shockwave') {
-        // Slime King expanding golden shockwave ring (40 -> 280px at 460px/s, requires Dash iFrame or escape!)
+        // Slime King expanding golden shockwave ring (40 -> 280px at 460px/s, pure squared ring band!)
         z.r = (z.r || 40) + (z.expandSpd || 460) * dt;
         z.life -= dt;
         if (!z.hitIds) z.hitIds = new Set();
         const bandW = 24;
-        for (const ta of activeActors) {
+        for (let ai = 0; ai < activeActors.length; ai++) {
+          const ta = activeActors[ai];
           if (!ta || ta.downed) continue;
           const aid = this.getActorId(ta);
           if (z.hitIds.has(aid)) continue;
-          const td = dist(ta.x, ta.y, z.x, z.y);
-          if (Math.abs(td - z.r) <= bandW + (ta.r || 18) * 0.55) {
+          const bw = bandW + (ta.r || 18) * 0.55;
+          const minR = Math.max(0, z.r - bw), maxR = z.r + bw;
+          const d2 = distSq(ta.x, ta.y, z.x, z.y);
+          if (d2 >= minR * minR && d2 <= maxR * maxR) {
             if ((ta.iFrame || 0) <= 0 && (ta.dashT || 0) <= 0) {
               z.hitIds.add(aid);
               this.damageActor(ta, z.dmg || 45);
@@ -7268,13 +7489,16 @@ const Game = {
         // Slime King Golden Vortex: gently pulls players within R=380px toward Boss for 1.6s!
         z.life -= dt;
         if (z.anchorBoss && z.anchorBoss.hp > 0) { z.x = z.anchorBoss.x; z.y = z.anchorBoss.y; }
-        for (const ta of activeActors) {
+        const zrSq = z.r * z.r, MIN_PULL_SQ = 38 * 38;
+        for (let ai = 0; ai < activeActors.length; ai++) {
+          const ta = activeActors[ai];
           if (!ta || ta.downed) continue;
-          const td = dist(ta.x, ta.y, z.x, z.y);
-          if (td < z.r && td > 38) {
-            const pa = Math.atan2(z.y - ta.y, z.x - ta.x);
+          const pdx = z.x - ta.x, pdy = z.y - ta.y;
+          const d2 = pdx * pdx + pdy * pdy;
+          if (d2 < zrSq && d2 > MIN_PULL_SQ) {
             const pullSpd = (ta.slimeSlow > 0 ? 158 : 130);
-            this.moveActorClamped(ta, ta.x + Math.cos(pa) * pullSpd * dt, ta.y + Math.sin(pa) * pullSpd * dt);
+            const inv = (pullSpd * dt) / Math.sqrt(d2);
+            this.moveActorClamped(ta, ta.x + pdx * inv, ta.y + pdy * inv);
           }
         }
         if (Math.random() < dt * 26) {
@@ -7293,13 +7517,16 @@ const Game = {
           z.x += Math.cos(ca) * 145 * dt; z.y += Math.sin(ca) * 145 * dt;
         }
         if (z.type === 'vortex' || z.type === 'blackhole') {
+          const zrSq = z.r * z.r;
           if (z.isHazard) {
-            for (const ta of activeActors) {
+            for (let ai = 0; ai < activeActors.length; ai++) {
+              const ta = activeActors[ai];
               if (!ta || ta.downed) continue;
-              const pd = dist(ta.x, ta.y, z.x, z.y);
-              if (pd < z.r && pd > 16) {
-                const pa = Math.atan2(z.y - ta.y, z.x - ta.x);
-                this.moveActorClamped(ta, ta.x + Math.cos(pa) * 115 * dt, ta.y + Math.sin(pa) * 115 * dt);
+              const pdx = z.x - ta.x, pdy = z.y - ta.y;
+              const d2 = pdx * pdx + pdy * pdy;
+              if (d2 < zrSq && d2 > 256) {
+                const inv = (115 * dt) / Math.sqrt(d2);
+                this.moveActorClamped(ta, ta.x + pdx * inv, ta.y + pdy * inv);
               }
             }
           } else {
@@ -7308,37 +7535,46 @@ const Game = {
             for (let ei = 0; ei < zPullCands.length; ei++) {
               const e = zPullCands[ei];
               if (!e || e.hp <= 0 || e.isBoss) continue;
-              const d = dist(e.x, e.y, z.x, z.y);
-              if (d < z.r && d > 12) {
-                const a = Math.atan2(z.y - e.y, z.x - e.x);
-                const moved = this.moveEntityInWorld(e.x, e.y, e.x + Math.cos(a) * pull * dt, e.y + Math.sin(a) * pull * dt, e.r);
+              const pdx = z.x - e.x, pdy = z.y - e.y;
+              const d2 = pdx * pdx + pdy * pdy;
+              if (d2 < zrSq && d2 > 144) {
+                const inv = (pull * dt) / Math.sqrt(d2);
+                const moved = this.moveEntityInWorld(e.x, e.y, e.x + pdx * inv, e.y + pdy * inv, e.r);
                 e.x = moved.x; e.y = moved.y;
                 this.clampMobToOwnerRoom(e);
               }
             }
           }
-          if (z.resonance && zOwner && dist(zOwner.x, zOwner.y, z.x, z.y) <= z.r + 45) {
+          const resR = z.r + 45;
+          if (z.resonance && zOwner && distSq(zOwner.x, zOwner.y, z.x, z.y) <= resR * resR) {
             zOwner.buffs = zOwner.buffs || {};
             zOwner.buffs.resonance = 0.25;
             zOwner.cd.Q = Math.max(0, (zOwner.cd.Q || 0) - dt * 0.4);
           }
         }
         if (z.slowProjs) {
-          for (const ep of this.eProjs) {
-            if (!ep._slowed && dist(ep.x, ep.y, z.x, z.y) <= z.r) { ep.vx *= 0.6; ep.vy *= 0.6; ep._slowed = true; }
+          const zrSq = z.r * z.r;
+          for (let epi = this.eProjs.length - 1; epi >= 0; epi--) {
+            const ep = this.eProjs[epi];
+            if (!ep._slowed && distSq(ep.x, ep.y, z.x, z.y) <= zrSq) { ep.vx *= 0.6; ep.vy *= 0.6; ep._slowed = true; }
           }
         }
         if (z.tick <= 0) {
           z.tick = z.type === 'orbital' ? 0.34 : 0.42;
+          const zrSq = z.r * z.r;
           if (z.isHazard) {
-            for (const ta of activeActors) if (ta && !ta.downed && dist(ta.x, ta.y, z.x, z.y) <= z.r) this.damageActor(ta, (ta.maxHp || 200) * 0.09);
+            for (let ai = 0; ai < activeActors.length; ai++) {
+              const ta = activeActors[ai];
+              if (ta && !ta.downed && distSq(ta.x, ta.y, z.x, z.y) <= zrSq) this.damageActor(ta, (ta.maxHp || 200) * 0.09);
+            }
           } else {
             const stType = z.status || (z.type === 'deathfield' ? 'poison' : z.type === 'blizzard' ? 'freeze' : z.type === 'orbital' ? 'burn' : null);
             const zHitCands = SpatialGrid.query(z.x, z.y, z.r, _gridBufProj);
             for (let ei = 0; ei < zHitCands.length; ei++) {
               const e = zHitCands[ei];
               if (!e || e.hp <= 0) continue;
-              if (dist(e.x, e.y, z.x, z.y) <= z.r + e.r) {
+              const hr = z.r + e.r;
+              if (distSq(e.x, e.y, z.x, z.y) <= hr * hr) {
                 if (z.armorBreakZone) e.armorBreak = 3.5;
                 if (z.fragile) { e.fragileMult = 1.25; e.slow = Math.max(e.slow || 0, 2.0); }
                 const prevZKind = zOwner._activeHitKind;
@@ -7349,9 +7585,12 @@ const Game = {
               }
             }
             if (z.healTeam) {
-              for (const ally of activeActors) if (ally && !ally.downed && dist(ally.x, ally.y, z.x, z.y) <= z.r) {
-                this.healActor(ally, (ally.maxHp || 200) * 0.045);
-                ally.buffs = ally.buffs || {}; ally.buffs.resonance = 0.5;
+              for (let ai = 0; ai < activeActors.length; ai++) {
+                const ally = activeActors[ai];
+                if (ally && !ally.downed && distSq(ally.x, ally.y, z.x, z.y) <= zrSq) {
+                  this.healActor(ally, (ally.maxHp || 200) * 0.045);
+                  ally.buffs = ally.buffs || {}; ally.buffs.resonance = 0.5;
+                }
               }
             }
             this.hitDungeonTargets(z.x, z.y, z.r, (z.flatAtk ?? zSt.atk) * z.mult, true, false);
@@ -7388,16 +7627,16 @@ const Game = {
           }
         }
         if (pr.homing && this.enemies.length > 0) {
-          let best = null, bd = 460;
+          let best = null, bdSq = 460 * 460;
           const hCands = SpatialGrid.query(pr.x, pr.y, 460, _gridBufHom);
           for (let ei = 0; ei < hCands.length; ei++) {
             const e = hCands[ei];
             if (!e || e.hp <= 0 || pr.hits.has(e.id)) continue;
-            const d = dist(pr.x, pr.y, e.x, e.y);
-            if (d < bd) { bd = d; best = e; }
+            const d2 = distSq(pr.x, pr.y, e.x, e.y);
+            if (d2 < bdSq) { bdSq = d2; best = e; }
           }
           if (best) {
-            const sp = Math.hypot(pr.vx, pr.vy) || 520, a = Math.atan2(best.y - pr.y, best.x - pr.x);
+            const sp = Math.sqrt(pr.vx * pr.vx + pr.vy * pr.vy) || 520, a = Math.atan2(best.y - pr.y, best.x - pr.x);
             pr.vx += (Math.cos(a) * sp - pr.vx) * 6.5 * dt; pr.vy += (Math.sin(a) * sp - pr.vy) * 6.5 * dt;
           }
         }
@@ -7418,8 +7657,9 @@ const Game = {
       const pCands = SpatialGrid.query(pr.x, pr.y, pr.r + 28, _gridBufProj);
       for (let ei = 0; ei < pCands.length; ei++) {
         const e = pCands[ei];
-        if (!e || e.hp <= 0) continue;
-        if (!pr.hits.has(e.id) && dist(pr.x, pr.y, e.x, e.y) < pr.r + e.r) {
+        if (!e || e.hp <= 0 || pr.hits.has(e.id)) continue;
+        const hr = pr.r + e.r;
+        if (distSq(pr.x, pr.y, e.x, e.y) < hr * hr) {
           pr.hits.add(e.id);
           if (pr.armorBreak) e.armorBreak = 4.0;
           if (pr.markFragile) e.fragileMult = Math.max(e.fragileMult || 1.0, 1.20);
@@ -7435,7 +7675,7 @@ const Game = {
             }
             prOwner._activeHitKind = prevPKind;
           } else {
-            const extraMult = (pr.longRangeBonus && pr.originX !== undefined && dist(pr.originX, pr.originY, e.x, e.y) > 220) ? 1.55 : 1.0;
+            const extraMult = (pr.longRangeBonus && pr.originX !== undefined && distSq(pr.originX, pr.originY, e.x, e.y) > 220 * 220) ? 1.55 : 1.0;
             const prevPKind = prOwner._activeHitKind;
             if (pr.hitKind) prOwner._activeHitKind = pr.hitKind;
             const dealt = this.hitEnemy(e, pr.mult, pr.status || null, pr.flatAtk ?? prSt.atk, !!pr.forceCrit, (pr.extraMult || 1) * extraMult, prOwner, pr.extraPen || 0, !!pr.fromRedPassive);
@@ -7456,9 +7696,10 @@ const Game = {
           if (pr.chainWind) {
             let chained = 0;
             const chCands = SpatialGrid.query(e.x, e.y, 260, _gridBufAoe);
+            const CHAIN_SQ = 260 * 260;
             for (let ci = 0; ci < chCands.length && chained < pr.chainWind; ci++) {
               const ne = chCands[ci];
-              if (ne && ne !== e && ne.hp > 0 && dist(e.x, e.y, ne.x, ne.y) < 260) {
+              if (ne && ne !== e && ne.hp > 0 && distSq(e.x, e.y, ne.x, ne.y) < CHAIN_SQ) {
                 chained++; this.beams.push({ x1: e.x, y1: e.y, x2: ne.x, y2: ne.y, life: 0.16, maxLife: 0.16, color: '#4ade80', jagged: true });
                 this.hitEnemy(ne, pr.mult * 0.55, null, pr.flatAtk ?? prSt.atk, false, 1.0, prOwner);
               }
@@ -7483,10 +7724,10 @@ const Game = {
       if (pr.life > 0) this.hitDungeonTargets(pr.x, pr.y, pr.r + 8, (pr.flatAtk ?? prSt.atk) * pr.mult, false, !!pr.forceCrit);
     }
 
-    // Enemy Projectiles & Telegraphs (blocked by Dungeon walls & Stone Pillars, pooled + swap-and-pop!)
+    // Enemy Projectiles & Telegraphs (blocked by Dungeon walls & Stone Pillars, capped at 80, pooled + swap-and-pop!)
     for (let i = this.eProjs.length - 1; i >= 0; i--) {
       const ep = this.eProjs[i]; ep.x += ep.vx * dt; ep.y += ep.vy * dt; ep.life -= dt;
-      if (ep.splitDist > 0 && dist(ep.x, ep.y, ep.startX || ep.x, ep.startY || ep.y) >= ep.splitDist) {
+      if (ep.splitDist > 0 && distSq(ep.x, ep.y, ep.startX || ep.x, ep.startY || ep.y) >= ep.splitDist * ep.splitDist) {
         this.splitSlimeOrb(ep);
         Pools.freeEProj(ep); Pools.swapPop(this.eProjs, i); continue;
       }
@@ -7499,7 +7740,8 @@ const Game = {
           Pools.freeEProj(ep); Pools.swapPop(this.eProjs, i); continue;
         }
       }
-      if (dist(ep.x, ep.y, p.x, p.y) < ep.r + p.r - 3) {
+      const pHitR = ep.r + p.r - 3;
+      if (pHitR > 0 && distSq(ep.x, ep.y, p.x, p.y) < pHitR * pHitR) {
         this.damageActor(p, ep.dmg, false, ep.armorPen || 0);
         if (ep.poisonStacks > 0) this.applyPlayerPoison(p, ep.poisonStacks, ep.poisonDur || 4.0, ep.poisonPct || 0.02);
         Pools.freeEProj(ep); Pools.swapPop(this.eProjs, i);
@@ -7507,7 +7749,9 @@ const Game = {
       }
       if (NetMgr.isHost()) {
         for (const cp of this.coopPlayers.values()) {
-          if (!cp.downed && dist(ep.x, ep.y, cp.x, cp.y) < ep.r + cp.r - 3) {
+          if (cp.downed) continue;
+          const cpHitR = ep.r + cp.r - 3;
+          if (cpHitR > 0 && distSq(ep.x, ep.y, cp.x, cp.y) < cpHitR * cpHitR) {
             this.damageActor(cp, ep.dmg, false, ep.armorPen || 0);
             if (ep.poisonStacks > 0) this.applyPlayerPoison(cp, ep.poisonStacks, ep.poisonDur || 4.0, ep.poisonPct || 0.02);
             Pools.freeEProj(ep); Pools.swapPop(this.eProjs, i);
@@ -7553,8 +7797,8 @@ const Game = {
         };
         const hitTestTg = (act) => {
           if (tg.shape === 'cone') {
-            const td = dist(act.x, act.y, tg.x, tg.y);
-            if (td > tg.r + (act.r || 18)) return false;
+            const cr = tg.r + (act.r || 18);
+            if (distSq(act.x, act.y, tg.x, tg.y) > cr * cr) return false;
             const ang = Math.atan2(act.y - tg.y, act.x - tg.x);
             let diff = ang - (tg.angle || 0);
             while (diff > Math.PI) diff -= Math.PI * 2;
@@ -7568,7 +7812,8 @@ const Game = {
             const perp = -rx * sinA + ry * cosA;
             return proj >= -16 && proj <= (tg.len || 240) + 12 && Math.abs(perp) <= (tg.width || 64) * 0.5 + (act.r || 18) * 0.65;
           }
-          return dist(act.x, act.y, tg.x, tg.y) < tg.r + (act.r || 18);
+          const cr = tg.r + (act.r || 18);
+          return distSq(act.x, act.y, tg.x, tg.y) < cr * cr;
         };
         if (hitTestTg(p)) applyTgHit(p);
         if (NetMgr.isHost()) {
@@ -7628,7 +7873,7 @@ const Game = {
           Pools.spawnHitVfx('boss_ult_shockwave', tg.x, tg.y, 210, 0.32, { additive: true, scaleFrom: 0.35, scaleTo: 1.2, color: '#c084fc' });
           for (let k = 0; k < 8; k++) {
             const na = (Math.PI * 2 / 8) * k;
-            this.eProjs.push(Pools.allocEProj(tg.x, tg.y, Math.cos(na) * 380, Math.sin(na) * 380, 8, 2.2, Math.max(8, Math.round((tg.dmg || 30) * 0.75)), '#a855f7', 'boss_proj_treant', { poisonStacks: 1 }));
+            this.addEProj(Pools.allocEProj(tg.x, tg.y, Math.cos(na) * 380, Math.sin(na) * 380, 8, 2.2, Math.max(8, Math.round((tg.dmg || 30) * 0.75)), '#a855f7', 'boss_proj_treant', { poisonStacks: 1 }));
           }
           this.shake = Math.max(this.shake, 9);
           SFX.play('boss');
@@ -7659,10 +7904,12 @@ const Game = {
           const ffCands = SpatialGrid.query(tg.x, tg.y, tg.r, _gridBufAoe);
           for (let ei = 0; ei < ffCands.length; ei++) {
             const e = ffCands[ei];
-            if (e && e.hp > 0 && dist(e.x, e.y, tg.x, tg.y) <= tg.r + e.r) {
+            if (!e || e.hp <= 0) continue;
+            const fr = tg.r + e.r;
+            if (distSq(e.x, e.y, tg.x, tg.y) <= fr * fr) {
               const mdmg = Math.round(e.isBoss ? e.maxHp * 0.08 : e.maxHp * 0.55);
               e.hp -= mdmg; e.hitFlash = 0.14;
-              Pools.spawnFloat(e.x, e.y - 26, `☄️-${fmt(mdmg)}`, '#e879f9', 17, 0.8, true);
+              Pools.spawnFloat(e.x, e.y - 26, `☄️-${fmt(mdmg)}`, '#e879f9', 17, 0.8, true, { targetId: e.id, dmg: mdmg, prefix: '☄️-' });
               if (e.hp <= 0) this.killEnemy(e);
             }
           }
@@ -7671,16 +7918,73 @@ const Game = {
       }
     }
 
-    // Enemies AI with Dungeon Wall Sliding (all 17 new Chapter Monsters + Vampire Lord 3-Phase Boss!)
+    // Enemies AI with Dungeon Wall Sliding, distSq hot loops & Offscreen Sleep (>1150px)
     this.spawnLoop();
+    const DESPAWN_SQ = 1350 * 1350;
+    const SLEEP_DIST_SQ = 1150 * 1150;
+    const frameTick = this._frameTick;
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i]; if (!e) continue;
       const tp = this.getNearestTargetPlayer(e.x, e.y);
-      const d = dist(e.x, e.y, tp.x, tp.y);
-      if (!m.isRift && !e.isBoss && !e.isCaravan && !e.roomGuard && !(this.rescueState && this.rescueState.ambushIds.includes(e.id)) && dist(e.x, e.y, p.x, p.y) > 1350) {
+      const d2 = distSq(e.x, e.y, tp.x, tp.y);
+      const despawnRefSq = NetMgr.isHost() ? d2 : distSq(e.x, e.y, p.x, p.y);
+      if (!m.isRift && !e.isBoss && !e.isCaravan && !e.roomGuard && !(this.rescueState && this.rescueState.ambushIds.includes(e.id)) && despawnRefSq > DESPAWN_SQ) {
         Pools.swapPop(this.enemies, i);
         continue;
       }
+
+      // Offscreen Sleep: non-Boss mobs > 1150px from nearest living player skip separation & run light AI every 15 frames
+      if (!e.isBoss && d2 > SLEEP_DIST_SQ) {
+        e._sleepDt = (e._sleepDt || 0) + dt;
+        e._sleeping = true;
+        if (((frameTick + ((e.netId || i) & 15)) % 15) !== 0) {
+          e.vx = 0; e.vy = 0;
+          continue;
+        }
+        const effDt = Math.min(0.25, e._sleepDt);
+        e._sleepDt = 0;
+        e.hitFlash = Math.max(0, e.hitFlash - effDt);
+        e.slow = Math.max(0, (e.slow || 0) - effDt);
+        e.heavySlow = Math.max(0, (e.heavySlow || 0) - effDt);
+        e.root = Math.max(0, (e.root || 0) - effDt);
+        e.rootedTimer = Math.max(0, (e.rootedTimer || 0) - effDt);
+        e.armorBreak = Math.max(0, (e.armorBreak || 0) - effDt);
+        e.sandCurse = Math.max(0, (e.sandCurse || 0) - effDt);
+        e.frostRedSlow = Math.max(0, (e.frostRedSlow || 0) - effDt);
+        e.shellTimer = Math.max(0, (e.shellTimer || 0) - effDt);
+        e.specCd = Math.max(0, (e.specCd || 0) - effDt);
+        e.atkCd = Math.max(0, (e.atkCd || 0) - effDt);
+        e.noHitTimer = (e.noHitTimer || 0) + effDt;
+        if (e.poison > 0) {
+          e.poison -= effDt; e.hp -= (e.poisonDmg || 4) * effDt;
+          if (e.poison <= 0) { e.redPoisonStacks = 0; e.poisonDmg = 0; }
+          if (e.hp <= 0) { this.killEnemy(e); continue; }
+        }
+        if (e.bleed > 0) { e.bleed -= effDt; e.hp -= (e.bleedDmg || 5) * effDt; if (e.hp <= 0) { this.killEnemy(e); continue; } }
+        if (e.burn > 0) { e.burn -= effDt; e.hp -= (e.burnDmg || 6) * effDt; if (e.hp <= 0) { this.killEnemy(e); continue; } }
+        if (e.freeze > 0) { e.freeze -= effDt; continue; }
+        if (e.stun > 0) { e.stun -= effDt; continue; }
+        if (e.isCaravan && this.activeEvent && this.activeEvent.exitPortal && !(e.root > 0)) {
+          const ex = this.activeEvent.exitPortal.x, ey = this.activeEvent.exitPortal.y;
+          const ga = Math.atan2(ey - e.y, ex - e.x);
+          e.x += Math.cos(ga) * e.spd * effDt; e.y += Math.sin(ga) * e.spd * effDt;
+          if (distSq(e.x, e.y, ex, ey) < 42 * 42) {
+            Pools.swapPop(this.enemies, i);
+            UI.toast('💨 Một Goblin Kho Báu đã tẩu thoát qua Cổng Vàng!', 'text-amber-300');
+          }
+        } else if (!e.roomGuard && !(e.root > 0) && e.mType !== 'toxic_flower_turret') {
+          const invD = 1 / Math.sqrt(d2);
+          const step = e.spd * 0.7 * effDt;
+          const moved = this.moveEntityInWorld(e.x, e.y, e.x + (tp.x - e.x) * invD * step, e.y + (tp.y - e.y) * invD * step, e.r);
+          e.x = moved.x; e.y = moved.y;
+          this.clampMobToOwnerRoom(e);
+        }
+        e.vx = 0; e.vy = 0;
+        continue;
+      }
+      e._sleeping = false;
+      e._sleepDt = 0;
+
       e.hitFlash = Math.max(0, e.hitFlash - dt);
       e.slow = Math.max(0, (e.slow || 0) - dt);
       e.heavySlow = Math.max(0, (e.heavySlow || 0) - dt);
@@ -7724,7 +8028,7 @@ const Game = {
           e.y += Math.sin(ga) * e.spd * slowMult * dt;
           e.coinCd -= dt;
           if (e.coinCd <= 0) { e.coinCd = 0.45; this.pickups.push({ x: e.x, y: e.y, kind: 'gold', life: 25 }); }
-          if (dist(e.x, e.y, ex, ey) < 42) {
+          if (distSq(e.x, e.y, ex, ey) < 42 * 42) {
             Pools.swapPop(this.enemies, i);
             UI.toast('💨 Một Goblin Kho Báu đã tẩu thoát qua Cổng Vàng!', 'text-amber-300');
             continue;
@@ -7748,7 +8052,7 @@ const Game = {
         const aimTgt = e.leadAim ? this.leadPos(tp, 0.30) : tp;
         e.aimAngle = Math.atan2(aimTgt.y - e.y, aimTgt.x - e.x);
         if (e.aimTimer <= 0) {
-          this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(e.aimAngle) * 420, Math.sin(e.aimAngle) * 420, 6.5, 1.8, e.atk * 1.15, '#fbbf24', 'mob_goblin_arrow'));
+          this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(e.aimAngle) * 420, Math.sin(e.aimAngle) * 420, 6.5, 1.8, e.atk * 1.15, '#fbbf24', 'mob_goblin_arrow'));
           e.atkCd = 2.0;
         }
       }
@@ -7789,7 +8093,7 @@ const Game = {
         this.clampMobToOwnerRoom(e);
         if (e.mType === 'vampire_lord' && Math.random() < dt * 16) {
           const ba = Math.atan2(-(e.chargeVy || 0), -(e.chargeVx || 1)) + rand(-0.6, 0.6);
-          this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(ba) * 230, Math.sin(ba) * 230, 7.5, 1.8, e.atk * 0.9, '#f43f5e', 'boss_proj_vampire'));
+          this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(ba) * 230, Math.sin(ba) * 230, 7.5, 1.8, e.atk * 0.9, '#f43f5e', 'boss_proj_vampire'));
         }
         didMoveCustom = true;
       }
@@ -7797,13 +8101,17 @@ const Game = {
       // Ranged kiting archetypes (Goblin Archer, Desert Mage, Ice Mage, Fire Lizard, Bat)
       const prof = (typeof MOB_PROFILES !== 'undefined' && MOB_PROFILES[e.mType]) ? MOB_PROFILES[e.mType] : null;
       const isRangedMob = !e.isBoss && prof && prof.rangeMin && prof.rangeMax;
+      const meleeStopR = e.r + tp.r + 4;
+      const meleeStopSq = meleeStopR * meleeStopR;
 
-      if (!didMoveCustom && !isRooted && (e.aimTimer || 0) <= 0 && (e.scarabWindup || 0) <= 0 && (!e.roomGuard || d < 720)) {
+      if (!didMoveCustom && !isRooted && (e.aimTimer || 0) <= 0 && (e.scarabWindup || 0) <= 0 && (!e.roomGuard || d2 < 720 * 720)) {
         let moveDir = 0;
         if (isRangedMob) {
-          if (d > prof.rangeMax) moveDir = 1;
-          else if (d < prof.rangeMin * 0.82) moveDir = -0.75;
-        } else if (d > e.r + tp.r + 4) {
+          const rMaxSq = prof.rangeMax * prof.rangeMax;
+          const rMin = prof.rangeMin * 0.82;
+          if (d2 > rMaxSq) moveDir = 1;
+          else if (d2 < rMin * rMin) moveDir = -0.75;
+        } else if (d2 > meleeStopSq) {
           moveDir = 1;
         }
         if (moveDir !== 0) {
@@ -7811,13 +8119,14 @@ const Game = {
           if (!e.isBoss && typeof SpatialGrid !== 'undefined') {
             const nb = SpatialGrid.query(e.x, e.y, e.r * 2.2, _gridBufSep);
             const minSep = e.r * 1.75;
+            const minSepSq = minSep * minSep;
             for (let ni = 0; ni < nb.length; ni++) {
               const o = nb[ni];
               if (!o || o === e || o.isBoss) continue;
               const dx = e.x - o.x, dy = e.y - o.y;
-              const d2 = dx * dx + dy * dy;
-              if (d2 > 0.25 && d2 < minSep * minSep) {
-                const sd = Math.sqrt(d2);
+              const sepD2 = dx * dx + dy * dy;
+              if (sepD2 > 0.25 && sepD2 < minSepSq) {
+                const sd = Math.sqrt(sepD2);
                 const f = (minSep - sd) / minSep * 85;
                 pushX += (dx / sd) * f;
                 pushY += (dy / sd) * f;
@@ -7855,7 +8164,7 @@ const Game = {
       e.vy = dt > 0.001 ? (e.y - prevEy) / dt : 0;
 
       // Contact damage + on-hit monster effects (skip while Slime King airborne or Scorpion burrowed!)
-      if (tp === p && !e.airborne && !e.burrowed && d < e.r + p.r + 4) {
+      if (tp === p && !e.airborne && !e.burrowed && d2 < meleeStopSq) {
         this.hitPlayer(e.atk * dt * 2.2);
         if (e.mType === 'scorpion') this.applyPlayerPoison(p, 1, 3.0, 0.018);
         else if (e.mType === 'slime_ice') p.slowed = Math.max(p.slowed || 0, 1.8);
@@ -7865,7 +8174,7 @@ const Game = {
       if (e.mType === 'goblin_warlord' || e.mType === 'swamp_hydra' || e.mType === 'swamp_scorpion_boss' || (e.isBoss && (e.bossSprite === 'slime_king' || e.mType === 'treant'))) continue;
 
       e.atkCd -= dt * slowMult;
-      if (e.atkCd <= 0 && d < 660) {
+      if (e.atkCd <= 0 && d2 < 660 * 660) {
         if (e.isBoss) {
           const hpPct = e.hp / e.maxHp;
           const prevPhase = e.phase || 1;
@@ -7890,7 +8199,7 @@ const Game = {
               const cnt = e.phase === 3 ? 18 : e.phase === 2 ? 14 : 10;
               for (let k = 0; k < cnt; k++) {
                 const ba = (Math.PI * 2 / cnt) * k + this.time;
-                this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(ba) * 265, Math.sin(ba) * 265, 9, 2.8, e.atk * 1.05, '#f43f5e', 'boss_proj_vampire'));
+                this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(ba) * 265, Math.sin(ba) * 265, 9, 2.8, e.atk * 1.05, '#f43f5e', 'boss_proj_vampire'));
               }
               this.telegraphs.push({ x: e.x, y: e.y, r: 125, t: 0, dur: 0.8, dmg: e.atk * 1.45 });
             } else if (e.pat === 2) {
@@ -7900,7 +8209,7 @@ const Game = {
               }
             } else {
               // Phase 3: Summon 2 Vampire Bats (cap 6) + spiral crimson burst
-              const aliveBats = this.enemies.filter(m2 => m2.mType === 'bat' && m2.hp > 0).length;
+              const aliveBats = this.countAliveMobsByType('bat');
               if (aliveBats < 5) {
                 for (let bi = 0; bi < 2; bi++) {
                   const ba = bi * Math.PI + this.time;
@@ -7908,7 +8217,7 @@ const Game = {
                 }
               }
               for (let k = -3; k <= 3; k++) {
-                this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.16) * 330, Math.sin(a + k * 0.16) * 330, 8.5, 2.4, e.atk, '#be123c', 'boss_proj_vampire'));
+                this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.16) * 330, Math.sin(a + k * 0.16) * 330, 8.5, 2.4, e.atk, '#be123c', 'boss_proj_vampire'));
               }
             }
           } else {
@@ -7918,7 +8227,7 @@ const Game = {
             if (e.pat === 0) {
               const cnt = e.phase === 3 ? 18 : e.phase === 2 ? 14 : 9;
               const bCol = (typeof BOSS_AURA_COLORS !== 'undefined' && BOSS_AURA_COLORS[e.bossSprite]) || (e.mType === 'frostgolem' ? '#38bdf8' : '#fb923c');
-              for (let k = 0; k < cnt; k++) { const ba = (Math.PI * 2 / cnt) * k + this.time; this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(ba) * 240, Math.sin(ba) * 240, 8.5, 3, e.atk, bCol, bossProjKey)); }
+              for (let k = 0; k < cnt; k++) { const ba = (Math.PI * 2 / cnt) * k + this.time; this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(ba) * 240, Math.sin(ba) * 240, 8.5, 3, e.atk, bCol, bossProjKey)); }
             } else if (e.pat === 1) {
               for (let k = 0; k < e.phase + 2; k++) this.telegraphs.push({ x: tp.x + rand(-120, 120), y: tp.y + rand(-120, 120), r: 74, t: 0, dur: 1.05, dmg: e.atk * 1.5 });
             } else if (e.pat === 3) {
@@ -7927,56 +8236,56 @@ const Game = {
                 this.telegraphs.push({ x: e.x + Math.cos(ra) * 165, y: e.y + Math.sin(ra) * 165, r: 72, t: 0, dur: 1.1, dmg: e.atk * 1.65 });
               }
             } else {
-              for (let k = -2; k <= 2; k++) this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.18) * 315, Math.sin(a + k * 0.18) * 315, 8, 2.4, e.atk, '#f43f5e', bossProjKey));
+              for (let k = -2; k <= 2; k++) this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.18) * 315, Math.sin(a + k * 0.18) * 315, 8, 2.4, e.atk, '#f43f5e', bossProjKey));
             }
           }
-        } else if (e.mType === 'goblin_archer' && d <= 420 && (e.aimTimer || 0) <= 0) {
+        } else if (e.mType === 'goblin_archer' && d2 <= 420 * 420 && (e.aimTimer || 0) <= 0) {
           e.aimTimer = 0.40; e.aimAngle = a; e.atkCd = 2.4;
-        } else if (e.mType === 'swamp_crab' && e.specCd <= 0 && d < 260) {
+        } else if (e.mType === 'swamp_crab' && e.specCd <= 0 && d2 < 260 * 260) {
           e.shellTimer = 2.0; e.specCd = 6.0; e.atkCd = 1.6;
           Pools.spawnFloat(e.x, e.y - 26, '🛡️ CO MAI (-50% DMG)!', '#94a3b8', 12, 0.7, false);
-        } else if ((e.mType === 'lizardman' || e.mType === 'desert_assassin' || e.mType === 'voidknight') && !isRooted && e.specCd <= 0 && d > 95 && d < 270) {
+        } else if ((e.mType === 'lizardman' || e.mType === 'desert_assassin' || e.mType === 'voidknight') && !isRooted && e.specCd <= 0 && d2 > 95 * 95 && d2 < 270 * 270) {
           const lSpd = e.mType === 'desert_assassin' ? 430 : 355;
           e.chargeTimer = 0.28; e.chargeVx = Math.cos(a) * lSpd; e.chargeVy = Math.sin(a) * lSpd;
           e.specCd = e.mType === 'desert_assassin' ? 3.2 : 4.2; e.atkCd = 1.5;
-        } else if (e.mType === 'desert_mage' && d <= 440) {
+        } else if (e.mType === 'desert_mage' && d2 <= 440 * 440) {
           e.atkCd = 3.2;
           this.telegraphs.push({ x: tp.x, y: tp.y, r: 62, t: 0, dur: 0.85, dmg: e.atk * 1.15, rootSand: true });
-        } else if (e.mType === 'scarab' && !isRooted && e.specCd <= 0 && (e.scarabWindup || 0) <= 0 && d < 360) {
+        } else if (e.mType === 'scarab' && !isRooted && e.specCd <= 0 && (e.scarabWindup || 0) <= 0 && d2 < 360 * 360) {
           e.scarabWindup = 0.50; e.scarabAim = a;
           e.specCd = 4.6; e.atkCd = 1.9;
           Pools.spawnFloat(e.x, e.y - 26, '🪲 LẤY ĐÀ HÚC!', '#facc15', 12, 0.55, false);
-        } else if (e.mType === 'bat' && d <= 380) {
+        } else if (e.mType === 'bat' && d2 <= 380 * 380) {
           e.atkCd = 2.2;
-          this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a) * 290, Math.sin(a) * 290, 6.5, 2.2, e.atk, '#f43f5e', 'mob_vampire_bolt'));
-        } else if (e.mType === 'fire_golem' && e.specCd <= 0 && d < 165) {
+          this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(a) * 290, Math.sin(a) * 290, 6.5, 2.2, e.atk, '#f43f5e', 'mob_vampire_bolt'));
+        } else if (e.mType === 'fire_golem' && e.specCd <= 0 && d2 < 165 * 165) {
           e.specCd = 4.2; e.atkCd = 1.8;
           this.telegraphs.push({ x: e.x, y: e.y, r: 105, t: 0, dur: 0.72, dmg: e.atk * 1.45 });
-        } else if (e.mType === 'fire_lizard' && d <= 390) {
+        } else if (e.mType === 'fire_lizard' && d2 <= 390 * 390) {
           e.atkCd = 2.2;
-          this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a) * 340, Math.sin(a) * 340, 8, 2.0, e.atk * 1.1, '#f97316', 'mob_fireball'));
-        } else if (e.mType === 'ice_mage' && d <= 430) {
+          this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(a) * 340, Math.sin(a) * 340, 8, 2.0, e.atk * 1.1, '#f97316', 'mob_fireball'));
+        } else if (e.mType === 'ice_mage' && d2 <= 430 * 430) {
           e.atkCd = 2.7;
           e._iceAlt = !e._iceAlt;
           if (e._iceAlt) {
             for (let k = -1; k <= 1; k++) {
-              this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.2) * 305, Math.sin(a + k * 0.2) * 305, 7, 2.0, e.atk * 0.9, '#38bdf8', 'mob_ice_shard'));
+              this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(a + k * 0.2) * 305, Math.sin(a + k * 0.2) * 305, 7, 2.0, e.atk * 0.9, '#38bdf8', 'mob_ice_shard'));
             }
           } else {
             this.zones.push({ type: 'frost_field', isHazard: true, x: tp.x, y: tp.y, r: 95, life: 3.5, maxLife: 3.5, tick: 0.3, dmg: Math.round(e.atk * 0.5), color: '#38bdf8' });
           }
-        } else if (e.mType === 'ice_golem' && e.specCd <= 0 && d < 165) {
+        } else if (e.mType === 'ice_golem' && e.specCd <= 0 && d2 < 165 * 165) {
           e.specCd = 4.4; e.atkCd = 1.9;
           this.telegraphs.push({ x: e.x, y: e.y, r: 112, t: 0, dur: 0.75, dmg: e.atk * 1.45, iceRing: true });
-        } else if (e.mType === 'ice_troll' && e.specCd <= 0 && d < 145) {
+        } else if (e.mType === 'ice_troll' && e.specCd <= 0 && d2 < 145 * 145) {
           e.specCd = 3.8; e.atkCd = 1.8;
           this.telegraphs.push({ x: tp.x, y: tp.y, r: 80, t: 0, dur: 0.65, dmg: e.atk * 1.45, microStun: true });
-        } else if (e.mType === 'toxic_flower_turret' && d <= 680) {
+        } else if (e.mType === 'toxic_flower_turret' && d2 <= 680 * 680) {
           e.atkCd = 2.4;
           const aimF = this.leadPos(tp, 0.35);
           const fa = Math.atan2(aimF.y - e.y, aimF.x - e.x);
           e.facing = Math.cos(fa) >= 0 ? 1 : -1;
-          this.eProjs.push(Pools.allocEProj(e.x, e.y - 16, Math.cos(fa) * 320, Math.sin(fa) * 320, 8.5, 2.5, e.atk * 1.15, '#a855f7', 'boss_proj_treant', { poisonStacks: 1 }));
+          this.addEProj(Pools.allocEProj(e.x, e.y - 16, Math.cos(fa) * 320, Math.sin(fa) * 320, 8.5, 2.5, e.atk * 1.15, '#a855f7', 'boss_proj_treant', { poisonStacks: 1 }));
         } else if (e.isElite) {
           e.atkCd = 2.5;
           this.telegraphs.push({ x: tp.x, y: tp.y, r: 54, t: 0, dur: 1.0, dmg: e.atk * 1.4 });
@@ -7984,13 +8293,18 @@ const Game = {
       }
     }
 
-    // Pickups (Blood Gems & Caravan Gold Coins)
+    // Pickups (Blood Gems & Caravan Gold Coins — squared distance check!)
+    const PK_MAG_SQ = 150 * 150, PK_GET_SQ = 42 * 42;
     for (let i = this.pickups.length - 1; i >= 0; i--) {
       const pk = this.pickups[i]; pk.life -= dt;
       if (pk.life <= 0) { Pools.swapPop(this.pickups, i); continue; }
-      const pd = dist(p.x, p.y, pk.x, pk.y);
-      if (pd < 150) { const pa = Math.atan2(p.y - pk.y, p.x - pk.x); pk.x += Math.cos(pa) * 340 * dt; pk.y += Math.sin(pa) * 340 * dt; }
-      if (pd < 42) {
+      const pdx = p.x - pk.x, pdy = p.y - pk.y;
+      const pd2 = pdx * pdx + pdy * pdy;
+      if (pd2 < PK_MAG_SQ && pd2 > 1) {
+        const inv = (340 * dt) / Math.sqrt(pd2);
+        pk.x += pdx * inv; pk.y += pdy * inv;
+      }
+      if (pd2 < PK_GET_SQ) {
         if (pk.kind === 'gold') {
           const coinGold = Math.max(1, Math.round(45 * GOLD_DROP_MULT));
           Account.gold += coinGold;
@@ -8005,14 +8319,19 @@ const Game = {
       }
     }
 
-    // Loot Drops (Equipment + Named Boss Materials)
+    // Loot Drops (Equipment + Named Boss Materials — squared distance check!)
+    const MAT_MAG_SQ = 165 * 165, ITEM_MAG_SQ = 145 * 145, LOOT_GET_SQ = 48 * 48;
     for (let i = this.loots.length - 1; i >= 0; i--) {
       const l = this.loots[i]; l.life -= dt;
       if (l.life <= 0) { Pools.swapPop(this.loots, i); continue; }
-      const ld = dist(p.x, p.y, l.x, l.y);
+      const ldx = p.x - l.x, ldy = p.y - l.y;
+      const ld2 = ldx * ldx + ldy * ldy;
       if (l.kind === 'material' && l.matId) {
-        if (ld < 165) { const la = Math.atan2(p.y - l.y, p.x - l.x); l.x += Math.cos(la) * 350 * dt; l.y += Math.sin(la) * 350 * dt; }
-        if (ld < 48) {
+        if (ld2 < MAT_MAG_SQ && ld2 > 1) {
+          const inv = (350 * dt) / Math.sqrt(ld2);
+          l.x += ldx * inv; l.y += ldy * inv;
+        }
+        if (ld2 < LOOT_GET_SQ) {
           const mDef = l.matDef || (typeof getAnyMaterialDef === 'function' ? getAnyMaterialDef(l.matId) : getBossMaterialDef(l.matId));
           Account.addMaterial(l.matId, 1);
           Account.save(false);
@@ -8022,8 +8341,11 @@ const Game = {
         }
         continue;
       }
-      if (ld < 145 && Account.bag.length < MAX_BAG_SIZE) { const la = Math.atan2(p.y - l.y, p.x - l.x); l.x += Math.cos(la) * 320 * dt; l.y += Math.sin(la) * 320 * dt; }
-      if (ld < 48 && Account.bag.length < MAX_BAG_SIZE) {
+      if (ld2 < ITEM_MAG_SQ && ld2 > 1 && Account.bag.length < MAX_BAG_SIZE) {
+        const inv = (320 * dt) / Math.sqrt(ld2);
+        l.x += ldx * inv; l.y += ldy * inv;
+      }
+      if (ld2 < LOOT_GET_SQ && Account.bag.length < MAX_BAG_SIZE) {
         Account.bag.push(l.item);
         Pools.spawnFloat(p.x, p.y - 34, `+ ${l.item.name}`, RARITIES[l.item.rarity].color, 14, 0.95, false);
         Pools.swapPop(this.loots, i);
@@ -8063,26 +8385,32 @@ const Game = {
     UI.toast('🐺 ĐỦ 20 HUYẾT NGỌC! BOSS ẨN HUYẾT LANG MA VƯƠNG ĐÃ GIÁNG LÂM!', 'text-rose-400');
   },
 
-  /* ==================== RENDER WORLD ==================== */
+  /* ==================== RENDER WORLD (FRUSTUM CULLING + 2-PASS ADDITIVE BATCHING) ==================== */
   renderWorld() {
     const ctx = this.ctx, w = window.innerWidth, h = window.innerHeight, p = this.p, m = this.currentMap;
     if (!p) return;
-    const caps = (typeof Account !== 'undefined' && Account.getQualityCaps) ? Account.getQualityCaps() : { shake: true, ghosts: true };
+    const caps = (typeof Account !== 'undefined' && Account.getQualityCaps) ? Account.getQualityCaps() : { shake: true, ghosts: true, weatherScale: 1 };
     const shakeAmt = (!caps.shake || (Account.settings && Account.settings.screenShake === false)) ? 0 : this.shake;
-    const camX = this.camX - w / 2 + (Math.random() - 0.5) * shakeAmt;
-    const camY = this.camY - h / 2 + (Math.random() - 0.5) * shakeAmt;
+    const shakeX = shakeAmt > 0 ? (Math.random() - 0.5) * shakeAmt : 0;
+    const shakeY = shakeAmt > 0 ? (Math.random() - 0.5) * shakeAmt : 0;
+    const camX = this.camX - w / 2 + shakeX;
+    const camY = this.camY - h / 2 + shakeY;
     const zm = this.camZoom || 1;
-    const halfW = (w / 2) / zm + 120, halfH = (h / 2) / zm + 120;
-    const viewRect = { left: this.camX - halfW, right: this.camX + halfW, top: this.camY - halfH, bottom: this.camY + halfH };
-    const inView = (x, y, pad = 0) => x >= viewRect.left - pad && x <= viewRect.right + pad && y >= viewRect.top - pad && y <= viewRect.bottom + pad;
+    const dpr = this.dpr || 1;
+    const cam = updateCameraView(this.camX, this.camY, w, h, zm, dpr, shakeX, shakeY);
+    const viewRect = _paddedViewRect;
 
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = '#0f0c1a';
     ctx.fillRect(0, 0, w, h);
 
-    ctx.save();
-    ctx.translate(w / 2, h / 2);
-    ctx.scale(zm, zm);
-    ctx.translate(-w / 2 - camX, -h / 2 - camY);
+    // Apply World Camera Transform directly (no nested translate/scale/translate stack!)
+    ctx.setTransform(cam.sx, 0, 0, cam.sy, cam.tx, cam.ty);
+
+    // ==================== PASS 1 ('source-over'): SOLID WORLD, ENTITIES, OPAQUE VFX ====================
+    ctx.globalCompositeOperation = 'source-over';
+    AdditiveBatch.begin();
+    if (typeof SpriteMgr !== 'undefined' && SpriteMgr.beginWorldPass) SpriteMgr.beginWorldPass(cam, 'source-over');
 
     if (m.isHub && typeof CityHousingRenderer !== 'undefined') {
       CityHousingRenderer.drawFloor(ctx, this, viewRect, this.time);
@@ -8101,16 +8429,16 @@ const Game = {
     }
 
     const hubInCity = !m.isHub || (this.hubSubZone || 'city') === 'city';
-    if (m.isHub && hubInCity && m.waystone && inView(m.waystone.x, m.waystone.y, 110)) drawWaystone(ctx, m.waystone.x, m.waystone.y, this.time);
-    if (m.returnPortal && inView(m.returnPortal.x, m.returnPortal.y, 100)) drawPortal(ctx, m.returnPortal.x, m.returnPortal.y, '🏛️ Cổng Về Thành Phố', true, '#38bdf8', this.time);
-    if (m.nextPortal && hubInCity && inView(m.nextPortal.x, m.nextPortal.y, 100)) {
+    if (m.isHub && hubInCity && m.waystone && isOnScreen(m.waystone.x, m.waystone.y, 160)) drawWaystone(ctx, m.waystone.x, m.waystone.y, this.time);
+    if (m.returnPortal && isOnScreen(m.returnPortal.x, m.returnPortal.y, 160)) drawPortal(ctx, m.returnPortal.x, m.returnPortal.y, '🏛️ Cổng Về Thành Phố', true, '#38bdf8', this.time);
+    if (m.nextPortal && hubInCity && isOnScreen(m.nextPortal.x, m.nextPortal.y, 160)) {
       const bossDead = m.isHub || !!(Account.defeatedBossMaps && Account.defeatedBossMaps[m.id]) || !!(this.dungeonState && this.dungeonState.bossRitualState === 'defeated');
       const unl = bossDead && Account.isMapUnlocked(m.nextPortal.targetMapId);
       const lockMsg = unl ? '' : `Hạ gục ${m.bossName} để mở khóa`;
       drawPortal(ctx, m.nextPortal.x, m.nextPortal.y, m.nextPortal.label, unl, '#fbbf24', this.time, lockMsg);
     }
 
-    if (!m.isHub && !m.isRift && m.bossPos && !this.dungeon && inView(m.bossPos.x, m.bossPos.y, 260)) {
+    if (!m.isHub && !m.isRift && m.bossPos && !this.dungeon && isOnScreen(m.bossPos.x, m.bossPos.y, 280)) {
       const snapBc = NetMgr.isClient() && NetInterpolator.getLastSnapshot() ? (NetInterpolator.getLastSnapshot().bc || 0) : 0;
       const bossCd = NetMgr.isClient() ? snapBc : Math.ceil(this.getBossCooldownSec(m.id));
       ctx.beginPath(); ctx.arc(m.bossPos.x, m.bossPos.y, 235, 0, Math.PI * 2);
@@ -8128,12 +8456,12 @@ const Game = {
 
     const isCliRender = NetMgr.isClient();
     const zonesToDraw = isCliRender && NetInterpolator.getZonesView ? NetInterpolator.getZonesView() : this.zones;
-    for (const z of zonesToDraw) if (inView(z.x, z.y, z.r || 120)) drawZoneVfx(ctx, z, this.time);
-
     const cEvView = isCliRender && NetInterpolator.getEventView ? NetInterpolator.getEventView() : null;
     const cRiftView = isCliRender && NetInterpolator.getRiftView ? NetInterpolator.getRiftView() : null;
     const tgsToDraw = isCliRender ? NetInterpolator.getTelegraphsView() : this.telegraphs;
-    for (const tg of tgsToDraw) if (inView(tg.x, tg.y, tg.r || 80)) drawTelegraphVfx(ctx, tg, this.time);
+
+    // Pass 1A: Opaque ground zones (blackhole, toxic/acid puddles, frost_field, quake_wave, meteor) & telegraphs
+    drawOpaquePreEntitiesPass(ctx, zonesToDraw, tgsToDraw, this.time);
 
     if (cEvView) {
       if (cEvView.k === 'ml') {
@@ -8141,14 +8469,22 @@ const Game = {
       } else if (cEvView.k === 'bloodmoon') {
         drawSpecialEventObjects(ctx, { activeEvent: { type: 'bloodmoon', altar: { x: cEvView.ax, y: cEvView.ay }, gems: cEvView.g, bossSpawned: !!cEvView.bs }, pickups: [] }, this.time);
       } else if (cEvView.k === 'meteor_storm' && cEvView.cr) {
-        drawSpecialEventObjects(ctx, { activeEvent: { type: 'meteor_storm', crystals: cEvView.cr.map(c => ({ x: c.x, y: c.y, hp: c.hp, maxHp: c.mh })) }, pickups: [] }, this.time);
+        const crList = [];
+        for (let ci = 0; ci < cEvView.cr.length; ci++) {
+          const c = cEvView.cr[ci];
+          crList.push({ x: c.x, y: c.y, hp: c.hp, maxHp: c.mh });
+        }
+        drawSpecialEventObjects(ctx, { activeEvent: { type: 'meteor_storm', crystals: crList }, pickups: [] }, this.time);
       } else if (cEvView.k === 'caravan') {
         drawSpecialEventObjects(ctx, { activeEvent: { type: 'caravan', exitPortal: { x: cEvView.ex, y: cEvView.ey }, chest: cEvView.chest ? { x: cEvView.ex, y: cEvView.ey, opened: false } : null }, pickups: [] }, this.time);
       }
     }
 
-    for (const l of this.loots) {
-      if (!inView(l.x, l.y, 48)) continue;
+    // Loot Drops (frustum culled at 160px + cached offscreen vertical beam gradient!)
+    const bob5 = Math.sin(this.time * 5) * 4;
+    for (let li = 0; li < this.loots.length; li++) {
+      const l = this.loots[li];
+      if (!isOnScreen(l.x, l.y, 160)) continue;
       if (l.kind === 'material' && l.matId) {
         const mDef = l.matDef || (typeof getAnyMaterialDef === 'function' ? getAnyMaterialDef(l.matId) : getBossMaterialDef(l.matId));
         const isMbMat = !!(l.isMiniBossMat || (typeof MINIBOSS_MATERIALS !== 'undefined' && MINIBOSS_MATERIALS[l.matId]));
@@ -8156,9 +8492,8 @@ const Game = {
         const col = mDef ? mDef.color : '#fbbf24';
         const bh = isSpec ? 155 : (mDef && mDef.tier >= 3 ? 115 : 85);
         const bw = isSpec ? 18 : 12;
-        const grd = ctx.createLinearGradient(l.x, l.y, l.x, l.y - bh);
-        grd.addColorStop(0, col + 'ff'); grd.addColorStop(1, col + '00');
-        ctx.fillStyle = grd; ctx.fillRect(l.x - bw * 0.5, l.y - bh, bw, bh);
+        const beamC = GradientSpriteCache.getLootBeam(col, true);
+        if (beamC) ctx.drawImage(beamC, l.x - bw * 0.5, l.y - bh, bw, bh);
         const bobY = l.y + Math.sin(this.time * 5.5 + l.x) * 4;
         const mSpr = (typeof SpriteMgr !== 'undefined' && SpriteMgr.itemSprites) ? SpriteMgr.itemSprites[l.matId] : null;
         if (mSpr && mSpr.complete && mSpr.naturalWidth > 0) {
@@ -8186,26 +8521,44 @@ const Game = {
       const col = RARITIES[l.item.rarity].color;
       if (l.item.rarity >= 2) {
         const bh = 70 + l.item.rarity * 13;
-        const grd = ctx.createLinearGradient(l.x, l.y, l.x, l.y - bh);
-        grd.addColorStop(0, col + 'dd'); grd.addColorStop(1, col + '00');
-        ctx.fillStyle = grd; ctx.fillRect(l.x - 5, l.y - bh, 10, bh);
+        const beamC = GradientSpriteCache.getLootBeam(col, false);
+        if (beamC) ctx.drawImage(beamC, l.x - 5, l.y - bh, 10, bh);
       }
       ctx.fillStyle = col; ctx.strokeStyle = INK; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(l.x, l.y + Math.sin(this.time * 5) * 4, (l.item.redPassive || l.item.uniqueEffect) ? 12 : 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(l.x, l.y + bob5, (l.item.redPassive || l.item.uniqueEffect) ? 12 : 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
 
     const hd = Account.heroes[p.id], wep = hd.equip.weapon;
-    const renderList = [];
-    const downedTeammates = [];
-    const enemiesToDraw = isCliRender ? [...NetInterpolator.getRemoteEnemies().values()] : this.enemies;
-    const summonsToDraw = isCliRender ? [...NetInterpolator.getRemoteSummons().values()] : this.summons;
-    const remoteProjVals = isCliRender ? [...NetInterpolator.getRemoteProjs().values()] : null;
-    const projsToDraw = isCliRender ? [...remoteProjVals.filter(pr => pr.ownerType === 0), ...this.projs] : this.projs;
-    const eProjsToDraw = isCliRender ? remoteProjVals.filter(pr => pr.ownerType === 1) : this.eProjs;
+    const renderList = this._renderList;
+    renderList.length = 0;
+    const downedTeammates = this._downedTeammates;
+    downedTeammates.length = 0;
 
-    for (const pr of this.props) if (inView(pr.x, pr.y, 64)) renderList.push({ y: pr.y, fn: () => drawProp(ctx, pr, this.time) });
-    for (const npc of this.mapNpcs) {
-      if (!inView(npc.x, npc.y, 80)) continue;
+    let enemiesToDraw = this.enemies;
+    let summonsToDraw = this.summons;
+    let projsToDraw = this.projs;
+    let eProjsToDraw = this.eProjs;
+    if (isCliRender) {
+      enemiesToDraw = this._drawEnemies; enemiesToDraw.length = 0;
+      for (const re of NetInterpolator.getRemoteEnemies().values()) enemiesToDraw.push(re);
+      summonsToDraw = this._drawSummons; summonsToDraw.length = 0;
+      for (const rs of NetInterpolator.getRemoteSummons().values()) summonsToDraw.push(rs);
+      projsToDraw = this._drawProjs; projsToDraw.length = 0;
+      eProjsToDraw = this._drawEProjs; eProjsToDraw.length = 0;
+      for (const rp of NetInterpolator.getRemoteProjs().values()) {
+        if (rp.ownerType === 0) projsToDraw.push(rp);
+        else if (rp.ownerType === 1) eProjsToDraw.push(rp);
+      }
+      for (let pi = 0; pi < this.projs.length; pi++) projsToDraw.push(this.projs[pi]);
+    }
+
+    for (let pi = 0; pi < this.props.length; pi++) {
+      const pr = this.props[pi];
+      if (isOnScreen(pr.x, pr.y, 160)) renderList.push({ y: pr.y, fn: () => drawProp(ctx, pr, this.time) });
+    }
+    for (let ni = 0; ni < this.mapNpcs.length; ni++) {
+      const npc = this.mapNpcs[ni];
+      if (!isOnScreen(npc.x, npc.y, 160)) continue;
       let marker = null;
       if (npc.id === 'eldrin') marker = Account.hasClaimableStory() ? '?' : (Account.getCurrentStoryQuest() ? '!' : null);
       else if (npc.id === 'knight') marker = (this.rescueState && this.rescueState.rescued && !this.rescueState.talked) ? '?' : '!';
@@ -8219,19 +8572,33 @@ const Game = {
         }
       });
     }
-    for (const sm of summonsToDraw) if (inView(sm.x, sm.y, 60)) renderList.push({ y: sm.y, fn: () => drawMonster(ctx, sm, this.time) });
-    for (const e of enemiesToDraw) if (inView(e.x, e.y, e.isBoss ? 140 : 60)) renderList.push({ y: e.y, fn: () => drawMonster(ctx, e, this.time) });
+    for (let si = 0; si < summonsToDraw.length; si++) {
+      const sm = summonsToDraw[si];
+      if (isOnScreen(sm.x, sm.y, 160)) renderList.push({ y: sm.y, fn: () => drawMonster(ctx, sm, this.time) });
+    }
+    for (let ei = 0; ei < enemiesToDraw.length; ei++) {
+      const e = enemiesToDraw[ei];
+      if (isOnScreen(e.x, e.y, e.isBoss ? 220 : 160)) renderList.push({ y: e.y, fn: () => drawMonster(ctx, e, this.time) });
+    }
 
-    const teammates = NetMgr.isHost()
-      ? [...this.coopPlayers.values()]
-      : NetMgr.isClient()
-        ? [...NetInterpolator.getRemotePlayers().values()].filter(rp => rp.id !== NetMgr.getLocalId())
-        : [];
-    for (const tm of teammates) {
+    const teammates = this._drawTeammates;
+    teammates.length = 0;
+    if (NetMgr.isHost()) {
+      for (const cp of this.coopPlayers.values()) teammates.push(cp);
+    } else if (isCliRender) {
+      const localId = NetMgr.getLocalId();
+      for (const rp of NetInterpolator.getRemotePlayers().values()) {
+        if (rp.id !== localId) teammates.push(rp);
+      }
+    }
+    const remoteAvatars = NetMgr.getRemoteAvatars();
+    const chatBubbles = NetMgr.getChatBubbles();
+    for (let ti = 0; ti < teammates.length; ti++) {
+      const tm = teammates[ti];
       if (tm.downed) downedTeammates.push(tm);
-      if (!inView(tm.x, tm.y, 80)) continue;
-      const customAv = NetMgr.getRemoteAvatars().get(tm.id);
-      const bubble = NetMgr.getChatBubbles().get(tm.id);
+      if (!isOnScreen(tm.x, tm.y, 160)) continue;
+      const customAv = remoteAvatars.get(tm.id);
+      const bubble = chatBubbles.get(tm.id);
       renderList.push({
         y: tm.y, fn: () => {
           if (customAv && customAv.complete) {
@@ -8254,11 +8621,12 @@ const Game = {
       });
     }
 
-    const myBubble = NetMgr.getChatBubbles().get(NetMgr.getLocalId());
+    const myBubble = chatBubbles.get(NetMgr.getLocalId());
     renderList.push({
       y: p.y, fn: () => {
-        if (caps.ghosts) {
-          for (const g of p.ghosts) {
+        if (caps.ghosts && p.ghosts.length > 0) {
+          for (let gi = 0; gi < p.ghosts.length; gi++) {
+            const g = p.ghosts[gi];
             ctx.save(); ctx.globalAlpha = clamp(g.life * 2.1, 0, 0.45);
             drawHeroVisual(ctx, p.id, { x: g.x, y: g.y, time: this.time, moving: true, facing: g.facing, showWeapon: false });
             ctx.restore();
@@ -8300,7 +8668,7 @@ const Game = {
       drawDungeonForeground(ctx, this, this.time);
     }
 
-    if (!m.isHub && m.bossPos && dist(p.x, p.y, m.bossPos.x, m.bossPos.y) > 260) {
+    if (!m.isHub && m.bossPos && distSq(p.x, p.y, m.bossPos.x, m.bossPos.y) > 260 * 260) {
       const ba = Math.atan2(m.bossPos.y - p.y, m.bossPos.x - p.x);
       if (m.id === 2 && this.ch2GuideTimer > 0) {
         ctx.save();
@@ -8317,15 +8685,8 @@ const Game = {
       ctx.restore();
     }
 
-    for (const bm of this.beams) {
-      if (inView(bm.x1, bm.y1, 20) || inView(bm.x2, bm.y2, 20)) drawBeamVfx(ctx, bm);
-    }
-    for (const sa of this.slashArcs) {
-      if (inView(sa.x, sa.y, sa.r || 100)) drawSlashVfx(ctx, sa);
-    }
-
     const riftOpen = (this.riftState && this.riftState.nextPortalOpen) || (cRiftView && cRiftView.nextPortalOpen);
-    if (riftOpen && inView(1200, 1200, 100)) {
+    if (riftOpen && isOnScreen(1200, 1200, 160)) {
       const flNum = (this.riftState && this.riftState.floor) || (cRiftView ? cRiftView.floor : 1);
       drawPortal(ctx, 1200, 1200, `🌀 Sang Tầng ${flNum + 1} [F]`, true, '#38bdf8', this.time);
     }
@@ -8333,7 +8694,7 @@ const Game = {
     // Artifact Domain Reward Ancient Tree / Chest (20 Resin) — ZERO shadowBlur!
     if (m.isDomain && this.domainState && this.domainState.cleared && this.domainState.rewardTree) {
       const rt = this.domainState.rewardTree;
-      if (inView(rt.x, rt.y, 140)) {
+      if (isOnScreen(rt.x, rt.y, 160)) {
         const pulse = 0.88 + Math.sin(this.time * 4.2) * 0.12;
         const domCol = this.domainState.color || '#c084fc';
         ctx.save();
@@ -8374,68 +8735,93 @@ const Game = {
       }
     }
 
-    for (const pr of projsToDraw) if (inView(pr.x, pr.y, (pr.r || 12) + 28)) drawProjectileVfx(ctx, pr, this.time);
-    for (const ep of eProjsToDraw) {
-      if (!inView(ep.x, ep.y, (ep.r || 10) + 28)) continue;
-      if (typeof drawEnemyProjectileVfx === 'function') {
-        drawEnemyProjectileVfx(ctx, ep, this.time);
-      } else {
-        ctx.fillStyle = ep.color || ep.c || '#f43f5e'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(ep.x, ep.y, ep.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      }
-    }
-    if (typeof drawHitVfxList === 'function' && Pools.hitVfxList.length > 0) {
-      drawHitVfxList(ctx, Pools.hitVfxList, viewRect);
-    }
-    for (const pt of Pools.particles) {
-      if (!inView(pt.x, pt.y, pt.size + 6)) continue;
-      ctx.globalAlpha = clamp(pt.life / pt.maxLife, 0, 1); ctx.fillStyle = pt.color;
+    // Pass 1B ('source-over'): Non-additive projectiles, enemy projectiles & solid hitVfx (zero save/restore!)
+    drawOpaquePostEntitiesPass(ctx, projsToDraw, eProjsToDraw, Pools.hitVfxList, this.time, cam);
+
+    // ==================== PASS 2 ('lighter'): SINGLE BATCHED ADDITIVE VFX PASS ====================
+    drawAdditiveBatchPass(ctx, zonesToDraw, this.beams, this.slashArcs, projsToDraw, eProjsToDraw, Pools.hitVfxList, this.time, cam);
+    AdditiveBatch.end();
+
+    // Particles (frustum culled at 160px, zero save/restore, skips redundant fillStyle sets!)
+    let lastPtCol = null;
+    for (let i = 0; i < Pools.particles.length; i++) {
+      const pt = Pools.particles[i];
+      if (!isOnScreen(pt.x, pt.y, 160)) continue;
+      const a = pt.life / pt.maxLife;
+      ctx.globalAlpha = a < 0 ? 0 : a > 1 ? 1 : a;
+      if (pt.color !== lastPtCol) { ctx.fillStyle = pt.color; lastPtCol = pt.color; }
       ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill();
     }
-    ctx.globalAlpha = 1; ctx.textAlign = 'center';
-    for (const fl of Pools.floats) {
-      if (!inView(fl.x, fl.y, 72)) continue;
-      const ratio = clamp(fl.life / fl.maxLife, 0, 1);
-      const popScale = fl.isCrit && ratio > 0.78 ? 1.28 : 1.0;
-      ctx.globalAlpha = Math.min(1, fl.life * 2.0);
-      ctx.font = `900 ${Math.round(fl.size * popScale)}px "Baloo 2", sans-serif`;
-      ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.strokeText(fl.text, fl.x, fl.y); ctx.fillStyle = fl.color; ctx.fillText(fl.text, fl.x, fl.y);
+
+    // Floating Damage Numbers (frustum culled at 160px, zero save/restore, cached font string!)
+    if (Pools.floats.length > 0) {
+      ctx.textAlign = 'center';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 4;
+      let lastFontSz = -1;
+      for (let i = 0; i < Pools.floats.length; i++) {
+        const fl = Pools.floats[i];
+        if (!isOnScreen(fl.x, fl.y, 160)) continue;
+        const ratio = fl.life / fl.maxLife;
+        const popScale = fl.isCrit && ratio > 0.78 ? 1.28 : 1.0;
+        const fSz = Math.round(fl.size * popScale);
+        if (fSz !== lastFontSz) {
+          ctx.font = `900 ${fSz}px "Baloo 2", sans-serif`;
+          lastFontSz = fSz;
+        }
+        ctx.globalAlpha = fl.life >= 0.5 ? 1 : (fl.life > 0 ? fl.life * 2.0 : 0);
+        ctx.strokeText(fl.text, fl.x, fl.y);
+        ctx.fillStyle = fl.color;
+        ctx.fillText(fl.text, fl.x, fl.y);
+      }
     }
     ctx.globalAlpha = 1;
-    ctx.restore();
+
+    // Restore screen-space DPR transform
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    _camView.active = false;
 
     if (downedTeammates.length > 0) drawOffscreenDownedArrows(ctx, camX, camY, w, h, downedTeammates, this.time);
     if (this.dungeon && this.dungeonState && typeof drawOffscreenLockdownArrows === 'function') {
       const ds = this.dungeonState;
-      const lockMobs = [];
-      for (const [rmIdStr, isLocked] of Object.entries(ds.lockedRooms || {})) {
-        if (!isLocked) continue;
+      const lockMobs = this._lockMobs;
+      lockMobs.length = 0;
+      for (const rmIdStr in ds.lockedRooms) {
+        if (!ds.lockedRooms[rmIdStr]) continue;
         const rmId = Number(rmIdStr), rm = this.dungeon.rooms[rmId];
         if (isCliRender) {
-          for (const em of enemiesToDraw) {
+          for (let ei = 0; ei < enemiesToDraw.length; ei++) {
+            const em = enemiesToDraw[ei];
             if (rm && DungeonGen.isPointInsideRect(em.x, em.y, rm, 32)) lockMobs.push(em);
           }
         } else {
-          for (const em of this.enemies) {
+          for (let ei = 0; ei < this.enemies.length; ei++) {
+            const em = this.enemies[ei];
             if (em.ownerRoomId === rmId && em.hp > 0) lockMobs.push(em);
           }
         }
       }
       if (lockMobs.length > 0) drawOffscreenLockdownArrows(ctx, this.camX, this.camY, w, h, zm, lockMobs, this.time);
     }
-    if (!(m.isHub && this.hubSubZone === 'house')) {
+    if (!(m.isHub && this.hubSubZone === 'house') && (!caps || caps.weatherScale > 0)) {
       drawWeatherScreen(ctx, m, this.weatherPts, w, h);
     }
 
     const isBloodMoonNow = (this.activeEvent && this.activeEvent.type === 'bloodmoon') || (cEvView && cEvView.k === 'bloodmoon');
     if (isBloodMoonNow) {
       const px = w / 2 + (p.x - this.camX) * zm, py = h / 2 + (p.y - this.camY) * zm;
-      const fog = ctx.createRadialGradient(px, py, 165 * zm, px, py, 360 * zm);
-      fog.addColorStop(0, 'rgba(127, 29, 29, 0.04)');
-      fog.addColorStop(0.65, 'rgba(69, 10, 10, 0.65)');
-      fog.addColorStop(1, 'rgba(18, 4, 12, 0.94)');
-      ctx.fillStyle = fog;
-      ctx.fillRect(0, 0, w, h);
+      const rad = 360 * zm;
+      const bmMask = GradientSpriteCache.getBloodMoonMask();
+      if (bmMask) {
+        const x0 = px - rad, y0 = py - rad, x1 = px + rad, y1 = py + rad;
+        ctx.fillStyle = 'rgba(18, 4, 12, 0.94)';
+        if (y0 > 0) ctx.fillRect(0, 0, w, y0);
+        if (y1 < h) ctx.fillRect(0, y1, w, h - y1);
+        const midY = Math.max(0, y0), midH = Math.max(0, Math.min(h, y1) - midY);
+        if (x0 > 0 && midH > 0) ctx.fillRect(0, midY, x0, midH);
+        if (x1 < w && midH > 0) ctx.fillRect(x1, midY, w - x1, midH);
+        ctx.drawImage(bmMask, x0, y0, rad * 2, rad * 2);
+      }
     }
 
     // Throttle Minimap redraw to 10Hz (every 100ms) instead of 60Hz!
@@ -8464,18 +8850,18 @@ const Game = {
     if (this.monolith && !this.monolith.done) { mc.fillStyle = '#c084fc'; mc.fillRect(this.monolith.x * sx - 2.5, this.monolith.y * sy - 2.5, 5, 5); }
     if (this.devilShrine && !this.devilShrine.used) { mc.fillStyle = '#f43f5e'; mc.fillRect(this.devilShrine.x * sx - 2.5, this.devilShrine.y * sy - 2.5, 5, 5); }
     if (m.isRift) {
-      const mList = NetMgr.isClient() ? [...NetInterpolator.getRemoteEnemies().values()] : this.enemies;
-      for (const e of mList) {
+      const mIter = NetMgr.isClient() ? NetInterpolator.getRemoteEnemies().values() : this.enemies;
+      for (const e of mIter) {
         mc.fillStyle = e.isBoss ? '#ef4444' : '#fb7185';
         mc.fillRect(e.x * sx - 2, e.y * sy - 2, e.isBoss ? 5 : 3.5, e.isBoss ? 5 : 3.5);
       }
     }
     for (const npc of this.mapNpcs) { mc.fillStyle = npc.color; mc.fillRect(npc.x * sx - 2.5, npc.y * sy - 2.5, 5, 5); }
     if (NetMgr.isCoop()) {
-      const mates = NetMgr.isHost()
-        ? [...this.coopPlayers.values()]
-        : [...NetInterpolator.getRemotePlayers().values()].filter(rp => rp.id !== NetMgr.getLocalId());
-      for (const tm of mates) {
+      const localId = NetMgr.getLocalId();
+      const matesIter = NetMgr.isHost() ? this.coopPlayers.values() : NetInterpolator.getRemotePlayers().values();
+      for (const tm of matesIter) {
+        if (!NetMgr.isHost() && tm.id === localId) continue;
         mc.fillStyle = tm.downed ? '#f43f5e' : '#22d3ee';
         mc.beginPath(); mc.arc(tm.x * sx, tm.y * sy, 3.5, 0, Math.PI * 2); mc.fill();
       }
@@ -8520,7 +8906,7 @@ const Game = {
     const diagAngles = [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75];
     for (let di = 0; di < diagAngles.length; di++) {
       const da = diagAngles[di];
-      this.eProjs.push(Pools.allocEProj(
+      this.addEProj(Pools.allocEProj(
         ep.x, ep.y, Math.cos(da) * 300, Math.sin(da) * 300,
         8, 1.85, Math.max(6, Math.round((ep.dmg || 24) * 0.72)), '#facc15', 'boss_proj_slime',
         { vfxScale: 0.6, additive: true }
@@ -8543,7 +8929,7 @@ const Game = {
 
     if (e.chargeGhosts && e.chargeGhosts.length > 0) Pools.updateGhosts(e.chargeGhosts, dt);
     e.shieldRushing = false;
-    const activeActors = [this.p, ...(NetMgr.isHost() ? [...this.coopPlayers.values()] : [])];
+    const activeActors = this.getActiveActors();
     const campRm = (this.dungeon && this.dungeon.goblinCamp) ? this.dungeon.goblinCamp.room : null;
     const restCd = enraged ? 1.0 : 1.4;
 
@@ -8588,10 +8974,11 @@ const Game = {
             Pools.spawnHitVfx('fx_hit_slash', e.x, e.y, 150, 0.24, { angle: rand(0, 6.28), additive: true, scaleFrom: 0.7, scaleTo: 1.25, color: '#fde047' });
             this.shake = Math.max(this.shake, 7.5);
             SFX.play('boss');
-            for (const act of activeActors) {
+            for (let ai = 0; ai < activeActors.length; ai++) {
+              const act = activeActors[ai];
               if (!act || act.downed) continue;
-              const ad = dist(act.x, act.y, e.x, e.y);
-              if (ad <= spinR + (act.r || 18)) {
+              const sr = spinR + (act.r || 18);
+              if (distSq(act.x, act.y, e.x, e.y) <= sr * sr) {
                 this.damageActor(act, e.atk * 1.35);
                 const ka = Math.atan2(act.y - e.y, act.x - e.x);
                 this.moveActorClamped(act, act.x + Math.cos(ka) * 95, act.y + Math.sin(ka) * 95);
@@ -8599,7 +8986,7 @@ const Game = {
             }
             for (let k = 0; k < 6; k++) {
               const sa = (Math.PI * 2 / 6) * k + st.angle;
-              this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(sa) * 360, Math.sin(sa) * 360, 9.5, 1.9, e.atk * 0.95, '#d6d3d1', 'boss_proj_bone'));
+              this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(sa) * 360, Math.sin(sa) * 360, 9.5, 1.9, e.atk * 0.95, '#d6d3d1', 'boss_proj_bone'));
             }
             e.wlState = null;
             e.atkCd = restCd;
@@ -8639,11 +9026,13 @@ const Game = {
           if (Math.random() < dt * 28) Pools.spawnGhost(e.chargeGhosts, prevX, prevY, e.facing, 0.24);
 
           let hitTarget = false;
-          for (const act of activeActors) {
+          for (let ai = 0; ai < activeActors.length; ai++) {
+            const act = activeActors[ai];
             if (!act || act.downed) continue;
             const aid = this.getActorId(act);
             if (st.hitIds.has(aid)) continue;
-            if (dist(act.x, act.y, e.x, e.y) <= e.r + (act.r || 18) + 12) {
+            const hr = e.r + (act.r || 18) + 12;
+            if (distSq(act.x, act.y, e.x, e.y) <= hr * hr) {
               st.hitIds.add(aid);
               hitTarget = true;
               this.damageActor(act, e.atk * 1.65);
@@ -8697,7 +9086,7 @@ const Game = {
           st.fired = true;
           const total = enraged ? 7 : 5;
           const leadSteps = [0.35, 0.55, 0.72];
-          const runAng = Math.hypot(tp.vx || 0, tp.vy || 0) > 25 ? Math.atan2(tp.vy, tp.vx) : Math.atan2(tp.y - e.y, tp.x - e.x);
+          const runAng = ((tp.vx || 0) * (tp.vx || 0) + (tp.vy || 0) * (tp.vy || 0)) > 625 ? Math.atan2(tp.vy, tp.vx) : Math.atan2(tp.y - e.y, tp.x - e.x);
           const clampCamp = (bx, by) => campRm
             ? { x: clamp(bx, campRm.x + 64, campRm.x + campRm.w - 64), y: clamp(by, campRm.y + 64, campRm.y + campRm.h - 64) }
             : { x: bx, y: by };
@@ -8725,7 +9114,7 @@ const Game = {
           SFX.play('skill');
           // <55% HP: summon 2 Goblin Archers firing lead-predicted arrows (cap 3 alive)
           if (hpPct < 0.55) {
-            const aliveArchers = this.enemies.filter(m2 => m2.mType === 'goblin_archer' && m2.hp > 0).length;
+            const aliveArchers = this.countAliveMobsByType('goblin_archer');
             if (aliveArchers < 3) {
               const wtM = Math.pow(1.48, Account.worldTier - 1);
               const coopScale = this.getCoopScaling();
@@ -8752,8 +9141,7 @@ const Game = {
 
     // Idle / chase between skills
     e.atkCd -= dt;
-    const d = dist(e.x, e.y, tp.x, tp.y);
-    if (e.atkCd <= 0 && d < 740) {
+    if (e.atkCd <= 0 && distSq(e.x, e.y, tp.x, tp.y) < 740 * 740) {
       const skillIdx = (e.pat || 0) % 3;
       e.pat = (e.pat || 0) + 1;
       if (skillIdx === 0) {
@@ -8806,7 +9194,7 @@ const Game = {
     e.airborne = false;
     e.crownGlow = false;
 
-    const activeActors = [this.p, ...(NetMgr.isHost() ? [...this.coopPlayers.values()] : [])];
+    const activeActors = this.getActiveActors();
     const bossRm = (this.dungeon && this.dungeon.bossRoom) ? this.dungeon.bossRoom : null;
     const isP2 = e.phase >= 2;
     const restCd = e.phase === 3 ? 1.05 : e.phase === 2 ? 1.25 : 1.55;
@@ -8864,9 +9252,11 @@ const Game = {
             e.squashY = 0.62;
             this.shake = Math.max(this.shake, 9);
             SFX.play('boss');
-            for (const act of activeActors) {
+            for (let ai = 0; ai < activeActors.length; ai++) {
+              const act = activeActors[ai];
               if (!act || act.downed) continue;
-              if (dist(act.x, act.y, e.x, e.y) <= 145 + (act.r || 18)) {
+              const sr = 145 + (act.r || 18);
+              if (distSq(act.x, act.y, e.x, e.y) <= sr * sr) {
                 this.damageActor(act, e.atk * 1.55);
               }
             }
@@ -8913,7 +9303,7 @@ const Game = {
           const half = (cnt - 1) * 0.5;
           for (let k = 0; k < cnt; k++) {
             const ang = baseAng + (k - half) * fanStep;
-            this.eProjs.push(Pools.allocEProj(
+            this.addEProj(Pools.allocEProj(
               e.x, e.y - 12, Math.cos(ang) * 340, Math.sin(ang) * 340,
               15, 2.4, e.atk * 1.15, '#facc15', 'boss_proj_slime',
               { vfxScale: 1.3, splitDist: 260, additive: false }
@@ -8941,8 +9331,8 @@ const Game = {
           const idx = st.firedPairs++;
           const aCW = st.baseAng + idx * 0.58;
           const aCCW = st.baseAng + Math.PI - idx * 0.58;
-          this.eProjs.push(Pools.allocEProj(e.x, e.y - 10, Math.cos(aCW) * 350, Math.sin(aCW) * 350, 9.5, 2.4, e.atk * 0.95, '#fde047', 'boss_proj_slime', { vfxScale: 0.9, additive: true }));
-          this.eProjs.push(Pools.allocEProj(e.x, e.y - 10, Math.cos(aCCW) * 350, Math.sin(aCCW) * 350, 9.5, 2.4, e.atk * 0.95, '#f59e0b', 'boss_proj_slime', { vfxScale: 0.9, additive: true }));
+          this.addEProj(Pools.allocEProj(e.x, e.y - 10, Math.cos(aCW) * 350, Math.sin(aCW) * 350, 9.5, 2.4, e.atk * 0.95, '#fde047', 'boss_proj_slime', { vfxScale: 0.9, additive: true }));
+          this.addEProj(Pools.allocEProj(e.x, e.y - 10, Math.cos(aCCW) * 350, Math.sin(aCCW) * 350, 9.5, 2.4, e.atk * 0.95, '#f59e0b', 'boss_proj_slime', { vfxScale: 0.9, additive: true }));
         }
         // Final 0.45s warning ring before Crown Burst (R=200px, Stun 0.8s)
         if (!st.burstTelegraphed && st.t >= 1.15) {
@@ -8956,7 +9346,7 @@ const Game = {
         if (st.t >= 1.62) {
           // Phase 2+: Summon 2 Grass Slimes (cap 4 alive)
           if (isP2) {
-            const aliveSlimes = this.enemies.filter(m2 => m2.mType === 'slime_grass' && m2.hp > 0).length;
+            const aliveSlimes = this.countAliveMobsByType('slime_grass');
             if (aliveSlimes < 4) {
               const wtM = Math.pow(1.48, Account.worldTier - 1);
               const coopScale = this.getCoopScaling();
@@ -8985,8 +9375,7 @@ const Game = {
     if (this.bossUlt) return true;
 
     e.atkCd -= dt;
-    const d = dist(e.x, e.y, tp.x, tp.y);
-    if (e.atkCd <= 0 && d < 780) {
+    if (e.atkCd <= 0 && distSq(e.x, e.y, tp.x, tp.y) < 780 * 780) {
       const skillIdx = (e.pat || 0) % 3;
       e.pat = (e.pat || 0) + 1;
       if (skillIdx === 0) {
@@ -9042,7 +9431,7 @@ const Game = {
           st.wave1 = true;
           for (let k = 0; k < 5; k++) {
             const ang = st.angle - halfArc + (halfArc * 2) * (k / 4);
-            this.eProjs.push(Pools.allocEProj(e.x, e.y - 16, Math.cos(ang) * 360, Math.sin(ang) * 360, 10, 2.2, e.atk * 0.92, '#84cc16', 'boss_proj_treant', { poisonStacks: 1 }));
+            this.addEProj(Pools.allocEProj(e.x, e.y - 16, Math.cos(ang) * 360, Math.sin(ang) * 360, 10, 2.2, e.atk * 0.92, '#84cc16', 'boss_proj_treant', { poisonStacks: 1 }));
           }
           SFX.play('shoot');
         }
@@ -9051,7 +9440,7 @@ const Game = {
           const halfStep = (halfArc * 2 / 4) * 0.5;
           for (let k = 0; k < 5; k++) {
             const ang = st.angle - halfArc + (halfArc * 2) * (k / 4) + halfStep * (k % 2 === 0 ? 1 : -1);
-            this.eProjs.push(Pools.allocEProj(e.x, e.y - 16, Math.cos(ang) * 360, Math.sin(ang) * 360, 10, 2.2, e.atk * 0.92, '#a855f7', 'boss_proj_treant', { poisonStacks: 1 }));
+            this.addEProj(Pools.allocEProj(e.x, e.y - 16, Math.cos(ang) * 360, Math.sin(ang) * 360, 10, 2.2, e.atk * 0.92, '#a855f7', 'boss_proj_treant', { poisonStacks: 1 }));
           }
           SFX.play('shoot');
         }
@@ -9112,8 +9501,7 @@ const Game = {
 
     e.coiling = false;
     e.atkCd -= dt;
-    const d = dist(e.x, e.y, tp.x, tp.y);
-    if (e.atkCd <= 0 && d < 760) {
+    if (e.atkCd <= 0 && distSq(e.x, e.y, tp.x, tp.y) < 760 * 760) {
       const mod = enraged ? 3 : 2;
       const skillIdx = (e.pat || 0) % mod;
       e.pat = (e.pat || 0) + 1;
@@ -9209,8 +9597,7 @@ const Game = {
           const lp = this.leadPos(tp, 0.20);
           const ba = Math.atan2(lp.y - e.y, lp.x - e.x);
           e.facing = Math.cos(ba) >= 0 ? 1 : -1;
-          const bd = dist(e.x, e.y, lp.x, lp.y);
-          if (bd > 24) {
+          if (distSq(e.x, e.y, lp.x, lp.y) > 24 * 24) {
             const moved = this.moveEntityInWorld(e.x, e.y, e.x + Math.cos(ba) * 390 * dt, e.y + Math.sin(ba) * 390 * dt, e.r);
             e.x = moved.x; e.y = moved.y;
           }
@@ -9255,7 +9642,7 @@ const Game = {
             e.facing = Math.cos(ba) >= 0 ? 1 : -1;
             for (let k = -1; k <= 1; k++) {
               const na = ba + k * 0.14;
-              this.eProjs.push(Pools.allocEProj(e.x, e.y - 10, Math.cos(na) * 540, Math.sin(na) * 540, 8, 1.8, e.atk * 0.85, '#c084fc', 'boss_proj_treant', { poisonStacks: 1 }));
+              this.addEProj(Pools.allocEProj(e.x, e.y - 10, Math.cos(na) * 540, Math.sin(na) * 540, 8, 1.8, e.atk * 0.85, '#c084fc', 'boss_proj_treant', { poisonStacks: 1 }));
             }
             SFX.play('shoot');
           }
@@ -9291,11 +9678,13 @@ const Game = {
               dmg: Math.max(6, Math.round(e.atk * 0.35)), color: '#a855f7'
             });
           }
-          const actors = [this.p, ...(NetMgr.isHost() ? [...this.coopPlayers.values()] : [])];
-          for (const act of actors) {
+          const actors = this.getActiveActors();
+          for (let ai = 0; ai < actors.length; ai++) {
+            const act = actors[ai];
             if (!act || act.downed) continue;
             const aid = this.getActorId(act);
-            if (!st.hitActors.has(aid) && dist(act.x, act.y, e.x, e.y) <= e.r + (act.r || 18) + 18) {
+            const hr = e.r + (act.r || 18) + 18;
+            if (!st.hitActors.has(aid) && distSq(act.x, act.y, e.x, e.y) <= hr * hr) {
               st.hitActors.add(aid);
               this.damageActor(act, e.atk * 1.40, false, 0.20);
               this.applyPlayerPoison(act, 2, 4.0, 0.022);
@@ -9314,8 +9703,7 @@ const Game = {
     e.burrowed = false;
     e.dashTrailVfx = false;
     e.atkCd -= dt;
-    const d = dist(e.x, e.y, tp.x, tp.y);
-    if (e.atkCd <= 0 && d < 760) {
+    if (e.atkCd <= 0 && distSq(e.x, e.y, tp.x, tp.y) < 760 * 760) {
       const mod = enraged ? 3 : 2;
       const skillIdx = (e.pat || 0) % mod;
       e.pat = (e.pat || 0) + 1;
@@ -9366,8 +9754,9 @@ const Game = {
       const tgt = tr.target;
       tr.t += dt;
       tr.tick -= dt;
-      if (!tgt || tgt.downed || tr.t >= tr.dur || dist(e.x, e.y, tgt.x, tgt.y) > 360 || (tgt.dashT || 0) > 0.08 && dist(e.x, e.y, tgt.x, tgt.y) > 260) {
-        const snapped = tgt && (dist(e.x, e.y, tgt.x, tgt.y) > 360 || (tgt.dashT || 0) > 0.08);
+      const td2 = tgt ? distSq(e.x, e.y, tgt.x, tgt.y) : 1e12;
+      if (!tgt || tgt.downed || tr.t >= tr.dur || td2 > 360 * 360 || ((tgt.dashT || 0) > 0.08 && td2 > 260 * 260)) {
+        const snapped = tgt && (td2 > 360 * 360 || (tgt.dashT || 0) > 0.08);
         if (snapped) {
           Pools.spawnFloat(tgt.x, tgt.y - 44, '💥 ĐỨT DÂY RỄ HÚT MÁU!', '#fde047', 16, 0.9, true);
           SFX.play('slash');
@@ -9440,7 +9829,7 @@ const Game = {
           const orbCnt = isP2 ? 18 : 12;
           for (let oi = 0; oi < orbCnt; oi++) {
             const oa = (Math.PI * 2 / orbCnt) * oi + this.time;
-            this.eProjs.push(Pools.allocEProj(e.x, e.y, Math.cos(oa) * 340, Math.sin(oa) * 340, 9.5, 2.5, e.atk * 0.95, '#4ade80', 'boss_proj_treant', { poisonStacks: 1 }));
+            this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(oa) * 340, Math.sin(oa) * 340, 9.5, 2.5, e.atk * 0.95, '#4ade80', 'boss_proj_treant', { poisonStacks: 1 }));
           }
           SFX.play('boss');
         }
@@ -9455,7 +9844,7 @@ const Game = {
       if (st.kind === 'branch_sweep') {
         if (!st.swept && st.t >= 0.50) {
           st.swept = true;
-          if (isP2 && !e.treantTether && dist(e.x, e.y, tp.x, tp.y) <= 340) {
+          if (isP2 && !e.treantTether && distSq(e.x, e.y, tp.x, tp.y) <= 340 * 340) {
             e.treantTether = { target: tp, t: 0, dur: 2.2, tick: 0.40, ticksLeft: 5 };
             e.tetherPos = { x: tp.x, y: tp.y };
             Pools.spawnFloat(tp.x, tp.y - 46, '🌿 DÂY HÚT MÁU (LƯỚT ĐỂ ĐỨT)!', '#a855f7', 15, 1.0, true);
@@ -9472,10 +9861,9 @@ const Game = {
     if (this.bossUlt) return true;
 
     e.atkCd -= dt;
-    const d = dist(e.x, e.y, tp.x, tp.y);
-    if (e.atkCd <= 0 && d < 780) {
+    if (e.atkCd <= 0 && distSq(e.x, e.y, tp.x, tp.y) < 780 * 780) {
       const canSummon = hpPct < 0.50;
-      const aliveTurrets = this.enemies.filter(m2 => m2.mType === 'toxic_flower_turret' && m2.hp > 0).length;
+      const aliveTurrets = this.countAliveMobsByType('toxic_flower_turret');
       if (canSummon && aliveTurrets === 0 && (e.turretSummonCd || 0) <= 0) {
         e.turretSummonCd = 14.0;
         e.atkCd = 1.25;

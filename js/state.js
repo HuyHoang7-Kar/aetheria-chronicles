@@ -896,19 +896,34 @@ const LootSys = {
 /* ============================================================================
    GRAPHICS QUALITY PRESETS & ACCOUNT PERSISTENCE v5
    ============================================================================ */
+const VFX_QUALITY_STORAGE_KEY = 'aetheria_vfx_quality';
+
 const GRAPHICS_PRESETS = {
-  high:   { id: 'high',   label: 'Cao (PC)',             maxDpr: 1.5,  maxParticles: 280, maxFloats: 35, weatherScale: 1.0, ghosts: true,  secondaryGlow: true,  shake: true },
-  medium: { id: 'medium', label: 'Trung Bình (Di động)', maxDpr: 1.25, maxParticles: 120, maxFloats: 35, weatherScale: 0.5, ghosts: true,  secondaryGlow: false, shake: true },
-  low:    { id: 'low',    label: 'Thấp (Máy yếu)',       maxDpr: 1.0,  maxParticles: 50,  maxFloats: 35, weatherScale: 0,   ghosts: false, secondaryGlow: false, shake: false }
+  high:   { id: 'high',   label: 'Cao',  maxDpr: 1.75, maxParticles: 120, maxHitVfx: 22, maxFloats: 36, weatherScale: 1.0, ghosts: true,  secondaryGlow: true,  shake: true },
+  medium: { id: 'medium', label: 'Vừa',  maxDpr: 1.35, maxParticles: 65,  maxHitVfx: 14, maxFloats: 24, weatherScale: 0.5, ghosts: true,  secondaryGlow: false, shake: true },
+  low:    { id: 'low',    label: 'Thấp', maxDpr: 1.0,  maxParticles: 30,  maxHitVfx: 8,  maxFloats: 16, weatherScale: 0,   ghosts: false, secondaryGlow: false, shake: false }
 };
 
-function detectDefaultGraphicsQuality() {
-  if (typeof window === 'undefined') return 'high';
+function isMobileDevice() {
+  if (typeof window === 'undefined') return false;
   try {
-    const mobile = (typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent))
+    return (typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent))
       || window.innerWidth <= 900 || ('ontouchstart' in window && window.innerWidth <= 1180);
-    return mobile ? 'medium' : 'high';
-  } catch (e) { return 'high'; }
+  } catch (e) { return false; }
+}
+
+function detectDefaultGraphicsQuality() {
+  return isMobileDevice() ? 'medium' : 'high';
+}
+
+function loadSavedGraphicsQuality() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem(VFX_QUALITY_STORAGE_KEY);
+      if (saved && GRAPHICS_PRESETS[saved]) return saved;
+    }
+  } catch (e) {}
+  return detectDefaultGraphicsQuality();
 }
 
 function createEmptyMaterialsMap() {
@@ -980,7 +995,7 @@ const Account = {
   progress: { kills: 0, bossKills: 0, enhances: 0, maxCombo: 0, coopGames: 0, domainClears: 0 },
   hasExistingSave: false,
   onboardingDismissed: false,
-  settings: { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: detectDefaultGraphicsQuality(), controlMode: 'auto' },
+  settings: { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: loadSavedGraphicsQuality(), controlMode: 'auto' },
 
   /* ==================== REAL-TIME OFFLINE RESIN REGENERATION (160 MAX, 6 MIN / +1) ==================== */
   syncResin(now = Date.now()) {
@@ -1267,7 +1282,7 @@ const Account = {
   },
 
   getQualityCaps() {
-    const q = (this.settings && GRAPHICS_PRESETS[this.settings.quality]) ? this.settings.quality : detectDefaultGraphicsQuality();
+    const q = (this.settings && GRAPHICS_PRESETS[this.settings.quality]) ? this.settings.quality : loadSavedGraphicsQuality();
     return GRAPHICS_PRESETS[q] || GRAPHICS_PRESETS.high;
   },
 
@@ -1324,7 +1339,7 @@ const Account = {
     this.blessing = null;
     this.devilPact = null;
     this.onboardingDismissed = false;
-    this.settings = { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: detectDefaultGraphicsQuality(), controlMode: 'auto' };
+    this.settings = { sfxVol: 1.0, bgmVol: 0.8, showFps: true, screenShake: true, quality: loadSavedGraphicsQuality(), controlMode: 'auto' };
     this.gems = [
       { uid: 'g_init_1', type: 'ruby', tier: 1 },
       { uid: 'g_init_2', type: 'emerald', tier: 1 },
@@ -2088,6 +2103,9 @@ const Account = {
       } else {
         localStorage.setItem(this.KEY, JSON.stringify(payload));
       }
+      if (this.settings && GRAPHICS_PRESETS[this.settings.quality]) {
+        localStorage.setItem(VFX_QUALITY_STORAGE_KEY, this.settings.quality);
+      }
       this.hasExistingSave = true;
       if (notify) UI.toast('💾 Đã lưu bảo mật toàn bộ 12 tướng, 7 Chương, Sổ Quái Vật & kho đồ!', 'text-emerald-300');
     } catch (e) {}
@@ -2122,7 +2140,9 @@ const Account = {
       this.onboardingDismissed = !!d.onboardingDismissed;
       if (d.settings) {
         this.settings = { ...this.settings, ...d.settings };
-        if (!GRAPHICS_PRESETS[this.settings.quality]) this.settings.quality = detectDefaultGraphicsQuality();
+        const storedQ = (typeof localStorage !== 'undefined') ? localStorage.getItem(VFX_QUALITY_STORAGE_KEY) : null;
+        if (storedQ && GRAPHICS_PRESETS[storedQ]) this.settings.quality = storedQ;
+        else if (!GRAPHICS_PRESETS[this.settings.quality]) this.settings.quality = detectDefaultGraphicsQuality();
         if (!['auto', 'always', 'off'].includes(this.settings.controlMode)) this.settings.controlMode = 'auto';
         if (typeof Pools !== 'undefined' && Pools.applyQuality) Pools.applyQuality(this.getQualityCaps());
         if (typeof SFX !== 'undefined') {

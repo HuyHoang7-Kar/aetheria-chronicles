@@ -1548,7 +1548,14 @@ const getAnyMaterialDef = (matId) =>
 
 /* ==================== UTILITY HELPERS ==================== */
 const Input = { keys: {}, mx: 0, my: 0, wx: 900, wy: 900, atk: false, joyX: 0, joyY: 0 };
-const dist = (x1, y1, x2, y2) => Math.hypot(x2 - x1, y2 - y1);
+const distSq = (x1, y1, x2, y2) => {
+  const dx = x2 - x1, dy = y2 - y1;
+  return dx * dx + dy * dy;
+};
+const dist = (x1, y1, x2, y2) => {
+  const dx = x2 - x1, dy = y2 - y1;
+  return Math.sqrt(dx * dx + dy * dy);
+};
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rand = (a, b) => Math.random() * (b - a) + a;
 const randInt = (a, b) => Math.floor(rand(a, b + 1));

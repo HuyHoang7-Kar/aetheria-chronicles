@@ -548,9 +548,24 @@ const UI = {
       const activeRmId = (curRm && ds.lockedRooms[curRm.id]) ? curRm.id : (ds.activeLockdownInfo ? ds.activeLockdownInfo.id : null);
       if (activeRmId !== null && ds.lockedRooms[activeRmId]) {
         const wave = (ds.lockdownWave && ds.lockdownWave[activeRmId]) || (ds.activeLockdownInfo ? ds.activeLockdownInfo.w : 1) || 1;
-        const aliveCnt = NetMgr.isClient()
-          ? (ds.activeLockdownInfo ? ds.activeLockdownInfo.c : [...NetInterpolator.getRemoteEnemies().values()].filter(e => Game.dungeon.rooms[activeRmId] && DungeonGen.isPointInsideRect(e.x, e.y, Game.dungeon.rooms[activeRmId])).length)
-          : Game.enemies.filter(e => e.ownerRoomId === activeRmId && e.hp > 0).length;
+        let aliveCnt = 0;
+        if (NetMgr.isClient()) {
+          if (ds.activeLockdownInfo) {
+            aliveCnt = ds.activeLockdownInfo.c;
+          } else {
+            const rm = Game.dungeon.rooms[activeRmId];
+            if (rm) {
+              for (const re of NetInterpolator.getRemoteEnemies().values()) {
+                if (DungeonGen.isPointInsideRect(re.x, re.y, rm)) aliveCnt++;
+              }
+            }
+          }
+        } else {
+          for (let ei = Game.enemies.length - 1; ei >= 0; ei--) {
+            const en = Game.enemies[ei];
+            if (en && en.ownerRoomId === activeRmId && en.hp > 0) aliveCnt++;
+          }
+        }
         this._setText('hudLockdownBanner', `⚔️ PHÒNG PHỤC KÍCH — Đợt ${wave}/2 • Còn lại: ${aliveCnt} quái`);
         this._setHidden('hudLockdownBanner', false);
         shownLd = true;
@@ -3184,10 +3199,10 @@ const UI = {
     const sfxPct = Math.round((s.sfxVol ?? 1) * 100);
     const bgmPct = Math.round((s.bgmVol ?? 0.8) * 100);
     const qDesc = curQ === 'low'
-      ? 'Tắt thời tiết & rung • Tối đa 50 hạt VFX • DPR 1.0 (Tối ưu 60 FPS)'
+      ? 'DPR ≤ 1.0 • Tắt thời tiết • Hạt ≤ 30 • Hit-VFX ≤ 8 • Số ST ≤ 16 (Khóa mượt 60 FPS)'
       : curQ === 'medium'
-        ? 'Giảm 50% thời tiết • Tắt viền sáng phụ • 120 hạt VFX • DPR 1.25'
-        : 'Đầy đủ thời tiết & tàn ảnh lướt • 280 hạt VFX • DPR 1.5';
+        ? 'DPR ≤ 1.35 • 50% hạt thời tiết • Hạt ≤ 65 • Hit-VFX ≤ 14 • Số ST ≤ 24 (Mặc định Mobile)'
+        : 'DPR ≤ 1.75 • Đầy đủ thời tiết • Hạt ≤ 120 • Hit-VFX ≤ 22 • Số ST ≤ 36 (Mặc định PC)';
     document.getElementById('modalBody').innerHTML = `
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
         <!-- Left: Visual Keycaps Controls & New Player 3-Step Guide -->
@@ -3264,14 +3279,13 @@ const UI = {
             </div>
             <div class="pt-1 border-t border-slate-700/70">
               <div class="flex items-center justify-between font-bold mb-1.5">
-                <span>🎮 Chất Lượng Đồ Họa</span>
+                <span>✨ Chất Lượng Hiệu Ứng</span>
                 <span class="text-[11px] font-extrabold text-amber-300">${GRAPHICS_PRESETS[curQ] ? GRAPHICS_PRESETS[curQ].label : 'Cao'}</span>
               </div>
               <div class="grid grid-cols-3 gap-1.5">
-                ${['high', 'medium', 'low'].map(qKey => {
-                  const pr = GRAPHICS_PRESETS[qKey];
+                ${['low', 'medium', 'high'].map(qKey => {
                   const active = curQ === qKey;
-                  const lbl = qKey === 'high' ? 'Cao (PC)' : qKey === 'medium' ? 'Trung Bình' : 'Thấp (Yếu)';
+                  const lbl = qKey === 'low' ? 'Thấp' : qKey === 'medium' ? 'Vừa' : 'Cao';
                   return `<button onclick="UI.setGraphicsQuality('${qKey}')" class="rpg-btn py-1.5 px-2 rounded-lg text-[11px] font-extrabold ${active ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'}">${lbl}</button>`;
                 }).join('')}
               </div>
@@ -3343,6 +3357,11 @@ const UI = {
     if (!GRAPHICS_PRESETS[level]) return;
     Account.settings = Account.settings || { sfxVol: 1, bgmVol: 0.8, showFps: true, screenShake: true };
     Account.settings.quality = level;
+    try {
+      if (typeof localStorage !== 'undefined' && typeof VFX_QUALITY_STORAGE_KEY !== 'undefined') {
+        localStorage.setItem(VFX_QUALITY_STORAGE_KEY, level);
+      }
+    } catch (e) {}
     const caps = Account.getQualityCaps();
     Account.settings.screenShake = caps.shake;
     if (typeof Pools !== 'undefined' && Pools.applyQuality) Pools.applyQuality(caps);
@@ -3353,7 +3372,7 @@ const UI = {
     this.resetHudCache();
     Account.save(false);
     this.updateNetDiagBadge();
-    this.toast(`🎮 Chất lượng đồ họa: ${caps.label} (DPR ≤${caps.maxDpr}, VFX ≤${caps.maxParticles})`, 'text-amber-300');
+    this.toast(`✨ Chất lượng hiệu ứng: ${caps.label} (DPR ≤${caps.maxDpr}, Hạt ≤${caps.maxParticles}, Hit-VFX ≤${caps.maxHitVfx}, Số ST ≤${caps.maxFloats})`, 'text-amber-300');
     this.openGuideSettingsModal();
   },
 

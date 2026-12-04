@@ -1744,20 +1744,34 @@ const CityHousingRenderer = {
   drawOverlay(ctx, game, viewRect, time) {
     const zone = game.hubSubZone || 'city';
     if (zone === 'sanctuary') {
-      // Diagonal Golden Sunbeams streaming down from high stained glass windows (NO shadowBlur!)
+      // Diagonal Golden Sunbeams streaming down from high stained glass windows (cached offscreen gradient!)
+      if (!this._sunbeamCanvas && typeof document !== 'undefined') {
+        const sc = (typeof OffscreenCanvas !== 'undefined')
+          ? new OffscreenCanvas(224, 540)
+          : Object.assign(document.createElement('canvas'), { width: 224, height: 540 });
+        const sg = sc.getContext('2d');
+        if (sg) {
+          const grd = sg.createLinearGradient(36, 0, 156, 510);
+          grd.addColorStop(0, 'rgba(254, 240, 138, 1)');
+          grd.addColorStop(0.6, 'rgba(253, 224, 71, 0.62)');
+          grd.addColorStop(1, 'rgba(253, 224, 71, 0)');
+          sg.fillStyle = grd;
+          sg.beginPath();
+          sg.moveTo(0, 0); sg.lineTo(72, 0);
+          sg.lineTo(221, 540); sg.lineTo(71, 540);
+          sg.closePath(); sg.fill();
+          this._sunbeamCanvas = sc;
+        }
+      }
       ctx.save();
       for (const bx of [340, 640, 940]) {
-        const pulse = 0.11 + Math.sin(time * 1.4 + bx * 0.01) * 0.03;
-        const grd = ctx.createLinearGradient(bx, 110, bx + 120, 620);
-        grd.addColorStop(0, `rgba(254, 240, 138, ${pulse * 1.65})`);
-        grd.addColorStop(0.6, `rgba(253, 224, 71, ${pulse})`);
-        grd.addColorStop(1, 'rgba(253, 224, 71, 0)');
-        ctx.fillStyle = grd;
-        ctx.beginPath();
-        ctx.moveTo(bx - 36, 110); ctx.lineTo(bx + 36, 110);
-        ctx.lineTo(bx + 185, 650); ctx.lineTo(bx + 35, 650);
-        ctx.closePath(); ctx.fill();
+        const pulse = 0.18 + Math.sin(time * 1.4 + bx * 0.01) * 0.05;
+        if (this._sunbeamCanvas) {
+          ctx.globalAlpha = pulse;
+          ctx.drawImage(this._sunbeamCanvas, bx - 36, 110);
+        }
       }
+      ctx.globalAlpha = 1;
       // Drifting sacred dust motes
       for (let i = 0; i < 18; i++) {
         const mx = 220 + ((i * 197 + Math.sin(time * 0.5 + i) * 35) % 840);

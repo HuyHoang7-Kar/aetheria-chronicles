@@ -1115,7 +1115,7 @@ const NetMgr = (() => {
         const isOwn = d.oid && d.oid === localId;
         const lbl = (typeof fmt === 'function' ? fmt(d.dmg) : String(d.dmg)) + (d.cr ? '!' : '');
         const col = d.c || (d.cr ? '#fde047' : isOwn ? '#fef08a' : '#ffffff');
-        Pools.spawnFloat(d.x, d.y - 26, lbl, col, d.cr ? 20 : (isOwn ? 16 : 13), 0.78, !!d.cr);
+        Pools.spawnFloat(d.x, d.y - 26, lbl, col, d.cr ? 20 : (isOwn ? 16 : 13), 0.78, !!d.cr, { targetId: null, dmg: d.dmg || 0 });
         if (Pools.spawnHitVfx) {
           if (d.cr) {
             Pools.spawnHitVfx('fx_hit_crit', d.x, d.y - 10, 74, 0.20, { angle: Math.random() * 6.28, additive: true, scaleFrom: 0.6, scaleTo: 1.3, color: '#fde047' });

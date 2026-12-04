@@ -14,7 +14,40 @@ function applyTilePattern(mapId, img) {
   if (typeof MapChunkCache !== 'undefined') MapChunkCache.clear();
 }
 
-/* ==================== RADIAL GLOW CACHE (ZERO shadowBlur) ==================== */
+/* ==================== CAMERA FRUSTUM CULLING & ZERO-GC VIEW STATE ==================== */
+const _camView = { left: 0, right: 0, top: 0, bottom: 0, sx: 1, sy: 1, tx: 0, ty: 0, dpr: 1, active: false };
+const _paddedViewRect = { left: 0, right: 0, top: 0, bottom: 0 };
+
+function updateCameraView(camCenterX, camCenterY, viewW, viewH, zoom, dpr, shakeX = 0, shakeY = 0) {
+  const zm = zoom || 1;
+  const invZm = 1 / zm;
+  const halfW = (viewW * 0.5) * invZm;
+  const halfH = (viewH * 0.5) * invZm;
+  const cx = camCenterX + shakeX;
+  const cy = camCenterY + shakeY;
+  _camView.left = cx - halfW;
+  _camView.right = cx + halfW;
+  _camView.top = cy - halfH;
+  _camView.bottom = cy + halfH;
+  _camView.sx = dpr * zm;
+  _camView.sy = dpr * zm;
+  _camView.tx = dpr * (viewW * 0.5 - cx * zm);
+  _camView.ty = dpr * (viewH * 0.5 - cy * zm);
+  _camView.dpr = dpr;
+  _camView.active = true;
+  _paddedViewRect.left = _camView.left - 160;
+  _paddedViewRect.right = _camView.right + 160;
+  _paddedViewRect.top = _camView.top - 160;
+  _paddedViewRect.bottom = _camView.bottom + 160;
+  return _camView;
+}
+
+function isOnScreen(x, y, margin = 160) {
+  return x >= _camView.left - margin && x <= _camView.right + margin &&
+         y >= _camView.top - margin && y <= _camView.bottom + margin;
+}
+
+/* ==================== RADIAL GLOW & GRADIENT OFFSCREEN CACHES (ZERO shadowBlur) ==================== */
 const GlowCache = {
   _map: new Map(),
   get(col) {
@@ -40,17 +73,200 @@ const GlowCache = {
   }
 };
 
+const GradientSpriteCache = {
+  _portalCores: new Map(),
+  _lootBeams: new Map(),
+  _dragonTrail: null,
+  _titleVignette: null,
+  _bloodMoonMask: null,
+
+  _makeCanvas(w, h) {
+    if (typeof document === 'undefined') return null;
+    return (typeof OffscreenCanvas !== 'undefined')
+      ? new OffscreenCanvas(w, h)
+      : Object.assign(document.createElement('canvas'), { width: w, height: h });
+  },
+
+  getPortalCore(unlocked, col) {
+    const key = unlocked ? ('u_' + col) : 'locked';
+    let c = this._portalCores.get(key);
+    if (c) return c;
+    try {
+      c = this._makeCanvas(80, 80);
+      if (!c) return null;
+      const g = c.getContext('2d');
+      const grd = g.createRadialGradient(40, 40, 4, 40, 40, 38);
+      if (unlocked) {
+        grd.addColorStop(0, '#ffffff'); grd.addColorStop(0.5, col); grd.addColorStop(1, 'rgba(0,0,0,0)');
+      } else {
+        grd.addColorStop(0, '#450a0a'); grd.addColorStop(0.6, '#991b1b'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+      }
+      g.fillStyle = grd;
+      g.beginPath(); g.arc(40, 40, 36, 0, Math.PI * 2); g.fill();
+      this._portalCores.set(key, c);
+      return c;
+    } catch (e) { return null; }
+  },
+
+  getLootBeam(col, strong = false) {
+    const key = col + (strong ? '_s' : '_n');
+    let c = this._lootBeams.get(key);
+    if (c) return c;
+    try {
+      c = this._makeCanvas(16, 128);
+      if (!c) return null;
+      const g = c.getContext('2d');
+      const grd = g.createLinearGradient(0, 128, 0, 0);
+      grd.addColorStop(0, col + (strong ? 'ff' : 'dd'));
+      grd.addColorStop(1, col + '00');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, 16, 128);
+      this._lootBeams.set(key, c);
+      return c;
+    } catch (e) { return null; }
+  },
+
+  getDragonTrail() {
+    if (this._dragonTrail) return this._dragonTrail;
+    try {
+      const c = this._makeCanvas(128, 16);
+      if (!c) return null;
+      const g = c.getContext('2d');
+      const grd = g.createLinearGradient(0, 0, 128, 0);
+      grd.addColorStop(0, 'rgba(234, 88, 12, 0.05)');
+      grd.addColorStop(0.55, 'rgba(249, 115, 22, 0.56)');
+      grd.addColorStop(1, 'rgba(254, 240, 138, 0.88)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, 128, 16);
+      this._dragonTrail = c;
+      return c;
+    } catch (e) { return null; }
+  },
+
+  getTitleVignette() {
+    if (this._titleVignette) return this._titleVignette;
+    try {
+      const c = this._makeCanvas(256, 256);
+      if (!c) return null;
+      const g = c.getContext('2d');
+      const grd = g.createRadialGradient(128, 115, 32, 128, 128, 180);
+      grd.addColorStop(0, 'rgba(14, 10, 28, 0.48)');
+      grd.addColorStop(0.65, 'rgba(12, 8, 24, 0.78)');
+      grd.addColorStop(1, 'rgba(7, 5, 16, 0.94)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, 256, 256);
+      this._titleVignette = c;
+      return c;
+    } catch (e) { return null; }
+  },
+
+  getBloodMoonMask() {
+    if (this._bloodMoonMask) return this._bloodMoonMask;
+    try {
+      const c = this._makeCanvas(256, 256);
+      if (!c) return null;
+      const g = c.getContext('2d');
+      const grd = g.createRadialGradient(128, 128, 58, 128, 128, 128);
+      grd.addColorStop(0, 'rgba(127, 29, 29, 0.04)');
+      grd.addColorStop(0.65, 'rgba(69, 10, 10, 0.65)');
+      grd.addColorStop(1, 'rgba(18, 4, 12, 0.94)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, 256, 256);
+      this._bloodMoonMask = c;
+      return c;
+    } catch (e) { return null; }
+  }
+};
+
+/* ==================== ZERO-GC ADDITIVE BATCH QUEUE (SINGLE 'lighter' PASS) ==================== */
+const AdditiveBatch = {
+  active: false,
+  _items: [],
+  _count: 0,
+
+  begin() {
+    this.active = true;
+    this._count = 0;
+  },
+
+  _allocSlot() {
+    if (this._count < this._items.length) return this._items[this._count++];
+    const slot = { kind: 0, key: null, x: 0, y: 0, w: 0, h: 0, angle: 0, alpha: 1, scaleY: 1, color: null };
+    this._items.push(slot);
+    this._count++;
+    return slot;
+  },
+
+  pushGlow(x, y, radius, color, alpha = 0.52, critical = false) {
+    if (!color || radius <= 0 || this._count >= 160) return;
+    const caps = (typeof Account !== 'undefined' && Account.getQualityCaps) ? Account.getQualityCaps() : { secondaryGlow: true };
+    if (!critical && !caps.secondaryGlow) return;
+    if (_camView.active && !isOnScreen(x, y, Math.max(160, radius))) return;
+    const s = this._allocSlot();
+    s.kind = 0; s.x = x; s.y = y; s.w = radius; s.color = color;
+    s.alpha = critical ? alpha : alpha * 0.85;
+  },
+
+  pushVfx(key, x, y, w, h, angle = 0, alpha = 1, scaleY = 1) {
+    if (!key || alpha <= 0.004 || w <= 0 || h <= 0 || this._count >= 160) return false;
+    if (typeof SpriteMgr === 'undefined' || !SpriteMgr.getVfx(key)) return false;
+    if (_camView.active && !isOnScreen(x, y, Math.max(160, Math.max(w, h) * 0.6))) return true;
+    const s = this._allocSlot();
+    s.kind = 1; s.key = key; s.x = x; s.y = y; s.w = w; s.h = h;
+    s.angle = angle; s.alpha = alpha; s.scaleY = scaleY;
+    return true;
+  },
+
+  flush(ctx, cam) {
+    let dirtyMat = false;
+    for (let i = 0; i < this._count; i++) {
+      const s = this._items[i];
+      if (s.kind === 0) {
+        const gc = GlowCache.get(s.color);
+        if (!gc) continue;
+        if (dirtyMat && cam) {
+          ctx.setTransform(cam.sx, 0, 0, cam.sy, cam.tx, cam.ty);
+          dirtyMat = false;
+        }
+        ctx.globalAlpha = s.alpha;
+        const r = s.w;
+        ctx.drawImage(gc, s.x - r, s.y - r, r * 2, r * 2);
+      } else if (typeof SpriteMgr !== 'undefined') {
+        SpriteMgr.drawVfxWorld(ctx, s.key, s.x, s.y, s.w, s.h, s.angle, s.alpha, s.scaleY, cam);
+        if (s.angle || s.scaleY !== 1) dirtyMat = true;
+      }
+    }
+    if (dirtyMat && cam) ctx.setTransform(cam.sx, 0, 0, cam.sy, cam.tx, cam.ty);
+    this._count = 0;
+  },
+
+  end() {
+    this.active = false;
+    this._count = 0;
+  }
+};
+
 function drawGlowSprite(ctx, x, y, radius, color, alpha = 0.52, critical = false) {
   if (!color || radius <= 0) return;
   const caps = (typeof Account !== 'undefined' && Account.getQualityCaps) ? Account.getQualityCaps() : { secondaryGlow: true };
   if (!critical && !caps.secondaryGlow) return;
   const gc = GlowCache.get(color);
   if (!gc) return;
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.globalAlpha = critical ? alpha : alpha * 0.85;
+  const prevA = ctx.globalAlpha;
+  // Inside Pass 1 ('source-over'), NEVER toggle globalCompositeOperation mid-loop!
+  if (AdditiveBatch.active) {
+    ctx.globalAlpha = prevA * (critical ? alpha * 0.85 : alpha * 0.68);
+    ctx.drawImage(gc, x - radius, y - radius, radius * 2, radius * 2);
+    ctx.globalAlpha = prevA;
+    return;
+  }
+  const prevComp = ctx.globalCompositeOperation;
+  const switchComp = prevComp !== 'lighter';
+  if (switchComp) ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = prevA * (critical ? alpha : alpha * 0.85);
   ctx.drawImage(gc, x - radius, y - radius, radius * 2, radius * 2);
-  ctx.restore();
+  ctx.globalAlpha = prevA;
+  if (switchComp) ctx.globalCompositeOperation = prevComp;
 }
 
 function getFastSprite(img) {
@@ -468,14 +684,13 @@ function drawPortal(ctx, x, y, label, unlocked, color, time, lockReason = '') {
   ctx.beginPath(); ctx.arc(0, 0, 46, 0, Math.PI * 2); ctx.stroke();
   ctx.restore(); ctx.setLineDash([]);
 
-  const grd = ctx.createRadialGradient(0, 0, 4, 0, 0, 38);
-  if (unlocked) {
-    grd.addColorStop(0, '#ffffff'); grd.addColorStop(0.5, color); grd.addColorStop(1, 'rgba(0,0,0,0)');
+  const pCore = GradientSpriteCache.getPortalCore(unlocked, color);
+  if (pCore) {
+    ctx.drawImage(pCore, -40, -40, 80, 80);
   } else {
-    grd.addColorStop(0, '#450a0a'); grd.addColorStop(0.6, '#991b1b'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = unlocked ? color : '#991b1b';
+    ctx.beginPath(); ctx.arc(0, 0, 36, 0, Math.PI * 2); ctx.fill();
   }
-  ctx.fillStyle = grd;
-  ctx.beginPath(); ctx.arc(0, 0, 36, 0, Math.PI * 2); ctx.fill();
 
   if (!unlocked) {
     ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 6; ctx.lineCap = 'round';
@@ -571,11 +786,13 @@ function drawNPCVisual(ctx, npcId, x, y, time, scale = 1, marker = null, inRange
     // Portrait Mode (RPG Dialogue Box): sharp cropped half-body bust!
     if (scale > 1.2) {
       const npcCol = (typeof NPCS !== 'undefined' && NPCS[npcId] && NPCS[npcId].color) || '#fbbf24';
-      const grd = ctx.createRadialGradient(0, -14, 4, 0, -14, 34);
-      grd.addColorStop(0, npcCol + '44');
-      grd.addColorStop(1, 'rgba(15, 23, 42, 0)');
-      ctx.fillStyle = grd;
-      ctx.beginPath(); ctx.arc(0, -14, 34, 0, Math.PI * 2); ctx.fill();
+      const npcGlow = GlowCache.get(npcCol);
+      if (npcGlow) {
+        const prevA = ctx.globalAlpha;
+        ctx.globalAlpha = prevA * 0.34;
+        ctx.drawImage(npcGlow, -34, -48, 68, 68);
+        ctx.globalAlpha = prevA;
+      }
 
       const cropH = Math.round(nImg.naturalHeight * 0.58);
       const drawH = 52;
@@ -976,8 +1193,10 @@ function drawHeroVisual(ctx, heroId, opts) {
     if (ragnarShield) {
       const sp = 1 + Math.sin(time * 9) * 0.04;
       const shA = 0.78 + Math.sin(time * 10) * 0.14;
-      const drewRag = typeof SpriteMgr !== 'undefined' && SpriteMgr.drawVfx &&
-        SpriteMgr.drawVfx(ctx, 'fx_shield_ragnar', 0, -10, 92 * sp, 92 * sp, time * 2.1, shA, true, 1);
+      const drewRag = AdditiveBatch.active
+        ? AdditiveBatch.pushVfx('fx_shield_ragnar', x, y - 10 * scale, 92 * sp * scale, 92 * sp * scale, time * 2.1, shA, 1)
+        : (typeof SpriteMgr !== 'undefined' && SpriteMgr.drawVfx &&
+          SpriteMgr.drawVfx(ctx, 'fx_shield_ragnar', 0, -10, 92 * sp, 92 * sp, time * 2.1, shA, true, 1));
       if (!drewRag) {
         ctx.save();
         ctx.fillStyle = 'rgba(249, 115, 22, 0.16)';
@@ -990,8 +1209,10 @@ function drawHeroVisual(ctx, heroId, opts) {
     } else if (holyShield) {
       const sp = 1 + Math.sin(time * 6) * 0.035;
       const shA = 0.70 + Math.sin(time * 7.5) * 0.14;
-      const drewHoly = typeof SpriteMgr !== 'undefined' && SpriteMgr.drawVfx &&
-        SpriteMgr.drawVfx(ctx, 'fx_shield_holy', 0, -10, 88 * sp, 88 * sp, time * 0.65, shA, true, 1);
+      const drewHoly = AdditiveBatch.active
+        ? AdditiveBatch.pushVfx('fx_shield_holy', x, y - 10 * scale, 88 * sp * scale, 88 * sp * scale, time * 0.65, shA, 1)
+        : (typeof SpriteMgr !== 'undefined' && SpriteMgr.drawVfx &&
+          SpriteMgr.drawVfx(ctx, 'fx_shield_holy', 0, -10, 88 * sp, 88 * sp, time * 0.65, shA, true, 1));
       if (!drewHoly) {
         ctx.save();
         ctx.fillStyle = 'rgba(96, 165, 250, 0.15)';
@@ -1224,12 +1445,11 @@ function drawBossPhaseAura(ctx, e, bKey, time) {
     }
   }
   if (bKey === 'bloodwolf') {
-    const grd = ctx.createRadialGradient(0, -18, 12, 0, -18, 86);
-    grd.addColorStop(0, 'rgba(244, 63, 94, 0.28)');
-    grd.addColorStop(1, 'rgba(244, 63, 94, 0)');
-    ctx.globalAlpha = 0.9;
-    ctx.fillStyle = grd;
-    ctx.beginPath(); ctx.arc(0, -18, 86, 0, Math.PI * 2); ctx.fill();
+    const bwGlow = GlowCache.get('#f43f5e');
+    if (bwGlow) {
+      ctx.globalAlpha = 0.30;
+      ctx.drawImage(bwGlow, -86, -104, 172, 172);
+    }
   }
   ctx.restore();
 }
@@ -1447,9 +1667,13 @@ function drawMonster(ctx, e, time) {
     ctx.restore();
 
     // Goblin Warlord Double Shield Rush & Scorpion Boss Dash additive front trail VFX (`mob_scarab_dash`)
-    if ((isWarlord && e.shieldRushing || isScorpion && e.dashTrailVfx) && typeof SpriteMgr !== 'undefined' && SpriteMgr.drawVfx) {
+    if ((isWarlord && e.shieldRushing || isScorpion && e.dashTrailVfx) && typeof SpriteMgr !== 'undefined') {
       const ra = e.rushAngle !== undefined ? e.rushAngle : ((e.facing || 1) >= 0 ? 0 : Math.PI);
-      SpriteMgr.drawVfx(ctx, 'mob_scarab_dash', Math.cos(ra) * 34, Math.sin(ra) * 26 - 10, 148, 124, ra, 0.92, true, 1);
+      if (AdditiveBatch.active) {
+        AdditiveBatch.pushVfx('mob_scarab_dash', e.x + Math.cos(ra) * 34, e.y + Math.sin(ra) * 26 - 10, 148, 124, ra, 0.92, 1);
+      } else if (SpriteMgr.drawVfx) {
+        SpriteMgr.drawVfx(ctx, 'mob_scarab_dash', Math.cos(ra) * 34, Math.sin(ra) * 26 - 10, 148, 124, ra, 0.92, true, 1);
+      }
     }
 
     // Swamp Hydra Coil Healing bright green regeneration aura + interrupt hint!
@@ -1680,8 +1904,10 @@ function drawStatusOverlays(ctx, e, time, s) {
   // Swamp Crab Co Mai defensive shell guard (shellTimer > 0)
   if ((e.shellTimer || 0) > 0) {
     const sp = 1 + Math.sin(time * 10) * 0.05;
-    const drewCrab = typeof SpriteMgr !== 'undefined' && SpriteMgr.drawVfx &&
-      SpriteMgr.drawVfx(ctx, 'mob_crab_shell', e.x, e.y - 6 * s, 84 * s * sp, 84 * s * sp, time * 1.4, 0.88, true, 1);
+    const drewCrab = AdditiveBatch.active
+      ? AdditiveBatch.pushVfx('mob_crab_shell', e.x, e.y - 6 * s, 84 * s * sp, 84 * s * sp, time * 1.4, 0.88, 1)
+      : (typeof SpriteMgr !== 'undefined' && SpriteMgr.drawVfx &&
+        SpriteMgr.drawVfx(ctx, 'mob_crab_shell', e.x, e.y - 6 * s, 84 * s * sp, 84 * s * sp, time * 1.4, 0.88, true, 1));
     if (!drewCrab) {
       ctx.save();
       ctx.strokeStyle = '#2dd4bf'; ctx.lineWidth = 3.2;
@@ -1694,8 +1920,10 @@ function drawStatusOverlays(ctx, e, time, s) {
   if (e.mType === 'scarab' && (e.chargeTimer || 0) > 0) {
     const scAng = Math.atan2(e.chargeVy || e.vy || 0, e.chargeVx || e.vx || e.facing || 1);
     const dx = Math.cos(scAng) * 18 * s, dy = Math.sin(scAng) * 14 * s;
-    const drewSc = typeof SpriteMgr !== 'undefined' && SpriteMgr.drawVfx &&
-      SpriteMgr.drawVfx(ctx, 'mob_scarab_dash', e.x + dx, e.y - 6 * s + dy, 96 * s, 74 * s, scAng, 0.92, true, 1);
+    const drewSc = AdditiveBatch.active
+      ? AdditiveBatch.pushVfx('mob_scarab_dash', e.x + dx, e.y - 6 * s + dy, 96 * s, 74 * s, scAng, 0.92, 1)
+      : (typeof SpriteMgr !== 'undefined' && SpriteMgr.drawVfx &&
+        SpriteMgr.drawVfx(ctx, 'mob_scarab_dash', e.x + dx, e.y - 6 * s + dy, 96 * s, 74 * s, scAng, 0.92, true, 1));
     if (!drewSc) {
       ctx.save(); ctx.translate(e.x + dx, e.y - 4 * s + dy); ctx.rotate(scAng);
       ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 4;
@@ -1893,8 +2121,9 @@ function drawPropSpriteIfReady(ctx, propKey, targetH, anchorOffsetY = 24, glowCo
 }
 
 function drawSpecialEventObjects(ctx, game, time) {
+  const cull = _camView.active;
   // 1. Cursed Monolith (always placed on combat maps as an interactive trigger, or active arena!)
-  if (game.monolith) {
+  if (game.monolith && (!cull || isOnScreen(game.monolith.x, game.monolith.y, game.monolith.active ? (game.monolith.radius || 500) + 80 : 160))) {
     const ml = game.monolith;
     ctx.save(); ctx.translate(ml.x, ml.y);
     ctx.fillStyle = 'rgba(10, 7, 20, 0.42)';
@@ -1932,7 +2161,7 @@ function drawSpecialEventObjects(ctx, game, time) {
   }
 
   // 2. Devil's Bargain Shrine
-  if (game.devilShrine) {
+  if (game.devilShrine && (!cull || isOnScreen(game.devilShrine.x, game.devilShrine.y, 160))) {
     const ds = game.devilShrine;
     ctx.save(); ctx.translate(ds.x, ds.y);
     ctx.fillStyle = 'rgba(185, 28, 28, 0.22)'; ctx.beginPath(); ctx.arc(0, 0, 44, 0, Math.PI * 2); ctx.fill();
@@ -1949,7 +2178,7 @@ function drawSpecialEventObjects(ctx, game, time) {
 
   // 3. Active Blood Moon Altar & Blood Gems
   const ev = game.activeEvent;
-  if (ev && ev.type === 'bloodmoon' && ev.altar) {
+  if (ev && ev.type === 'bloodmoon' && ev.altar && (!cull || isOnScreen(ev.altar.x, ev.altar.y, 160))) {
     ctx.save(); ctx.translate(ev.altar.x, ev.altar.y);
     ctx.fillStyle = 'rgba(225, 29, 72, 0.25)'; ctx.beginPath(); ctx.arc(0, 0, 56, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#f43f5e'; ctx.lineWidth = 3; ctx.stroke();
@@ -1966,7 +2195,7 @@ function drawSpecialEventObjects(ctx, game, time) {
   // 4. Void Meteor Storm Rift Crystals (Destructible!)
   if (ev && ev.type === 'meteor_storm' && ev.crystals) {
     for (const cr of ev.crystals) {
-      if (cr.hp <= 0) continue;
+      if (cr.hp <= 0 || (cull && !isOnScreen(cr.x, cr.y, 160))) continue;
       ctx.save(); ctx.translate(cr.x, cr.y);
       ctx.fillStyle = 'rgba(10, 7, 20, 0.42)';
       ctx.beginPath(); ctx.ellipse(0, 14, 22, 8, 0, 0, Math.PI * 2); ctx.fill();
@@ -1994,10 +2223,10 @@ function drawSpecialEventObjects(ctx, game, time) {
 
   // 5. Treasure Caravan Exit Portal, Gold Coins & Giant Chest
   if (ev && ev.type === 'caravan') {
-    if (ev.exitPortal) {
+    if (ev.exitPortal && (!cull || isOnScreen(ev.exitPortal.x, ev.exitPortal.y, 160))) {
       drawPortal(ctx, ev.exitPortal.x, ev.exitPortal.y, '🚪 Cổng Thoát Goblin', true, '#facc15', time);
     }
-    if (ev.chest && !ev.chest.opened) {
+    if (ev.chest && !ev.chest.opened && (!cull || isOnScreen(ev.chest.x, ev.chest.y, 160))) {
       ctx.save(); ctx.translate(ev.chest.x, ev.chest.y);
       ctx.fillStyle = 'rgba(10, 7, 20, 0.45)';
       ctx.beginPath(); ctx.ellipse(0, 15, 32, 10, 0, 0, Math.PI * 2); ctx.fill();
@@ -2024,45 +2253,60 @@ function drawSpecialEventObjects(ctx, game, time) {
     }
   }
 
-  // World Pickups (Blood Gems & Caravan Gold Coins with faceted shine)
-  for (const pk of game.pickups) {
-    ctx.save(); ctx.translate(pk.x, pk.y + Math.sin(time * 6 + pk.x) * 3);
+  // World Pickups (Blood Gems & Caravan Gold Coins — frustum culled, zero save/restore!)
+  if (game.pickups && game.pickups.length > 0) {
     ctx.strokeStyle = INK; ctx.lineWidth = 2.2;
-    if (pk.kind === 'bloodgem') {
-      ctx.fillStyle = '#e11d48';
-      ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(7, -1); ctx.lineTo(0, 9); ctx.lineTo(-7, -1); ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#fda4af'; ctx.beginPath(); ctx.arc(-2, -3, 2, 0, Math.PI * 2); ctx.fill();
-    } else {
-      ctx.fillStyle = '#eab308';
-      ctx.beginPath(); ctx.arc(0, 0, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#fef08a'; ctx.fillRect(-1.5, -3.5, 3, 7);
+    for (let i = 0; i < game.pickups.length; i++) {
+      const pk = game.pickups[i];
+      if (cull && !isOnScreen(pk.x, pk.y, 160)) continue;
+      const px = pk.x, py = pk.y + Math.sin(time * 6 + pk.x) * 3;
+      if (pk.kind === 'bloodgem') {
+        ctx.fillStyle = '#e11d48';
+        ctx.beginPath(); ctx.moveTo(px, py - 9); ctx.lineTo(px + 7, py - 1); ctx.lineTo(px, py + 9); ctx.lineTo(px - 7, py - 1); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fda4af'; ctx.beginPath(); ctx.arc(px - 2, py - 3, 2, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.fillStyle = '#eab308';
+        ctx.beginPath(); ctx.arc(px, py, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fef08a'; ctx.fillRect(px - 1.5, py - 3.5, 3, 7);
+      }
     }
-    ctx.restore();
   }
 }
 
 function drawWeatherScreen(ctx, mapDef, particles, w, h) {
+  const caps = (typeof Account !== 'undefined' && Account.getQualityCaps) ? Account.getQualityCaps() : null;
+  if (caps && caps.weatherScale <= 0) return;
   // Subtle biome color tint
   if (mapDef.tint) {
     ctx.fillStyle = mapDef.tint;
     ctx.fillRect(0, 0, w, h);
   }
-  const caps = (typeof Account !== 'undefined' && Account.getQualityCaps) ? Account.getQualityCaps() : null;
-  if (caps && caps.weatherScale <= 0) return;
+  if (!particles || particles.length === 0) return;
   const limit = caps && caps.weatherScale < 1 ? Math.ceil(particles.length * caps.weatherScale) : particles.length;
-  // Ambient biome particles in screen-space (zero save/restore per dot for fast batching!)
-  for (let i = 0; i < limit; i++) {
-    const pt = particles[i];
-    ctx.globalAlpha = pt.alpha;
-    ctx.fillStyle = pt.color;
-    if (mapDef.weather === 'leaves') {
-      ctx.save();
-      ctx.translate(pt.x, pt.y); ctx.rotate(pt.rot);
+  const dpr = _camView.dpr || 1;
+  // Ambient biome particles in screen-space (zero save/restore per particle!)
+  if (mapDef.weather === 'leaves') {
+    for (let i = 0; i < limit; i++) {
+      const pt = particles[i];
+      const cos = Math.cos(pt.rot), sin = Math.sin(pt.rot);
+      ctx.setTransform(dpr * cos, dpr * sin, -dpr * sin, dpr * cos, dpr * pt.x, dpr * pt.y);
+      ctx.globalAlpha = pt.alpha;
+      ctx.fillStyle = pt.color;
       ctx.beginPath(); ctx.ellipse(0, 0, pt.size * 1.4, pt.size * 0.7, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
-    } else if (mapDef.weather === 'sand') {
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  } else if (mapDef.weather === 'sand') {
+    for (let i = 0; i < limit; i++) {
+      const pt = particles[i];
+      ctx.globalAlpha = pt.alpha;
+      ctx.fillStyle = pt.color;
       ctx.fillRect(pt.x, pt.y, pt.size * 3.5, 1.8);
-    } else {
+    }
+  } else {
+    for (let i = 0; i < limit; i++) {
+      const pt = particles[i];
+      ctx.globalAlpha = pt.alpha;
+      ctx.fillStyle = pt.color;
       ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill();
     }
   }
@@ -2798,11 +3042,12 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
           });
           if (!sp.broken && doorPos) {
             const ang = Math.atan2(doorPos.y - sp.y, doorPos.x - sp.x);
-            const gT = ctx.createLinearGradient(0, -16, Math.cos(ang) * 76, -16 + Math.sin(ang) * 76);
-            gT.addColorStop(0, 'rgba(251, 191, 36, 0.65)');
-            gT.addColorStop(1, 'rgba(251, 191, 36, 0)');
-            ctx.strokeStyle = gT; ctx.lineWidth = 3.5; ctx.setLineDash([6, 6]);
-            ctx.beginPath(); ctx.moveTo(0, -16); ctx.lineTo(Math.cos(ang) * 76, -16 + Math.sin(ang) * 76); ctx.stroke();
+            const gx = Math.cos(ang), gy = Math.sin(ang);
+            ctx.lineWidth = 3.5; ctx.setLineDash([6, 6]);
+            ctx.strokeStyle = 'rgba(251, 191, 36, 0.58)';
+            ctx.beginPath(); ctx.moveTo(0, -16); ctx.lineTo(gx * 42, -16 + gy * 42); ctx.stroke();
+            ctx.strokeStyle = 'rgba(251, 191, 36, 0.24)';
+            ctx.beginPath(); ctx.moveTo(gx * 42, -16 + gy * 42); ctx.lineTo(gx * 76, -16 + gy * 76); ctx.stroke();
             ctx.setLineDash([]);
           }
           ctx.fillStyle = sp.broken ? '#475569' : '#fde047'; ctx.strokeStyle = INK; ctx.lineWidth = 2.2;
@@ -3567,8 +3812,10 @@ function drawDungeonForeground(ctx, game, time) {
     const bu = game.bossUlt;
     const prog = clamp(bu.t / bu.chargeDur, 0, 1);
     ctx.save();
-    const drewUltRing = typeof SpriteMgr !== 'undefined' && SpriteMgr.drawVfx &&
-      SpriteMgr.drawVfx(ctx, 'boss_telegraph_ring', bu.bx, bu.by, 1200, 1200, time * (1.8 + prog * 4.5), 0.72 + prog * 0.25, true, 0.72);
+    const drewUltRing = AdditiveBatch.active
+      ? AdditiveBatch.pushVfx('boss_telegraph_ring', bu.bx, bu.by, 1200, 1200, time * (1.8 + prog * 4.5), 0.72 + prog * 0.25, 0.72)
+      : (typeof SpriteMgr !== 'undefined' && SpriteMgr.drawVfx &&
+        SpriteMgr.drawVfx(ctx, 'boss_telegraph_ring', bu.bx, bu.by, 1200, 1200, time * (1.8 + prog * 4.5), 0.72 + prog * 0.25, true, 0.72));
     if (drewUltRing) {
       ctx.beginPath(); ctx.ellipse(bu.bx, bu.by, 560 * prog, 560 * prog * 0.72, 0, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(239, 68, 68, 0.22)'; ctx.fill();
@@ -3751,6 +3998,31 @@ const GROUND_ZONE_VFX_MAP = {
   acid_puddle:       { key: 'mob_toxic_puddle',    additive: false, spin:  0.18, alpha: 0.94 },
   frost_field:       { key: 'mob_ice_ring',        additive: false, spin:  0.55, alpha: 0.90 }
 };
+
+function isZoneOnScreen(z) {
+  if (!_camView.active) return true;
+  if (z.type === 'mega_laser' || z.type === 'hydra_beam' || z.type === 'dragon_mother_lane') {
+    const len = z.len || 420;
+    const ang = z.angle || 0;
+    const mx = z.x + Math.cos(ang) * (len * 0.5);
+    const my = z.y + Math.sin(ang) * (len * 0.5);
+    return isOnScreen(mx, my, Math.max(160, len * 0.55 + (z.w || 60)));
+  }
+  return isOnScreen(z.x, z.y, Math.max(160, (z.r || 100) + 40));
+}
+
+function isZonePurelyAdditive(z) {
+  const hasSprite = typeof SpriteMgr !== 'undefined' && typeof SpriteMgr.getVfx === 'function';
+  if (z.type === 'slime_shockwave' || z.type === 'slime_vortex') return true;
+  if (z.type === 'dragon_breath') return !!(hasSprite && SpriteMgr.getVfx('zone_dragon_breath'));
+  if (z.type === 'mega_laser') {
+    const ch = z.chargeDur || 0.35;
+    return (z.t || 0) >= ch && !!(hasSprite && SpriteMgr.getVfx('beam_mega_laser'));
+  }
+  const gzSpec = GROUND_ZONE_VFX_MAP[z.type];
+  if (gzSpec && gzSpec.additive && hasSprite && SpriteMgr.getVfx(gzSpec.key)) return true;
+  return false;
+}
 
 function drawZoneVfx(ctx, z, time) {
   const col = z.color || '#a855f7';
@@ -3979,20 +4251,31 @@ function drawZoneVfx(ctx, z, time) {
         ctx.beginPath(); ctx.moveTo(cx - 24, -44); ctx.lineTo(cx + 16, 0); ctx.lineTo(cx - 24, 44); ctx.stroke();
       }
     } else {
-      // 2. Giant Fire Dragon Mother Sweeping + Raging Sea of Fire!
+      // 2. Giant Fire Dragon Mother Sweeping + Raging Sea of Fire (cached offscreen trail gradient!)
       const prog = clamp(((z.t || 0) - ch) / Math.max(0.1, tot - ch), 0, 1);
       const headX = prog * len;
-      const grad = ctx.createLinearGradient(Math.max(0, headX - 380), 0, headX, 0);
-      grad.addColorStop(0, 'rgba(234, 88, 12, 0.05)');
-      grad.addColorStop(0.55, 'rgba(249, 115, 22, 0.56)');
-      grad.addColorStop(1, 'rgba(254, 240, 138, 0.88)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, -hw * 0.94, headX, w * 0.94);
+      const trailImg = GradientSpriteCache.getDragonTrail();
+      const tailStart = Math.max(0, headX - 380);
+      if (trailImg) {
+        if (tailStart > 0) {
+          ctx.fillStyle = 'rgba(234, 88, 12, 0.05)';
+          ctx.fillRect(0, -hw * 0.94, tailStart, w * 0.94);
+        }
+        ctx.drawImage(trailImg, tailStart, -hw * 0.94, Math.max(1, headX - tailStart), w * 0.94);
+      } else {
+        ctx.fillStyle = 'rgba(249, 115, 22, 0.52)';
+        ctx.fillRect(0, -hw * 0.94, headX, w * 0.94);
+      }
       ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
       ctx.fillRect(Math.max(0, headX - 240), -coreW * 0.72, Math.min(headX, 240), coreW * 1.44);
 
       const wingSc = 1 + Math.sin(time * 18) * 0.06;
-      const drewDragon = hasVfx && SpriteMgr.drawVfx(ctx, 'zone_dragon_mother', headX - 36, 0, w * 1.72 * wingSc, w * 1.32 * wingSc, 0, 0.98, true, 1);
+      const ang = z.angle || 0;
+      const dWx = z.x + Math.cos(ang) * (headX - 36);
+      const dWy = z.y + Math.sin(ang) * (headX - 36);
+      const drewDragon = AdditiveBatch.active
+        ? AdditiveBatch.pushVfx('zone_dragon_mother', dWx, dWy, w * 1.72 * wingSc, w * 1.32 * wingSc, ang, 0.98, 1)
+        : (hasVfx && SpriteMgr.drawVfx(ctx, 'zone_dragon_mother', headX - 36, 0, w * 1.72 * wingSc, w * 1.32 * wingSc, 0, 0.98, true, 1));
       if (!drewDragon) {
         ctx.save(); ctx.translate(headX, 0);
         const wing = Math.sin(time * 18) * 14;
@@ -4251,7 +4534,9 @@ function drawTelegraphVfx(ctx, tg, time) {
   if (tg.shape === 'bomb') {
     const r = tg.r || 85;
     const shrinkR = r * (1.15 - prog * 0.35);
-    if (hasVfx) {
+    if (AdditiveBatch.active) {
+      AdditiveBatch.pushVfx('boss_telegraph_ring', tg.x, tg.y, shrinkR * 2.15, shrinkR * 2.15, time * 5.2, 0.72 + prog * 0.25, 0.72);
+    } else if (hasVfx) {
       SpriteMgr.drawVfx(ctx, 'boss_telegraph_ring', tg.x, tg.y, shrinkR * 2.15, shrinkR * 2.15, time * 5.2, 0.72 + prog * 0.25, true, 0.72);
     }
     ctx.save(); ctx.translate(tg.x, tg.y);
@@ -4282,16 +4567,16 @@ function drawTelegraphVfx(ctx, tg, time) {
     const tAdd = !(tg.rootSand || tg.iceRing);
     const tSpin = tg.rootSand ? time * 5.2 : tg.iceRing ? time * 2.2 : time * (2.2 + prog * 4.8);
     const tDim = tg.r * (tAdd ? 2.34 : 2.24);
-    if (SpriteMgr.drawVfx(ctx, tKey, tg.x, tg.y, tDim, tDim, tSpin, 0.72 + prog * 0.26, tAdd, 0.72)) {
-      ctx.save();
-      ctx.translate(tg.x, tg.y);
+    const drewTg = (tAdd && AdditiveBatch.active)
+      ? AdditiveBatch.pushVfx(tKey, tg.x, tg.y, tDim, tDim, tSpin, 0.72 + prog * 0.26, 0.72)
+      : SpriteMgr.drawVfx(ctx, tKey, tg.x, tg.y, tDim, tDim, tSpin, 0.72 + prog * 0.26, tAdd, 0.72);
+    if (drewTg) {
       ctx.fillStyle = fillProg;
-      ctx.beginPath(); ctx.ellipse(0, 0, tg.r * prog, tg.r * prog * 0.72, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(tg.x, tg.y, tg.r * prog, tg.r * prog * 0.72, 0, 0, Math.PI * 2); ctx.fill();
       if (tg.goldTint) {
         ctx.strokeStyle = '#fde047'; ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.ellipse(0, 0, tg.r, tg.r * 0.72, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.ellipse(tg.x, tg.y, tg.r, tg.r * 0.72, 0, 0, Math.PI * 2); ctx.stroke();
       }
-      ctx.restore();
       return;
     }
   }
@@ -4583,8 +4868,8 @@ function drawHitVfxList(ctx, list, viewRect = null) {
   for (let i = 0; i < list.length; i++) {
     const v = list[i];
     if (!v || v.life <= 0) continue;
-    const pad = (v.size || 64) * 1.4;
-    if (viewRect && (v.x < viewRect.left - pad || v.x > viewRect.right + pad || v.y < viewRect.top - pad || v.y > viewRect.bottom + pad)) {
+    const pad = Math.max(160, (v.size || 64) * 1.4);
+    if (_camView.active ? !isOnScreen(v.x, v.y, pad) : (viewRect && (v.x < viewRect.left - pad || v.x > viewRect.right + pad || v.y < viewRect.top - pad || v.y > viewRect.bottom + pad))) {
       continue;
     }
     const t = 1 - clamp(v.life / Math.max(0.01, v.maxLife || 0.16), 0, 1);
@@ -4593,12 +4878,369 @@ function drawHitVfxList(ctx, list, viewRect = null) {
     const dim = (v.size || 56) * sc;
     const drew = hasVfx && SpriteMgr.drawVfx(ctx, v.key, v.x, v.y, dim, dim, v.angle || 0, alpha, !!v.additive, v.scaleY || 1);
     if (!drew) {
-      ctx.save();
       ctx.globalAlpha = alpha * 0.7;
       ctx.strokeStyle = v.color || '#fde047';
       ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(v.x, v.y, dim * 0.35, 0, Math.PI * 2); ctx.stroke();
-      ctx.restore();
     }
   }
+  ctx.globalAlpha = 1;
+}
+
+/* ==================== 2-PASS BATCHED RENDER PIPELINE (PASS 1 'source-over' -> PASS 2 'lighter') ==================== */
+
+/** PASS 1A ('source-over'): Opaque / solid ground zones & telegraphs before Y-sorted entities */
+function drawOpaquePreEntitiesPass(ctx, zones, telegraphs, time) {
+  if (zones && zones.length > 0) {
+    for (let i = 0; i < zones.length; i++) {
+      const z = zones[i];
+      if (!z || !isZoneOnScreen(z)) continue;
+      if (isZonePurelyAdditive(z)) continue;
+      drawZoneVfx(ctx, z, time);
+    }
+  }
+  if (telegraphs && telegraphs.length > 0) {
+    for (let i = 0; i < telegraphs.length; i++) {
+      const tg = telegraphs[i];
+      if (!tg) continue;
+      const margin = tg.shape === 'line' ? Math.max(160, (tg.len || 420) + 40) : Math.max(160, (tg.r || 80) + 40);
+      if (!isOnScreen(tg.x, tg.y, margin)) continue;
+      drawTelegraphVfx(ctx, tg, time);
+    }
+  }
+}
+
+/** PASS 1B ('source-over'): Non-additive projectiles, enemy projectiles & solid hitVfx after entities (zero save/restore!) */
+function drawOpaquePostEntitiesPass(ctx, projs, eProjs, hitVfxList, time, cam) {
+  const hasSprite = typeof SpriteMgr !== 'undefined' && typeof SpriteMgr.drawVfxWorld === 'function';
+  let matDirty = false;
+  const resetCam = () => {
+    if (matDirty && cam) {
+      ctx.setTransform(cam.sx, 0, 0, cam.sy, cam.tx, cam.ty);
+      matDirty = false;
+    }
+  };
+
+  if (projs && projs.length > 0) {
+    for (let i = 0; i < projs.length; i++) {
+      const pr = projs[i];
+      if (!pr || !isOnScreen(pr.x, pr.y, Math.max(160, (pr.r || 12) + 28))) continue;
+      const r = pr.r || 8;
+      const vfx = pr.vfx || (r >= 18 ? 'wave' : null);
+      const spec = vfx ? HERO_PROJ_VFX_MAP[vfx] : null;
+      const img = (spec && hasSprite) ? SpriteMgr.getVfx(spec.key) : null;
+      if (img) {
+        if (spec.additive) continue; // Deferred to Pass 2 ('lighter')!
+        const natRatio = img.naturalWidth / Math.max(1, img.naturalHeight);
+        const maxDim = Math.max(26, r * spec.scale);
+        const drawW = natRatio >= 1 ? maxDim : maxDim * natRatio;
+        const drawH = natRatio >= 1 ? maxDim / natRatio : maxDim;
+        const ang = spec.spin ? (time * spec.spin) : ((pr.vx || pr.vy) ? Math.atan2(pr.vy, pr.vx) : (time * 4));
+        SpriteMgr.drawVfxWorld(ctx, spec.key, pr.x, pr.y, drawW, drawH, ang, 1, 1, cam);
+        matDirty = true;
+      } else {
+        resetCam();
+        ctx.globalAlpha = 1;
+        drawProjectileVfx(ctx, pr, time);
+      }
+    }
+  }
+
+  if (eProjs && eProjs.length > 0) {
+    for (let i = 0; i < eProjs.length; i++) {
+      const ep = eProjs[i];
+      if (!ep || !isOnScreen(ep.x, ep.y, Math.max(160, (ep.r || 10) + 28))) continue;
+      const key = inferEnemyProjVfxKey(ep);
+      const meta = ENEMY_PROJ_VFX_META[key] || { additive: false, scale: 4.8 };
+      const img = hasSprite ? SpriteMgr.getVfx(key) : null;
+      if (img) {
+        const isAdd = ep.additive !== undefined ? (ep.additive || meta.additive) : meta.additive;
+        if (isAdd) continue; // Deferred to Pass 2 ('lighter')!
+        const r = ep.r || 8;
+        const natRatio = img.naturalWidth / Math.max(1, img.naturalHeight);
+        const maxDim = Math.max(20, r * meta.scale * (ep.vfxScale || 1.0));
+        const drawW = natRatio >= 1 ? maxDim : maxDim * natRatio;
+        const drawH = natRatio >= 1 ? maxDim / natRatio : maxDim;
+        const ang = (ep.vx || ep.vy) ? Math.atan2(ep.vy, ep.vx) : (time * 4);
+        SpriteMgr.drawVfxWorld(ctx, key, ep.x, ep.y, drawW, drawH, ang, 1, 1, cam);
+        matDirty = true;
+      } else {
+        resetCam();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = ep.color || ep.c || '#f43f5e';
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(ep.x, ep.y, ep.r || 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+    }
+  }
+
+  if (hitVfxList && hitVfxList.length > 0) {
+    for (let i = 0; i < hitVfxList.length; i++) {
+      const v = hitVfxList[i];
+      if (!v || v.life <= 0 || v.additive) continue;
+      const pad = Math.max(160, (v.size || 64) * 1.4);
+      if (!isOnScreen(v.x, v.y, pad)) continue;
+      const t = 1 - clamp(v.life / Math.max(0.01, v.maxLife || 0.16), 0, 1);
+      const sc = lerp(v.scaleFrom ?? 0.75, v.scaleTo ?? 1.15, t);
+      const alpha = clamp(1 - t * t, 0, 1);
+      const dim = (v.size || 56) * sc;
+      if (hasSprite && SpriteMgr.drawVfxWorld(ctx, v.key, v.x, v.y, dim, dim, v.angle || 0, alpha, v.scaleY || 1, cam)) {
+        matDirty = true;
+      } else {
+        resetCam();
+        ctx.globalAlpha = alpha * 0.7;
+        ctx.strokeStyle = v.color || '#fde047';
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(v.x, v.y, dim * 0.35, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+  }
+
+  resetCam();
+  ctx.globalAlpha = 1;
+}
+
+/**
+ * PASS 2 ('lighter'): Single batched additive composite pass for ALL glowing VFX:
+ * additive magic zones, queued shields/auras/telegraph rings, beams/lightning,
+ * melee slash arcs, additive hero/enemy projectiles, and additive hitVfxList.
+ * Toggles ctx.globalCompositeOperation EXACTLY ONCE ('lighter' -> 'source-over')!
+ */
+function drawAdditiveBatchPass(ctx, zones, beams, slashArcs, projs, eProjs, hitVfxList, time, cam) {
+  const hasSprite = typeof SpriteMgr !== 'undefined' && typeof SpriteMgr.drawVfxWorld === 'function';
+  ctx.globalCompositeOperation = 'lighter';
+  if (typeof SpriteMgr !== 'undefined' && SpriteMgr.beginWorldPass) SpriteMgr.beginWorldPass(cam, 'lighter');
+
+  let matDirty = false;
+  const resetCam = () => {
+    if (matDirty && cam) {
+      ctx.setTransform(cam.sx, 0, 0, cam.sy, cam.tx, cam.ty);
+      matDirty = false;
+    }
+  };
+
+  // 1. Additive magic circles, shockwaves, beams & dragon breath zones
+  if (zones && zones.length > 0) {
+    for (let i = 0; i < zones.length; i++) {
+      const z = zones[i];
+      if (!z || !isZoneOnScreen(z) || !isZonePurelyAdditive(z)) continue;
+      const r = z.r || 100;
+      if (z.type === 'slime_shockwave') {
+        const fade = clamp(1 - (r / Math.max(1, z.maxR || 280)) * 0.65, 0.22, 1);
+        if (hasSprite && SpriteMgr.drawVfxWorld(ctx, 'boss_ult_shockwave', z.x, z.y, r * 2.18, r * 2.18, time * 2.5, 0.88 * fade, 0.72, cam)) {
+          matDirty = true;
+          resetCam();
+          ctx.strokeStyle = '#fef08a'; ctx.lineWidth = 4; ctx.globalAlpha = 0.85 * fade;
+          ctx.beginPath(); ctx.ellipse(z.x, z.y, r, r * 0.72, 0, 0, Math.PI * 2); ctx.stroke();
+        } else {
+          resetCam();
+          ctx.strokeStyle = '#facc15'; ctx.lineWidth = 8 * fade; ctx.globalAlpha = 0.88 * fade;
+          ctx.beginPath(); ctx.ellipse(z.x, z.y, r, r * 0.72, 0, 0, Math.PI * 2); ctx.stroke();
+          ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.ellipse(z.x, z.y, r * 0.96, r * 0.69, 0, 0, Math.PI * 2); ctx.stroke();
+        }
+      } else if (z.type === 'slime_vortex') {
+        resetCam();
+        drawZoneVfx(ctx, z, time);
+      } else if (z.type === 'mega_laser') {
+        const len = z.len || 900, bw = z.w || 42, ang = z.angle || 0;
+        const pulse = 1 + Math.sin(time * 36) * 0.12;
+        const mx = z.x + Math.cos(ang) * (len * 0.5), my = z.y + Math.sin(ang) * (len * 0.5);
+        SpriteMgr.drawVfxWorld(ctx, 'beam_mega_laser', mx, my, len + 20, bw * 2.55 * pulse, ang, 0.96, 1, cam);
+        matDirty = true;
+        const gc = GlowCache.get('#22d3ee');
+        if (gc) {
+          resetCam();
+          const gr = bw * 1.15 * pulse;
+          ctx.globalAlpha = 0.65;
+          ctx.drawImage(gc, z.x - gr, z.y - gr, gr * 2, gr * 2);
+        }
+      } else if (z.type === 'dragon_breath') {
+        const ha = z.halfAngle || 0.57, ang = z.angle || 0;
+        const fl = 1 + Math.sin(time * 26) * 0.08;
+        const coneH = Math.max(96, r * Math.sin(ha) * 2.25);
+        const mx = z.x + Math.cos(ang) * (r * 0.52), my = z.y + Math.sin(ang) * (r * 0.52);
+        SpriteMgr.drawVfxWorld(ctx, 'zone_dragon_breath', mx, my, r * 1.14 * fl, coneH * fl, ang, 0.95, 1, cam);
+        matDirty = true;
+      } else {
+        const gzSpec = GROUND_ZONE_VFX_MAP[z.type];
+        if (gzSpec) {
+          const fade = (z.life !== undefined && z.life < 0.3) ? clamp(z.life / 0.3, 0, 1) : 1;
+          const d = r * 2.24;
+          SpriteMgr.drawVfxWorld(ctx, gzSpec.key, z.x, z.y, d, d, time * gzSpec.spin, gzSpec.alpha * fade, 0.72, cam);
+          matDirty = true;
+        }
+      }
+    }
+  }
+
+  // 2. Queued additive shields, boss dash trails, telegraph rings & glows from Pass 1
+  if (AdditiveBatch._count > 0) {
+    resetCam();
+    AdditiveBatch.flush(ctx, cam);
+    matDirty = false;
+  }
+
+  // 3. Lightning arcs & laser beams
+  if (beams && beams.length > 0) {
+    const flipTick = Math.floor(time * 22);
+    for (let i = 0; i < beams.length; i++) {
+      const bm = beams[i];
+      if (!bm) continue;
+      if (!isOnScreen(bm.x1, bm.y1, 160) && !isOnScreen(bm.x2, bm.y2, 160)) continue;
+      const alpha = clamp((bm.life || 0.1) / (bm.maxLife || 0.2), 0, 1);
+      const dx = bm.x2 - bm.x1, dy = bm.y2 - bm.y1;
+      const lenSq = dx * dx + dy * dy;
+      if (lenSq > 16 && hasSprite) {
+        const len = Math.sqrt(lenSq);
+        const ang = Math.atan2(dy, dx);
+        const mx = (bm.x1 + bm.x2) * 0.5, my = (bm.y1 + bm.y2) * 0.5;
+        if (bm.jagged) {
+          const flipY = ((flipTick + ((bm.x1 | 0) & 7)) & 1) === 0 ? 1 : -1;
+          const lh = clamp(len * 0.26, 36, 78);
+          if (SpriteMgr.drawVfxWorld(ctx, 'fx_lightning_arc', mx, my, Math.max(28, len), lh, ang, alpha, flipY, cam)) {
+            matDirty = true;
+            continue;
+          }
+        } else {
+          const bh = clamp(42 * (0.65 + alpha * 0.45), 24, 58);
+          if (SpriteMgr.drawVfxWorld(ctx, 'beam_mega_laser', mx, my, Math.max(28, len), bh, ang, alpha, 1, cam)) {
+            matDirty = true;
+            continue;
+          }
+        }
+      }
+      resetCam();
+      drawBeamVfx(ctx, bm);
+    }
+  }
+
+  // 4. Melee slash arcs & shockwave rings
+  if (slashArcs && slashArcs.length > 0) {
+    for (let i = 0; i < slashArcs.length; i++) {
+      const sa = slashArcs[i];
+      if (!sa || !isOnScreen(sa.x, sa.y, Math.max(160, (sa.r || 100) + 40))) continue;
+      const alpha = clamp((sa.life || 0.1) / (sa.maxLife || 0.2), 0, 1);
+      const t = 1 - alpha;
+      if (sa.vfxKey === 'boss_ult_shockwave' && hasSprite) {
+        const dim = sa.r * (0.22 + t * 0.96) * 2.15;
+        if (SpriteMgr.drawVfxWorld(ctx, 'boss_ult_shockwave', sa.x, sa.y, dim, dim, t * 0.5, alpha, 0.72, cam)) {
+          matDirty = true;
+          continue;
+        }
+      }
+      if (!sa.full && hasSprite) {
+        const sKey = sa.vfxKey || (sa.xSlash ? 'slash_shadow_x'
+          : (sa.color === '#f97316' || sa.color === '#fb923c' || sa.color === '#ea580c') ? 'slash_fire_axe'
+          : 'slash_holy');
+        const sc = 0.74 + t * 0.46;
+        const sr = sa.r || 100;
+        const dim = sr * 1.82 * sc;
+        const ang = sa.angle || 0;
+        const ox = sa.x + Math.cos(ang) * sr * 0.26;
+        const oy = sa.y + Math.sin(ang) * sr * 0.26;
+        if (SpriteMgr.drawVfxWorld(ctx, sKey, ox, oy, dim, dim, ang, alpha, 1, cam)) {
+          matDirty = true;
+          continue;
+        }
+      }
+      resetCam();
+      ctx.globalAlpha = alpha;
+      ctx.lineCap = 'round';
+      const col = sa.color || '#fde047';
+      if (sa.full) {
+        const rr = sa.r * (1.06 - alpha * 0.14);
+        ctx.strokeStyle = col; ctx.lineWidth = 8;
+        ctx.beginPath(); ctx.arc(sa.x, sa.y, rr, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.6;
+        ctx.beginPath(); ctx.arc(sa.x, sa.y, rr * 0.92, 0, Math.PI * 2); ctx.stroke();
+      } else {
+        const sp = sa.span || 1.15;
+        const rr = sa.r * 0.78;
+        ctx.strokeStyle = col; ctx.lineWidth = 15 * alpha + 3;
+        ctx.beginPath(); ctx.arc(sa.x, sa.y, rr, sa.angle - sp, sa.angle + sp); ctx.stroke();
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4 * alpha + 1;
+        ctx.beginPath(); ctx.arc(sa.x, sa.y, rr + 3, sa.angle - sp * 0.85, sa.angle + sp * 0.85); ctx.stroke();
+        if (sa.xSlash) {
+          ctx.strokeStyle = col; ctx.lineWidth = 8 * alpha + 2;
+          ctx.beginPath(); ctx.arc(sa.x, sa.y, rr * 0.92, sa.angle - sp * 0.7, sa.angle + sp * 0.7); ctx.stroke();
+        }
+      }
+    }
+  }
+
+  // 5. Additive glowing player projectiles
+  if (projs && projs.length > 0 && hasSprite) {
+    for (let i = 0; i < projs.length; i++) {
+      const pr = projs[i];
+      if (!pr || !isOnScreen(pr.x, pr.y, Math.max(160, (pr.r || 12) + 28))) continue;
+      const r = pr.r || 8;
+      const vfx = pr.vfx || (r >= 18 ? 'wave' : null);
+      const spec = vfx ? HERO_PROJ_VFX_MAP[vfx] : null;
+      if (!spec || !spec.additive) continue;
+      const img = SpriteMgr.getVfx(spec.key);
+      if (!img) continue;
+      const natRatio = img.naturalWidth / Math.max(1, img.naturalHeight);
+      const maxDim = Math.max(26, r * spec.scale);
+      const drawW = natRatio >= 1 ? maxDim : maxDim * natRatio;
+      const drawH = natRatio >= 1 ? maxDim / natRatio : maxDim;
+      const drawAng = spec.spin ? (time * spec.spin) : ((pr.vx || pr.vy) ? Math.atan2(pr.vy, pr.vx) : (time * 4));
+      SpriteMgr.drawVfxWorld(ctx, spec.key, pr.x, pr.y, drawW, drawH, drawAng, 1, 1, cam);
+      if (spec.boosted) {
+        SpriteMgr.drawVfxWorld(ctx, spec.key, pr.x, pr.y, drawW * 1.18, drawH * 1.24, drawAng, 0.55, 1, cam);
+      }
+      matDirty = true;
+    }
+  }
+
+  // 6. Additive glowing enemy projectiles
+  if (eProjs && eProjs.length > 0 && hasSprite) {
+    for (let i = 0; i < eProjs.length; i++) {
+      const ep = eProjs[i];
+      if (!ep || !isOnScreen(ep.x, ep.y, Math.max(160, (ep.r || 10) + 28))) continue;
+      const key = inferEnemyProjVfxKey(ep);
+      const meta = ENEMY_PROJ_VFX_META[key] || { additive: false, scale: 4.8 };
+      const isAdd = ep.additive !== undefined ? (ep.additive || meta.additive) : meta.additive;
+      if (!isAdd) continue;
+      const img = SpriteMgr.getVfx(key);
+      if (!img) continue;
+      const r = ep.r || 8;
+      const natRatio = img.naturalWidth / Math.max(1, img.naturalHeight);
+      const maxDim = Math.max(20, r * meta.scale * (ep.vfxScale || 1.0));
+      const drawW = natRatio >= 1 ? maxDim : maxDim * natRatio;
+      const drawH = natRatio >= 1 ? maxDim / natRatio : maxDim;
+      const ang = (ep.vx || ep.vy) ? Math.atan2(ep.vy, ep.vx) : (time * 4);
+      SpriteMgr.drawVfxWorld(ctx, key, ep.x, ep.y, drawW, drawH, ang, 1, 1, cam);
+      matDirty = true;
+    }
+  }
+
+  // 7. Additive Hit VFX impacts (fx_hit_crit, fx_hit_slash, fx_explosion_void, boss_ult_shockwave)
+  if (hitVfxList && hitVfxList.length > 0) {
+    for (let i = 0; i < hitVfxList.length; i++) {
+      const v = hitVfxList[i];
+      if (!v || v.life <= 0 || !v.additive) continue;
+      const pad = Math.max(160, (v.size || 64) * 1.4);
+      if (!isOnScreen(v.x, v.y, pad)) continue;
+      const t = 1 - clamp(v.life / Math.max(0.01, v.maxLife || 0.16), 0, 1);
+      const sc = lerp(v.scaleFrom ?? 0.75, v.scaleTo ?? 1.15, t);
+      const alpha = clamp(1 - t * t, 0, 1);
+      const dim = (v.size || 56) * sc;
+      if (hasSprite && SpriteMgr.drawVfxWorld(ctx, v.key, v.x, v.y, dim, dim, v.angle || 0, alpha, v.scaleY || 1, cam)) {
+        matDirty = true;
+      } else {
+        resetCam();
+        ctx.globalAlpha = alpha * 0.7;
+        ctx.strokeStyle = v.color || '#fde047';
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(v.x, v.y, dim * 0.35, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+  }
+
+  if (typeof SpriteMgr !== 'undefined' && SpriteMgr.endWorldPass) SpriteMgr.endWorldPass(ctx);
+  else resetCam();
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
 }

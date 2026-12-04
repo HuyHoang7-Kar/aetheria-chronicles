@@ -21,6 +21,21 @@ const SpriteMgr = {
   furnitureSprites: {}, // furnitureKey -> HTMLImageElement from assets/furniture/<key>.png
   vfxSprites: {},    // vfxKey (54 combat VFX PNGs) -> HTMLImageElement from assets/vfx/<subGroup>/<key>.png
   targetHeroId: null,
+  _cam: null,
+  _batchComp: null,
+
+  beginWorldPass(cam, comp) {
+    this._cam = cam || null;
+    this._batchComp = comp || null;
+  },
+
+  endWorldPass(ctx) {
+    if (ctx && this._cam) {
+      ctx.setTransform(this._cam.sx, 0, 0, this._cam.sy, this._cam.tx, this._cam.ty);
+    }
+    this._cam = null;
+    this._batchComp = null;
+  },
 
   // Only list PNG files present in assets/ to prevent 404 console spam on static hosting.
   // Adding any future PNG to assets/ and listing its key here enables it automatically!
@@ -275,30 +290,82 @@ const SpriteMgr = {
   },
 
   /**
-   * High-performance 60 FPS Combat VFX renderer (ZERO shadowBlur!).
-   * - Positive scaleY != 1 (e.g. 0.72) applies 2.5D top-down ground foreshortening BEFORE rotation
-   *   so spinning floor circles stay flat in perspective.
-   * - Negative scaleY (e.g. -1 for flickering lightning) mirrors vertically AFTER rotation
-   *   so endpoint direction stays exact.
-   * Returns true if sprite was drawn (or fully transparent), false if not yet loaded (caller draws fallback).
+   * Zero-save/restore world-space VFX draw using direct ctx.setTransform matrix math.
+   * Caller manages globalCompositeOperation (batched in Pass 1 'source-over' or Pass 2 'lighter').
+   */
+  drawVfxWorld(ctx, key, wx, wy, w, h, angle = 0, alpha = 1, scaleY = 1, cam = null) {
+    const img = this.getVfx(key);
+    if (!img) return false;
+    if (alpha <= 0.004 || w <= 0 || h <= 0) return true;
+    const c = cam || this._cam;
+    const aClamped = alpha >= 1 ? 1 : alpha;
+    if (c) {
+      const sx = c.sx, sy = c.sy;
+      if (!angle && scaleY === 1) {
+        ctx.setTransform(sx, 0, 0, sy, c.tx, c.ty);
+        ctx.globalAlpha = aClamped;
+        ctx.drawImage(img, wx - w * 0.5, wy - h * 0.5, w, h);
+      } else {
+        const cos = angle ? Math.cos(angle) : 1;
+        const sin = angle ? Math.sin(angle) : 0;
+        const e = sx * wx + c.tx;
+        const f = sy * wy + c.ty;
+        if (scaleY < 0) {
+          ctx.setTransform(sx * cos, sy * sin, -sx * sin * scaleY, sy * cos * scaleY, e, f);
+        } else {
+          ctx.setTransform(sx * cos, sy * scaleY * sin, -sx * sin, sy * scaleY * cos, e, f);
+        }
+        ctx.globalAlpha = aClamped;
+        ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
+      }
+      return true;
+    }
+    if (!angle && scaleY === 1) {
+      const prevA = ctx.globalAlpha;
+      ctx.globalAlpha = prevA * aClamped;
+      ctx.drawImage(img, wx - w * 0.5, wy - h * 0.5, w, h);
+      ctx.globalAlpha = prevA;
+      return true;
+    }
+    ctx.save();
+    ctx.translate(wx, wy);
+    if (scaleY > 0 && scaleY !== 1) ctx.scale(1, scaleY);
+    if (angle) ctx.rotate(angle);
+    if (scaleY < 0) ctx.scale(1, scaleY);
+    ctx.globalAlpha *= aClamped;
+    ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
+    ctx.restore();
+    return true;
+  },
+
+  /**
+   * High-performance 60 FPS Combat VFX renderer (ZERO shadowBlur, minimal save/restore!).
+   * Respects active batched pass (_batchComp) so composite mode never toggles mid-loop.
    */
   drawVfx(ctx, key, x, y, w, h, angle = 0, alpha = 1, additive = false, scaleY = 1) {
     const img = this.getVfx(key);
     if (!img) return false;
     if (alpha <= 0.004 || w <= 0 || h <= 0) return true;
+    const aClamped = alpha < 0 ? 0 : alpha > 1 ? 1 : alpha;
     const prevAlpha = ctx.globalAlpha;
-    const prevComp = ctx.globalCompositeOperation;
-    ctx.save();
-    ctx.translate(x, y);
-    if (scaleY > 0 && scaleY !== 1) ctx.scale(1, scaleY);
-    if (angle) ctx.rotate(angle);
-    if (scaleY < 0) ctx.scale(1, scaleY);
-    ctx.globalAlpha = prevAlpha * (alpha < 0 ? 0 : alpha > 1 ? 1 : alpha);
-    if (additive) ctx.globalCompositeOperation = 'lighter';
-    ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
-    ctx.restore();
-    ctx.globalAlpha = prevAlpha;
-    ctx.globalCompositeOperation = prevComp;
+    const needCompSwitch = !this._batchComp && additive && ctx.globalCompositeOperation !== 'lighter';
+    const prevComp = needCompSwitch ? ctx.globalCompositeOperation : null;
+    if (needCompSwitch) ctx.globalCompositeOperation = 'lighter';
+    if (!angle && scaleY === 1) {
+      ctx.globalAlpha = prevAlpha * aClamped;
+      ctx.drawImage(img, x - w * 0.5, y - h * 0.5, w, h);
+      ctx.globalAlpha = prevAlpha;
+    } else {
+      ctx.save();
+      ctx.translate(x, y);
+      if (scaleY > 0 && scaleY !== 1) ctx.scale(1, scaleY);
+      if (angle) ctx.rotate(angle);
+      if (scaleY < 0) ctx.scale(1, scaleY);
+      ctx.globalAlpha = prevAlpha * aClamped;
+      ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
+      ctx.restore();
+    }
+    if (needCompSwitch) ctx.globalCompositeOperation = prevComp;
     return true;
   },
 

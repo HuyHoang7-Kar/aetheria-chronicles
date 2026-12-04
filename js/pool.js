@@ -13,19 +13,37 @@ const Pools = {
   projFree: [],
   eProjFree: [],
   ghostFree: [],
-  MAX_PARTICLES: 280,
-  MAX_FLOATS: 35,
-  MAX_HIT_VFX: 24,
+  MAX_PARTICLES: 120,
+  MAX_FLOATS: 36,
+  MAX_HIT_VFX: 22,
+  MAX_HIT_VFX_PER_FRAME: 3,
+  MAX_PARTICLES_PER_FRAME: 12,
+  FLOAT_MERGE_WINDOW: 0.15,
   _ptWriteIdx: 0,
   _flWriteIdx: 0,
   _hvWriteIdx: 0,
+  _frameStamp: 0,
+  _frameHitVfxCount: 0,
+  _frameParticleCount: 0,
+  _nowSec: 0,
+
+  beginFrame() {
+    this._frameStamp++;
+    this._frameHitVfxCount = 0;
+    this._frameParticleCount = 0;
+    this._nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
+  },
 
   applyQuality(caps) {
     if (!caps) return;
-    this.MAX_PARTICLES = caps.maxParticles || 280;
-    this.MAX_FLOATS = caps.maxFloats || 35;
+    this.MAX_PARTICLES = caps.maxParticles ?? 120;
+    this.MAX_HIT_VFX = caps.maxHitVfx ?? 22;
+    this.MAX_FLOATS = caps.maxFloats ?? 36;
     while (this.particles.length > this.MAX_PARTICLES) {
       this.particleFree.push(this.particles.pop());
+    }
+    while (this.hitVfxList.length > this.MAX_HIT_VFX) {
+      this.hitVfxFree.push(this.hitVfxList.pop());
     }
     while (this.floats.length > this.MAX_FLOATS) {
       this.floatFree.push(this.floats.pop());
@@ -33,9 +51,10 @@ const Pools = {
   },
 
   spawnParticle(x, y, vx, vy, life, color, size) {
+    if (this.MAX_PARTICLES <= 0 || this._frameParticleCount >= this.MAX_PARTICLES_PER_FRAME) return null;
+    this._frameParticleCount++;
     let p = null;
     if (this.particles.length >= this.MAX_PARTICLES) {
-      if (this.MAX_PARTICLES <= 0) return null;
       this._ptWriteIdx = this._ptWriteIdx % this.particles.length;
       p = this.particles[this._ptWriteIdx++];
     } else {
@@ -48,11 +67,53 @@ const Pools = {
     return p;
   },
 
-  spawnFloat(x, y, text, color, size, life, isCrit = false) {
+  spawnFloat(x, y, text, color, size, life, isCrit = false, mergeInfo = null) {
+    if (this.MAX_FLOATS <= 0) return null;
+    const now = this._nowSec || ((typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001);
+    if (mergeInfo && mergeInfo.dmg > 0) {
+      const tid = mergeInfo.targetId;
+      for (let i = this.floats.length - 1; i >= 0; i--) {
+        const ef = this.floats[i];
+        if (!ef || ef.dmgVal <= 0 || (now - ef.lastMergeAt) >= this.FLOAT_MERGE_WINDOW) continue;
+        const matched = (tid !== undefined && tid !== null)
+          ? (ef.targetId === tid)
+          : (ef.targetId == null && Math.abs(ef.x - x) <= 38 && Math.abs(ef.y - y) <= 38);
+        if (matched) {
+          ef.dmgVal += mergeInfo.dmg;
+          if (isCrit) {
+            ef.isCrit = true;
+            ef.color = '#fde047';
+            if (size > ef.size) ef.size = size;
+          }
+          if (mergeInfo.prefix && !ef.prefix) ef.prefix = mergeInfo.prefix;
+          const numStr = (typeof fmt === 'function') ? fmt(ef.dmgVal) : String(Math.floor(ef.dmgVal));
+          ef.text = (ef.prefix || '') + numStr + (ef.isCrit ? '!' : '');
+          ef.life = Math.max(ef.life, life * 0.88);
+          ef.maxLife = Math.max(ef.maxLife, ef.life);
+          ef.lastMergeAt = now;
+          ef.x = x;
+          ef.y = Math.min(ef.y, y);
+          ef.vy = ef.isCrit ? -78 : -46;
+          return ef;
+        }
+      }
+    }
     let f = null;
     if (this.floats.length >= this.MAX_FLOATS) {
-      this._flWriteIdx = this._flWriteIdx % this.floats.length;
-      f = this.floats[this._flWriteIdx++];
+      if (!isCrit) {
+        for (let i = 0; i < this.floats.length; i++) {
+          const idx = (this._flWriteIdx + i) % this.floats.length;
+          if (!this.floats[idx].isCrit) {
+            f = this.floats[idx];
+            this._flWriteIdx = (idx + 1) % this.floats.length;
+            break;
+          }
+        }
+      }
+      if (!f) {
+        this._flWriteIdx = this._flWriteIdx % this.floats.length;
+        f = this.floats[this._flWriteIdx++];
+      }
     } else {
       f = this.floatFree.pop() || {};
       this.floats.push(f);
@@ -64,18 +125,37 @@ const Pools = {
     f.text = text; f.color = color;
     f.size = size; f.life = life; f.maxLife = life;
     f.isCrit = isCrit;
+    f.targetId = (mergeInfo && mergeInfo.targetId !== undefined) ? mergeInfo.targetId : null;
+    f.dmgVal = (mergeInfo && mergeInfo.dmg > 0) ? mergeInfo.dmg : 0;
+    f.prefix = (mergeInfo && mergeInfo.prefix) ? mergeInfo.prefix : '';
+    f.lastMergeAt = now;
     return f;
   },
 
   spawnHitVfx(key, x, y, size = 56, life = 0.16, opts = null) {
     if (!key || this.MAX_HIT_VFX <= 0) return null;
+    const isCritVfx = key === 'fx_hit_crit';
     let v = null;
-    if (this.hitVfxList.length >= this.MAX_HIT_VFX) {
-      this._hvWriteIdx = this._hvWriteIdx % this.hitVfxList.length;
-      v = this.hitVfxList[this._hvWriteIdx++];
+    if (this._frameHitVfxCount >= this.MAX_HIT_VFX_PER_FRAME) {
+      if (!isCritVfx) return null;
+      // Priority override: replace a non-crit HitVfx spawned in this same frame with fx_hit_crit
+      for (let i = this.hitVfxList.length - 1; i >= 0; i--) {
+        const cand = this.hitVfxList[i];
+        if (cand && cand._frameStamp === this._frameStamp && cand.key !== 'fx_hit_crit') {
+          v = cand;
+          break;
+        }
+      }
+      if (!v) return null;
     } else {
-      v = this.hitVfxFree.pop() || {};
-      this.hitVfxList.push(v);
+      this._frameHitVfxCount++;
+      if (this.hitVfxList.length >= this.MAX_HIT_VFX) {
+        this._hvWriteIdx = this._hvWriteIdx % this.hitVfxList.length;
+        v = this.hitVfxList[this._hvWriteIdx++];
+      } else {
+        v = this.hitVfxFree.pop() || {};
+        this.hitVfxList.push(v);
+      }
     }
     v.key = key;
     v.x = x;
@@ -89,6 +169,7 @@ const Pools = {
     v.scaleTo = opts && opts.scaleTo !== undefined ? opts.scaleTo : 1.15;
     v.scaleY = opts && opts.scaleY !== undefined ? opts.scaleY : 1;
     v.color = (opts && opts.color) || '#fde047';
+    v._frameStamp = this._frameStamp;
     return v;
   },
 
@@ -167,6 +248,7 @@ const Pools = {
     ep.splitDist = 0;
     ep.vfxScale = 1.0;
     ep.additive = false;
+    ep._seq = 0;
     if (this.eProjFree.length < 256) this.eProjFree.push(ep);
   },
 
