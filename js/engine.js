@@ -646,6 +646,14 @@ const Game = {
         scorpionGuardsSpawned: false,
         boneGraveyardState: 'idle',
         stalkerState: 'idle',
+        ch1Puzzle: dg.ch1Puzzle ? {
+          solved: !!(Account.isForestRunesSolved && Account.isForestRunesSolved()),
+          chestOpened: !!(Account.isForestRunesSolved && Account.isForestRunesSolved()),
+          progress: (Account.isForestRunesSolved && Account.isForestRunesSolved()) ? ['moon', 'sun', 'eclipse'] : [],
+          fails: (Account.storyProgress && Account.storyProgress.puzzles && Account.storyProgress.puzzles.forestRunesFails) || 0,
+          flashFailT: 0,
+          pillarCd: { moon: 0, sun: 0, eclipse: 0 }
+        } : null,
         ch2Seals: {
           h: !!(Account.ch2SealsBroken && Account.ch2SealsBroken.hydra),
           s: !!(Account.ch2SealsBroken && Account.ch2SealsBroken.scorpion),
@@ -1452,7 +1460,7 @@ const Game = {
       const dg = this.dungeon, ds = this.dungeonState;
       const safeRooms = (dg.rooms || []).filter(r =>
         r && r.id !== (dg.entRoom && dg.entRoom.id) &&
-        r.type !== 'boss' && r.type !== 'goblin_camp' && r.type !== 'hazard'
+        r.type !== 'boss' && r.type !== 'goblin_camp' && r.type !== 'puzzle_ch1' && r.type !== 'hazard'
       );
       const entRm = dg.entRoom || safeRooms[0];
       const branchRm1 = safeRooms[0] || entRm;
@@ -1496,14 +1504,25 @@ const Game = {
         { id: 'prop_herb_basket',    rm: branchRm2, ox: -85, oy: -65 },
         { id: 'prop_red_seal_clue',  rm: campApproachRm, ox: -105, oy: 75 }
       ];
+      if (dg.ch1Puzzle && dg.ch1Puzzle.tabletPos) {
+        propPlacements.push({
+          id: 'prop_ancient_tablet',
+          absPos: dg.ch1Puzzle.tabletPos
+        });
+      }
       for (const pp of propPlacements) {
         const lp = STORY_CH1.getLorePropDef(pp.id);
         if (!lp || this.props.some(pr => pr.propId === lp.id)) continue;
-        const tx = (pp.rm ? pp.rm.cx : m.spawn.x) + pp.ox;
-        const ty = (pp.rm ? pp.rm.cy : m.spawn.y) + pp.oy;
-        const pos = (typeof DungeonGen !== 'undefined')
-          ? DungeonGen.findSafeSpawnPoint(dg, ds, tx, ty, 20, pp.rm, { clearance: 20 })
-          : { x: tx, y: ty };
+        let pos;
+        if (pp.absPos) {
+          pos = { x: pp.absPos.x, y: pp.absPos.y };
+        } else {
+          const tx = (pp.rm ? pp.rm.cx : m.spawn.x) + pp.ox;
+          const ty = (pp.rm ? pp.rm.cy : m.spawn.y) + pp.oy;
+          pos = (typeof DungeonGen !== 'undefined')
+            ? DungeonGen.findSafeSpawnPoint(dg, ds, tx, ty, 20, pp.rm, { clearance: 20 })
+            : { x: tx, y: ty };
+        }
         this.props.push({
           x: pos.x,
           y: pos.y,
@@ -1544,6 +1563,7 @@ const Game = {
     const lp = STORY_CH1.getLorePropDef(pr.propId || pr.type);
     if (!lp) return false;
     Account.markLorePropFound(lp.id);
+    const isNewClue = (lp.grantsClue && Account.grantClue) ? Account.grantClue(lp.grantsClue) : false;
     if (typeof SFX !== 'undefined') SFX.play('lvl');
     if (typeof UI !== 'undefined' && UI.openCutscene) {
       UI.openCutscene(lp.inspectScene, {
@@ -1551,7 +1571,11 @@ const Game = {
         sceneId: `clue_${lp.id}`,
         onComplete: () => {
           const foundCnt = Object.keys((Account.storyProgress && Account.storyProgress.foundProps) || {}).length;
-          UI.toast(`🔍 Đã ghi nhận manh mối [${lp.icon} ${lp.name}] (${foundCnt}/3)!`, 'text-sky-300');
+          UI.toast(`🔍 Đã ghi nhận manh mối [${lp.icon} ${lp.name}] (${foundCnt}/4)!`, 'text-sky-300');
+          if (isNewClue && STORY_CH1.getClueDef) {
+            const clDef = STORY_CH1.getClueDef(lp.grantsClue);
+            if (clDef) UI.toast(`📜 Mở khóa Bằng Chứng: ${clDef.icon} ${clDef.title}!`, 'text-amber-300');
+          }
         }
       });
     }
@@ -1930,8 +1954,129 @@ const Game = {
     UI.renderTitleScreen();
   },
 
+  continueSavedGame() {
+    if (!Account.hasExistingSave) {
+      this.startNewGameNow();
+      return;
+    }
+    this.enterBattle(Account.activeHeroId || 'kael');
+  },
+
+  confirmNewGame() {
+    if (Account.hasExistingSave && typeof UI !== 'undefined' && UI.openNewGameConfirmModal) {
+      UI.openNewGameConfirmModal();
+      return;
+    }
+    this.startNewGameNow();
+  },
+
+  startNewGameNow() {
+    if (typeof UI !== 'undefined' && UI.closeModal) {
+      const mb = document.getElementById('modalBackdrop');
+      if (mb) mb.classList.add('hidden');
+      UI.currentModal = null;
+    }
+    if (Account.startNewGameSave) Account.startNewGameSave();
+    this.p = null;
+    this.suspendedMazeState = null;
+    this.mazeCheckpoint = null;
+    this.mapNpcs = [];
+    this.enemies = [];
+    this.props = [];
+    this.activeBoss = null;
+    this.enterBattle('kael');
+    Account.hasExistingSave = true;
+    Account.save(false);
+    if (typeof UI !== 'undefined' && UI.toast) {
+      UI.toast('✨ Đã khởi tạo hành trình mới từ Chương I (Bước 1/7)!', 'text-sky-300');
+    }
+  },
+
+  /** Reset Boss / Mini-Boss & unlock Boss Door when Solo dies or Co-op wipes (no locked-out boss room!) */
+  resetActiveBossEncounterOnWipe() {
+    const m = this.currentMap, dg = this.dungeon, ds = this.dungeonState;
+    if (!m || !dg || !ds || NetMgr.isClient()) return;
+    let dirty = false;
+    const bossWasActive = (ds.bossRitualState === 'active' || ds.bossRitualState === 'cutscene');
+
+    if (bossWasActive) {
+      ds.bossRitualState = 'idle';
+      if (dg.bossDoor) dg.bossDoor.arenaLocked = false;
+      this.bossCutscene = null;
+      this.bossUlt = null;
+      this.setLetterbox(false);
+      this.targetCamZoom = 1.0;
+      const ab = document.getElementById('bossAwakenBanner');
+      if (ab) ab.classList.add('hidden');
+      if (m.id === 6 && dg.iceCrystals) {
+        for (let i = 0; i < dg.iceCrystals.length; i++) dg.iceCrystals[i].hp = dg.iceCrystals[i].maxHp;
+        ds.iceCrystalsHp = dg.iceCrystals.map(c => c.maxHp);
+      }
+      if (dg.arenaPillars) {
+        for (let i = 0; i < dg.arenaPillars.length; i++) dg.arenaPillars[i].intact = true;
+        ds.arenaPillars = [true, true, true, true];
+        ds.pillarCracked = [false, false, false, false];
+      }
+      dirty = true;
+    }
+
+    if (this.enemies && this.enemies.length > 0) {
+      for (let i = this.enemies.length - 1; i >= 0; i--) {
+        const e = this.enemies[i];
+        if (!e) continue;
+        const isChapterBossEnt = !!(e.isBoss && !e.isMiniBoss && !e.isEventBoss && !e.isRiftGuardian && e.mType !== 'mimic' && e.mType !== 'bloodwolf');
+        const isInsideActiveBossRoom = !!(bossWasActive && dg.bossRoom && typeof DungeonGen !== 'undefined' && DungeonGen.isPointInsideRect(e.x, e.y, dg.bossRoom, 16));
+        const isMiniBossActive = !!(
+          (e.mType === 'goblin_warlord' && ds.goblinCampState === 'active') ||
+          (e.mType === 'swamp_hydra' && ds.hydraDenState === 'active') ||
+          (e.mType === 'swamp_scorpion_boss' && ds.scorpionDenState === 'active') ||
+          (e.mType === 'bone_dragon' && ds.boneGraveyardState === 'active') ||
+          (e.mType === 'desert_stalker' && ds.stalkerState === 'active') ||
+          (e.roomGuard && ((ds.goblinCampState === 'active' && dg.goblinCamp && e.ownerRoomId === dg.goblinCamp.roomId) ||
+            (ds.hydraDenState === 'active' && dg.hydraDen && e.ownerRoomId === dg.hydraDen.roomId) ||
+            (ds.scorpionDenState === 'active' && dg.scorpionDen && e.ownerRoomId === dg.scorpionDen.roomId)))
+        );
+        if (isChapterBossEnt || isInsideActiveBossRoom || isMiniBossActive) {
+          if (this.activeBoss === e) this.activeBoss = null;
+          Pools.swapPop(this.enemies, i);
+          dirty = true;
+        }
+      }
+    }
+    if (this.activeBoss && (!this.enemies || !this.enemies.includes(this.activeBoss) || this.activeBoss.hp <= 0)) {
+      this.activeBoss = null;
+    }
+
+    if (ds.goblinCampState === 'active') { ds.goblinCampState = 'idle'; dirty = true; }
+    if (ds.hydraDenState === 'active') { ds.hydraDenState = 'idle'; dirty = true; }
+    if (ds.scorpionDenState === 'active') { ds.scorpionDenState = 'idle'; dirty = true; }
+    if (ds.boneGraveyardState === 'active') { ds.boneGraveyardState = 'idle'; dirty = true; }
+    if (ds.stalkerState === 'active' || ds.stalkerState === 'ambush') {
+      ds.stalkerState = 'idle';
+      this.stalkerDarknessActive = false;
+      this._stalkerPendingAmbush = null;
+      dirty = true;
+    }
+
+    if (this.eProjs && this.eProjs.length > 0) {
+      for (let i = this.eProjs.length - 1; i >= 0; i--) Pools.freeEProj(this.eProjs[i]);
+      this.eProjs.length = 0;
+    }
+    if (this.telegraphs && this.telegraphs.length > 0) this.telegraphs.length = 0;
+    if (this.zones && this.zones.length > 0) {
+      for (let i = this.zones.length - 1; i >= 0; i--) {
+        if (this.zones[i] && this.zones[i].isHazard) Pools.swapPop(this.zones, i);
+      }
+    }
+
+    if (dirty && NetMgr.isHost() && this.getSerializableDungeonState) {
+      NetMgr.emitDungeonState(this.getSerializableDungeonState());
+    }
+  },
+
   respawnAtHub() {
     if (!this.p) return;
+    this.resetActiveBossEncounterOnWipe();
     const hd = Account.heroes[this.p.id];
     Account.computeHeroStats(this.p.id);
     this.p.hp = hd.stats.maxHp;
@@ -1949,6 +2094,7 @@ const Game = {
 
   respawnAtCampfire() {
     if (!this.p) { this.respawnAtHub(); return; }
+    this.resetActiveBossEncounterOnWipe();
     if (this.currentMap && this.currentMap.isDomain && this.suspendedMazeState) {
       const hd = Account.heroes[this.p.id];
       Account.computeHeroStats(this.p.id);
@@ -2574,6 +2720,15 @@ const Game = {
           return;
         }
       }
+      if (dg.ch1Puzzle && dg.ch1Puzzle.chestPos && ds.ch1Puzzle && dist(p.x, p.y, dg.ch1Puzzle.chestPos.x, dg.ch1Puzzle.chestPos.y) <= 98) {
+        if (ds.ch1Puzzle.solved && !ds.ch1Puzzle.chestOpened) {
+          this.nearbyInteract = { kind: 'ch1_puzzle_chest', label: '🎁 Mở Rương Cổ Vật Chiến Tranh [F]' };
+          return;
+        } else if (!ds.ch1Puzzle.solved) {
+          this.nearbyInteract = { kind: 'info', label: `🔒 Rương Cổ Vật Chiến Tranh (${(ds.ch1Puzzle.progress || []).length}/3 Trụ) — Đọc Bia Đá & đánh thường đúng thứ tự!` };
+          return;
+        }
+      }
       if (dg.goblinCamp && dg.goblinCamp.drumPos && ds.goblinCampState !== 'active' && dist(p.x, p.y, dg.goblinCamp.drumPos.x, dg.goblinCamp.drumPos.y) <= 112) {
         const mbCd = NetMgr.isClient()
           ? ((NetInterpolator.getLastSnapshot && NetInterpolator.getLastSnapshot() && NetInterpolator.getLastSnapshot().mbc) || 0)
@@ -2749,7 +2904,7 @@ const Game = {
       UI.openMapModal();
     } else if (it.kind === 'portal') {
       this.teleportToMap(it.target);
-    } else if (['campfire', 'shortcut_lever', 'stele', 'maze_chest', 'boss_ritual', 'goblin_war_drum', 'hydra_nest', 'scorpion_nest', 'bone_dragon_nest'].includes(it.kind)) {
+    } else if (['campfire', 'shortcut_lever', 'stele', 'maze_chest', 'ch1_puzzle_chest', 'boss_ritual', 'goblin_war_drum', 'hydra_nest', 'scorpion_nest', 'bone_dragon_nest'].includes(it.kind)) {
       if (NetMgr.isClient()) {
         NetMgr.sendClientAction({ type: 'INTERACT', kind: it.kind });
       } else {
@@ -3312,7 +3467,96 @@ const Game = {
           this.startBoneDragonEncounter();
         }
       }
+      if (!isSkillAoe && dg.ch1Puzzle && ds.ch1Puzzle && !ds.ch1Puzzle.solved && Array.isArray(dg.ch1Puzzle.pillars)) {
+        const pcd = ds.ch1Puzzle.pillarCd || (ds.ch1Puzzle.pillarCd = { moon: 0, sun: 0, eclipse: 0 });
+        for (const pl of dg.ch1Puzzle.pillars) {
+          if ((pcd[pl.id] || 0) > 0) continue;
+          const prR = r + 32;
+          if (distSq(x, y, pl.x, pl.y) <= prR * prR) {
+            pcd[pl.id] = 0.42;
+            this.hitCh1RunePillar(pl.id);
+            break;
+          }
+        }
+      }
     }
+  },
+
+  hitCh1RunePillar(pillarId) {
+    if (!this.dungeon || !this.dungeon.ch1Puzzle || !this.dungeonState || !this.dungeonState.ch1Puzzle) return false;
+    const dg = this.dungeon, ds = this.dungeonState, pz = ds.ch1Puzzle, m = this.currentMap;
+    if (pz.solved) return false;
+    const pzCfg = (typeof STORY_CH1 !== 'undefined' && STORY_CH1.puzzles && STORY_CH1.puzzles.forestRunes) || {};
+    const order = pzCfg.correctOrder || ['moon', 'sun', 'eclipse'];
+    const plObj = (dg.ch1Puzzle.pillars || []).find(pl => pl.id === pillarId);
+    if (!plObj) return false;
+
+    if (!Array.isArray(pz.progress)) pz.progress = [];
+    if (pz.progress.includes(pillarId)) {
+      Pools.spawnFloat(plObj.x, plObj.y - 42, `${plObj.symbol} Đã sáng (${pz.progress.length}/3)`, plObj.color, 13, 0.7, false);
+      return true;
+    }
+
+    const expected = order[pz.progress.length];
+    if (pillarId === expected) {
+      pz.progress.push(pillarId);
+      SFX.play('lvl');
+      for (let k = 0; k < 14; k++) {
+        const a = (Math.PI * 2 / 14) * k;
+        Pools.spawnParticle(plObj.x, plObj.y - 14, Math.cos(a) * rand(65, 165), Math.sin(a) * rand(65, 165), 0.48, plObj.color, rand(3.5, 6.5));
+      }
+      Pools.spawnFloat(plObj.x, plObj.y - 46, `✓ ${plObj.symbol} (${pz.progress.length}/3)`, plObj.color, 16, 1.0, true);
+      if (pz.progress.length >= order.length) {
+        pz.solved = true;
+        if (Account.solveForestRunes) Account.solveForestRunes();
+        const cp = dg.ch1Puzzle.chestPos || { x: plObj.x, y: plObj.y };
+        this.slashArcs.push({ x: cp.x, y: cp.y, angle: 0, r: 95, life: 0.35, maxLife: 0.35, color: '#fde047', full: true });
+        Pools.spawnFloat(cp.x, cp.y - 42, '🔓 MỞ KHÓA RƯƠNG CỔ!', '#fde047', 18, 1.4, true);
+        UI.toast('🔓 ĐÚNG THỨ TỰ CỔ NGỮ! Rương Cổ Vật Chiến Tranh ở giữa đền đã mở khóa!', 'text-amber-300');
+      }
+      if (NetMgr.isHost() && this.getSerializableDungeonState) NetMgr.emitDungeonState(this.getSerializableDungeonState());
+      return true;
+    }
+
+    // Wrong pillar order: reset lights & spawn 3 ambush monsters!
+    pz.progress = [];
+    pz.flashFailT = 0.75;
+    pz.fails = (pz.fails || 0) + 1;
+    if (Account.recordForestRuneFail) Account.recordForestRuneFail();
+    SFX.play('curse');
+    this.shake = Math.max(this.shake, 7);
+    Pools.spawnFloat(plObj.x, plObj.y - 46, '❌ SAI THỨ TỰ!', '#fb7185', 17, 1.1, true);
+    for (let k = 0; k < 14; k++) {
+      const a = (Math.PI * 2 / 14) * k;
+      Pools.spawnParticle(plObj.x, plObj.y - 12, Math.cos(a) * rand(80, 190), Math.sin(a) * rand(80, 190), 0.45, '#f43f5e', rand(4, 7));
+    }
+
+    const ambushCfg = pzCfg.wrongAmbush || { spawnCount: 3, mobTypes: ['slime', 'goblin'], hintAfterFails: 2 };
+    const spawnCnt = ambushCfg.spawnCount || 3;
+    const pRm = dg.ch1Puzzle.room;
+    const wtM = Math.pow(1.42, Account.worldTier - 1);
+    const coopScale = this.getCoopScaling();
+    const lv = Math.max(m.lvMin + 2, Math.round((m.lvMin + m.lvMax) * 0.5) + (Account.worldTier - 1) * 15);
+    for (let si = 0; si < spawnCnt; si++) {
+      const rawT = (ambushCfg.mobTypes || ['slime', 'goblin'])[si % (ambushCfg.mobTypes || ['slime', 'goblin']).length];
+      const realMType = rawT === 'slime' ? 'slime_grass' : (rawT === 'goblin' ? (si % 2 === 0 ? 'goblin_club' : 'goblin_archer') : rawT);
+      const ang = (Math.PI * 2 / spawnCnt) * si + 0.35;
+      const tx = pRm.cx + Math.cos(ang) * 125;
+      const ty = pRm.cy + Math.sin(ang) * 125;
+      const spPos = DungeonGen.findSafeSpawnPoint(dg, ds, tx, ty, 18, pRm, { clearance: 22 });
+      const mob = this.createMonster(realMType, lv, spPos.x, spPos.y, {
+        mapId: m.id, ownerRoomId: dg.ch1Puzzle.roomId, roomGuard: true, wtM, coopScale
+      });
+      this.enemies.push(mob);
+      Pools.spawnParticle(spPos.x, spPos.y, 0, -30, 0.35, '#a855f7', 6);
+    }
+
+    UI.toast('❌ Sai thứ tự Cổ Ngữ! Toàn bộ trụ đã tắt và 3 quái vật phục kích xuất hiện!', 'text-rose-300');
+    if (pz.fails >= (ambushCfg.hintAfterFails || 2) && ambushCfg.lyraHint) {
+      UI.toast(`💙 ${ambushCfg.lyraHint}`, 'text-sky-300');
+    }
+    if (NetMgr.isHost() && this.getSerializableDungeonState) NetMgr.emitDungeonState(this.getSerializableDungeonState());
+    return false;
   },
 
   hitRiftCrystalsInRadius(x, y, r, mult, flatAtk = null) {
@@ -5214,16 +5458,16 @@ const Game = {
       this.bossWaitingRespawn.goblin_warlord = true;
       UI.toast('🥁 Hàng cọc gỗ Doanh Trại đã mở! Thủ Lĩnh Goblin sẽ hồi sinh sau 10 phút.', 'text-orange-300');
       if (typeof STORY_CH1 !== 'undefined' && Account.advanceCh1Step) {
-        Account.advanceCh1Step(4);
-        if (!Account.hasSeenScene('ch1_goblin_letter') && UI.openCutscene) {
-          UI.openCutscene('ch1_goblin_letter', {
-            title: 'Hồi IV • Bức Mật Thư Dấu Sáp Đỏ',
-            advanceToStep: 4,
-            onComplete: () => UI.toast('📜 Tiến vào Phòng Boss Vua Slime Hoàng Kim để phá hủy Lõi Ma Thạch!', 'text-rose-300')
+        Account.advanceCh1Step(5);
+        if (!Account.hasSeenScene('ch1_goblin_clear') && UI.openCutscene) {
+          UI.openCutscene('ch1_goblin_clear', {
+            title: 'Hồi IV • Mật Thư Dấu Sáp Đỏ & Bí Mật Ma Thạch',
+            advanceToStep: 5,
+            onComplete: () => UI.toast('📜 Tiến vào Bàn Thờ Rừng đánh bại Vua Slime để chặn đứng lõi Ma Thạch!', 'text-rose-300')
           });
         }
         if (NetMgr.isHost() && NetMgr.emitStorySync) {
-          NetMgr.emitStorySync('ch1_goblin_letter', 4, 'Hồi IV • Bức Mật Thư Dấu Sáp Đỏ');
+          NetMgr.emitStorySync('ch1_goblin_clear', 5, 'Hồi IV • Mật Thư Dấu Sáp Đỏ & Bí Mật Ma Thạch');
         }
       }
       return;
@@ -5522,11 +5766,11 @@ const Game = {
         NetMgr.emitBossDefeated(m.id, e.name, nextMapId);
       }
       if (m.id === 1 && typeof STORY_CH1 !== 'undefined' && Account.advanceCh1Step) {
-        Account.advanceCh1Step(5);
-        if (!Account.hasSeenScene('ch1_slime_boss_clear') && UI.openCutscene) {
-          UI.openCutscene('ch1_slime_boss_clear', {
-            title: 'Hồi V • Vệt Sáng Tím & Bóng Tối Của Nyx',
-            advanceToStep: 5,
+        Account.advanceCh1Step(6);
+        if (!Account.hasSeenScene('ch1_slime_clear') && UI.openCutscene) {
+          UI.openCutscene('ch1_slime_clear', {
+            title: 'Hồi V • Hạt Nhân Đêm Đen & Mầm Tội Lỗi',
+            advanceToStep: 6,
             onComplete: () => {
               if (Game.syncStoryNpcVisibility) Game.syncStoryNpcVisibility();
               UI.toast('📜 Quay về Thành Phố Aetheria báo cáo Đội Trưởng Tùng & Bé Mây!', 'text-amber-300');
@@ -5534,7 +5778,7 @@ const Game = {
           });
         }
         if (NetMgr.isHost() && NetMgr.emitStorySync) {
-          NetMgr.emitStorySync('ch1_slime_boss_clear', 5, 'Hồi V • Vệt Sáng Tím & Bóng Tối Của Nyx');
+          NetMgr.emitStorySync('ch1_slime_clear', 6, 'Hồi V • Hạt Nhân Đêm Đen & Mầm Tội Lỗi');
         }
       }
       Account.checkAchievements();
@@ -5776,6 +6020,7 @@ const Game = {
       }
       if (isLocal) {
         actor.hp = 0; Input.keys = {}; Input.atk = false;
+        this.resetActiveBossEncounterOnWipe();
         this.state = 'DEAD';
         const cfBtn = document.getElementById('btnRespawnCampfire');
         if (cfBtn) {
@@ -6356,7 +6601,8 @@ const Game = {
     for (let hi = 0; hi < allHeroes.length; hi++) if (!allHeroes[hi].ref.downed) aliveCount++;
     if (aliveCount === 0 && allHeroes.length > 0 && !m.isHub) {
       if (this.mazeCheckpoint && this.dungeon) {
-        UI.toast('🔥 Cả đội gục ngã! Hồi sinh tại Lửa Trại trong Mê Cung!', 'text-amber-300');
+        this.resetActiveBossEncounterOnWipe();
+        UI.toast('🔥 Cả đội gục ngã! Hồi sinh tại Lửa Trại (Boss đã đặt lại)!', 'text-amber-300');
         const cf = this.mazeCheckpoint;
         const cfRm = (typeof DungeonGen !== 'undefined') ? DungeonGen.findRoomAt(this.dungeon, cf.x, cf.y) : null;
         const pCf = (typeof DungeonGen !== 'undefined')
@@ -7064,9 +7310,13 @@ const Game = {
         const maxHp = Math.round(280 + m.lvMin * 26);
         crystals.push({ x: cPos.x, y: cPos.y, hp: maxHp, maxHp });
       }
+      const isEarlyCh = (m.id || 1) <= 3;
       this.activeEvent = {
-        type: 'meteor_storm', title: '☄️ MƯA THIÊN THẠCH HƯ KHÔNG',
-        desc: 'Thiên thạch nổ gây ST lên CẢ QUÁI & NGƯỜI! Phá hủy 3 Tinh Thể Vết Nứt để kết thúc!',
+        type: 'meteor_storm',
+        title: isEarlyCh ? '☄️ MƯA THIÊN THẠCH QUỶ LỰC' : '☄️ MƯA THIÊN THẠCH HƯ KHÔNG',
+        desc: isEarlyCh
+          ? 'Thiên thạch nổ gây ST lên CẢ QUÁI & NGƯỜI! Phá hủy 3 Tinh Thể Ma Thạch để kết thúc!'
+          : 'Thiên thạch nổ gây ST lên CẢ QUÁI & NGƯỜI! Phá hủy 3 Tinh Thể Vết Nứt để kết thúc!',
         timer: 50, meteorCd: 0.8, crystals
       };
       SFX.play('boss');
@@ -7127,7 +7377,10 @@ const Game = {
       UI.toast('✅ Đã phá hủy cả 3 Tinh Thể & vượt qua Sự Kiện Bất Ngờ!', 'text-emerald-300');
       this.checkRiftFloorClear();
     } else {
-      UI.toast('✨ Đã đóng Vết Nứt Hư Không! Nhận +160 Tinh Chất & Trang bị Sử Thi+!', 'text-fuchsia-300');
+      const earlyMsg = (this.currentMap && this.currentMap.id <= 3)
+        ? '✨ Đã phá vỡ Kết Giới Ma Thạch! Nhận +160 Tinh Chất & Trang bị Sử Thi+!'
+        : '✨ Đã đóng Vết Nứt Hư Không! Nhận +160 Tinh Chất & Trang bị Sử Thi+!';
+      UI.toast(earlyMsg, 'text-fuchsia-300');
     }
   },
 
@@ -7457,6 +7710,43 @@ const Game = {
       if (NetMgr.isHost()) NetMgr.emitDungeonState(this.getSerializableDungeonState());
       return true;
     }
+    if (kind === 'ch1_puzzle_chest' && dg.ch1Puzzle && ds.ch1Puzzle) {
+      if (!ds.ch1Puzzle.solved) {
+        UI.toast('🔒 Rương Cổ Vật bị phong ấn! Hãy đọc Bia Đá và đánh thường 3 Trụ Cổ đúng thứ tự!', 'text-amber-300');
+        return false;
+      }
+      if (ds.ch1Puzzle.chestOpened) return false;
+      ds.ch1Puzzle.chestOpened = true;
+      if (Account.solveForestRunes) Account.solveForestRunes();
+      const chPos = dg.ch1Puzzle.chestPos || { x: this.p.x, y: this.p.y };
+      const rewardCfg = (typeof STORY_CH1 !== 'undefined' && STORY_CH1.puzzles && STORY_CH1.puzzles.forestRunes && STORY_CH1.puzzles.forestRunes.reward) || { gold: 200 };
+      const goldAmt = rewardCfg.gold || 200;
+      Account.gold += goldAmt;
+      if (Account.addPotion) Account.addPotion('potion_hp', 2, 99);
+      const it = LootSys.generateTreasureChestItem(1, this.p.id);
+      if (it) this.safeLootDrop(chPos.x, chPos.y + 18, it, 120);
+      SFX.play('loot', it ? it.rarity : 4);
+      Pools.spawnFloat(chPos.x, chPos.y - 34, `+${goldAmt}🪙  +2🧪`, '#fde047', 16, 1.3, true);
+      const itemLabel = it ? `[${RARITIES[it.rarity].name}] ${it.name}` : 'Trang bị Cổ Vật';
+      UI.toast(`🏆 Mở Rương Cổ Vật Chiến Tranh: +${goldAmt}🪙, +2x Bình Máu & ${itemLabel}!`, 'text-amber-300');
+      if (NetMgr.isHost()) {
+        NetMgr.emitDungeonState(this.getSerializableDungeonState());
+        NetMgr.emitPersonalLoot(
+          { x: chPos.x, y: chPos.y, level: Math.max(1, Account.heroes[this.p.id].level), isBoss: false },
+          0, goldAmt, 0, false, null, { ch: 1, isTreasureChest: true, chestQty: 1 }
+        );
+      }
+      if (typeof STORY_CH1 !== 'undefined' && STORY_CH1.puzzles && STORY_CH1.puzzles.forestRunes && !Account.hasSeenScene('ch1_puzzle_chest_lore') && typeof UI !== 'undefined' && UI.openCutscene) {
+        const fr = STORY_CH1.puzzles.forestRunes;
+        const loreLines = [
+          { speaker: fr.successLoreTitle || 'Sử Ký Chiến Tranh Cổ', title: 'Cổ Vật Chiến Tranh', side: 'center', color: '#fde047', text: fr.successLore },
+          { speaker: 'Lyra', title: 'Pháp Sư Thời Không', side: 'right', color: '#60a5fa', text: String(fr.lyraReaction || '').replace(/^Lyra:\s*"?|"$/g, '') }
+        ];
+        UI.openCutscene(loreLines, { title: fr.successLoreTitle || 'Sử Ký Chiến Tranh Cổ', sceneId: 'ch1_puzzle_chest_lore' });
+      }
+      Account.save(false);
+      return true;
+    }
     return false;
   },
 
@@ -7534,6 +7824,16 @@ const Game = {
     if (NetMgr.isHost()) {
       NetMgr.emitBossSpawn(warlord.name, lv, m.id);
       NetMgr.emitDungeonState(this.getSerializableDungeonState());
+    }
+    if (m.id === 1 && typeof STORY_CH1 !== 'undefined' && !Account.hasSeenScene('ch1_goblin_intro') && UI.openCutscene) {
+      Account.advanceCh1Step(4);
+      UI.openCutscene('ch1_goblin_intro', {
+        title: 'Hồi IV • Trận Chiến Doanh Trại Goblin',
+        advanceToStep: 4
+      });
+      if (NetMgr.isHost() && NetMgr.emitStorySync) {
+        NetMgr.emitStorySync('ch1_goblin_intro', 4, 'Hồi IV • Trận Chiến Doanh Trại Goblin');
+      }
     }
     return true;
   },
@@ -7929,6 +8229,13 @@ const Game = {
       sd: ds.scorpionDenState || 'idle',
       bd: ds.boneGraveyardState || 'idle',
       st: ds.stalkerState || 'idle',
+      pz: ds.ch1Puzzle ? {
+        sv: ds.ch1Puzzle.solved ? 1 : 0,
+        co: ds.ch1Puzzle.chestOpened ? 1 : 0,
+        pr: ds.ch1Puzzle.progress || [],
+        fl: ds.ch1Puzzle.fails || 0,
+        ff: ds.ch1Puzzle.flashFailT > 0 ? 1 : 0
+      } : null,
       ch2: {
         h: !!(Account.ch2SealsBroken && Account.ch2SealsBroken.hydra),
         s: !!(Account.ch2SealsBroken && Account.ch2SealsBroken.scorpion),
@@ -7993,6 +8300,15 @@ const Game = {
     if (dState.hd) ds.hydraDenState = dState.hd;
     if (dState.sd) ds.scorpionDenState = dState.sd;
     if (dState.bd) ds.boneGraveyardState = dState.bd;
+    if (dState.pz && ds.ch1Puzzle) {
+      const prevFails = ds.ch1Puzzle.fails || 0;
+      ds.ch1Puzzle.solved = !!dState.pz.sv;
+      ds.ch1Puzzle.chestOpened = !!dState.pz.co;
+      ds.ch1Puzzle.progress = Array.isArray(dState.pz.pr) ? [...dState.pz.pr] : [];
+      ds.ch1Puzzle.fails = dState.pz.fl || 0;
+      if (dState.pz.ff && ds.ch1Puzzle.fails > prevFails) ds.ch1Puzzle.flashFailT = 0.7;
+      if (ds.ch1Puzzle.solved && Account.solveForestRunes) Account.solveForestRunes();
+    }
     if (dState.st) {
       const prevSt = ds.stalkerState;
       ds.stalkerState = dState.st;
@@ -8037,6 +8353,14 @@ const Game = {
     const dg = this.dungeon, ds = this.dungeonState, p = this.p, m = this.currentMap;
     let stateDirty = false;
     if (this.ch2GuideTimer > 0) this.ch2GuideTimer = Math.max(0, this.ch2GuideTimer - dt);
+    if (ds.ch1Puzzle) {
+      if (ds.ch1Puzzle.flashFailT > 0) ds.ch1Puzzle.flashFailT = Math.max(0, ds.ch1Puzzle.flashFailT - dt);
+      if (ds.ch1Puzzle.pillarCd) {
+        for (const k in ds.ch1Puzzle.pillarCd) {
+          if (ds.ch1Puzzle.pillarCd[k] > 0) ds.ch1Puzzle.pillarCd[k] = Math.max(0, ds.ch1Puzzle.pillarCd[k] - dt);
+        }
+      }
+    }
 
     if (this.bossCutscene) {
       this.bossCutscene.t += dt;
@@ -8078,14 +8402,14 @@ const Game = {
             NetMgr.emitDungeonState(this.getSerializableDungeonState());
           }
           UI.toast(`☠️ ${boss.name} (Lv.${lv}) ĐÃ THỨC TỈNH! Hãy tận dụng 4 Cột Đá để né Tuyệt Kỹ!`, 'text-rose-400');
-          if (m.id === 1 && typeof STORY_CH1 !== 'undefined' && !Account.hasSeenScene('ch1_slime_boss_intro') && UI.openCutscene) {
-            Account.advanceCh1Step(4);
-            UI.openCutscene('ch1_slime_boss_intro', {
-              title: 'Hồi V • Lõi Đá Dưới Đáy Vũng Lầy',
-              advanceToStep: 4
+          if (m.id === 1 && typeof STORY_CH1 !== 'undefined' && !Account.hasSeenScene('ch1_slime_intro') && UI.openCutscene) {
+            Account.advanceCh1Step(5);
+            UI.openCutscene('ch1_slime_intro', {
+              title: 'Hồi V • Bàn Thờ Rừng & Vua Slime',
+              advanceToStep: 5
             });
             if (NetMgr.isHost() && NetMgr.emitStorySync) {
-              NetMgr.emitStorySync('ch1_slime_boss_intro', 4, 'Hồi V • Lõi Đá Dưới Đáy Vũng Lầy');
+              NetMgr.emitStorySync('ch1_slime_intro', 5, 'Hồi V • Bàn Thờ Rừng & Vua Slime');
             }
           }
         }
@@ -11127,6 +11451,9 @@ const Game = {
     const ch1StepRender = (Account.getCh1Step) ? Account.getCh1Step() : 0;
     const ch1SqRender = (Account.storyProgress && Account.storyProgress.sideQuests) || {};
     const ch1FoundRender = (Account.storyProgress && Account.storyProgress.foundProps) || {};
+    const ch1CluesRender = (Account.storyProgress && Account.storyProgress.clues) || {};
+    const ch1PzRender = (Account.storyProgress && Account.storyProgress.puzzles) || {};
+    const ch1ClueCntRender = Object.keys(ch1CluesRender).filter(k => ch1CluesRender[k]).length;
     for (let ni = 0; ni < this.mapNpcs.length; ni++) {
       const npc = this.mapNpcs[ni];
       if (!isOnScreen(npc.x, npc.y, 160)) continue;
@@ -11136,10 +11463,13 @@ const Game = {
       else if (npc.id === 'shade') marker = '!';
       else if (npc.isStoryNpc) {
         if (npc.id === 'npc_nyx' && ch1StepRender === 0) marker = '!';
-        else if (npc.id === 'npc_woodcutter_ba' && ch1StepRender <= 1) marker = '!';
-        else if (npc.id === 'npc_refugee_hai' && ch1StepRender <= 2) marker = '!';
-        else if (npc.id === 'npc_guard_tung' && ch1StepRender === 5 && !ch1SqRender.tungBountyClaimed) marker = '?';
-        else if (npc.id === 'npc_herb_girl_may' && (ch1StepRender >= 5 || ch1FoundRender.prop_herb_basket) && !ch1SqRender.mayBasketReturned) marker = '?';
+        else if (npc.id === 'npc_blacksmith_bach' && (ch1StepRender === 1 || !ch1CluesRender.clue_red_mud_boots)) marker = '!';
+        else if (npc.id === 'npc_innkeeper_sau' && !ch1CluesRender.clue_midnight_cart) marker = '!';
+        else if (npc.id === 'npc_woodcutter_ba' && ch1StepRender <= 2) marker = '!';
+        else if (npc.id === 'npc_refugee_hai' && (ch1StepRender <= 3 || !ch1CluesRender.clue_east_manifest)) marker = '!';
+        else if (npc.id === 'npc_acolyte_mac' && ch1ClueCntRender >= 2 && !ch1PzRender.townInterrogationSolved) marker = '?';
+        else if (npc.id === 'npc_guard_tung' && ch1StepRender >= 6 && !ch1SqRender.tungBountyClaimed) marker = '?';
+        else if (npc.id === 'npc_herb_girl_may' && (ch1StepRender >= 6 || ch1FoundRender.prop_herb_basket) && !ch1SqRender.mayBasketReturned) marker = '?';
         else if (npc.id === 'npc_baker_minh' && !ch1SqRender.bakerGiftClaimed) marker = '!';
       }
       const inRange = !!(this.nearbyInteract && this.nearbyInteract.kind === 'npc' && this.nearbyInteract.npc === npc);

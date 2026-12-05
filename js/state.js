@@ -1041,14 +1041,20 @@ function createEmptyRunesMap() {
 
 function createDefaultStoryProgress() {
   return {
-    ch1Step: 0,
+    ch1Step: 0, // 0 -> 7 (7 là hoàn tất Chương I)
     seenScenes: {},
-    talkedNpcs: {},
+    clues: {}, // clue_midnight_cart, clue_red_mud_boots, clue_east_manifest
     foundProps: {},
+    talkedNpcs: {},
     sideQuests: {
       bakerGiftClaimed: false,
       mayBasketReturned: false,
       tungBountyClaimed: false
+    },
+    puzzles: {
+      townInterrogationSolved: false,
+      forestRunesSolved: false,
+      forestRunesFails: 0
     }
   };
 }
@@ -1701,8 +1707,9 @@ const Account = {
   normalizeStoryProgress(raw) {
     const def = createDefaultStoryProgress();
     if (!raw || typeof raw !== 'object') return def;
-    def.ch1Step = clamp(Math.floor(Number(raw.ch1Step) || 0), 0, 6);
+    let step = clamp(Math.floor(Number(raw.ch1Step) || 0), 0, 7);
     if (raw.seenScenes && typeof raw.seenScenes === 'object') def.seenScenes = { ...raw.seenScenes };
+    if (raw.clues && typeof raw.clues === 'object') def.clues = { ...raw.clues };
     if (raw.talkedNpcs && typeof raw.talkedNpcs === 'object') def.talkedNpcs = { ...raw.talkedNpcs };
     if (raw.foundProps && typeof raw.foundProps === 'object') def.foundProps = { ...raw.foundProps };
     if (raw.sideQuests && typeof raw.sideQuests === 'object') {
@@ -1710,12 +1717,21 @@ const Account = {
       def.sideQuests.mayBasketReturned = !!raw.sideQuests.mayBasketReturned;
       def.sideQuests.tungBountyClaimed = !!raw.sideQuests.tungBountyClaimed;
     }
+    if (raw.puzzles && typeof raw.puzzles === 'object') {
+      def.puzzles.townInterrogationSolved = !!raw.puzzles.townInterrogationSolved;
+      def.puzzles.forestRunesSolved = !!raw.puzzles.forestRunesSolved;
+      def.puzzles.forestRunesFails = Math.max(0, Math.floor(Number(raw.puzzles.forestRunesFails) || 0));
+    } else if (step === 6 && def.seenScenes.ch1_epilogue_town) {
+      // Auto-migrate legacy 6-step Ch.I completion -> 7-step completion
+      step = 7;
+    }
+    def.ch1Step = step;
     return def;
   },
 
   getCh1Step() {
     if (!this.storyProgress) this.storyProgress = createDefaultStoryProgress();
-    return clamp(Math.floor(Number(this.storyProgress.ch1Step) || 0), 0, 6);
+    return clamp(Math.floor(Number(this.storyProgress.ch1Step) || 0), 0, 7);
   },
 
   hasSeenScene(sceneId) {
@@ -1731,9 +1747,70 @@ const Account = {
 
   advanceCh1Step(nextStep) {
     if (!this.storyProgress) this.storyProgress = createDefaultStoryProgress();
-    const target = clamp(Math.floor(Number(nextStep) || 0), 0, 6);
+    const target = clamp(Math.floor(Number(nextStep) || 0), 0, 7);
     if (target <= this.storyProgress.ch1Step) return false;
     this.storyProgress.ch1Step = target;
+    this.save(false);
+    if (typeof UI !== 'undefined' && UI.updateHUD) UI.updateHUD();
+    return true;
+  },
+
+  grantClue(clueId) {
+    if (!clueId) return false;
+    if (!this.storyProgress) this.storyProgress = createDefaultStoryProgress();
+    if (!this.storyProgress.clues) this.storyProgress.clues = {};
+    const wasNew = !this.storyProgress.clues[clueId];
+    this.storyProgress.clues[clueId] = true;
+    if (wasNew) {
+      this.save(false);
+      if (typeof UI !== 'undefined' && UI.updateHUD) UI.updateHUD();
+    }
+    return wasNew;
+  },
+
+  hasClue(clueId) {
+    return !!(this.storyProgress && this.storyProgress.clues && this.storyProgress.clues[clueId]);
+  },
+
+  getClueCount() {
+    if (!this.storyProgress || !this.storyProgress.clues) return 0;
+    const keys = ['clue_midnight_cart', 'clue_red_mud_boots', 'clue_east_manifest'];
+    let c = 0;
+    for (let i = 0; i < keys.length; i++) if (this.storyProgress.clues[keys[i]]) c++;
+    return c;
+  },
+
+  isTownInterrogationSolved() {
+    return !!(this.storyProgress && this.storyProgress.puzzles && this.storyProgress.puzzles.townInterrogationSolved);
+  },
+
+  solveTownInterrogation() {
+    if (!this.storyProgress) this.storyProgress = createDefaultStoryProgress();
+    if (!this.storyProgress.puzzles) this.storyProgress.puzzles = { townInterrogationSolved: false, forestRunesSolved: false, forestRunesFails: 0 };
+    if (this.storyProgress.puzzles.townInterrogationSolved) return false;
+    this.storyProgress.puzzles.townInterrogationSolved = true;
+    this.save(false);
+    if (typeof UI !== 'undefined' && UI.updateHUD) UI.updateHUD();
+    return true;
+  },
+
+  isForestRunesSolved() {
+    return !!(this.storyProgress && this.storyProgress.puzzles && this.storyProgress.puzzles.forestRunesSolved);
+  },
+
+  recordForestRuneFail() {
+    if (!this.storyProgress) this.storyProgress = createDefaultStoryProgress();
+    if (!this.storyProgress.puzzles) this.storyProgress.puzzles = { townInterrogationSolved: false, forestRunesSolved: false, forestRunesFails: 0 };
+    this.storyProgress.puzzles.forestRunesFails = (this.storyProgress.puzzles.forestRunesFails || 0) + 1;
+    this.save(false);
+    return this.storyProgress.puzzles.forestRunesFails;
+  },
+
+  solveForestRunes() {
+    if (!this.storyProgress) this.storyProgress = createDefaultStoryProgress();
+    if (!this.storyProgress.puzzles) this.storyProgress.puzzles = { townInterrogationSolved: false, forestRunesSolved: false, forestRunesFails: 0 };
+    if (this.storyProgress.puzzles.forestRunesSolved) return false;
+    this.storyProgress.puzzles.forestRunesSolved = true;
     this.save(false);
     if (typeof UI !== 'undefined' && UI.updateHUD) UI.updateHUD();
     return true;
@@ -1764,12 +1841,20 @@ const Account = {
       this.isMapUnlocked(2)
     );
     if (ch1Cleared) {
-      const target = (this.storyClaimed && this.storyClaimed.st_ch1) ? 6 : 5;
+      const target = (this.storyClaimed && this.storyClaimed.st_ch1) ? 7 : 6;
       if (this.storyProgress.ch1Step < target) this.storyProgress.ch1Step = target;
-      const doneScenes = ['ch1_intro_nyx', 'ch1_forest_gate', 'ch1_refugee_cart', 'ch1_goblin_letter', 'ch1_slime_boss_intro', 'ch1_slime_boss_clear'];
-      if (target >= 6) doneScenes.push('ch1_epilogue_town');
+      const doneScenes = ['ch1_intro_square', 'ch1_forge_socket', 'ch1_forest_gate', 'ch1_refugee_and_pillar', 'ch1_goblin_intro', 'ch1_goblin_clear', 'ch1_slime_intro', 'ch1_slime_clear'];
+      if (target >= 7) doneScenes.push('ch1_epilogue_town');
       for (const sid of doneScenes) this.storyProgress.seenScenes[sid] = true;
     }
+  },
+
+  startNewGameSave() {
+    try { if (typeof localStorage !== 'undefined') localStorage.removeItem(this.KEY); } catch (e) {}
+    this.createFresh();
+    this.hasExistingSave = false;
+    this.save(false);
+    return true;
   },
 
   isMapUnlocked(mapId) {
@@ -2732,8 +2817,8 @@ const Account = {
         this.storyProgress = this.normalizeStoryProgress(d.storyProgress);
       } else {
         this.storyProgress = createDefaultStoryProgress();
-        this.syncStoryProgressFromLegacy();
       }
+      this.syncStoryProgressFromLegacy();
 
       // Sync offline real-time Resin regeneration immediately on load!
       this.syncResin(Date.now());

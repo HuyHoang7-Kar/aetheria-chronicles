@@ -2324,6 +2324,25 @@ function drawProp(ctx, pr, time) {
       ctx.font = '900 13px Nunito'; ctx.textAlign = 'center';
       ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.strokeText('🔍', 0, fy); ctx.fillStyle = '#fb7185'; ctx.fillText('🔍', 0, fy);
     }
+  } else if (pr.type === 'prop_ancient_tablet') {
+    if (pr.inRange) {
+      ctx.strokeStyle = '#93c5fd'; ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.ellipse(0, 8, 26, 11, 0, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.strokeStyle = INK; ctx.lineWidth = 2.6; ctx.lineJoin = 'round';
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.moveTo(-16, 10); ctx.lineTo(-14, -22); ctx.quadraticCurveTo(0, -30, 14, -22); ctx.lineTo(16, 10);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(-11, -18, 22, 22);
+    ctx.font = '900 10px Nunito'; ctx.textAlign = 'center';
+    ctx.fillStyle = '#93c5fd'; ctx.fillText('🌙 ☀️ 🌒', 0, -4);
+    if (!pr.found) {
+      const fy = -34 + Math.sin(time * 5) * 3;
+      ctx.font = '900 13px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3;
+      ctx.strokeText('🪨', 0, fy); ctx.fillStyle = '#93c5fd'; ctx.fillText('🪨', 0, fy);
+    }
   } else {
     if (!drawPropSpriteIfReady(ctx, 'rock', 56, 16)) {
       ArtCache.draw(ctx, 'prop_rock_chibi', 56, 38, 28, 28, g => {
@@ -3920,6 +3939,104 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
     }
   }
 
+  // 11b. Ch.I Forest Runic Puzzle Room (PUZZLE_CH1 — 3 Runic Pillars + Rương Cổ Vật Chiến Tranh)
+  if (dg.ch1Puzzle && ds.ch1Puzzle) {
+    const puz = dg.ch1Puzzle, pzSt = ds.ch1Puzzle;
+    const pRm = puz.room;
+    if (!viewRect || !(pRm.x + pRm.w + 40 < viewRect.left || pRm.x - 40 > viewRect.right || pRm.y + pRm.h + 40 < viewRect.top || pRm.y - 40 > viewRect.bottom)) {
+      const chPos = puz.chestPos;
+      const prog = Array.isArray(pzSt.progress) ? pzSt.progress : [];
+      const flashFail = pzSt.flashFailT > 0;
+      renderList.push({
+        y: (pRm.y || 0) + 12,
+        fn: () => {
+          ctx.save();
+          if (chPos) {
+            ctx.lineWidth = pzSt.solved ? 3 : 2;
+            for (const pl of (puz.pillars || [])) {
+              const lit = pzSt.solved || prog.includes(pl.id);
+              ctx.strokeStyle = flashFail ? 'rgba(244, 63, 94, 0.55)' : (lit ? pl.color : 'rgba(148, 163, 184, 0.25)');
+              ctx.beginPath(); ctx.moveTo(pl.x, pl.y); ctx.lineTo(chPos.x, chPos.y); ctx.stroke();
+            }
+          }
+          ctx.restore();
+        }
+      });
+
+      for (const pl of (puz.pillars || [])) {
+        if (viewRect && (pl.x + 80 < viewRect.left || pl.x - 80 > viewRect.right || pl.y + 90 < viewRect.top || pl.y - 90 > viewRect.bottom)) continue;
+        const lit = pzSt.solved || prog.includes(pl.id);
+        renderList.push({
+          y: pl.y,
+          fn: () => {
+            ctx.save(); ctx.translate(pl.x, pl.y);
+            const glowCol = lit ? pl.color : (flashFail ? '#f43f5e' : null);
+            if (glowCol && typeof GlowCache !== 'undefined') {
+              const gImg = GlowCache.get(glowCol);
+              if (gImg) {
+                const prevA = ctx.globalAlpha;
+                ctx.globalAlpha = prevA * (lit ? (0.34 + Math.sin(time * 5) * 0.08) : 0.42);
+                ctx.drawImage(gImg, -58, -58, 116, 116);
+                ctx.globalAlpha = prevA;
+              }
+            }
+
+            ctx.fillStyle = 'rgba(0,0,0,0.32)'; ctx.beginPath(); ctx.ellipse(0, 12, 24, 9, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = INK; ctx.lineWidth = 2.6;
+            ctx.fillStyle = lit ? '#334155' : (flashFail ? '#4c1d24' : '#1e293b');
+            ctx.beginPath(); ctx.roundRect(-16, -44, 32, 54, 6); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = lit ? pl.color : '#475569';
+            ctx.beginPath(); ctx.roundRect(-19, -50, 38, 12, 5); ctx.fill(); ctx.stroke();
+
+            ctx.font = '900 18px Nunito'; ctx.textAlign = 'center';
+            ctx.strokeStyle = INK; ctx.lineWidth = 3.2;
+            const sy = -24 + (lit ? Math.sin(time * 4.5) * 2.5 : 0);
+            ctx.strokeText(pl.symbol, 0, sy); ctx.fillStyle = lit ? '#ffffff' : pl.color; ctx.fillText(pl.symbol, 0, sy);
+
+            ctx.font = '800 11px Nunito'; ctx.lineWidth = 3;
+            const lbl = lit ? `✓ ${pl.label}` : pl.label;
+            ctx.strokeText(lbl, 0, 28); ctx.fillStyle = lit ? pl.color : '#cbd5e1'; ctx.fillText(lbl, 0, 28);
+            ctx.restore();
+          }
+        });
+      }
+
+      if (chPos && (!viewRect || !(chPos.x + 80 < viewRect.left || chPos.x - 80 > viewRect.right || chPos.y + 80 < viewRect.top || chPos.y - 80 > viewRect.bottom))) {
+        renderList.push({
+          y: chPos.y,
+          fn: () => {
+            ctx.save(); ctx.translate(chPos.x, chPos.y);
+            if (pzSt.solved && !pzSt.chestOpened && typeof GlowCache !== 'undefined') {
+              const gImg = GlowCache.get('#fbbf24');
+              if (gImg) {
+                const prevA = ctx.globalAlpha;
+                ctx.globalAlpha = prevA * (0.38 + Math.sin(time * 5) * 0.08);
+                ctx.drawImage(gImg, -64, -64, 128, 128);
+                ctx.globalAlpha = prevA;
+              }
+            }
+            ctx.fillStyle = 'rgba(0,0,0,0.34)'; ctx.beginPath(); ctx.ellipse(0, 14, 28, 10, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = INK; ctx.lineWidth = 2.6;
+            ctx.fillStyle = pzSt.chestOpened ? '#475569' : (pzSt.solved ? '#b45309' : '#312e81');
+            ctx.beginPath(); ctx.roundRect(-22, -16, 44, 28, 6); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = pzSt.chestOpened ? '#64748b' : (pzSt.solved ? '#fbbf24' : '#6366f1');
+            ctx.beginPath(); ctx.roundRect(-24, pzSt.chestOpened ? -26 : -22, 48, 11, 5); ctx.fill(); ctx.stroke();
+
+            ctx.font = '900 11.5px Nunito'; ctx.textAlign = 'center';
+            ctx.strokeStyle = INK; ctx.lineWidth = 3.2;
+            const cLbl = pzSt.chestOpened
+              ? '✓ Rương Cổ Đã Mở'
+              : (pzSt.solved ? '🎁 [F] Rương Cổ Vật Chiến Tranh!' : `🔒 Rương Cổ Vật (${prog.length}/3 Trụ)`);
+            ctx.strokeText(cLbl, 0, -34);
+            ctx.fillStyle = pzSt.chestOpened ? '#94a3b8' : (pzSt.solved ? '#fde047' : '#c4b5fd');
+            ctx.fillText(cLbl, 0, -34);
+            ctx.restore();
+          }
+        });
+      }
+    }
+  }
+
   // 12. Ch.II Song Độc Phong Ấn Side Branches (Hang Mãng Xà Tây & Hố Bọ Cạp Độc Đông)
   const ch2Dens = [
     { den: dg.hydraDen, stateKey: 'hydraDenState', bossKey: 'swamp_hydra', spriteKey: 'hydra_nest', kind: 'hydra', snapField: 'hc', accent: '#a3e635', title: '🐍 Miếu Độc Xà [F / Đánh]', cdTitle: 'Mãng Xà 5 Đầu', h: 92 },
@@ -4292,6 +4409,11 @@ function drawDungeonMinimap(mc, game) {
     }
   }
   if (dg.campfire) { mc.fillStyle = dg.campfire.lit ? '#f97316' : '#fdba74'; mc.fillRect(dg.campfire.x * sx - 2, dg.campfire.y * sy - 2, 4, 4); }
+  if (dg.ch1Puzzle && dg.ch1Puzzle.chestPos && ds.ch1Puzzle && !ds.ch1Puzzle.chestOpened && ds.discoveredRooms[dg.ch1Puzzle.roomId]) {
+    const px = dg.ch1Puzzle.chestPos.x * sx, py = dg.ch1Puzzle.chestPos.y * sy;
+    mc.fillStyle = ds.ch1Puzzle.solved ? '#fbbf24' : '#93c5fd';
+    mc.beginPath(); mc.arc(px, py, 3.8, 0, Math.PI * 2); mc.fill();
+  }
   // Ch.I Mini-Boss Goblin Camp Orange Skull Icon (+ countdown if cooling down)
   if (dg.goblinCamp && dg.goblinCamp.drumPos) {
     const gx = dg.goblinCamp.drumPos.x * sx, gy = dg.goblinCamp.drumPos.y * sy;

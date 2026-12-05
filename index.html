@@ -66,16 +66,27 @@
         </button>
       </div>
 
-      <!-- 4 Main Action Buttons -->
+      <!-- Main Action Buttons (Continue, New Game, Co-op, Heroes, Settings) -->
       <div class="md:col-span-7 flex flex-col justify-between gap-2.5">
-        <button onclick="Game.enterBattle(Account.activeHeroId)"
-                class="rpg-btn w-full px-5 py-4 rounded-2xl bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 text-slate-950 text-left flex items-center justify-between gap-3">
-          <div>
-            <div class="font-cartoon text-xl md:text-2xl font-extrabold leading-tight">⚔️ VÀO CHƠI NGAY (SOLO)</div>
-            <div id="titleSoloSub" class="text-xs font-extrabold text-slate-900/85 mt-0.5">Bắt đầu hành trình mới</div>
-          </div>
-          <span class="text-2xl font-black shrink-0">▶</span>
-        </button>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <button id="btnContinueGame" onclick="Game.continueSavedGame()"
+                  class="rpg-btn w-full px-4 py-3.5 rounded-2xl bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 text-slate-950 text-left flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="font-cartoon text-lg md:text-xl font-extrabold leading-tight">▶️ TIẾP TỤC</div>
+              <div id="titleContinueSub" class="text-[11px] font-extrabold text-slate-900/85 mt-0.5 truncate">Tiếp tục hành trình đã lưu</div>
+            </div>
+            <span class="text-xl font-black shrink-0">▶</span>
+          </button>
+
+          <button id="btnNewGame" onclick="Game.confirmNewGame()"
+                  class="rpg-btn w-full px-4 py-3.5 rounded-2xl bg-gradient-to-b from-sky-300 via-sky-400 to-blue-600 text-slate-950 text-left flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="font-cartoon text-lg md:text-xl font-extrabold leading-tight">✨ BẮT ĐẦU CHƠI MỚI</div>
+              <div id="titleNewGameSub" class="text-[11px] font-extrabold text-slate-900/85 mt-0.5 truncate">Khởi tạo lại từ Ch.I (Bước 1/7)</div>
+            </div>
+            <span class="text-xl font-black shrink-0">🌟</span>
+          </button>
+        </div>
 
         <button onclick="UI.openCoopModal()"
                 class="rpg-btn w-full px-5 py-3.5 rounded-2xl bg-gradient-to-b from-emerald-400 to-cyan-500 text-slate-950 text-left flex items-center justify-between gap-3">
@@ -760,22 +771,22 @@
 
 <!-- ==================== MODULAR GAME SCRIPTS (CACHE-BUSTED v9.33) ==================== -->
 <script src="js/security.js?v=9.3"></script>
-<script src="js/data.js?v=9.35"></script>
+<script src="js/data.js?v=9.37"></script>
 <script src="js/skillTrees.js?v=9.28"></script>
-<script src="js/dungeonGenerator.js?v=9.35"></script>
+<script src="js/dungeonGenerator.js?v=9.37"></script>
 <script src="js/audio.js?v=9.24"></script>
 <script src="js/pool.js?v=9.30"></script>
 <script src="js/sprites.js?v=9.30"></script>
 <script src="js/mobSprites.js?v=9.3"></script>
 <script src="js/housing.js?v=9.15"></script>
-<script src="js/state.js?v=9.35"></script>
+<script src="js/state.js?v=9.37"></script>
 <script src="net/syncProtocol.js?v=9.30"></script>
 <script src="net/interpolator.js?v=9.30"></script>
 <script src="net/networkManager.js?v=9.34"></script>
-<script src="js/renderer.js?v=9.35"></script>
+<script src="js/renderer.js?v=9.37"></script>
 <script src="js/storyCh1.js?v=9.36"></script>
-<script src="js/engine.js?v=9.35"></script>
-<script src="js/mobileControls.js?v=9.35"></script>
-<script src="js/ui.js?v=9.35"></script>
+<script src="js/engine.js?v=9.37"></script>
+<script src="js/mobileControls.js?v=9.37"></script>
+<script src="js/ui.js?v=9.37"></script>
 </body>
 </html>

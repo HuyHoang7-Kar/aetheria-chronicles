@@ -563,6 +563,7 @@ const MobileControls = {
       shortcut_lever: '⚙️',
       stele: '🪨',
       maze_chest: '🎁',
+      ch1_puzzle_chest: '🎁',
       caravan_chest: '🎁',
       boss_ritual: '☠️',
       goblin_war_drum: '🥁',
@@ -595,6 +596,7 @@ const MobileControls = {
     else if (it.kind === 'waystone') label = 'Bàn Đá';
     else if (it.kind === 'boss_ritual') label = 'Triệu Hồi Boss';
     else if (it.kind === 'maze_chest' || it.kind === 'caravan_chest') label = 'Mở Rương';
+    else if (it.kind === 'ch1_puzzle_chest') label = 'Mở Rương Cổ';
     else if (it.kind === 'stele') label = 'Bia Đá (+1 SP)';
     else if (it.kind === 'shortcut_lever') label = 'Kéo Cần Gạt';
 

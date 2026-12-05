@@ -26,6 +26,7 @@ const DungeonGen = (() => {
     vestibule:     { icon: '🚪', label: 'Tiền Sảnh Điện Boss', color: '#f43f5e' },
     boss:          { icon: '☠️', label: 'Điện Boss Chương',    color: '#ef4444' },
     goblin_camp:   { icon: '💀', label: 'Doanh Trại Goblin',   color: '#fb923c' },
+    puzzle_ch1:    { icon: '🧩', label: 'Đền Cổ Chiến Tranh', color: '#93c5fd' },
     hydra_den:     { icon: '🐍', label: 'Hang Mãng Xà',        color: '#a855f7' },
     scorpion_den:  { icon: '🦂', label: 'Hố Bọ Cạp Độc',      color: '#4ade80' },
     bone_graveyard:{ icon: '🐉', label: 'Nghĩa Địa Cổ Long',   color: '#eab308' },
@@ -231,6 +232,7 @@ const DungeonGen = (() => {
 
     // Chapter I (Thảo Nguyên Cổ Đại): Reserve 1 natural side-branch room as Doanh Trại Goblin (Mini-Boss)
     let goblinCampKey = null;
+    let puzzleCh1Key = null;
     if (mapId === 1 && remaining.length > 0) {
       // Prefer a leaf/side-branch node (lowest neighbor degree) connected off the main path
       let bestIdx = 0;
@@ -241,6 +243,17 @@ const DungeonGen = (() => {
       }
       goblinCampKey = remaining.splice(bestIdx, 1)[0];
       if (goblinCampKey) typeMap.set(goblinCampKey, 'goblin_camp');
+      // Reserve 1 more natural side-branch room for Puzzle 2 (3 Runic Pillars & Ancient Tablet)
+      if (remaining.length > 0) {
+        let bestPIdx = 0;
+        let bestPDeg = 99;
+        for (let i = 0; i < remaining.length; i++) {
+          const deg = adj.get(remaining[i]) ? adj.get(remaining[i]).size : 2;
+          if (deg < bestPDeg) { bestPDeg = deg; bestPIdx = i; }
+        }
+        puzzleCh1Key = remaining.splice(bestPIdx, 1)[0];
+        if (puzzleCh1Key) typeMap.set(puzzleCh1Key, 'puzzle_ch1');
+      }
     }
 
     // Chapter II (Đầm Lầy Độc): Reserve 2 symmetric West & East side branches (Hang Mãng Xà & Hố Bọ Cạp Độc)
@@ -337,6 +350,9 @@ const DungeonGen = (() => {
       } else if (rType === 'goblin_camp' || rType === 'hydra_den' || rType === 'scorpion_den' || rType === 'bone_graveyard') {
         gw = 18; gh = 18; // 720 x 720px Mini-Boss Arena
         ox = baseGX + 4; oy = baseGY + 4;
+      } else if (rType === 'puzzle_ch1') {
+        gw = 16; gh = 16; // 640 x 640px Ch.I Runic Puzzle Chamber
+        ox = baseGX + 5; oy = baseGY + 5;
       } else if (rType === 'secret') {
         gw = 12; gh = 12; // 480 x 480px
         ox = baseGX + 7; oy = baseGY + 7;
@@ -569,7 +585,12 @@ const DungeonGen = (() => {
         rm.roomTag = 'EVENT';
       }
     }
-    // Reserve Cursed Monolith room as EVENT before allocating any DOMAIN_PORTAL
+    // Reserve Cursed Monolith & Ch.I Runic Puzzle room as EVENT before allocating any DOMAIN_PORTAL
+    const ch1PuzzleRoomPre = rooms.find(r => r.type === 'puzzle_ch1');
+    if (ch1PuzzleRoomPre && !ch1PuzzleRoomPre.roomTag) {
+      ch1PuzzleRoomPre.roomTag = 'EVENT';
+      ch1PuzzleRoomPre.eventKind = 'puzzle_ch1';
+    }
     const monolithRoom =
       rooms.find(r => !r.roomTag && (r.type === 'combat' || r.type === 'hazard') && !mainPathKeys.has(r.key)) ||
       rooms.find(r => !r.roomTag && (r.type === 'combat' || r.type === 'hazard')) ||
@@ -1036,6 +1057,7 @@ const DungeonGen = (() => {
       scorpionDen: null,
       boneGraveyard: null,
       stalkerTotem: null,
+      ch1Puzzle: null,
       mazeDomainPortals: earlyDomainPortals,
       bossPos: { x: bossRoom.cx, y: bossRoom.cy }
     };
@@ -1259,6 +1281,25 @@ const DungeonGen = (() => {
     dgBase.monolithPos = safePlace(monolithRoom.cx, monolithRoom.cy, 24, monolithRoom);
     dgBase.shrinePos = safePlace(shrineRoom.cx, shrineRoom.cy, 22, shrineRoom);
     dgBase.knightPos = safePlace(knightRoom.cx, knightRoom.cy, 22, knightRoom);
+    const puzzleRoom = rooms.find(r => r.type === 'puzzle_ch1');
+    if (mapId === 1 && puzzleRoom) {
+      const tabletPos = safePlace(puzzleRoom.cx, puzzleRoom.cy + 145, 18, puzzleRoom);
+      const chestPos = safePlace(puzzleRoom.cx, puzzleRoom.cy - 10, 22, puzzleRoom);
+      const moonPos = safePlace(puzzleRoom.cx - 145, puzzleRoom.cy - 55, 22, puzzleRoom);
+      const sunPos = safePlace(puzzleRoom.cx, puzzleRoom.cy - 155, 22, puzzleRoom);
+      const eclipsePos = safePlace(puzzleRoom.cx + 145, puzzleRoom.cy - 55, 22, puzzleRoom);
+      dgBase.ch1Puzzle = {
+        roomId: puzzleRoom.id,
+        room: { x: puzzleRoom.x, y: puzzleRoom.y, w: puzzleRoom.w, h: puzzleRoom.h, cx: puzzleRoom.cx, cy: puzzleRoom.cy },
+        tabletPos,
+        chestPos,
+        pillars: [
+          { id: 'moon', label: 'Trụ Mặt Trăng', symbol: '🌙', color: '#93c5fd', x: moonPos.x, y: moonPos.y },
+          { id: 'sun', label: 'Trụ Mặt Trời', symbol: '☀️', color: '#fbbf24', x: sunPos.x, y: sunPos.y },
+          { id: 'eclipse', label: 'Trụ Nhật Thực', symbol: '🌒', color: '#a855f7', x: eclipsePos.x, y: eclipsePos.y }
+        ]
+      };
+    }
     return dgBase;
   }
 
@@ -1550,6 +1591,12 @@ const DungeonGen = (() => {
     testPt('shrinePos', dungeon.shrinePos, 20, null, true);
     testPt('knightPos', dungeon.knightPos, 20, null, true);
     if (dungeon.shadeRoomPos) testPt('shadeRoomPos', dungeon.shadeRoomPos, 18, null, true);
+    if (dungeon.ch1Puzzle) {
+      const pRm = dungeon.rooms[dungeon.ch1Puzzle.roomId] || null;
+      testPt('ch1Puzzle_tablet', dungeon.ch1Puzzle.tabletPos, 18, pRm, true);
+      testPt('ch1Puzzle_chest', dungeon.ch1Puzzle.chestPos, 22, pRm, true);
+      for (const pl of (dungeon.ch1Puzzle.pillars || [])) testPt(`ch1Puzzle_${pl.id}`, pl, 22, pRm, true);
+    }
     for (const sp of (dungeon.sealPillars || [])) testPt(`seal_${sp.index}`, sp, 20, dungeon.rooms[sp.roomId], true);
     for (const st of (dungeon.secretSteles || [])) testPt(`stele_${st.id}`, st, 20, dungeon.rooms[st.roomId], true);
     for (const ch of (dungeon.chests || [])) testPt(`chest_${ch.id}`, ch, 18, dungeon.rooms[ch.roomId], true);

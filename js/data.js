@@ -98,8 +98,8 @@ const MAPS = [
     nextPortal: { x: 3120, y: 1700, targetMapId: 2, label: 'Cổng Chương II: Đầm Lầy Độc' },
     bossName: 'Vua Slime Hoàng Kim', bossType: 'slime', bossSprite: 'slime_king',
     bossMat: { id: 'mat_slime', name: 'Tinh Hạch Hoàng Kim', icon: '💛' },
-    lore: 'Đồng cỏ trù phú phía Đông Thánh Địa. Vết nứt Hư Không đầu tiên đã khiến đàn Slime Cỏ hợp nhất thành Vua Slime Hoàng Kim hung dữ cùng bộ tộc Goblin phục kích.',
-    rescueLore: 'Ta thấy những tia sét tím xé toạc bầu trời ngay trước khi lũ Slime hóa khổng lồ... Hãy cẩn trọng với nguồn độc từ Đầm Lầy Độc phía trước!',
+    lore: 'Đồng cỏ trù phú phía Đông Thánh Địa. Luồng Quỷ Lực của Ma Vương trỗi dậy đã khiến đàn Slime Cỏ hợp nhất thành Vua Slime Hoàng Kim hung dữ cùng bộ tộc Goblin phục kích.',
+    rescueLore: 'Đoàn quân của Ma Vương bỗng tràn qua bìa rừng ngay trước khi lũ Slime hóa khổng lồ... Hãy cẩn trọng với nguồn độc từ Đầm Lầy Độc phía trước!',
     mobTypes: ['slime_grass', 'goblin_club', 'goblin_archer']
   },
   {
@@ -114,7 +114,7 @@ const MAPS = [
     bossName: 'Cổ Thụ Ma Thần', bossType: 'treant', bossSprite: 'treant',
     bossMat: { id: 'mat_treant', name: 'Tâm Mộc Cổ Thụ', icon: '🌳' },
     lore: 'Vùng đầm lầy hàng nghìn năm tuổi ngập chìm trong khí độc. Slime Độc, Cua Đầm Lầy mai cứng và bộ tộc Người Thằn Lằn canh giữ Cổ Thụ Ma Thần.',
-    rescueLore: 'Các cổ thụ từng thì thầm lời chúc phúc, nhưng từ khi Hư Không thấm vào mạch nước ngầm, rễ cây biến thành xiềng xích giam cầm mọi sinh vật.',
+    rescueLore: 'Các cổ thụ từng thì thầm lời chúc phúc, nhưng từ khi Quỷ Lực của Ma Vương thấm vào mạch nước ngầm, rễ cây biến thành xiềng xích giam cầm mọi sinh vật.',
     mobTypes: ['slime_toxic', 'swamp_crab', 'lizardman']
   },
   {
@@ -130,7 +130,7 @@ const MAPS = [
     bossColor: '#f59e0b', // Boss Phụ 1: Rồng Xương Sa Mạc (bone_dragon) @ Nghĩa Địa Cổ Long | Boss Phụ 2: Sát Thủ Báo Tử (desert_stalker)
     bossMat: { id: 'mat_bone', name: 'Long Cốt Pharaoh', icon: '🦴' },
     lore: 'Vương quốc kim tự tháp cổ đại chôn vùi dưới bão cát. Bọ Cạp độc, Sát Thủ Sa Mạc, Pháp Sư Trói Cát, Bọ Hung và đội quân Người Xương canh giữ Đại Pháp Sư Cát Hoàng Kim; Rồng Xương Sa Mạc ngủ yên ở Nghĩa Địa Cổ Long còn Sát Thủ Báo Tử rình rập trong bóng cát.',
-    rescueLore: 'Các Pharaoh cổ từng phong ấn một mảnh Lõi Hư Không dưới đền cát. Phía bên kia bờ biển đêm là Đảo Ma Cà Rồng bị nguyền rủa!',
+    rescueLore: 'Các Pharaoh cổ từng phong ấn một mảnh ấn ký cổ của Ma Vương dưới đền cát. Phía bên kia bờ biển đêm là Đảo Ma Cà Rồng bị nguyền rủa!',
     mobTypes: ['scorpion', 'desert_assassin', 'desert_mage', 'scarab', 'skeleton']
   },
   {
@@ -1037,7 +1037,7 @@ const NPCS = {
   eldrin: {
     id: 'eldrin', name: 'Học Giả Eldrin', role: 'Lưu Trữ Sư Thư Viện', color: '#60a5fa',
     x: 2742, y: 1575,
-    greeting: 'Chào vị đấu sĩ! Chào mừng tới Thư Viện Phố Đông. Bảy vùng đất của Aetheria từng là một thể thống nhất, cho đến khi Vết Nứt Hư Không tách rời chúng. Hãy xem Sổ Tay Quái Vật hoặc nhận Nhiệm Vụ Chính Tuyến từ ta!'
+    greeting: 'Chào vị anh hùng! Chào mừng tới Thư Viện Phố Đông. Quân đoàn của Ma Vương đang bao trùm bảy vùng đất Aetheria. Hãy xem Sổ Tay Quái Vật hoặc nhận Nhiệm Vụ Chính Tuyến từ ta để cùng nhau dẹp yên tai họa!'
   },
   borin: {
     id: 'borin', name: 'Thợ Rèn Borin', role: 'Bậc Thầy Lò Rèn', color: '#fb923c',
@@ -1069,7 +1069,7 @@ const STORY_QUESTS = [
   {
     id: 'st_ch1', chapter: 1, title: 'Chương I: Khởi Nguồn Tai Ương',
     desc: 'Tiến vào Thảo Nguyên Cổ Đại, tiêu diệt Vua Slime Hoàng Kim để mở khóa Cổng sang Đầm Lầy Độc.',
-    eldrinIntro: 'Vết nứt đầu tiên xuất hiện ở Thảo Nguyên Cổ Đại. Đàn Slime Cỏ và Goblin đang tụ tập dưới trướng Vua Slime Hoàng Kim. Hãy bước qua Cổng Cổ Ngữ phía Bắc Thánh Địa và hạ gục nó!',
+    eldrinIntro: 'Quân đoàn của Ma Vương đang hoành hành tại Thảo Nguyên Cổ Đại. Đàn Slime Cỏ và Goblin đang tụ tập dưới trướng Vua Slime Hoàng Kim. Hãy bước qua Cổng Cổ Ngữ phía Bắc Thánh Địa và hạ gục nó!',
     checkKey: 'bossMap_1', target: 1,
     rewardGold: 1200, rewardEss: 160, rewardCondensedResin: 1, rewardText: '🪙1.200 + ✨160 + 🌙1 Nhựa Cô Đặc (+40) + Vũ Khí Sử Thi',
     rewardWeapon: 3
@@ -1085,7 +1085,7 @@ const STORY_QUESTS = [
   {
     id: 'st_ch3', chapter: 3, title: 'Chương III: Lăng Mộ Bão Cát',
     desc: 'Vượt qua Sa Mạc Pharaoh và đánh bại Rồng Xương Sa Mạc.',
-    eldrinIntro: 'Dưới lớp cát nóng Sa Mạc Pharaoh là nơi các vị vua cổ phong ấn mảnh Lõi Hư Không. Rồng Xương Sa Mạc đã thức tỉnh — hãy ngăn nó trước khi bão cát nuốt chửng lục địa!',
+    eldrinIntro: 'Dưới lớp cát nóng Sa Mạc Pharaoh là nơi các vị vua cổ phong ấn luồng Quỷ Lực cổ xưa của Ma Vương. Đại Pháp Sư Cát Hoàng Kim đang khuấy động bão cát — hãy ngăn hắn trước khi bão cát nuốt chửng lục địa!',
     checkKey: 'bossMap_3', target: 1,
     rewardGold: 3400, rewardEss: 420, rewardCondensedResin: 1, rewardText: '🪙3.400 + ✨420 + 🌙1 Nhựa Cô Đặc + Nhẫn Huyền Thoại',
     rewardItem: { slot: 'ring', minRar: 4, setId: 'art_ch3_1' }
@@ -1093,7 +1093,7 @@ const STORY_QUESTS = [
   {
     id: 'st_ch4', chapter: 4, title: 'Chương IV: Đảo Huyết Nguyệt Giữa Biển',
     desc: 'Vượt biển đêm lên Đảo Ma Cà Rồng, mở Quan Tài Cổ và tiêu diệt Bá Tước Huyết Ảnh.',
-    eldrinIntro: 'Giữa vùng biển đêm xanh thẫm là Đảo Ma Cà Rồng cổ xưa! Bá Tước Huyết Ảnh đang ẩn náu trong lâu đài gothic với bầy Dơi và Hiệp Sĩ Hư Không. Hãy hạ hắn để mở đường tới Vùng Núi Hỏa!',
+    eldrinIntro: 'Giữa vùng biển đêm xanh thẫm là Đảo Ma Cà Rồng cổ xưa! Bá Tước Huyết Ảnh đang ẩn náu trong lâu đài gothic cùng bầy Dơi và kỵ sĩ hắc ám dưới trướng Ma Vương. Hãy hạ hắn để mở đường tới Vùng Núi Hỏa!',
     checkKey: 'bossMap_4', target: 1,
     rewardGold: 4300, rewardEss: 520, rewardCondensedResin: 2, rewardText: '🪙4.300 + ✨520 + 🌙2 Nhựa Cô Đặc + Giày Huyền Thoại',
     rewardItem: { slot: 'boots', minRar: 4, setId: 'art_ch4_1' }
@@ -1109,7 +1109,7 @@ const STORY_QUESTS = [
   {
     id: 'st_ch6', chapter: 6, title: 'Chương VI: Phong Ấn Đỉnh Tuyết',
     desc: 'Leo lên Đỉnh Tuyết Vĩnh Cửu và tiêu diệt Băng Long Hoàng Đế.',
-    eldrinIntro: 'Băng Long Hoàng Đế đang bảo vệ phong ấn cuối cùng chặn lối vào Vực Thẳm Hư Không. Hãy mang ngọn lửa từ Núi Hỏa lên đỉnh tuyết phá vỡ băng vĩnh cửu!',
+    eldrinIntro: 'Băng Long Hoàng Đế đang bảo vệ phong ấn cuối cùng chặn đường tiến vào sào huyệt sâu nhất của Ma Vương. Hãy mang ngọn lửa từ Núi Hỏa lên đỉnh tuyết phá vỡ băng vĩnh cửu!',
     checkKey: 'bossMap_6', target: 1,
     rewardGold: 7800, rewardEss: 900, rewardCondensedResin: 2, rewardText: '🪙7.800 + ✨900 + 🌙2 Nhựa Cô Đặc + Cổ Vật Đỏ',
     rewardItem: { slot: 'amulet', minRar: 5, setId: 'art_ch6_1' }
