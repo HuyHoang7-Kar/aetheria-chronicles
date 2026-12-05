@@ -1,431 +1,309 @@
 /* ============================================================================
-   CHƯƠNG I: "VẾT NỨT DƯỚI CÁNH RỪNG MỤC" — DỮ LIỆU CỐT TRUYỆN, 12 NPC & MANH MỐI
-   Export toàn cục: window.STORY_CH1 (độc lập với engine/renderer — Prompt 1/2)
+   CHƯƠNG I: "LỜI SẤM TRUYỀN & QUỶ LỰC RỪNG BIÊN GIỚI"
+   Dữ liệu cốt truyện, 9 cảnh thoại, 12 NPC, 4 vật thể manh mối, 3 manh mối & 2 giải đố
+   Export toàn cục: window.STORY_CH1 (tập trung Ma Vương & Giáo Hoàng Valerius hiền từ)
    ============================================================================ */
 (function (global) {
   'use strict';
 
+  function makeLine(speaker, title, side, color, text) {
+    return { speaker, title, role: title, side, color, text };
+  }
+
   /**
-   * 7 mốc mục tiêu (step 0 -> step 6) hiển thị gọn gàng trên Quest Tracker HUD.
+   * 7 mốc mục tiêu HUD (step 0 -> step 6).
    */
   const QUEST_STEPS = [
-    {
-      step: 0,
-      id: 'ch1_step_0',
-      zone: 'town',
-      title: 'Lời Sấm Truyền & Anh Hùng Thánh Đường',
-      shortHud: 'Nói chuyện với Nyx tại Quảng Trường Thành Phố',
-      hint: 'Tìm Nyx — Anh Hùng Giáo Hội đang đứng ở Quảng Trường Trung Tâm để nhận lệnh ủy thác.'
-    },
-    {
-      step: 1,
-      id: 'ch1_step_1',
-      zone: 'ch1_forest',
-      title: 'Cánh Rừng Bị Ăn Mòn',
-      shortHud: 'Vào Rừng Biên Giới (Ch.I) gặp Bác Ba Tiều Phu',
-      hint: 'Đi qua Cổng Nam Thành Phố tới Rừng Biên Giới Ch.I và nói chuyện với Bác Ba ngay bìa rừng.'
-    },
-    {
-      step: 2,
-      id: 'ch1_step_2',
-      zone: 'ch1_forest',
-      title: 'Chuyến Xe Ma Thạch Bí Ẩn',
-      shortHud: 'Cứu Thương Nhân Hải & kiểm tra Xe Ngựa Vỡ',
-      hint: 'Tìm Thương Nhân Hải đang trốn trong hốc rừng an toàn và điều tra xác Xe Ngựa Vỡ của Giáo Hội.'
-    },
-    {
-      step: 3,
-      id: 'ch1_step_3',
-      zone: 'ch1_forest',
-      title: 'Bức Mật Thư Dấu Sáp Đỏ',
-      shortHud: 'Hạ Thủ Lĩnh Goblin & đọc Mật Thư trong trại',
-      hint: 'Đột kích Doanh Trại Goblin ở Rừng Biên Giới, đánh bại Thủ Lĩnh Goblin Bạo Chúa và xem manh mối.'
-    },
-    {
-      step: 4,
-      id: 'ch1_step_4',
-      zone: 'ch1_forest',
-      title: 'Lõi Đá Dưới Đáy Vũng Lầy',
-      shortHud: 'Tiêu diệt Vua Slime Hoàng Kim tại Phòng Boss Ch.I',
-      hint: 'Tiến tới Bàn Thờ Boss Vua Slime, phá hủy Lõi Ma Thạch trước khi Quỷ Lực đạt giới hạn.'
-    },
-    {
-      step: 5,
-      id: 'ch1_step_5',
-      zone: 'town',
-      title: 'Vệt Sáng Tím Xé Trời',
-      shortHud: 'Về Thành Phố báo cáo Đội Trưởng Tùng & Bé Mây',
-      hint: 'Quay lại Thành Phố Aetheria báo cáo Đội Trưởng Tùng gần Cổng Nam và đưa Giỏ Thuốc cho Bé Mây.'
-    },
-    {
-      step: 6,
-      id: 'ch1_step_6',
-      zone: 'town',
-      title: 'Khép Lại Rừng Mục — Hướng Về Đầm Lầy',
-      shortHud: 'Hoàn tất Chương I — Tiến sang Đầm Lầy Độc (Ch.II)',
-      hint: 'Mạch Quỷ Lực đang dồn về Đầm Lầy Độc. Hãy chuẩn bị trang bị, Ấn Vũ Khí và lên đường tìm Sylvan.'
-    }
+    '📜 Ch.I (1/7): Đến Quảng Trường gặp Nyx & Giáo Hội',
+    '📜 Ch.I (2/7): Ghé Lò Rèn Lão Bách nhận Ổ Khảm Thánh Ấn',
+    '📜 Ch.I (3/7): Ra Rừng Biên Giới nói chuyện với Bác Ba Tiều Phu',
+    '📜 Ch.I (4/7): Cứu Thương Nhân Hải trong Rừng Biên Giới',
+    '📜 Ch.I (5/7): Đột kích Doanh Trại Goblin & hạ Thủ Lĩnh Goblin',
+    '📜 Ch.I (6/7): Tiến vào Bàn Thờ Rừng đánh bại Vua Slime',
+    '📜 Ch.I (7/7): Về Thành Phố báo cáo Đội Trưởng Tùng & Bé Mây'
+  ];
+
+  const QUEST_STEP_HINTS = [
+    'Đến Quảng Trường Thành Phố gặp Nyx, Hồng Y Malakor, Đại Giám Mục Thaddeus và Đức Giáo Hoàng Valerius.',
+    'Ghé Lò Rèn Lão Bách ở Thành Phố Aetheria nhận Ổ Khảm Thánh Ấn do Đức Giáo Hoàng gửi tặng.',
+    'Qua Cổng Nam tiến vào Rừng Biên Giới Ch.I và nói chuyện với Bác Ba Tiều Phu.',
+    'Tìm và giải cứu Thương Nhân Hải trong Rừng Biên Giới, thu thập manh mối về chuyến xe nửa đêm.',
+    'Đột kích Doanh Trại Goblin và đánh bại Mini-Boss Thủ Lĩnh Goblin.',
+    'Tiến vào Bàn Thờ Rừng đánh bại Boss Vua Slime để chặn đứng lõi Ma Thạch.',
+    'Quay về Thành Phố Aetheria báo cáo Đội Trưởng Tùng và trao tin bình an cho Bé Mây.'
   ];
 
   /**
-   * Kịch bản chi tiết 6 hồi (7 scene keys) giàu cảm xúc, gieo twist Giáo Hội & Nyx.
-   * Format mỗi dòng: { speaker, role, side ('left'|'right'|'center'), color, mood, text }
+   * Toàn bộ 9 cảnh thoại nguyên văn Chương I.
+   * Màu nhân vật:
+   * Kael #f59e0b | Lyra #38bdf8 | Nyx #a855f7 | Valerius #fde047 | Thaddeus #60a5fa
+   * Malakor #ef4444 | Dân làng/Lính #86efac | Quái #f43f5e | Dẫn chuyện #cbd5e1
    */
   const SCENES = {
-    ch1_intro_nyx: [
-      {
-        speaker: 'Cậu Bé Tí',
-        role: 'Dân Làng Quảng Trường',
-        side: 'right',
-        color: '#fde047',
-        mood: 'excited',
-        text: 'Cô Nyx nhìn kìa! Áo choàng Thánh Đường hôm nay sáng rực luôn! Lớn lên cháu nhất định sẽ trở thành Anh Hùng giống cô!'
-      },
-      {
-        speaker: 'Nyx',
-        role: 'Anh Hùng Giáo Hội',
-        side: 'right',
-        color: '#a855f7',
-        mood: 'calm',
-        text: 'Cảm ơn cháu, Tí. Hãy về phụ mẹ kẻo trời sắp trở gió rồi đấy. ...Ồ, Kael và Lyra? Hai người tới đúng lúc lắm.'
-      },
-      {
-        speaker: 'Kael',
-        role: 'Mạo Hiểm Giả Lời Sấm Truyền',
-        side: 'left',
-        color: '#60a5fa',
-        mood: 'determined',
-        text: 'Quảng trường hôm nay đông thật. Nghe Lính Gác nói Thánh Đường đang phát lệnh phong tỏa Rừng Biên Giới — đã xảy ra chuyện gì sao, Nyx?'
-      },
-      {
-        speaker: 'Nyx',
-        role: 'Anh Hùng Giáo Hội',
-        side: 'right',
-        color: '#a855f7',
-        mood: 'tense',
-        text: 'Đức Giáo Hoàng vừa hạ thánh dụ khẩn. Một đoàn hộ tống gặp phục kích khi áp giải các mảnh Ma Thạch Nhiễm Quỷ Lực qua đường rừng. Quái vật ăn phải mảnh đá đều hóa cuồng.'
-      },
-      {
-        speaker: 'Nyx',
-        role: 'Anh Hùng Giáo Hội',
-        side: 'right',
-        color: '#a855f7',
-        mood: 'serious',
-        text: 'Cậu là người mang Ấn Ký Sấm Truyền, Kael. Giáo Hội ủy thác cậu và Lyra tiến vào Rừng Biên Giới, thu hồi toàn bộ mảnh Ma Thạch thất lạc và dẹp yên lũ quái trước khi dân thường gặp nạn.'
-      },
-      {
-        speaker: 'Lyra',
-        role: 'Pháp Sư Giám Định Ma Tố',
-        side: 'left',
-        color: '#c084fc',
-        mood: 'suspicious',
-        text: 'Khoan đã, Nyx. Hầm phong ấn ngay dưới Đại Thánh Đường thừa sức giam giữ Ma Thạch vĩnh viễn. Tại sao Giáo Hội lại chở Ma Thạch sống còn đang rò rỉ Quỷ Lực ra ngoài bằng đường rừng?'
-      },
-      {
-        speaker: 'Nyx',
-        role: 'Anh Hùng Giáo Hội',
-        side: 'right',
-        color: '#a855f7',
-        mood: 'guarded',
-        text: '...Ý chỉ của Giáo Hoàng không dành cho người phàm chất vấn, Lyra. Càng hỏi nhiều chỉ càng tự chuốc lấy rắc rối thôi.'
-      },
-      {
-        speaker: 'Kael',
-        role: 'Mạo Hiểm Giả Lời Sấm Truyền',
-        side: 'left',
-        color: '#60a5fa',
-        mood: 'observant',
-        text: 'Nyx? Tay cô đang run à? Vết bầm tím dưới cổ tay áo kia...'
-      },
-      {
-        speaker: 'Nyx',
-        role: 'Anh Hùng Giáo Hội',
-        side: 'right',
-        color: '#a855f7',
-        mood: 'shaken',
-        text: 'Kh-không có gì! Chỉ là tiếng chuông gió làm đầu tôi hơi ù thôi. Mau lên đường đi, Bác Ba Tiều Phu ở cổng rừng đang chờ tin người tiếp ứng đấy!'
-      }
+    ch1_intro_square: [
+      makeLine(
+        'Dẫn chuyện', '', 'left', '#cbd5e1',
+        'Giữa quảng trường ngập cờ trắng viền vàng của Giáo Hội, lòng bàn tay Kael bỗng bừng lên Dấu Ấn Sấm Truyền diệt Ma Vương. Đám đông dân chúng xì xào vây kín bậc thềm Thánh Đường.'
+      ),
+      makeLine(
+        'Hồng Y Malakor', 'Thủ Lĩnh Phái Kim Quyền (70%)', 'right', '#ef4444',
+        'Kẻ lang thang nào dám giả mạo Sấm Truyền ngay trước Thánh Đường?! Cả vương quốc này đều biết Tiểu thư Nyx đã được Giáo Hội sắc phong làm Anh Hùng diệt Ma Vương từ nửa năm trước!'
+      ),
+      makeLine(
+        'Nyx', 'Anh Hùng Giáo Hội', 'right', '#a855f7',
+        'Ngươi cũng muốn tranh danh hiệu này sao? Nếu chỉ dựa vào vết sáng mờ nhạt trên tay, bước ra khỏi cổng thành nửa dặm là đủ làm mồi cho quân đoàn Ma Vương rồi.'
+      ),
+      makeLine(
+        'Đại Giám Mục Thaddeus', 'Thủ Lĩnh Phái Thánh Thuần (30%)', 'left', '#60a5fa',
+        'Dừng lại, Malakor! Ta đã đích thân kiểm chứng dao động trên tay cậu thanh niên này. Đó là Thánh Ấn Sấm Truyền thật sự — dấu hiệu cho thấy Ma Vương đang thức tỉnh nhanh hơn chúng ta tưởng.'
+      ),
+      makeLine(
+        'Hồng Y Malakor', 'Thủ Lĩnh Phái Kim Quyền (70%)', 'right', '#ef4444',
+        'Thaddeus! Ông dám hạ thấp Anh Hùng do đa số Thánh Điện công nhận?! Phái của ông chỉ chiếm ba phần mười Giáo Hội mà muốn chia rẽ nội bộ lúc đại họa sắp đến sao?!'
+      ),
+      makeLine(
+        'Dẫn chuyện', '', 'left', '#cbd5e1',
+        'Lính áo vàng rút giáo chĩa thẳng về phía Thaddeus. Đúng lúc không khí căng như dây đàn, tiếng trượng vàng gõ nhẹ xuống thềm đá. Giáo Hoàng Valerius bước ra với nụ cười hiền từ.'
+      ),
+      makeLine(
+        'Giáo Hoàng Valerius', 'Giáo Hoàng Thánh Quang', 'right', '#fde047',
+        'Bình tĩnh nào các con của ta. Bóng tối của Ma Vương đang bao trùm biên giới. Một ngọn đuốc đã quý, nay có hai ngọn đuốc cùng cháy há chẳng phải phúc phần lớn nhất của nhân loại sao?'
+      ),
+      makeLine(
+        'Giáo Hoàng Valerius', 'Giáo Hoàng Thánh Quang', 'right', '#fde047',
+        'Kael, Nyx — Giáo Hội không được phép chia rẽ khi kẻ thù chung là Ma Vương đang trỗi dậy. Từ hôm nay hai con sẽ đồng hành cùng nhau, dẫn đội tiên phong dẹp loạn Ma Thạch ngoài Rừng Biên Giới. Ta cử thêm Lyra — học giả giỏi nhất của Thaddeus — đi cùng hỗ trợ.'
+      ),
+      makeLine(
+        'Lyra', 'Học Giả Phái Thánh Thuần', 'left', '#38bdf8',
+        'Chào anh, Kael. Phái bảy mươi phần trăm của Hồng Y luôn nặng chuyện địa vị và tiền tài, nhưng trước mặt Đức Giáo Hoàng họ không dám làm trái đâu. Chúng ta cứ tập trung hết sức ngăn chặn Ma Vương thôi.'
+      ),
+      makeLine(
+        'Nyx', 'Anh Hùng Giáo Hội', 'right', '#a855f7',
+        'Tuân lệnh Đức Giáo Hoàng. Nhưng ta nói trước với tên lính mới này: mục tiêu của ta là tiêu diệt Ma Vương, kẻ nào yếu ớt kéo chân ta sẽ bị bỏ lại phía sau đấy. Trước khi ra cổng, ghé qua Lò Rèn Lão Bách nhận lễ vật của Đức Giáo Hoàng đi.'
+      )
+    ],
+
+    ch1_forge_socket: [
+      makeLine(
+        'Lão Bách', 'Thợ Rèn Thành Phố', 'right', '#86efac',
+        'À, cậu là Kael trong lời đồn đấy à? Vừa nãy sứ giả của Đức Giáo Hoàng mang tới cho ta chiếc hộp nhung này, dặn bằng mọi giá phải gắn lên vũ khí của cậu trước khi lên đường đánh Ma Vương.'
+      ),
+      makeLine(
+        'Kael', 'Mạo Hiểm Giả Sấm Truyền', 'left', '#f59e0b',
+        'Đây là cái gì vậy bác Bách? Một ổ khảm đá cổ à?'
+      ),
+      makeLine(
+        'Lão Bách', 'Thợ Rèn Thành Phố', 'right', '#86efac',
+        'Ngài gọi nó là \'Ổ Khảm Thánh Ấn\'. Mỗi khi cậu hạ được bọn Thủ Lĩnh quái vật, lấy Ấn Nguyên Tố rơi từ chúng khảm vào đây thì vũ khí sẽ chuyển hóa sức mạnh của chúng thành lưỡi thép chống lại quân đoàn Ma Vương.'
+      ),
+      makeLine(
+        'Lão Bách', 'Thợ Rèn Thành Phố', 'right', '#86efac',
+        'Đúng là kỹ nghệ rèn cổ xưa thất truyền, ghép vào kiếm phát sáng đẹp thật! À mà khoan... sáng nay ta thấy gã Tu Sĩ Mạc đi ngang cửa lò, đôi ủng dính đầy đất sét đỏ vùng Rừng Đông dù miệng cứ chối bay chối biến là chưa từng bước chân ra khỏi Thánh Đường.'
+      ),
+      makeLine(
+        'Lyra', 'Học Giả Phái Thánh Thuần', 'left', '#38bdf8',
+        'Đất sét đỏ Rừng Đông ư? Lạ thật, để tôi ghi chú lại chi tiết đó để kiểm tra xem có ai đang buôn lậu vật tư chiến tranh không. Còn bây giờ ra cổng gặp Bác Ba Tiều Phu trước thôi, Kael!'
+      )
     ],
 
     ch1_forest_gate: [
-      {
-        speaker: 'Bác Ba Tiều Phu',
-        role: 'Người Đốn Củi Lâu Năm',
-        side: 'right',
-        color: '#fb923c',
-        mood: 'worried',
-        text: 'Ôi may quá, cuối cùng Thành Phố cũng cử người tới! Lưỡi rìu sắt rèn mười năm của lão vừa chém trúng một con Slime Cỏ thôi mà sủi bọt tím, mẻ sạch cả sống rìu rồi này!'
-      },
-      {
-        speaker: 'Kael',
-        role: 'Mạo Hiểm Giả Lời Sấm Truyền',
-        side: 'left',
-        color: '#60a5fa',
-        mood: 'focused',
-        text: 'Mặt đất quanh đây cũng đổi màu rồi... Ngay cả rễ cây cổ thụ cũng đang bị mục rữa từ bên dưới.'
-      },
-      {
-        speaker: 'Bác Ba Tiều Phu',
-        role: 'Người Đốn Củi Lâu Năm',
-        side: 'right',
-        color: '#fb923c',
-        mood: 'anxious',
-        text: 'Chưa hết đâu! Lũ Slime vốn hiền khô nay cứ thấy hơi người là lao vào cắn xé. Còn bọn Goblin phía Bắc tự dưng kéo bè dựng trại, canh giữ mấy cái hòm gỗ to đùng có khắc huy hiệu mặt trời của Giáo Hội!'
-      },
-      {
-        speaker: 'Lyra',
-        role: 'Pháp Sư Giám Định Ma Tố',
-        side: 'left',
-        color: '#c084fc',
-        mood: 'shocked',
-        text: 'Kael, hít thử xem... Mùi ma tố này không chỉ là Quỷ Lực thông thường. Nó tanh và lạnh đến rợn người — như thể có một khoảng không vô hình đang lặng lẽ nuốt chửng cả ánh sáng mặt trời vậy.'
-      },
-      {
-        speaker: 'Bác Ba Tiều Phu',
-        role: 'Người Đốn Củi Lâu Năm',
-        side: 'right',
-        color: '#fb923c',
-        mood: 'urgent',
-        text: 'Lúc sáng lão còn nghe tiếng Ông Hải buôn hàng kêu cứu dọc con đường xe ngựa sâu bên trong. Hai cô cậu cẩn thận bước chân nhé, tìm Ông Hải trước rồi hẵng áp sát trại Goblin!'
-      }
+      makeLine(
+        'Bác Ba Tiều Phu', 'Dân Làng Ven Rừng', 'right', '#86efac',
+        'Khoan đã các vị đại nhân! Đừng xông vào sâu! Cả cánh rừng này phát điên từ đêm qua rồi!'
+      ),
+      makeLine(
+        'Bác Ba Tiều Phu', 'Dân Làng Ven Rừng', 'right', '#86efac',
+        'Lũ Slime mọi ngày hiền khô nay tự dưng sủi bọt tím đen, ăn mòn cả rìu sắt của tôi. Đám Goblin thì kéo nhau dựng rào chắn, chúng vái lạy một cái hòm gỗ vỡ có khắc hình mặt trời vàng — y hệt huy hiệu trên áo choàng của cô gái tóc tím kia!'
+      ),
+      makeLine(
+        'Nyx', 'Anh Hùng Giáo Hội', 'right', '#a855f7',
+        'Huy hiệu Phái Kim Quyền của Hồng Y Malakor?! Không thể nào... Tại sao hòm đồ chứa Ma Thạch lại rơi vào giữa doanh trại lũ Goblin?'
+      ),
+      makeLine(
+        'Lyra', 'Học Giả Phái Thánh Thuần', 'left', '#38bdf8',
+        'Nồng độ Quỷ Lực từ khu rừng này đang tăng vọt, chứng tỏ tàn dư của Ma Vương đang khuếch tán rất nhanh. Bác Ba, bác mau về cổng thành báo cho Đội Trưởng Tùng gia cố phòng thủ đi. Chúng tôi sẽ vào sâu xử lý ngay.'
+      ),
+      makeLine(
+        'Kael', 'Mạo Hiểm Giả Sấm Truyền', 'left', '#f59e0b',
+        'Đi thôi Nyx, Lyra. Nhớ để ý xem còn người dân nào kẹt trong rừng không — bố của Bé Mây ở thành phố vẫn chưa thấy về.'
+      )
     ],
 
-    ch1_refugee_cart: [
-      {
-        speaker: 'Thương Nhân Hải',
-        role: 'Thương Buôn Chạy Nạn',
-        side: 'right',
-        color: '#38bdf8',
-        mood: 'terrified',
-        text: 'Kh-khoan! Đừng giơ kiếm! Tôi chỉ là dân buôn kẹt giữa rừng thôi! Bọn Slime... con Slime khổng lồ màu vàng kia... nó nuốt chửng cả rương đá rồi!'
-      },
-      {
-        speaker: 'Kael',
-        role: 'Mạo Hiểm Giả Lời Sấm Truyền',
-        side: 'left',
-        color: '#60a5fa',
-        mood: 'reassuring',
-        text: 'Bình tĩnh đi bác Hải, tôi là người do Thành Phố cử vào giải cứu. Đoàn tu sĩ Giáo Hội đi cùng xe ngựa vỡ ngoài kia đâu cả rồi?'
-      },
-      {
-        speaker: 'Thương Nhân Hải',
-        role: 'Thương Buôn Chạy Nạn',
-        side: 'right',
-        color: '#38bdf8',
-        mood: 'angry',
-        text: 'Đừng nhắc lũ tu sĩ áo xám vô lương tâm ấy nữa! Khi đàn Slime vừa lao ra, bọn chúng không hề rút gậy phép chống trả. Tên cầm đầu còn cố tình đá tung chốt thùng xe, đạp hòm Ma Thạch rơi thẳng xuống vũng bùn trước mặt con Slime chúa rồi bỏ chạy biệt tăm!'
-      },
-      {
-        speaker: 'Lyra',
-        role: 'Pháp Sư Giám Định Ma Tố',
-        side: 'left',
-        color: '#c084fc',
-        mood: 'furious',
-        text: 'Cố tình đạp rơi hòm Ma Thạch cho quái vật nuốt?! Vậy đây không phải tai nạn vận chuyển — có kẻ muốn nuôi con Slime kia phình to lên!'
-      },
-      {
-        speaker: 'Thương Nhân Hải',
-        role: 'Thương Buôn Chạy Nạn',
-        side: 'right',
-        color: '#38bdf8',
-        mood: 'pleading',
-        text: 'Còn mấy tên tu sĩ chạy về hướng Doanh Trại Goblin để ném lại một túi giấy cho tên Thủ Lĩnh Goblin nữa! À... lúc trốn vào bụi, tôi còn thấy Ông Năm hái thuốc — bố của Bé Mây ở chợ — ôm cánh tay bị thương chạy dọc ra phía bìa rừng Đông. Cầu xin hai người tìm giúp ông ấy!'
-      }
+    ch1_refugee_and_pillar: [
+      makeLine(
+        'Thương Nhân Hải', 'Người Chạy Nạn', 'right', '#86efac',
+        'Cứu tôi với! Cảm ơn trời đất, là các vị Anh Hùng! Đoàn xe của tôi bị kẹt ngay cạnh chiếc xe ngựa vỡ kia...'
+      ),
+      makeLine(
+        'Kael', 'Mạo Hiểm Giả Sấm Truyền', 'left', '#f59e0b',
+        'Bình tĩnh bác Hải, quái quanh đây đã dọn rồi. Chiếc xe ngựa khắc huy hiệu Giáo Hội kia xảy ra chuyện gì?'
+      ),
+      makeLine(
+        'Thương Nhân Hải', 'Người Chạy Nạn', 'right', '#86efac',
+        'Kinh khủng lắm! Khoảng nửa đêm giờ Tý hôm qua, đám tu sĩ áo xám áp tải mấy hòm đá tím đi qua đường Rừng Đông. Vừa thấy lũ quái lao ra, chúng chẳng thèm đánh mà cố tình đạp tung một hòm đá xuống vũng bùn cho con Slime khổng lồ nuốt trọn, rồi bỏ chạy thục mạng!'
+      ),
+      makeLine(
+        'Thương Nhân Hải', 'Người Chạy Nạn', 'right', '#86efac',
+        'Tôi còn nhặt được mảnh giấy vận chuyển đóng Dấu Sáp Đỏ ghi \'Cổng Đông — 00:30\' rơi từ xe chúng nữa. À, lúc sáng tôi thấy Ông Năm hái thuốc bị thương ở chân, ông ấy chạy về hướng bìa rừng rồi làm rơi lại giỏ thuốc quanh đây.'
+      ),
+      makeLine(
+        'Dẫn chuyện', '', 'left', '#cbd5e1',
+        'Bất ngờ một con Goblin Tinh Anh ẩn nấp sau tán cây lao vụt ra chém thẳng vào góc khuất sau lưng Nyx! Giáp phép của Nyx vỡ tan trong tích tắc.'
+      ),
+      makeLine(
+        'Nyx', 'Anh Hùng Giáo Hội', 'right', '#a855f7',
+        'Không... tránh ra!! Ta không muốn chết ở cái xó rừng bẩn thỉu này!!'
+      ),
+      makeLine(
+        'Dẫn chuyện', '', 'left', '#cbd5e1',
+        'Đôi mắt Nyx ánh lên nỗi sợ hãi tột độ khác hẳn vẻ kiêu ngạo thường ngày. Kael lập tức lao tới vung đại kiếm gạt phăng nhát chém, vai sượt một đường máu, còn Lyra tung Cầu Tinh Tú đánh gục con quái.'
+      ),
+      makeLine(
+        'Kael', 'Mạo Hiểm Giả Sấm Truyền', 'left', '#f59e0b',
+        'Cô không sao chứ, \'Anh Hùng\'? Chúng ta cùng chung mục tiêu hạ Ma Vương, lúc hết giáp phép cứ lùi sau lưng tôi, đừng cố gồng một mình!'
+      ),
+      makeLine(
+        'Nyx', 'Anh Hùng Giáo Hội', 'right', '#a855f7',
+        '...Cảm ơn. Cầm lấy lọ thuốc băng vai đi, ta không thích nợ ơn ai. Nhưng... cú đỡ vừa rồi không tệ đâu, Kael. Có lẽ đồng hành cùng hai người là lựa chọn đúng đắn.'
+      ),
+      makeLine(
+        'Lyra', 'Học Giả Phái Thánh Thuần', 'left', '#38bdf8',
+        'Chúng ta đã có đủ manh mối về chiếc xe nửa đêm rồi. Tiến thẳng tới Doanh Trại Goblin dọn sạch đám tay sai của Ma Vương thôi!'
+      )
     ],
 
-    ch1_goblin_letter: [
-      {
-        speaker: 'Kael',
-        role: 'Mạo Hiểm Giả Lời Sấm Truyền',
-        side: 'left',
-        color: '#60a5fa',
-        mood: 'victorious',
-        text: 'Thủ Lĩnh Goblin Bạo Chúa gục rồi! Hắn làm rơi một viên Ấn rực lửa... và trong giáp ngực còn kẹp một phong thư niêm phong.'
-      },
-      {
-        speaker: 'Lyra',
-        role: 'Pháp Sư Giám Định Ma Tố',
-        side: 'right',
-        color: '#c084fc',
-        mood: 'careful',
-        text: 'Đó là Ấn Cuồng Bạo Goblin — kết tinh nguyên tố thuần túy chứ không mang tà khí. Nhớ mang về nhờ Lão Bách hoặc Lò Rèn Borin khảm vào vũ khí, đừng dại dùng thẳng mấy món chùy gỗ nhiễm độc của lũ Goblin!'
-      },
-      {
-        speaker: 'Kael',
-        role: 'Mạo Hiểm Giả Lời Sấm Truyền',
-        side: 'left',
-        color: '#60a5fa',
-        mood: 'shocked',
-        text: 'Lyra... nhìn con dấu sáp đỏ trên phong thư này đi. Biểu tượng Hoa Hồng Gai của Đại Thánh Đường... Để xem bên trong viết gì:'
-      },
-      {
-        speaker: 'Mật Thư Dấu Sáp Đỏ',
-        role: 'Tài Liệu Thánh Đường (Khuyết Danh)',
-        side: 'center',
-        color: '#f43f5e',
-        mood: 'ominous',
-        text: '"Cứ để Ma Thạch thấm xuống mạch đất Rừng Biên Giới. Lời sấm truyền cần một Ma Vương thức tỉnh thì Anh Hùng mới có lý do bước lên lễ đài."'
-      },
-      {
-        speaker: 'Lyra',
-        role: 'Pháp Sư Giám Định Ma Tố',
-        side: 'right',
-        color: '#c084fc',
-        mood: 'pale',
-        text: '...Không ký tên. Chỉ có duy nhất dấu sáp đỏ thuộc quyền Giáo Hoàng. Họ không hề muốn tiêu diệt Ma Vương — chính Giáo Hội đang cố tình dựng nên màn kịch tận thế này sao?!'
-      },
-      {
-        speaker: 'Kael',
-        role: 'Mạo Hiểm Giả Lời Sấm Truyền',
-        side: 'left',
-        color: '#60a5fa',
-        mood: 'grim',
-        text: 'Nếu đúng như thế, con Vua Slime đang nuốt Ma Thạch ở Bàn Thờ phía trước chính là ngòi nổ đầu tiên! Không còn thời gian nữa, phải phá tan lõi đá trước khi quá muộn!'
-      }
+    ch1_goblin_intro: [
+      makeLine(
+        'Thủ Lĩnh Goblin', 'Mini-Boss Chương I', 'right', '#f43f5e',
+        'Khè khè! Đá tím của Ma Vương! Áo vàng vứt đá tím! Nghiền nát loài người!'
+      ),
+      makeLine(
+        'Nyx', 'Anh Hùng Giáo Hội', 'right', '#a855f7',
+        'Áo vàng vứt đá tím cho ngươi?! Lũ khốn Phái Kim Quyền dám bỏ mặc biên giới để trục lợi giữa lúc Ma Vương sắp hồi sinh sao?! Kael, đập tan doanh trại này cùng tôi!'
+      )
     ],
 
-    ch1_slime_boss_intro: [
-      {
-        speaker: 'Lyra',
-        role: 'Pháp Sư Giám Định Ma Tố',
-        side: 'left',
-        color: '#c084fc',
-        mood: 'alarmed',
-        text: 'Nhìn vào giữa khối thạch vàng kia kìa! Lõi Ma Thạch tím đen đang nứt toác bên trong cơ thể nó — Quỷ Lực đã bão hòa tới ngưỡng cực đại rồi!'
-      },
-      {
-        speaker: 'Kael',
-        role: 'Mạo Hiểm Giả Lời Sấm Truyền',
-        side: 'left',
-        color: '#60a5fa',
-        mood: 'determined',
-        text: 'Mặt đất đang rung chuyển... Nếu lõi đá phát nổ ngay trên long mạch này, thứ gì đó đang ngủ sâu dưới lòng đất sẽ thực sự tỉnh giấc. Chuẩn bị chiến đấu, Lyra — phá nát Vua Slime ngay!'
-      }
+    ch1_goblin_clear: [
+      makeLine(
+        'Dẫn chuyện', '', 'left', '#cbd5e1',
+        'Thủ Lĩnh Goblin ngã gục, rơi ra một viên Ấn Cuồng Bạo Goblin rực đỏ cùng một lá mật thư đóng Dấu Sáp Đỏ. Khi Kael cầm viên Ấn lên, Ổ Khảm Thánh Ấn trên vũ khí bừng sáng ấm áp, hấp thụ trọn luồng Quỷ Lực vừa tỏa ra từ xác quái.'
+      ),
+      makeLine(
+        'Lyra', 'Học Giả Phái Thánh Thuần', 'left', '#38bdf8',
+        'Tuyệt vời! Ổ Khảm của Đức Giáo Hoàng thật sự thanh lọc được Quỷ Lực từ bọn Thủ Lĩnh để cường hóa vũ khí cho anh. Nhớ mang viên Ấn Cuồng Bạo này về Lò Rèn Lão Bách khảm vào kiếm nhé!'
+      ),
+      makeLine(
+        'Nyx', 'Anh Hùng Giáo Hội', 'right', '#a855f7',
+        'Hai người xem tờ mật thư trong người tên Goblin này đi... \'Cứ để lũ quái biên giới làm loạn thêm vài tuần. Dân chúng càng hoảng sợ Ma Vương thì Nhà Vua càng phải rót thêm ngân khố vào quỹ chiến tranh của ta.\' — Đóng dấu sáp đỏ của Hồng Y Malakor!'
+      ),
+      makeLine(
+        'Nyx', 'Anh Hùng Giáo Hội', 'right', '#a855f7',
+        'Khốn kiếp... ta tưởng bọn họ tôn ta làm Anh Hùng là để bảo vệ vương quốc! Hóa ra trong mắt Hồng Y Malakor, cả ta lẫn dân lành đều chỉ là công cụ kiếm tiền và địa vị!'
+      ),
+      makeLine(
+        'Kael', 'Mạo Hiểm Giả Sấm Truyền', 'left', '#f59e0b',
+        'Đừng để cơn giận làm mình rối trí, Nyx. Lúc này con Vua Slime nuốt hòm Ma Thạch ở Bàn Thờ Rừng mới là mối nguy trước mắt. Chúng ta hạ nó trước để bảo vệ thành phố!'
+      )
     ],
 
-    ch1_slime_boss_clear: [
-      {
-        speaker: 'Kael',
-        role: 'Mạo Hiểm Giả Lời Sấm Truyền',
-        side: 'left',
-        color: '#60a5fa',
-        mood: 'panting',
-        text: 'Hạ được rồi! ...Hả?! Luồng sáng tím kia không tan đi — nó đang đâm thẳng lên tầng mây!'
-      },
-      {
-        speaker: 'Quỷ Vương (Tiếng Vọng Cổ Xưa)',
-        role: 'Từ Phương Xa Vọng Về',
-        side: 'center',
-        color: '#e879f9',
-        mood: 'dread',
-        text: '...KHÈÈÈ... XIỀNG XÍCH ĐẦU TIÊN ĐÃ GÃY... MẠCH MÁU CỦA ĐẤT ĐÃ NHỚ LẠI TÊN TA...'
-      },
-      {
-        speaker: 'Lyra',
-        role: 'Pháp Sư Giám Định Ma Tố',
-        side: 'left',
-        color: '#c084fc',
-        mood: 'terrified',
-        text: 'Mạch Quỷ Lực vừa chạy ngầm sang hướng Đầm Lầy Độc! Ai đó đang tới gần cửa điện— Nyx?! Sao cô lại xuất hiện ở tận đây nhanh như vậy?!'
-      },
-      {
-        speaker: 'Nyx',
-        role: 'Anh Hùng Giáo Hội',
-        side: 'right',
-        color: '#a855f7',
-        mood: 'cold',
-        text: 'Tôi chỉ tới thu hồi mảnh lõi Ma Thạch còn sót lại như lệnh đã giao thôi. Giao nó cho tôi.'
-      },
-      {
-        speaker: 'Lyra',
-        role: 'Pháp Sư Giám Định Ma Tố',
-        side: 'left',
-        color: '#c084fc',
-        mood: 'confronting',
-        text: 'Đứng lại đã, Nyx! Bức mật thư dấu sáp đỏ này là sao?! "Cần một Ma Vương thức tỉnh thì Anh Hùng mới có lý do bước lên lễ đài" — cô biết rõ âm mưu của Giáo Hoàng ngay từ đầu đúng không?!'
-      },
-      {
-        speaker: 'Nyx',
-        role: 'Anh Hùng Giáo Hội',
-        side: 'right',
-        color: '#a855f7',
-        mood: 'icy',
-        text: '...Có những thứ trong bóng tối mà hai người không nên chạm vào.'
-      },
-      {
-        speaker: 'Nyx',
-        role: 'Anh Hùng Giáo Hội',
-        side: 'right',
-        color: '#a855f7',
-        mood: 'dark',
-        text: 'Nghe cho kỹ đây, Kael. Nếu Ma Vương thật sự tỉnh dậy, lời sấm truyền hay những bài thánh ca chẳng cứu nổi ai cả. Kẻ duy nhất đủ sức sống sót là kẻ nắm sức mạnh lớn nhất.'
-      },
-      {
-        speaker: 'Kael',
-        role: 'Mạo Hiểm Giả Lời Sấm Truyền',
-        side: 'left',
-        color: '#60a5fa',
-        mood: 'stunned',
-        text: 'Nyx!! Cô vừa dùng làn sương tím biến mất... Một Anh Hùng Thánh Đường sao lại mang loại ma pháp Hư Không đó?!'
-      }
+    ch1_slime_intro: [
+      makeLine(
+        'Lyra', 'Học Giả Phái Thánh Thuần', 'left', '#38bdf8',
+        'Cẩn thận! Vua Slime đã nuốt trọn cả hòm Ma Thạch, Quỷ Lực bên trong bụng nó đang cộng hưởng thẳng với ấn ký của Ma Vương!'
+      ),
+      makeLine(
+        'Nyx', 'Anh Hùng Giáo Hội', 'right', '#a855f7',
+        'Kael, anh thu hút đòn chính diện, tôi và Lyra sẽ dồn phép phá lõi của nó! Hãy cho cả thành phố thấy chúng ta là đồng đội thật sự!'
+      )
+    ],
+
+    ch1_slime_clear: [
+      makeLine(
+        'Dẫn chuyện', '', 'left', '#cbd5e1',
+        'Vua Slime nổ tan thành hàng trăm mảnh. Luồng Quỷ Lực khổng lồ bên trong lõi Ma Thạch bắn thẳng lên bầu trời thành một cột sáng tím rực xé mây — tiếng gầm cổ xưa của Ma Vương vọng về từ chân trời xa!'
+      ),
+      makeLine(
+        'Dẫn chuyện', '', 'left', '#cbd5e1',
+        'Cùng lúc đó, phần tinh hoa còn lại của Vua Slime hòa thẳng vào Ổ Khảm Thánh Ấn trên vũ khí của Kael khiến lưỡi kiếm tỏa sáng rực rỡ và sắc bén hơn hẳn.'
+      ),
+      makeLine(
+        'Kael', 'Mạo Hiểm Giả Sấm Truyền', 'left', '#f59e0b',
+        'Lưỡi kiếm tràn đầy sức mạnh rồi... Nhưng cột sáng vừa rồi là điềm chẳng lành.'
+      ),
+      makeLine(
+        'Lyra', 'Học Giả Phái Thánh Thuần', 'left', '#38bdf8',
+        'Không ổn rồi! Cột Quỷ Lực vừa nãy là tín hiệu thức tỉnh quân đoàn Ma Vương — và dòng khí độc đang chảy thẳng về hướng Đầm Lầy Độc ở phía Nam!'
+      ),
+      makeLine(
+        'Nyx', 'Anh Hùng Giáo Hội', 'right', '#a855f7',
+        'Đỡ vai anh đi Kael, vai anh vẫn chảy máu kìa. Hôm nay không có anh và Lyra thì tôi tiêu rồi... Về Thành Phố báo cáo ngay cho Đội Trưởng Tùng và Đại Giám Mục Thaddeus để chuẩn bị tiến quân xuống Đầm Lầy thôi!'
+      )
     ],
 
     ch1_epilogue_town: [
-      {
-        speaker: 'Đội Trưởng Lính Gác Tùng',
-        role: 'Chỉ Huy Vệ Binh Thành Phố',
-        side: 'right',
-        color: '#34d399',
-        mood: 'grave',
-        text: 'Hai người về kịp lúc lắm! Cột sáng tím vừa xé nát bầu trời phía Bắc khiến cả thị trấn nháo nhác. Trạm gác tiền tiêu vừa gửi bồ câu khẩn: mạch Quỷ Lực từ Rừng Biên Giới đã chảy thẳng vào Đầm Lầy Độc, dân làng chài bên đó bặt tin hoàn toàn rồi!'
-      },
-      {
-        speaker: 'Bé Mây',
-        role: 'Con Gái Người Hái Thuốc',
-        side: 'right',
-        color: '#f472b6',
-        mood: 'hopeful',
-        text: 'Anh Kael! Chị Lyra! Trên tay anh là... Giỏ Dược Thảo của bố cháu! Bố cháu có làm sao không ạ?!'
-      },
-      {
-        speaker: 'Kael',
-        role: 'Mạo Hiểm Giả Lời Sấm Truyền',
-        side: 'left',
-        color: '#60a5fa',
-        mood: 'gentle',
-        text: 'Đừng khóc nhé Mây, bố cháu an toàn rồi! Trong giỏ có mảnh giấy bố viết vội bằng than củi: lúc bị quái vây, ông đã được một nữ cung thủ mặc áo choàng xanh lá tên Sylvan giải cứu và dẫn qua lánh nạn bên bìa Đầm Lầy Độc.'
-      },
-      {
-        speaker: 'Bé Mây',
-        role: 'Con Gái Người Hái Thuốc',
-        side: 'right',
-        color: '#f472b6',
-        mood: 'grateful',
-        text: 'Hic... May quá! Cảm ơn anh Kael nhiều lắm! Xin anh hãy cầm lấy số thuốc hồi sức và chút tiền dành dụm này đi đường nhé, nếu gặp chị áo xanh đó xin hãy nói Mây gửi lời cảm ơn!'
-      },
-      {
-        speaker: 'Đội Trưởng Lính Gác Tùng',
-        role: 'Chỉ Huy Vệ Binh Thành Phố',
-        side: 'right',
-        color: '#34d399',
-        mood: 'resolute',
-        text: 'À, còn cô Nyx — vừa rồi thấy cô ấy lặng lẽ rời khỏi Quảng Trường theo lối bí mật Thánh Đường, chẳng nói một lời. Đội tuần tra trao cho cậu phần thưởng hoàn thành nhiệm vụ Biên Giới. Mọi hy vọng giờ đặt lên vai hai người đấy.'
-      },
-      {
-        speaker: 'Lyra',
-        role: 'Pháp Sư Giám Định Ma Tố',
-        side: 'left',
-        color: '#c084fc',
-        mood: 'determined',
-        text: 'Đi thôi, Kael. Đầm Lầy Độc ở Chương II đang chờ chúng ta — vừa để giải cứu dân thường và tìm gặp Sylvan, vừa để vén màn bộ mặt thật của Giáo Hội!'
-      }
+      makeLine(
+        'Đội Trưởng Tùng', 'Lính Gác Phái Thánh Thuần (30%)', 'right', '#86efac',
+        'Ba vị đã trở về bình an! Cả thành phố vừa thấy cột Quỷ Lực ngoài rừng. Đại Giám Mục Thaddeus xác nhận tàn quân của Ma Vương đang tràn xuống Đầm Lầy Độc — dân làng chài dưới đó đã mất liên lạc hoàn toàn!'
+      ),
+      makeLine(
+        'Bé Mây', 'Con Gái Người Hái Thuốc', 'right', '#86efac',
+        'Chú Kael ơi! Trong giỏ thuốc chú mang về có mẩu giấy viết bằng than của bố cháu! Bố cháu viết là bị thương ở chân nhưng được một cô cung thủ áo xanh tên Sylvan cứu và đưa sang bìa Đầm Lầy Độc lánh nạn rồi! Cháu cảm ơn các chú cô nhiều lắm!'
+      ),
+      makeLine(
+        'Kael', 'Mạo Hiểm Giả Sấm Truyền', 'left', '#f59e0b',
+        'Vậy mục tiêu tiếp theo đã rõ: chúng ta tiến xuống Đầm Lầy Độc (Chương II), cứu Ông Năm, tìm gặp nữ cung thủ Sylvan và chặn đứng bước tiến của Ma Vương!'
+      ),
+      makeLine(
+        'Dẫn chuyện', '', 'left', '#cbd5e1',
+        '--- TẠI ĐẠI SẢNH THÁNH ĐƯỜNG AETHERIA ---'
+      ),
+      makeLine(
+        'Hồng Y Malakor', 'Thủ Lĩnh Phái Kim Quyền (70%)', 'right', '#ef4444',
+        'Thưa Đức Giáo Hoàng, con bé Nyx đang ngày càng thân thiết với tên Kael và còn dám điều tra lô hàng của phái chúng thần ngoài rừng. Xin Ngài hãy ra lệnh tách hai đứa chúng nó ra—'
+      ),
+      makeLine(
+        'Giáo Hoàng Valerius', 'Giáo Hoàng Thánh Quang', 'right', '#fde047',
+        'Đủ rồi, Malakor. Hãy gạt bỏ lòng tham của ngươi sang một bên đi. Nhân loại đang đối mặt với Ma Vương; Kael và Nyx càng đồng tâm hiệp lực, thu thập thật nhiều Ấn Nguyên Tố và tiêu diệt Ma Vương càng sớm thì càng tốt.'
+      ),
+      makeLine(
+        'Giáo Hoàng Valerius', 'Giáo Hoàng Thánh Quang', 'right', '#fde047',
+        'Hãy tiếp tục hỗ trợ tốt nhất cho hai vị Anh Hùng tiến xuống Đầm Lầy Độc. Chỉ khi Ma Vương ngã xuống hoàn toàn, một kỷ nguyên mới thật sự mới có thể bắt đầu...'
+      )
     ]
   };
 
   /**
-   * Dàn 12 NPC đầy đủ (9 tại Thành Phố Aetheria + 3 tại Rừng Biên Giới Ch.I).
-   * Tọa độ Hub dựa trên bản đồ Thành Phố 4200x3400 (spawn: 2100,1875; waystone: 2100,2025; cổng nam: 2100,3165).
-   * Barks mỗi NPC giữ nghiêm ngặt < 45 ký tự để bong bóng thoại trên đầu sạch đẹp, 60+ FPS.
+   * 3 Manh Mối cho Giải Đố 1 (Đối chất Tu Sĩ Mạc tại Thành Phố).
+   */
+  const CLUES = {
+    clue_midnight_cart: {
+      id: 'clue_midnight_cart',
+      title: 'Lời khai xe ngựa lúc nửa đêm',
+      sourceNpcId: 'npc_innkeeper_sau',
+      sourceName: 'Bà Sáu',
+      icon: '🌙',
+      summary: 'Đúng nửa đêm giờ Tý hôm qua, Bà Sáu thấy cỗ xe ngựa đen khắc huy hiệu mặt trời của Hồng Y lén rời kho hậu cần nhà thờ lao thẳng ra Cổng Đông, bánh xe dính đầy đất sét đỏ.'
+    },
+    clue_red_mud_boots: {
+      id: 'clue_red_mud_boots',
+      title: 'Đôi ủng dính đất sét đỏ Rừng Đông',
+      sourceNpcId: 'npc_blacksmith_bach',
+      sourceName: 'Lão Bách',
+      icon: '🥾',
+      summary: 'Sáng sớm nay Lão Bách thấy tận mắt đôi ủng của Tu Sĩ Mạc dính đầy đất sét đỏ Rừng Đông — loại bùn chỉ có ở lối đi ra Rừng Biên Giới.'
+    },
+    clue_east_manifest: {
+      id: 'clue_east_manifest',
+      title: 'Tờ vận đơn Dấu Sáp Đỏ (Cổng Đông — 00:30)',
+      sourceNpcId: 'npc_refugee_hai',
+      sourceName: 'Thương Nhân Hải',
+      icon: '📜',
+      summary: 'Mảnh giấy vận chuyển đóng Dấu Sáp Đỏ ghi "Cổng Đông — 00:30" rơi từ xe ngựa chở mấy hòm Ma Thạch ngoài Rừng Biên Giới.'
+    }
+  };
+
+  /**
+   * Dàn 12 NPC chi tiết (9 NPC Thành Phố Aetheria + 3 NPC Rừng Biên Giới Ch.I).
    */
   const NPCS = [
     // ==================== 9 NPC TẠI THÀNH PHỐ AETHERIA ====================
@@ -435,190 +313,88 @@
       title: 'Anh Hùng Giáo Hội',
       zone: 'town',
       roleType: 'story',
-      anchor: { x: 2045, y: 1745 }, // Đứng nổi bật giữa Quảng Trường phía trên điểm xuất phát
-      hideAfterStep: 5, // Rời Quảng Trường sau biến cố cột sáng tím Step 5
+      anchor: { x: 2045, y: 1745 },
       palette: {
-        robe: '#312e81',
-        trim: '#a855f7',
-        hair: '#e2e8f0',
+        cloak: '#581c87',
+        robe: '#581c87',
+        trim: '#facc15',
+        hair: '#c084fc',
         skin: '#fde68a',
         hat: 'hood',
-        hatColor: '#1e1b4b',
-        prop: 'void_orb',
-        accent: '#c084fc'
+        hatColor: '#3b0764',
+        prop: 'orb',
+        accent: '#facc15'
       },
-      ambientBarks: {
-        preBoss: [
-          'Ánh sáng soi đường cho người...',
-          'Giáo Hoàng đang chờ tin thắng trận.',
-          'Đừng nán lại quảng trường quá lâu.',
-          'Tiếng ù đó... lại vang lên nữa rồi.'
-        ],
-        postBoss: [
-          '...Kẻ mạnh nhất mới sống sót.',
-          '(Dấu sương tím vẫn còn vương lại.)',
-          '(Nyx đã rời khỏi quảng trường rồi.)'
-        ]
-      },
+      ambientBarks: [
+        'Đừng tưởng có Sấm Truyền là giỏi...',
+        'Mục tiêu của ta là tiêu diệt Ma Vương!',
+        'Chuẩn bị đủ thuốc trước khi ra rừng.'
+      ],
       dialogues: {
-        early: [
-          {
-            speaker: 'Nyx',
-            role: 'Anh Hùng Giáo Hội',
-            color: '#a855f7',
-            text: 'Lệnh của Đức Giáo Hoàng rất rõ ràng: tiến vào Rừng Biên Giới Ch.I, dẹp loạn lũ Slime & Goblin và thu hồi bằng sạch các mảnh Ma Thạch Nhiễm Quỷ Lực.'
-          },
-          {
-            speaker: 'Nyx',
-            role: 'Anh Hùng Giáo Hội',
-            color: '#a855f7',
-            text: 'Đừng quá để tâm đến lời bàn tán ngoài đường. Người mang sấm truyền như cậu chỉ cần giữ vững thanh kiếm và hoàn thành sứ mệnh.'
-          }
-        ],
-        mid: [
-          {
-            speaker: 'Nyx',
-            role: 'Anh Hùng Giáo Hội',
-            color: '#a855f7',
-            text: 'Cậu vẫn chưa giải quyết xong Bàn Thờ Vua Slime sao? Nhanh lên... Quỷ Lực dưới mạch rừng đang dao động mạnh hơn dự tính rồi.'
-          }
-        ],
-        post: [
-          {
-            speaker: 'Nyx',
-            role: 'Anh Hùng Giáo Hội',
-            color: '#a855f7',
-            text: '(Quảng trường chỉ còn lại khoảng trống lạnh lẽo nơi Nyx từng đứng. Người dân vẫn xì xầm về vệt sương tím kỳ dị trước khi cô rời đi.)'
-          }
-        ]
+        early: 'Nếu ngươi sẵn sàng chứng minh bản thân trước cuộc chiến diệt Ma Vương thì nói chuyện với ta để bắt đầu lễ xuất quân.',
+        mid: 'Ghé Lão Bách nhận Ổ Khảm Thánh Ấn rồi ra Rừng Biên Giới ngay. Ta sẽ bám sát phía sau.',
+        post: 'Không ngờ đám Hồng Y lại tham tiền đến mức bỏ mặc biên giới. Kệ bọn chúng đi, Kael — chúng ta cứ đồng lòng hạ sạch tay sai Ma Vương ở Đầm Lầy Độc đã!'
       }
     },
 
     {
       id: 'npc_acolyte_mac',
       name: 'Tu Sĩ Mạc',
-      title: 'Tu Sĩ Áo Xám Thánh Đường',
+      title: 'Tu Sĩ Áo Xám — Phái 70%',
       zone: 'town',
-      roleType: 'church',
-      anchor: { x: 1840, y: 1240 }, // Lẩn khuất gần Đại Lộ Thánh Đường (dưới Seraphina)
+      roleType: 'puzzle',
+      anchor: { x: 1840, y: 1240 },
       palette: {
+        cloak: '#475569',
         robe: '#475569',
-        trim: '#94a3b8',
-        hair: '#334155',
+        trim: '#ef4444',
+        hair: '#1e293b',
         skin: '#fed7aa',
         hat: 'hood',
         hatColor: '#334155',
         prop: 'scroll',
-        accent: '#cbd5e1'
+        accent: '#ef4444'
       },
-      ambientBarks: {
-        preBoss: [
-          'Lô Ma Thạch sao lại thất lạc chứ...',
-          'Chớ có bén mảng lại gần kho thánh!',
-          'Dấu sáp đỏ phải giữ thật kín...',
-          'Đội hộ tống vô dụng thật sự.'
-        ],
-        postBoss: [
-          'Cột sáng tím! Mọi chuyện bại lộ sao?',
-          'Ta không biết gì về mật thư cả!',
-          'Mau đốt hết sổ xuất kho đêm qua!'
-        ]
-      },
+      ambientBarks: [
+        'Hừ, tránh ra, ta đang cầu nguyện!',
+        'Đêm qua ta ngủ say trong nhà thờ mà...',
+        'Mấy tên mạo hiểm giả lắm chuyện thật!'
+      ],
       dialogues: {
-        early: [
-          {
-            speaker: 'Tu Sĩ Áo Xám Mạc',
-            role: 'Thư Ký Thánh Đường',
-            color: '#94a3b8',
-            text: 'Hử? Ngươi nhìn chằm chằm vào tay ta làm gì?! Chỉ là giấy kiểm kê vật tư bình thường thôi! Lô Ma Thạch bị thất lạc hoàn toàn là do quái rừng tập kích!'
-          },
-          {
-            speaker: 'Tu Sĩ Áo Xám Mạc',
-            role: 'Thư Ký Thánh Đường',
-            color: '#94a3b8',
-            text: 'Ta bận lắm, đừng hỏi lôi thôi rồi đi chỗ khác chơi!'
-          }
-        ],
-        mid: [
-          {
-            speaker: 'Tu Sĩ Áo Xám Mạc',
-            role: 'Thư Ký Thánh Đường',
-            color: '#94a3b8',
-            text: 'Cái gì?! Ngươi nhặt được mảnh dấu sáp đỏ ở bìa rừng ư?! Nói nhảm! Sáp niêm phong Thánh Đường làm sao rơi vào tay lũ Goblin được... Cút ngay trước khi ta gọi Vệ Binh!'
-          }
-        ],
-        post: [
-          {
-            speaker: 'Tu Sĩ Áo Xám Mạc',
-            role: 'Thư Ký Thánh Đường',
-            color: '#94a3b8',
-            text: '(Mạc siết chặt tay áo che đi vết sáp đỏ dính ở cổ tay, mắt đảo liên hồi về hướng Thánh Đường) Cột sáng tím đó... kh-không phải lỗi của bọn ta! Ta chỉ làm đúng mật lệnh từ trên thôi!'
-          }
-        ]
+        early: 'Nhìn gì? Đêm qua ta ở lì trong Thánh Đường cầu nguyện cho vương quốc chiến thắng Ma Vương, chẳng hề bước chân ra khỏi cổng thành nửa bước đâu nhé!',
+        mid: 'Hừ, có bằng chứng gì mà cứ lảng vảng quanh ta? Không có chứng cứ thì câm miệng lại!',
+        post: '(Khi đã bị giải đố vạch mặt) Đ-đừng nói với Hồng Y là ta làm rơi chìa khóa hòm quỹ đen... ta chỉ làm theo lệnh thôi mà!'
       }
     },
 
     {
       id: 'npc_innkeeper_sau',
       name: 'Bà Sáu',
-      title: 'Chủ Quán Trọ Lữ Khách',
+      title: 'Chủ Quán Trọ',
       zone: 'town',
       roleType: 'villager',
-      anchor: { x: 1715, y: 1850 }, // Bên trái Quảng Trường
+      anchor: { x: 1715, y: 1850 },
+      grantsClue: { stage: 'early', clueId: 'clue_midnight_cart' },
       palette: {
-        robe: '#7c2d12',
-        trim: '#fdba74',
-        hair: '#57534e',
+        cloak: '#b45309',
+        robe: '#b45309',
+        trim: '#fef08a',
+        hair: '#78350f',
         skin: '#fde68a',
         hat: 'apron',
         hatColor: '#fef3c7',
         prop: 'mug',
-        accent: '#fb923c'
+        accent: '#fef08a'
       },
-      ambientBarks: {
-        preBoss: [
-          'Trọ ấm giá rẻ đây, khách ơi!',
-          'Nửa đêm xe ngựa gì mà kín mít thế?',
-          'Khách từ Đầm Lầy mất tích mấy hôm rồi.',
-          'Trà thảo mộc mới pha thơm phức!'
-        ],
-        postBoss: [
-          'Trời ơi cột sáng tím đáng sợ quá!',
-          'Cô Nyx đi đâu vội thế không biết?',
-          'Dân làng Đầm Lầy liệu có bình an...'
-        ]
-      },
+      ambientBarks: [
+        'Nửa đêm xe chạy ầm ầm ai ngủ được!',
+        'Khách buôn Đầm Lầy bặt tăm cả tuần...',
+        'Cầu cho hai vị Anh Hùng thắng Ma Vương!'
+      ],
       dialogues: {
-        early: [
-          {
-            speaker: 'Bà Sáu',
-            role: 'Chủ Quán Trọ Aetheria',
-            color: '#fb923c',
-            text: 'Vào uống chén trà nóng đi hai đứa! Quán trọ dạo này vắng khách lắm — mấy thương buôn quen từ hướng Đầm Lầy Độc hẹn tuần trước giao cá mà chẳng thấy tăm hơi đâu.'
-          },
-          {
-            speaker: 'Bà Sáu',
-            role: 'Chủ Quán Trọ Aetheria',
-            color: '#fb923c',
-            text: 'Mà lạ lắm nhé, ba hôm liên tiếp hễ quá nửa đêm là có đoàn xe ngựa phủ bạt đen chạy rầm rập thẳng từ cổng Nam vào lối sau mật thất Thánh Đường...'
-          }
-        ],
-        mid: [
-          {
-            speaker: 'Bà Sáu',
-            role: 'Chủ Quán Trọ Aetheria',
-            color: '#fb923c',
-            text: 'Thấy mấy cậu vác hòm của Giáo Hội ban nãy mặt mày trắng bệch chạy về thành mà bà phát nghi. Ở Rừng Biên Giới có biến lớn lắm đúng không hai đứa?'
-          }
-        ],
-        post: [
-          {
-            speaker: 'Bà Sáu',
-            role: 'Chủ Quán Trọ Aetheria',
-            color: '#fb923c',
-            text: 'Chà chà, vừa thấy cột sáng tím xé trời xong thì dân quanh đây cứ xì xầm chuyện cô Nyx biến mất không sủi tăm! Cầu trời thương xót cho bà con vùng Đầm Lầy...'
-          }
-        ]
+        early: '(Cấp Manh Mối 1: clue_midnight_cart) Này cậu Kael, ghé tai lại đây tôi kể: đúng nửa đêm giờ Tý hôm qua, tôi thức pha trà thì thấy một cỗ xe ngựa đen khắc huy hiệu mặt trời của Hồng Y lén rời kho hậu cần nhà thờ, lao thẳng ra Cổng Đông, bánh xe dính đầy đất sét đỏ! Hỏi đám tu sĩ áo xám thì chúng chối bay chối biến!',
+        mid: 'Gã Tu Sĩ Mạc đứng ở góc kia kìa, sáng nay mặt cắt không còn giọt máu. Cậu gom thêm chứng cứ ngoài rừng rồi thử ra đối chất với hắn xem!',
+        post: 'Cột Quỷ Lực ngoài rừng làm cả quán tôi rung rinh bát đĩa! Các cậu đi Đầm Lầy Độc nhớ cẩn thận nhé!'
       }
     },
 
@@ -628,61 +404,28 @@
       title: 'Thợ Rèn Lão Luyện',
       zone: 'town',
       roleType: 'merchant',
-      anchor: { x: 2560, y: 2180 }, // Khu Phố Thương Mại Đông (gần Borin)
+      anchor: { x: 2560, y: 2180 },
+      grantsClue: { stage: 'mid', clueId: 'clue_red_mud_boots' },
       palette: {
-        robe: '#78350f',
-        trim: '#f59e0b',
-        hair: '#d6d3d1',
+        cloak: '#374151',
+        robe: '#374151',
+        trim: '#f97316',
+        hair: '#d1d5db',
         skin: '#fed7aa',
         hat: 'bandana',
         hatColor: '#b45309',
         prop: 'hammer',
-        accent: '#fbbf24'
+        accent: '#f97316'
       },
-      ambientBarks: {
-        preBoss: [
-          'Keng keng! Thép lại giòn gãy nữa rồi!',
-          'Khí Quỷ Lực làm hỏng cả lò than.',
-          'Đừng dùng vũ khí Goblin bẩn thỉu!',
-          'Đánh Boss Phụ để kiếm Ấn Khảm đi!'
-        ],
-        postBoss: [
-          'Ấn Cuồng Bạo thật là bảo vật hiếm!',
-          'Ghé Lò Rèn Borin mà khảm Ấn ngay!',
-          'Sang Đầm Lầy nhớ rèn thêm Xuyên Giáp!'
-        ]
-      },
+      ambientBarks: [
+        'Rèn thép tốt nhất cho đội diệt Ma Vương!',
+        'Mang Ấn Boss Phụ tới ta khảm cho!',
+        'Ủng gã Tu Sĩ Mạc dính bùn đỏ lòm!'
+      ],
       dialogues: {
-        early: [
-          {
-            speaker: 'Lão Bách',
-            role: 'Thợ Rèn Khu Phố Đông',
-            color: '#fbbf24',
-            text: 'Khụ khụ! Hai hôm nay gió thổi khí Quỷ Lực từ Rừng Biên Giới về làm mẻ thép của lão cứ tôi xong là giòn vụn như bánh đa!'
-          },
-          {
-            speaker: 'Lão Bách',
-            role: 'Thợ Rèn Khu Phố Đông',
-            color: '#fbbf24',
-            text: 'Nghe lão dặn đây: gặp lũ Goblin hay quái có tinh thể, đừng dại nhặt đồ nhiễm độc của chúng. Nếu hạ được Boss Phụ, hãy tìm **Ấn Nguyên Tố** mang tới Lò Rèn Borin khảm vào vũ khí — sạch sẽ mà mạnh gấp bội!'
-          }
-        ],
-        mid: [
-          {
-            speaker: 'Lão Bách',
-            role: 'Thợ Rèn Khu Phố Đông',
-            color: '#fbbf24',
-            text: 'Ồ, đánh tới trại Thủ Lĩnh Goblin rồi hả? Nếu nhặt được **Ấn Cuồng Bạo Goblin** (+6% tốc đánh & cơ hội Xuất Huyết) thì mở tab "💎 Khảm Ấn Nguyên Tố" tại Lò Rèn để gắn liền tay nhé!'
-          }
-        ],
-        post: [
-          {
-            speaker: 'Lão Bách',
-            role: 'Thợ Rèn Khu Phố Đông',
-            color: '#fbbf24',
-            text: 'Vệt sáng tím ban nãy làm đe sắt của lão rung bần bật luôn! Sang Đầm Lầy Độc Ch.II nhớ săn Mãng Xà hay Bọ Cạp kiếm **Ấn Độc Đầm Lầy** mà khảm đè hoặc nâng cấp thêm nhé!'
-          }
-        ]
+        early: 'Lại đây Kael, ta có hộp Ổ Khảm Thánh Ấn đích thân Đức Giáo Hoàng gửi riêng cho cậu để chống lại quân đoàn Ma Vương.',
+        mid: '(Cấp Manh Mối 2: clue_red_mud_boots) Nhắc lại kẻo cậu quên: sáng sớm nay ta thấy tận mắt đôi ủng của Tu Sĩ Mạc dính đầy đất sét đỏ Rừng Đông, thứ bùn chỉ có ở lối đi ra Rừng Biên Giới! À, hạ Boss phụ nhớ mang Ấn Khảm về đây ta ép vào vũ khí cho.',
+        post: 'Thanh kiếm của cậu sau trận Vua Slime sáng rực sắc khí quá! Cứ mang thêm Ấn Độc từ Đầm Lầy về đây ta khảm tiếp để đập tan Ma Vương!'
       }
     },
 
@@ -692,7 +435,7 @@
       title: 'Con Gái Người Hái Thuốc',
       zone: 'town',
       roleType: 'quest',
-      anchor: { x: 2290, y: 2140 }, // Giữa Waystone & lối xuống Cổng Nam
+      anchor: { x: 2290, y: 2140 },
       reward: {
         flag: 'ch1_may_basket_done',
         gold: 150,
@@ -700,185 +443,95 @@
         desc: '2x Bình Hồi Máu + 150 Vàng'
       },
       palette: {
-        robe: '#ec4899',
-        trim: '#fbcfe8',
-        hair: '#78350f',
+        cloak: '#15803d',
+        robe: '#15803d',
+        trim: '#86efac',
+        hair: '#3f2305',
         skin: '#fde68a',
         hat: 'ribbon',
         hatColor: '#f472b6',
         prop: 'herbs',
-        accent: '#f472b6'
+        accent: '#86efac'
       },
-      ambientBarks: {
-        preBoss: [
-          'Bố ơi... sao mãi bố chưa về?',
-          'Anh ơi tìm giúp giỏ thuốc bố cháu!',
-          'Sáng bố đi hái cỏ giải độc mà...',
-          'Cổng Nam dạo này đáng sợ quá.'
-        ],
-        postBoss: [
-          'Cảm ơn cô áo xanh đã cứu bố cháu!',
-          'Anh Kael nhớ giữ gìn sức khỏe nhé!',
-          'Cháu sẽ chăm chỉ bào chế thuốc!'
-        ]
-      },
+      ambientBarks: [
+        'Bố ơi, sao bố chưa về...',
+        'Mấy chú lính áo vàng đuổi cháu đi...',
+        'Chú Kael ơi giúp cháu tìm bố với!'
+      ],
       dialogues: {
-        early: [
-          {
-            speaker: 'Bé Mây',
-            role: 'Con Gái Người Hái Thuốc',
-            color: '#f472b6',
-            text: 'Hic... Anh Kael ơi, bố cháu (Ông Năm) mang giỏ mây vào Rừng Biên Giới hái cỏ giải độc từ sáng sớm mà tới giờ vẫn chưa về! Anh mà thấy **Giỏ Dược Thảo** của bố trong rừng, xin hãy nhặt về giúp cháu với!'
-          }
-        ],
-        mid: [
-          {
-            speaker: 'Bé Mây',
-            role: 'Con Gái Người Hái Thuốc',
-            color: '#f472b6',
-            text: 'Bác Hải vừa chạy về bảo thấy bố cháu bị thương chạy về phía Đông rừng... Anh làm ơn tìm kỹ quanh mấy gốc cổ thụ xem bố có để lại dấu vết gì không nhé!'
-          }
-        ],
-        post: [
-          {
-            speaker: 'Bé Mây',
-            role: 'Con Gái Người Hái Thuốc',
-            color: '#f472b6',
-            text: 'Vậy là bố cháu được chị cung thủ áo xanh **Sylvan** cứu và dẫn sang lánh nạn ở bìa Đầm Lầy rồi! Cháu yên tâm quá... Cảm ơn anh Kael, xin nhận **2x Bình Máu** cháu tự sắc và **150 Vàng** tiền thuốc nhé!'
-          }
-        ]
+        early: 'Chú Kael ơi, bố cháu là Ông Năm vào Rừng Biên Giới hái cỏ giải độc từ sáng sớm mà chưa về. Nếu chú thấy chiếc Giỏ Dược Thảo của bố trong rừng thì mang về cho cháu nhé!',
+        mid: 'Chú đã tìm thấy dấu vết của bố cháu ngoài Rừng Biên Giới chưa ạ? Cháu lo quá...',
+        post: 'Bố cháu được cô cung thủ Sylvan cứu sang bìa Đầm Lầy rồi! Cháu tặng chú số thuốc tốt nhất của nhà cháu để chú lên đường cứu bố và đánh bại Ma Vương nhé!'
       }
     },
 
     {
       id: 'npc_grandma_lan',
       name: 'Bà Ngoại Lan',
-      title: 'Nhân Chứng 50 Năm Trước',
+      title: 'Trưởng Lão Khu Phố',
       zone: 'town',
       roleType: 'villager',
-      anchor: { x: 1580, y: 2050 }, // Khu Dân Cư Tây yên tĩnh
+      anchor: { x: 1580, y: 2050 },
       palette: {
-        robe: '#581c87',
-        trim: '#d8b4fe',
+        cloak: '#64748b',
+        robe: '#64748b',
+        trim: '#e2e8f0',
         hair: '#f1f5f9',
         skin: '#fde68a',
         hat: 'shawl',
-        hatColor: '#7e22ce',
+        hatColor: '#475569',
         prop: 'cane',
-        accent: '#d8b4fe'
+        accent: '#e2e8f0'
       },
-      ambientBarks: {
-        preBoss: [
-          'Ánh sáng Giáo Hội lạnh quá cháu ơi...',
-          'Năm mươi năm trước trời cũng tím thế.',
-          'Nghe tiếng gió gầm từ cổ thụ không?',
-          'Ánh sáng xưa ấm áp lắm cơ mà...'
-        ],
-        postBoss: [
-          'Lời sấm truyền... hóa ra là giả sao?',
-          'Cảnh giác với chiếc áo choàng trắng nhé.',
-          'Hư Không đang thức dậy dưới đáy đất.'
-        ]
-      },
+      ambientBarks: [
+        'Năm mươi năm trước Ma Vương từng đánh...',
+        'Nhìn hai vị Anh Hùng trẻ mà mừng quá!',
+        'Cầu trời che chở lũ trẻ!'
+      ],
       dialogues: {
-        early: [
-          {
-            speaker: 'Bà Ngoại Lan',
-            role: 'Bô Lão Thành Phố',
-            color: '#d8b4fe',
-            text: 'Ngồi xuống nghỉ chân đi cháu. Năm mươi năm trước, khi trận chiến Ma Vương nổ ra, mặt trời cũng bị nhuộm tím y như luồng khí ngoài rừng hôm nay.'
-          },
-          {
-            speaker: 'Bà Ngoại Lan',
-            role: 'Bô Lão Thành Phố',
-            color: '#d8b4fe',
-            text: 'Chỉ có điều... ánh sáng của Giáo Hội dạo này trắng quá, lạnh quá... không còn ấm như xưa nữa cháu ạ.'
-          }
-        ],
-        mid: [
-          {
-            speaker: 'Bà Ngoại Lan',
-            role: 'Bô Lão Thành Phố',
-            color: '#d8b4fe',
-            text: 'Mắt bà mờ rồi nhưng tai vẫn thính lắm. Đêm nào bà cũng nghe tiếng tụng kinh rì rầm khác hẳn kinh thánh cổ xưa vọng ra từ dưới chân Thánh Đường...'
-          }
-        ],
-        post: [
-          {
-            speaker: 'Bà Ngoại Lan',
-            role: 'Bô Lão Thành Phố',
-            color: '#d8b4fe',
-            text: 'Tia sét tím ban nãy... chính xác là thứ ánh sáng năm xưa đã chia cắt bảy vùng đất. Kẻ khơi lại vết nứt này chẳng phải quái vật đâu, cháu hãy tin trực giác của mình khi tới Đầm Lầy nhé.'
-          }
-        ]
+        early: 'Bà sống ở Aetheria này bảy chục năm rồi cháu ạ. Năm mươi năm trước Ma Vương từng suýt san phẳng kinh thành. May mà lần này có cả cháu lẫn cô bé Nyx cùng đứng lên bảo vệ bà con.',
+        mid: 'Nghe nói ngoài rừng có căn phòng chứa Ba Trụ Cổ Ngữ từ trận chiến Ma Vương đời trước. Muốn mở rương phong ấn thì phải đọc kỹ bia đá, đánh đúng thứ tự Trăng - Mặt Trời - Nhật Thực hay sao ấy.',
+        post: 'Cột sáng tím đó... hệt như đêm Ma Vương xuất hiện năm xưa. Cháu, Lyra và cô bé Nyx nhớ phải luôn tin tưởng và bảo vệ nhau nhé.'
       }
     },
 
     {
       id: 'npc_kid_ti',
       name: 'Cậu Bé Tí',
-      title: 'Cậu Nhóc Mê Kiếm Thuật',
+      title: 'Trẻ Con Quảng Trường',
       zone: 'town',
       roleType: 'villager',
-      anchor: { x: 2195, y: 1730 }, // Chạy chơi quanh Quảng Trường gần Nyx
+      anchor: { x: 2195, y: 1730 },
       palette: {
+        cloak: '#0284c7',
         robe: '#0284c7',
-        trim: '#bae6fd',
-        hair: '#1e293b',
+        trim: '#fde047',
+        hair: '#1c1917',
         skin: '#fde68a',
         hat: 'none',
         hatColor: '#0284c7',
         prop: 'wood_sword',
-        accent: '#38bdf8'
+        accent: '#fde047'
       },
-      ambientBarks: {
-        preBoss: [
-          'Cháu sẽ làm Anh Hùng giống cô Nyx!',
-          'Vù! Kiếm gỗ chém bay Slime luôn!',
-          'Cô Nyx ngầu số một Aetheria!',
-          'Bao giờ cháu được mặc giáp bạc đây?'
-        ],
-        postBoss: [
-          'Ủa... cô Nyx đi đâu mất tiêu rồi?',
-          'Sao chú Tùng bảo đừng kể chuyện sương tím?',
-          'Anh Kael còn ngầu hơn cả cô Nyx nữa!'
-        ]
-      },
+      ambientBarks: [
+        'Lớn lên cháu làm Anh Hùng như cô Nyx!',
+        'Vèo vèo! Chém bay Ma Vương!',
+        'Cô Nyx từng cho cháu hai đồng bạc đấy!'
+      ],
       dialogues: {
-        early: [
-          {
-            speaker: 'Cậu Bé Tí',
-            role: 'Cư Dân Nhí Quảng Trường',
-            color: '#38bdf8',
-            text: 'Hây! Hây! Lớn lên cháu sẽ làm Anh Hùng giống cô Nyx, một kiếm quét sạch cả trăm con Goblin ngoài Rừng Biên Giới!'
-          }
-        ],
-        mid: [
-          {
-            speaker: 'Cậu Bé Tí',
-            role: 'Cư Dân Nhí Quảng Trường',
-            color: '#38bdf8',
-            text: 'Anh Kael có thấy lạ không? Hồi nãy cháu chạy lại gần định khoe thanh kiếm gỗ mới, tự nhiên thấy cô Nyx đứng nhìn ra hướng rừng mà mặt buồn lắm, tay còn ôm chặt lấy cổ tay nữa...'
-          }
-        ],
-        post: [
-          {
-            speaker: 'Cậu Bé Tí',
-            role: 'Cư Dân Nhí Quảng Trường',
-            color: '#38bdf8',
-            text: 'Cô Nyx bỏ đi không từ biệt luôn rồi... Nhưng chú Tùng kể anh Kael với chị Lyra đã đánh tan Vua Slime cứu cả thành phố! Sau này cháu sẽ tập kiếm theo anh Kael!'
-          }
-        ]
+        early: 'Chú cũng là Anh Hùng mới à? Cháu thích cô Nyx lắm! Hồi mùa đông nhà cháu hết gạo, cô Nyx lén ném cho cháu hai đồng bạc rồi chạy biến luôn, cô ấy tốt bụng lắm!',
+        mid: 'Chú Kael với cô Nyx cố lên nhé! Đánh bay hết lũ Goblin ngoài rừng đi!',
+        post: 'Oa! Chú Kael với cô Nyx hạ được cả Vua Slime luôn! Hai người phối hợp ngầu quá!'
       }
     },
 
     {
       id: 'npc_guard_tung',
       name: 'Đội Trưởng Tùng',
-      title: 'Chỉ Huy Lính Gác Cổng Nam',
+      title: 'Lính Gác — Phái Thánh Thuần 30%',
       zone: 'town',
-      roleType: 'quest',
-      anchor: { x: 1965, y: 2945 }, // Đứng gần Cổng Nam ra Mê Cung (2100, 3165)
+      roleType: 'story',
+      anchor: { x: 1965, y: 2945 },
       reward: {
         flag: 'ch1_tung_epilogue_done',
         gold: 350,
@@ -889,298 +542,159 @@
         desc: '350 Vàng + 2x Bình Máu + 1x Bình Mana'
       },
       palette: {
-        robe: '#065f46',
-        trim: '#34d399',
-        hair: '#1f2937',
+        cloak: '#1d4ed8',
+        robe: '#1d4ed8',
+        trim: '#93c5fd',
+        hair: '#1e293b',
         skin: '#fed7aa',
         hat: 'helm',
         hatColor: '#64748b',
         prop: 'spear',
-        accent: '#34d399'
+        accent: '#93c5fd'
       },
-      ambientBarks: {
-        preBoss: [
-          'Cẩn thận Goblin phục kích sau trạm!',
-          'Tay băng trắng chứ vẫn cầm giáo tốt!',
-          'Đừng qua cổng nếu chưa chuẩn bị thuốc!',
-          'Quái rừng hôm nay hung hãn gấp đôi.'
-        ],
-        postBoss: [
-          'Mạch độc đang tràn xuống Đầm Lầy!',
-          'Báo cáo lại đây nhận thưởng Ch.I nhé!',
-          'Cẩn thận Thánh Đường, Kael...'
-        ]
-      },
+      ambientBarks: [
+        'Cảnh giác cao độ tại cổng rừng!',
+        'Phái Thánh Thuần sẽ bảo vệ dân thường!',
+        'Cùng nhau chặn đứng quân đoàn Ma Vương!'
+      ],
       dialogues: {
-        early: [
-          {
-            speaker: 'Đội Trưởng Tùng',
-            role: 'Chỉ Huy Vệ Binh Cổng Nam',
-            color: '#34d399',
-            text: 'Dừng lại kiểm tra chút nào! ...À, Kael và Lyra phải không? Bọn Goblin vừa đánh úp tổ tuần tra của ta sáng nay khiến tay ta phải quấn băng gạc đây. Qua cổng nhớ hỏi thăm Bác Ba ngay bãi đất trống đầu rừng nhé!'
-          }
-        ],
-        mid: [
-          {
-            speaker: 'Đội Trưởng Tùng',
-            role: 'Chỉ Huy Vệ Binh Cổng Nam',
-            color: '#34d399',
-            text: 'Quái ở trạm giữa đang rục rịch kéo về phía Bàn Thờ Vua Slime. Nếu hai cậu tìm thấy bằng chứng lạ liên quan tới Thánh Đường, cứ giữ chặt trong người — ngoài kia tai vách mạch rừng!'
-          }
-        ],
-        post: [
-          {
-            speaker: 'Đội Trưởng Tùng',
-            role: 'Chỉ Huy Vệ Binh Cổng Nam',
-            color: '#34d399',
-            text: 'Chiến công vang dội đấy! Tuy nhiên mạch Quỷ Lực từ cột sáng tím vừa trút thẳng xuống **Đầm Lầy Độc (Ch.II)** rồi. Hãy nhận **350 Vàng, 2x Bình Máu và 1x Bình Mana** quân nhu để chuẩn bị tiến vào Chương II!'
-          }
-        ]
+        early: 'Chào Kael! Tôi thuộc lực lượng của Đại Giám Mục Thaddeus. Ngoài cổng lũ quái của Ma Vương đang tụ tập rất đông, cậu ghé Lão Bách chuẩn bị kỹ rồi hãy ra rừng.',
+        mid: 'Bác Ba vừa chạy về báo tình hình rồi. Trong rừng có Doanh Trại Goblin và Bàn Thờ Vua Slime — cậu cố dọn sạch cả hai để bảo vệ thành phố nhé!',
+        post: 'Xuất sắc! Đây là phần thưởng công trạng từ Đại Giám Mục Thaddeus (350 Vàng + 2x Bình Máu + 1x Bình Mana). Đường xuống Đầm Lầy Độc đã mở, chúc đội cậu thượng lộ bình an!'
       }
     },
 
     {
       id: 'npc_baker_minh',
-      name: 'Bác Minh',
-      title: 'Chủ Lò Bánh Mì Cổng Đông',
+      name: 'Bác Thợ Bánh Minh',
+      title: 'Chủ Quầy Bánh Mì',
       zone: 'town',
-      roleType: 'merchant',
-      anchor: { x: 2430, y: 1930 }, // Góc Phố Đông gần Quảng Trường
+      roleType: 'quest',
+      anchor: { x: 2430, y: 1930 },
       firstTalkGift: {
         flag: 'ch1_baker_bread_gift',
         potionId: 'potion_hp',
         qty: 1,
-        label: '1x Bánh Mì Nóng (Bình Hồi Máu)'
+        label: '1x Bánh Mì Nóng (1x Bình Máu)'
       },
       palette: {
-        robe: '#f8fafc',
-        trim: '#eab308',
-        hair: '#44403c',
+        cloak: '#a16207',
+        robe: '#a16207',
+        trim: '#fef3c7',
+        hair: '#451a03',
         skin: '#fde68a',
         hat: 'chef',
         hatColor: '#ffffff',
         prop: 'bread',
-        accent: '#facc15'
+        accent: '#fef3c7'
       },
-      ambientBarks: {
-        preBoss: [
-          'Bánh mì bơ tỏi nóng hổi mới ra lò!',
-          'Đường rừng tắc làm bột mì đắt quá!',
-          'Ăn no rồi hãy ra đánh Slime nhé!',
-          'Hương thơm bay cả ra Quảng Trường!'
-        ],
-        postBoss: [
-          'Chúc mừng anh hùng diệt Vua Slime!',
-          'Cầu cho đường buôn mau thông trở lại!',
-          'Bánh nóng ăn kèm súp hành đầm lầy!'
-        ]
-      },
+      ambientBarks: [
+        'Bánh mì nóng hổi đây!',
+        'Thuế Phái Kim Quyền tăng gấp đôi rồi!',
+        'Ủng hộ đội diệt Ma Vương nào!'
+      ],
       dialogues: {
-        early: [
-          {
-            speaker: 'Bác Thợ Bánh Minh',
-            role: 'Chủ Lò Bánh Mì Thành Phố',
-            color: '#facc15',
-            text: 'Trời đất ơi, đường Rừng Biên Giới bị quái chặn mấy ngày nay khiến xe chở bột mì kẹt cứng, giá bột tăng gấp ba rồi! Dù sao mạo hiểm giả bảo vệ thành phố thì bác lúc nào cũng quý — cầm ngay **1x Bánh Mì Nóng** (hồi lực như Bình Máu) ăn lấy sức chiến đấu nhé!'
-          }
-        ],
-        mid: [
-          {
-            speaker: 'Bác Thợ Bánh Minh',
-            role: 'Chủ Lò Bánh Mì Thành Phố',
-            color: '#facc15',
-            text: 'Dạo này bác thấy mấy anh tu sĩ mặc áo xám cứ mua chục ổ bánh mì khô một lúc bảo để đi đường dài... Chắc họ cũng phải trốn đi đâu vội lắm.'
-          }
-        ],
-        post: [
-          {
-            speaker: 'Bác Thợ Bánh Minh',
-            role: 'Chủ Lò Bánh Mì Thành Phố',
-            color: '#facc15',
-            text: 'Tuyệt quá! Nghe bảo lũ quái Rừng Biên Giới tan rã rồi, mai chắc xe bột mì sẽ thông bến thôi! Sắp đi Đầm Lầy Độc thì nhớ mang thật nhiều thuốc hồi máu trong túi đấy!'
-          }
-        ]
+        early: 'Cảm ơn cậu vừa đuổi khéo hai tên tu sĩ đòi thuế cắt cổ kia! Lũ phe bảy mươi phần trăm của Hồng Y cứ mượn cớ đánh Ma Vương để bòn rút dân đen. Cầm lấy Bánh Mì Nóng (1x Bình Máu) này ăn lấy sức ra rừng nhé!',
+        mid: 'Bột mì đắt đỏ vì đường rừng bị Goblin chặn hết rồi. Cậu cố dẹp bọn chúng giúp bà con nhé!',
+        post: 'Đường rừng thông thoáng rồi! Mẻ bánh hôm nay thơm nức mũi, cảm ơn đội của cậu nhiều lắm!'
       }
     },
 
     // ==================== 3 NPC TRONG MÊ CUNG CHƯƠNG I (RỪNG BIÊN GIỚI) ====================
     {
       id: 'npc_woodcutter_ba',
-      name: 'Bác Ba',
-      title: 'Tiều Phu Bìa Rừng',
+      name: 'Bác Ba Tiều Phu',
+      title: 'Dân Làng Ven Rừng',
       zone: 'ch1_forest',
       roleType: 'story',
-      roomHint: 'start', // Ngay rìa phòng xuất phát START an toàn
+      roomHint: 'start',
       palette: {
+        cloak: '#713f12',
         robe: '#713f12',
         trim: '#a3e635',
-        hair: '#57534e',
+        hair: '#292524',
         skin: '#fed7aa',
         hat: 'straw',
         hatColor: '#eab308',
         prop: 'chipped_axe',
-        accent: '#fb923c'
+        accent: '#a3e635'
       },
-      ambientBarks: {
-        preBoss: [
-          'Cẩn thận bọt tím từ lũ Slime!',
-          'Rìu sắt lão mẻ hết vì quái đột biến!',
-          'Bọn Goblin dựng trại gần hòm Giáo Hội.',
-          'Đừng đứng lâu trên đất bùn tím!'
-        ],
-        postBoss: [
-          'Không khí trong rừng dễ thở hơn rồi!',
-          'Nhưng cây cổ thụ vẫn chưa hết vết mục...',
-          'Cảm ơn hai cô cậu đã dẹp Vua Slime!'
-        ]
-      },
+      ambientBarks: [
+        'Slime tím ăn mòn cả rìu sắt rồi!',
+        'Cẩn thận Doanh Trại Goblin!',
+        'Bọn quái của Ma Vương điên hết rồi!'
+      ],
       dialogues: {
-        early: [
-          {
-            speaker: 'Bác Ba Tiều Phu',
-            role: 'Người Đốn Củi Lâu Năm',
-            color: '#fb923c',
-            text: 'Lão vừa thấy xe ngựa gãy trục nằm phía bên kia ngã rẽ, còn Ông Hải thương nhân thì chạy vào hốc đá tránh lũ Goblin. Hai đứa bám sát theo lối mòn chính mà dò manh mối nhé!'
-          }
-        ],
-        mid: [
-          {
-            speaker: 'Bác Ba Tiều Phu',
-            role: 'Người Đốn Củi Lâu Năm',
-            color: '#fb923c',
-            text: 'Nghe đồn trong trại Goblin bọn chúng bàn tán chuyện gì về "dấu ấn đỏ" với "người mặc áo choàng tím"... Quái rừng biết phục tùng Giáo Hội từ bao giờ vậy?'
-          }
-        ],
-        post: [
-          {
-            speaker: 'Bác Ba Tiều Phu',
-            role: 'Người Đốn Củi Lâu Năm',
-            color: '#fb923c',
-            text: 'Con Vua Slime nổ tung rồi mà dưới rễ mấy cây cổ thụ vẫn thoang thoảng thứ khí tím lành lạnh đó... Xem ra gốc rễ tai ương còn nằm sâu hơn Rừng Biên Giới nhiều.'
-          }
-        ]
+        early: 'Lũ Slime tự dưng sủi bọt tím ăn mòn cả rìu sắt! Tôi vừa chạy thoát ra đây, còn nghe tiếng Thương Nhân Hải kẹt gần chiếc xe ngựa vỡ bên trong. Cậu hãy tìm cứu ông ấy trước khi tiến vào Doanh Trại Goblin!',
+        mid: 'Các vị đã tìm thấy Thương Nhân Hải chưa? Đường sâu hơn nữa dẫn thẳng vào Doanh Trại Goblin — lũ quái đang canh giữ mấy hòm Ma Thạch khắc huy hiệu mặt trời vàng đấy!',
+        post: 'Rừng biên giới yên ả lại phần nào rồi! Tôi sẽ chạy về báo ngay cho Đội Trưởng Tùng gia cố phòng tuyến Thành Phố!'
       }
     },
 
     {
       id: 'npc_refugee_hai',
       name: 'Thương Nhân Hải',
-      title: 'Chứng Nhân Xe Ngựa Giáo Hội',
+      title: 'Người Chạy Nạn',
       zone: 'ch1_forest',
       roleType: 'story',
-      roomHint: 'safe_branch', // Phòng nhánh an toàn trong mê cung
+      roomHint: 'safe_branch',
+      grantsClue: { stage: 'early', clueId: 'clue_east_manifest' },
       palette: {
-        robe: '#0369a1',
-        trim: '#bae6fd',
-        hair: '#1e293b',
+        cloak: '#0f766e',
+        robe: '#0f766e',
+        trim: '#fcd34d',
+        hair: '#334155',
         skin: '#fde68a',
         hat: 'cap',
         hatColor: '#0c4a6e',
         prop: 'satchel',
-        accent: '#38bdf8'
+        accent: '#fcd34d'
       },
-      ambientBarks: {
-        preBoss: [
-          'Bọn tu sĩ cố tình đạp rơi hòm đá!',
-          'Đừng để con Slime ăn thêm Ma Thạch!',
-          'Tôi thấy Ông Năm chạy về hướng Đông...',
-          'Trại Goblin giữ bức thư mật đấy!'
-        ],
-        postBoss: [
-          'Thoát chết rồi! Tôi phải về thành ngay!',
-          'Sự thật về Giáo Hội đáng sợ quá...',
-          'Mong Ông Năm được bình an!'
-        ]
-      },
+      ambientBarks: [
+        'Đám tu sĩ áo xám cố tình vứt hòm đá!',
+        'Có ai ở đó không, cứu tôi!',
+        'Giỏ thuốc của Ông Năm ở gần đây!'
+      ],
       dialogues: {
-        early: [
-          {
-            speaker: 'Thương Nhân Hải',
-            role: 'Thương Buôn Chạy Nạn',
-            color: '#38bdf8',
-            text: 'Tôi thề mình nhìn thấy tận mắt! Tên tu sĩ mặc áo xám cố ý đá tung chốt thùng gỗ để hòm Ma Thạch lăn xuống hố cho con Slime nuốt, rồi hắn mới chạy thục mạng về phía Doanh Trại Goblin!'
-          }
-        ],
-        mid: [
-          {
-            speaker: 'Thương Nhân Hải',
-            role: 'Thương Buôn Chạy Nạn',
-            color: '#38bdf8',
-            text: 'Hai vị lấy được mật thư trong trại Goblin rồi sao?! Đấy, tôi đã bảo mà! Cũng đừng quên tìm quanh mấy bụi cây — Ông Năm (bố Bé Mây) đánh rơi Giỏ Thuốc lúc bị quái rượt ở hướng này!'
-          }
-        ],
-        post: [
-          {
-            speaker: 'Thương Nhân Hải',
-            role: 'Thương Buôn Chạy Nạn',
-            color: '#38bdf8',
-            text: 'Tạ ơn trời đất! Bọn Slime rút hết rồi để tôi thu dọn đồ về thành phố báo tin. Nếu các vị còn ở lại rừng điều tra, nhớ kiểm tra kỹ **Xe Ngựa Vỡ** để Lyra giám định dao động không gian xem sao!'
-          }
-        ]
+        early: '(Cấp Manh Mối 3: clue_east_manifest) Cảm ơn trời đất! Khoảng 00:30 nửa đêm qua, đám tu sĩ áo xám cố tình đạp tung một hòm đá tím cho con Slime khổng lồ nuốt rồi bỏ chạy! Tôi nhặt được tờ vận đơn đóng Dấu Sáp Đỏ ghi "Cổng Đông — 00:30" rơi từ xe chúng — cầm lấy đi, cùng với tin Ông Năm làm rơi giỏ thuốc gần bìa rừng!',
+        mid: 'Đám Goblin đang dựng rào phía trước, chúng giữ chặt thùng hàng của bọn áo xám! Cậu cứ giữ kỹ tờ vận đơn Dấu Sáp Đỏ đó để về đối chất tại thành phố!',
+        post: 'Thật hú vía! May mà có đội các vị kịp dẹp tan Vua Slime. Để tôi thu dọn hàng hóa rồi quay về Thành Phố Aetheria ngay.'
       }
     },
 
     {
       id: 'npc_scout_quan',
       name: 'Lính Trinh Sát Quân',
-      title: 'Trinh Sát Bị Thương',
+      title: 'Trinh Sát Phái 30%',
       zone: 'ch1_forest',
       roleType: 'villager',
-      roomHint: 'mid_path', // Nấp gần tuyến đường sâu hơn dẫn về Doanh Trại / Boss
+      roomHint: 'mid_path',
       palette: {
-        robe: '#334155',
-        trim: '#4ade80',
+        cloak: '#1e40af',
+        robe: '#1e40af',
+        trim: '#38bdf8',
         hair: '#0f172a',
         skin: '#fed7aa',
         hat: 'bandage',
         hatColor: '#f8fafc',
         prop: 'lantern',
-        accent: '#4ade80'
+        accent: '#38bdf8'
       },
-      ambientBarks: {
-        preBoss: [
-          'Khụ... Thủ Lĩnh Goblin cực kỳ hung tợn!',
-          'Sương tím đang tỏa ra từ Bàn Thờ Boss!',
-          'Canh lúc Vua Slime nhảy hãy né nhanh!',
-          'Chân tôi bị trúng mũi tên độc...'
-        ],
-        postBoss: [
-          'Ánh sáng tím kia... như xé rách trời!',
-          'Cô Nyx lướt qua nhanh như bóng ma...',
-          'Báo về Đội Trưởng Tùng ngay đi!'
-        ]
-      },
+      ambientBarks: [
+        'Trong rừng có 3 Trụ Cổ Ngữ thời xưa...',
+        'Thủ Lĩnh Goblin giữ mật thư đấy!',
+        'Đọc kỹ bia đá trước khi đánh trụ!'
+      ],
       dialogues: {
-        early: [
-          {
-            speaker: 'Lính Trinh Sát Quân',
-            role: 'Tổ Tuần Tra Tiền Tiêu',
-            color: '#4ade80',
-            text: 'Khụ... Cẩn thận phía trước! Thủ Lĩnh Goblin Bạo Chúa được Ma Thạch kích thích nên đánh rất rát, nhưng nếu hạ được nó sẽ rơi **Huy Hiệu** và biết đâu có cả **Ấn Cuồng Bạo** cực hiếm đấy!'
-          }
-        ],
-        mid: [
-          {
-            speaker: 'Lính Trinh Sát Quân',
-            role: 'Tổ Tuần Tra Tiền Tiêu',
-            color: '#4ade80',
-            text: 'Luồng sương tím từ **Bàn Thờ Vua Slime** ngày càng đặc quánh lại... Nghe người ta nói khi nó nhảy dậm xuống đất có thể làm choáng cả vùng rộng, nhớ giữ khoảng cách lúc nó gồng mình!'
-          }
-        ],
-        post: [
-          {
-            speaker: 'Lính Trinh Sát Quân',
-            role: 'Tổ Tuần Tra Tiền Tiêu',
-            color: '#4ade80',
-            text: 'Vừa nãy lúc cột sáng tím tắt, tôi thấp thoáng thấy một bóng người mặc áo choàng Giáo Hội lướt qua bóng cây về phía này... nhưng cô ta đi xuyên thẳng qua bức tường sương mù luôn! Về báo cáo **Đội Trưởng Tùng** ngay đi!'
-          }
-        ]
+        early: 'Khụ... Chân tôi bị thương nên đang nghỉ tạm ở phòng nhánh này. Phía trong rừng còn có Phòng Ba Trụ Cổ Ngữ từ thời cuộc chiến Ma Vương đời trước — nhớ đọc kỹ Bia Đá Cổ rồi dùng đòn đánh thường kích hoạt đúng thứ tự 3 trụ!',
+        mid: 'Tên Thủ Lĩnh Goblin giữ một bức mật thư rất quan trọng đấy! Còn trong phòng Ba Trụ Cổ Ngữ, hãy đánh thường theo đúng bài thơ khắc trên bia đá kẻo bị phục kích!',
+        post: 'Các vị đã dọn sạch Vua Slime rồi sao?! Thật đáng khâm phục! Nếu chưa mở Rương Cổ Vật ở Phòng Ba Trụ Cổ Ngữ thì nhớ đọc kỹ Bia Đá Cổ nhé.'
       }
     }
   ];
 
   /**
-   * 3 Vật Thể Manh Mối Điều Tra tương tác được trong Mê Cung Chương I.
+   * 4 Vật Thể Manh Mối (`loreProps`) trong Rừng Biên Giới Chương I.
    */
   const LORE_PROPS = [
     {
@@ -1195,32 +709,21 @@
         herbs: '#4ade80',
         note: '#fef3c7'
       },
-      inspectTextShort: 'Chiếc giỏ mây đan bị rơi bên gốc cây, bên trong vẫn còn lá giải độc và một mảnh giấy viết vội bằng than củi.',
+      inspectTextShort: 'Giỏ dược thảo của Ông Năm cùng mẩu giấy viết bằng than.',
+      noteText: 'Mây ơi, bố bị thương ở chân nhưng được một cô cung thủ áo xanh tên Sylvan cứu và dẫn sang bìa Đầm Lầy Độc rồi. Đừng lo cho bố!',
       inspectScene: [
-        {
-          speaker: 'Kael',
-          role: 'Mạo Hiểm Giả Lời Sấm Truyền',
-          side: 'left',
-          color: '#60a5fa',
-          mood: 'observant',
-          text: 'Đây chắc chắn là **Giỏ Dược Thảo của Ông Năm** mà Bé Mây nhắc tới! Bên cạnh mớ cỏ giải độc còn có một mảnh giấy xé vội viết bằng than củi...'
-        },
-        {
-          speaker: 'Mảnh Giấy Than Của Ông Năm',
-          role: 'Nhắn Gửi Bé Mây',
-          side: 'center',
-          color: '#fde68a',
-          mood: 'urgent',
-          text: '"Con gái đừng lo. Khi bố bị đàn Slime vây ở bìa Đông, một cô gái cung thủ áo xanh lá tên **Sylvan** đã bắn tên cứu bố và đưa bố tạm lánh nạn qua bìa Đầm Lầy Độc. Hẹn gặp con khi rừng yên!"'
-        },
-        {
-          speaker: 'Lyra',
-          role: 'Pháp Sư Giám Định Ma Tố',
-          side: 'right',
-          color: '#c084fc',
-          mood: 'relieved',
-          text: 'Thật may quá! Ông ấy an toàn và đang ở cùng người tên Sylvan bên bìa Chương II. Cất kỹ chiếc giỏ này để mang về báo tin mừng cho Bé Mây nhé!'
-        }
+        makeLine(
+          'Kael', 'Mạo Hiểm Giả Sấm Truyền', 'left', '#f59e0b',
+          'Đây rồi — Giỏ Dược Thảo của Ông Năm! Trong giỏ vẫn còn bó cỏ giải độc và một mẩu giấy viết bằng than...'
+        ),
+        makeLine(
+          'Mẩu Giấy Than Của Ông Năm', 'Nhắn Gửi Bé Mây', 'center', '#fde047',
+          'Mây ơi, bố bị thương ở chân nhưng được một cô cung thủ áo xanh tên Sylvan cứu và dẫn sang bìa Đầm Lầy Độc rồi. Đừng lo cho bố!'
+        ),
+        makeLine(
+          'Lyra', 'Học Giả Phái Thánh Thuần', 'left', '#38bdf8',
+          'Ông Năm an toàn rồi! Cất chiếc giỏ này mang về cho Bé Mây nhé.'
+        )
       ]
     },
     {
@@ -1229,38 +732,23 @@
       icon: '🛞',
       color: '#a855f7',
       roomHint: 'main_path',
+      grantsClue: 'clue_east_manifest',
       palette: {
         wood: '#78350f',
         metal: '#94a3b8',
         emblem: '#facc15',
         mist: '#9333ea'
       },
-      inspectTextShort: 'Xác xe ngựa gỗ khắc phù hiệu Mặt Trời Giáo Hội, trục bánh vỡ toác và rò rỉ luồng sương tím đen lạnh buốt.',
+      inspectTextShort: 'Xe ngựa gỗ khắc huy hiệu mặt trời của Giáo Hội, chứa mảnh giấy vận chuyển và các thùng Ma Thạch.',
       inspectScene: [
-        {
-          speaker: 'Lyra',
-          role: 'Pháp Sư Giám Định Ma Tố',
-          side: 'left',
-          color: '#c084fc',
-          mood: 'shocked',
-          text: 'Kael, lùi lại nửa bước... Thùng gỗ mang phù hiệu Đại Thánh Đường này không bị búa Goblin đập vỡ đâu — chốt khóa đã bị rút gọn từ bên ngoài trước khi đạp đổ!'
-        },
-        {
-          speaker: 'Lyra',
-          role: 'Pháp Sư Giám Định Ma Tố',
-          side: 'left',
-          color: '#c084fc',
-          mood: 'grave',
-          text: 'Và thứ sương tím đen đang rò rỉ từ vụn đá này... Tầng năng lượng dưới lớp Quỷ Lực có bước sóng giống hệt một **"vết rách không gian"** — thứ ma pháp cấm kỵ của **Hư Không** chứ không chỉ là Quỷ Tộc đơn thuần!'
-        },
-        {
-          speaker: 'Kael',
-          role: 'Mạo Hiểm Giả Lời Sấm Truyền',
-          side: 'right',
-          color: '#60a5fa',
-          mood: 'grim',
-          text: 'Giáo Hội giấu thứ liên quan tới Hư Không trong xe áp giải... Bảo sao cả Nyx cũng lảng tránh khi cô hỏi tới nguồn gốc lô hàng.'
-        }
+        makeLine(
+          'Kael', 'Mạo Hiểm Giả Sấm Truyền', 'left', '#f59e0b',
+          'Chốt khóa hòm gỗ không hề bị quái cạy — có người đã tự tay mở tung nó từ bên ngoài, cạnh bánh xe còn vương mảnh giấy vận chuyển "Cổng Đông — 00:30"!'
+        ),
+        makeLine(
+          'Lyra', 'Học Giả Phái Thánh Thuần', 'left', '#38bdf8',
+          'Thùng gỗ này chứa đầy Ma Thạch đậm đặc Quỷ Lực của Ma Vương! Chắc chắn có kẻ trong Phái Kim Quyền cố tình đưa hòm đá vào rừng.'
+        )
       ]
     },
     {
@@ -1274,36 +762,172 @@
         parchment: '#fde68a',
         goldInk: '#fbbf24'
       },
-      inspectTextShort: 'Nửa mảnh sáp niêm phong màu đỏ thẫm khắc hoa văn Hoa Hồng Gai của Thánh Đường rơi ngay lối vào Doanh Trại Goblin.',
+      inspectTextShort: 'Mảnh Dấu Sáp Đỏ vỡ rơi gần Doanh Trại Goblin, khớp hoàn toàn dấu sáp trên mật thư của Hồng Y Malakor.',
       inspectScene: [
-        {
-          speaker: 'Kael',
-          role: 'Mạo Hiểm Giả Lời Sấm Truyền',
-          side: 'left',
-          color: '#60a5fa',
-          mood: 'suspicious',
-          text: 'Trên bùn lầy trước cổng Doanh Trại Goblin lại rơi một mảnh sáp đỏ vỡ... Hoa văn Hoa Hồng Gai mười hai cánh — ấn triện mật của cấp cao Thánh Đường!'
-        },
-        {
-          speaker: 'Lyra',
-          role: 'Pháp Sư Giám Định Ma Tố',
-          side: 'right',
-          color: '#c084fc',
-          mood: 'sharp',
-          text: 'Nó còn rất mới, chưa bị nước mưa rừng làm nhòe. Chắc chắn tên Goblin đầu đàn trong trại đang giữ bức mật thư còn lại khớp vừa khít với mảnh dấu sáp này!'
-        }
+        makeLine(
+          'Kael', 'Mạo Hiểm Giả Sấm Truyền', 'left', '#f59e0b',
+          'Ngay gần Doanh Trại Goblin có rơi một mảnh sáp đỏ khắc ấn triện của Hồng Y Malakor!'
+        ),
+        makeLine(
+          'Lyra', 'Học Giả Phái Thánh Thuần', 'left', '#38bdf8',
+          'Mảnh dấu sáp này khớp hoàn toàn với dấu sáp trên mật thư của Hồng Y Malakor trong trại Goblin!'
+        )
+      ]
+    },
+    {
+      id: 'prop_ancient_tablet',
+      name: 'Bia Đá Cổ Chiến Tranh',
+      icon: '🗿',
+      color: '#93c5fd',
+      roomHint: 'PUZZLE_CH1',
+      palette: {
+        stone: '#475569',
+        rune: '#93c5fd',
+        moss: '#16a34a'
+      },
+      inspectTextShort: 'Bia Đá Cổ đặt ngay lối vào phòng 3 Trụ Cổ Ngữ.',
+      poemText: 'Khi màn đêm buông xuống, TRĂNG KHUYẾT trỗi dậy đầu tiên; nó che khuất ánh sáng rực rỡ của MẶT TRỜI; để rồi khi cả hai hòa làm một, màn NHẬT THỰC sẽ mở cánh cửa kho báu cổ xưa.',
+      inspectScene: [
+        makeLine(
+          'Bia Đá Cổ Chiến Tranh', 'Manh Mối Giải Đố 2', 'center', '#cbd5e1',
+          'Khi màn đêm buông xuống, TRĂNG KHUYẾT trỗi dậy đầu tiên; nó che khuất ánh sáng rực rỡ của MẶT TRỜI; để rồi khi cả hai hòa làm một, màn NHẬT THỰC sẽ mở cánh cửa kho báu cổ xưa.'
+        ),
+        makeLine(
+          'Lyra', 'Học Giả Phái Thánh Thuần', 'left', '#38bdf8',
+          'Bài thơ chỉ rõ thứ tự đánh vào 3 Trụ Cổ Ngữ trong phòng đấy, Kael!'
+        )
       ]
     }
   ];
 
-  // ==================== HELPER TRUY VẤN GỌN NHẸ (DÙNG CHO LƯỢT 2) ====================
+  /**
+   * Cấu hình trọn vẹn 2 sự kiện giải đố suy luận Chương I (`puzzles`).
+   */
+  const PUZZLES = {
+    townInterrogation: {
+      id: 'townInterrogation',
+      npcId: 'npc_acolyte_mac',
+      triggerLabel: '🔍 Đối chất về chuyến xe Ma Thạch',
+      minCluesRequired: 2,
+      requiredClueIds: ['clue_midnight_cart', 'clue_red_mud_boots', 'clue_east_manifest'],
+      questions: [
+        {
+          id: 'q1',
+          macClaim: 'Ta ngủ say trong Thánh Đường cả đêm cầu nguyện diệt Ma Vương, chưa từng ra khỏi cổng thành nửa bước!',
+          options: [
+            {
+              key: 'A',
+              text: 'Ngài quên mang theo đèn lồng.',
+              wrongReply: 'Lyra: "Không thuyết phục đâu Kael, nhớ xem Lão Bách đã nhìn thấy gì trên người hắn sáng nay!"'
+            },
+            {
+              key: 'B',
+              text: 'Đôi ủng của ngài dính đầy đất sét đỏ Rừng Đông — Lão Bách đã nhìn thấy tận mắt sáng nay!',
+              wrongReply: ''
+            },
+            {
+              key: 'C',
+              text: 'Bác Thợ Bánh nói ngài ăn bánh mì quá nhiều.',
+              wrongReply: 'Lyra: "Chuyện đó chẳng liên quan gì tới vụ xe ngựa cả, tập trung vào dấu vết bùn đất đi anh!"'
+            }
+          ],
+          correctIndex: 1,
+          correctKey: 'B'
+        },
+        {
+          id: 'q2',
+          macClaim: 'À... ta chỉ đi dạo hít thở ban ngày thôi! Còn mấy cái hòm Ma Thạch là do bọn cướp lấy đi lúc trưa, chẳng liên quan gì tới phái chúng ta!',
+          options: [
+            {
+              key: 'A',
+              text: 'Chắc là lũ Slime tự biết lái xe ngựa.',
+              wrongReply: 'Lyra: "Đùa không đúng lúc rồi Kael, nhớ lại giờ khởi hành mà Bà Sáu và tờ vận đơn ghi xem!"'
+            },
+            {
+              key: 'B',
+              text: 'Vua Slime nói với tôi là ngài bán cho nó.',
+              wrongReply: 'Lyra: "Hắn sẽ không nhận tội vì câu đó đâu, dùng bằng chứng thời gian nửa đêm giờ Tý đi!"'
+            },
+            {
+              key: 'C',
+              text: 'Bà Sáu thấy xe khắc huy hiệu Hồng Y rời kho lúc nửa đêm giờ Tý, khớp y hệt tờ vận đơn Dấu Sáp Đỏ ghi \'Cổng Đông — 00:30\'!',
+              wrongReply: ''
+            }
+          ],
+          correctIndex: 2,
+          correctKey: 'C'
+        }
+      ],
+      successResult: {
+        itemDropped: 'Chìa Khóa Hòm Quỹ Đen & Mảnh Ghi Chép Của Phái 70%',
+        noteText: 'Mật lệnh Hồng Y Malakor: Kéo dài tình hình quái loạn ở Rừng Biên Giới để ép Nhà Vua tăng thuế chiến tranh; đồng thời cử người xuống Đầm Lầy Độc thu gom toàn bộ thuốc giải độc để bán giá gấp mười lần!',
+        lyraReaction: 'Lyra tức giận trước sự tham lam của Hồng Y Malakor và càng quyết tâm sớm xuống Đầm Lầy Độc giúp dân!'
+      },
+      reward: {
+        gold: 250,
+        potions: [
+          { id: 'potion_hp', qty: 2 },
+          { id: 'potion_mp', qty: 1 }
+        ],
+        desc: '+250 Vàng, +2x Bình Máu, +1x Bình Mana'
+      }
+    },
+
+    forestRunes: {
+      id: 'forestRunes',
+      roomType: 'PUZZLE_CH1',
+      tabletPropId: 'prop_ancient_tablet',
+      pillars: [
+        { id: 'moon', name: '🌙 Trăng Khuyết', icon: '🌙', label: 'Trăng Khuyết', color: '#93c5fd' },
+        { id: 'sun', name: '☀️ Mặt Trời', icon: '☀️', label: 'Mặt Trời', color: '#fbbf24' },
+        { id: 'eclipse', name: '🌑 Nhật Thực', icon: '🌑', label: 'Nhật Thực', color: '#a855f7' }
+      ],
+      correctOrder: ['moon', 'sun', 'eclipse'],
+      wrongAmbush: {
+        spawnCount: 3,
+        mobTypes: ['slime', 'goblin'],
+        hintAfterFails: 2,
+        lyraHint: 'Lyra: Đọc lại bia đá đi Kael — Trăng Khuyết đầu tiên, tới Mặt Trời, cuối cùng là Nhật Thực!'
+      },
+      chestName: 'Rương Cổ Vật Chiến Tranh',
+      reward: {
+        gold: 200,
+        potions: [{ id: 'potion_hp', qty: 2 }],
+        mythicCap: 0.001,
+        desc: '+200 Vàng, +2x Bình Máu, 1 lượt roll trang bị rương chuẩn (trần Mythic 0.1%)'
+      },
+      successLoreTitle: 'Sử Ký Chiến Tranh Cổ',
+      successLore: 'Năm trăm năm trước, các chiến binh tiền bối từng rèn ra những Ổ Khảm hấp thụ Quỷ Lực để đánh bại Ma Vương đời đầu. Sức mạnh của chúng vang danh thiên hạ, nhưng kỳ lạ thay, toàn bộ sử sách sau ngày Ma Vương ngã xuống đều bị xé mất trang cuối...',
+      lyraReaction: 'Lyra: "Kỳ lạ thật... Sao lại có người cố tình xé mất những trang sử cuối cùng về trận chiến năm xưa?"'
+    }
+  };
+
+  // ==================== HELPER TRUY VẤN AN TOÀN ====================
+  const SCENE_ALIASES = {
+    ch1_intro_nyx: 'ch1_intro_square',
+    ch1_refugee_cart: 'ch1_refugee_and_pillar',
+    ch1_goblin_letter: 'ch1_goblin_clear',
+    ch1_slime_boss_intro: 'ch1_slime_intro',
+    ch1_slime_boss_clear: 'ch1_slime_clear'
+  };
+
   function getStepDef(stepNum) {
     const s = Math.max(0, Math.min(QUEST_STEPS.length - 1, Math.floor(Number(stepNum) || 0)));
-    return QUEST_STEPS[s] || QUEST_STEPS[0];
+    const text = QUEST_STEPS[s] || QUEST_STEPS[0];
+    return {
+      step: s,
+      label: text,
+      title: text,
+      shortHud: text,
+      hint: QUEST_STEP_HINTS[s] || text
+    };
   }
 
   function getScene(sceneId) {
-    return (sceneId && SCENES[sceneId]) ? SCENES[sceneId] : null;
+    if (!sceneId) return null;
+    if (SCENES[sceneId]) return SCENES[sceneId];
+    const aliased = SCENE_ALIASES[sceneId];
+    return (aliased && SCENES[aliased]) ? SCENES[aliased] : null;
   }
 
   function getNpcDef(npcId) {
@@ -1316,7 +940,7 @@
 
   function getNpcStageKey(stepNum) {
     const s = Math.floor(Number(stepNum) || 0);
-    if (s >= 5) return 'post';
+    if (s >= 6) return 'post';
     if (s >= 3) return 'mid';
     return 'early';
   }
@@ -1325,15 +949,28 @@
     const npc = getNpcDef(npcId);
     if (!npc || !npc.dialogues) return [];
     const stage = getNpcStageKey(stepNum);
-    return npc.dialogues[stage] || npc.dialogues.early || [];
+    const val = npc.dialogues[stage] || npc.dialogues.early;
+    if (Array.isArray(val)) return val;
+    if (typeof val === 'string' && val.length > 0) {
+      return [{
+        speaker: npc.name,
+        title: npc.title,
+        role: npc.title,
+        color: (npc.palette && npc.palette.accent) || '#fde047',
+        text: val
+      }];
+    }
+    return [];
   }
 
   function getAmbientBark(npcId, postBoss = false, seedIdx = null) {
     const npc = getNpcDef(npcId);
     if (!npc || !npc.ambientBarks) return '';
-    const pool = (postBoss && Array.isArray(npc.ambientBarks.postBoss) && npc.ambientBarks.postBoss.length > 0)
-      ? npc.ambientBarks.postBoss
-      : (npc.ambientBarks.preBoss || []);
+    const pool = Array.isArray(npc.ambientBarks)
+      ? npc.ambientBarks
+      : (postBoss && Array.isArray(npc.ambientBarks.postBoss) && npc.ambientBarks.postBoss.length > 0
+        ? npc.ambientBarks.postBoss
+        : (npc.ambientBarks.preBoss || []));
     if (!pool.length) return '';
     const idx = (typeof seedIdx === 'number')
       ? (Math.abs(Math.floor(seedIdx)) % pool.length)
@@ -1345,13 +982,19 @@
     return LORE_PROPS.find(p => p.id === propId) || null;
   }
 
+  function getClueDef(clueId) {
+    return (clueId && CLUES[clueId]) ? CLUES[clueId] : null;
+  }
+
   global.STORY_CH1 = {
     chapterId: 1,
-    chapterTitle: 'Chương I — Vết Nứt Dưới Cánh Rừng Mục',
+    chapterTitle: 'Chương I — Ngọn Đuốc Sấm Truyền & Rừng Biên Giới',
     questSteps: QUEST_STEPS,
     scenes: SCENES,
     npcs: NPCS,
     loreProps: LORE_PROPS,
+    puzzles: PUZZLES,
+    clues: CLUES,
     getStepDef,
     getScene,
     getNpcDef,
@@ -1359,6 +1002,7 @@
     getNpcStageKey,
     getNpcDialogue,
     getAmbientBark,
-    getLorePropDef
+    getLorePropDef,
+    getClueDef
   };
 })(typeof window !== 'undefined' ? window : globalThis);
