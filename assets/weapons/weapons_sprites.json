@@ -1,0 +1,123 @@
+{
+  "battle_axe": {
+    "file": "assets/weapons/battle_axe.png",
+    "width": 183,
+    "height": 256,
+    "aspectRatio": 0.7148,
+    "defaultAngle": 0,
+    "pivotX": 0.5,
+    "pivotY": 0.8,
+    "dual": false,
+    "targetMax": 50
+  },
+  "daggers": {
+    "file": "assets/weapons/daggers.png",
+    "width": 96,
+    "height": 256,
+    "aspectRatio": 0.375,
+    "defaultAngle": 0,
+    "pivotX": 0.5,
+    "pivotY": 0.84,
+    "dual": true,
+    "targetMax": 38
+  },
+  "gauntlets": {
+    "file": "assets/weapons/gauntlets.png",
+    "width": 147,
+    "height": 256,
+    "aspectRatio": 0.5742,
+    "defaultAngle": 0,
+    "pivotX": 0.5,
+    "pivotY": 0.58,
+    "dual": true,
+    "targetMax": 22
+  },
+  "greatsword": {
+    "file": "assets/weapons/greatsword.png",
+    "width": 108,
+    "height": 256,
+    "aspectRatio": 0.4219,
+    "defaultAngle": 0,
+    "pivotX": 0.5,
+    "pivotY": 0.84,
+    "dual": false,
+    "targetMax": 54
+  },
+  "grimoire": {
+    "file": "assets/weapons/grimoire.png",
+    "width": 195,
+    "height": 256,
+    "aspectRatio": 0.7617,
+    "defaultAngle": 0,
+    "pivotX": 0.48,
+    "pivotY": 0.58,
+    "dual": false,
+    "targetMax": 25
+  },
+  "inferno_blade": {
+    "file": "assets/weapons/inferno_blade.png",
+    "width": 256,
+    "height": 256,
+    "aspectRatio": 1.0,
+    "defaultAngle": 45,
+    "pivotX": 0.214,
+    "pivotY": 0.784,
+    "dual": false,
+    "targetMax": 58
+  },
+  "longbow": {
+    "file": "assets/weapons/longbow.png",
+    "width": 256,
+    "height": 214,
+    "aspectRatio": 1.1963,
+    "defaultAngle": 0,
+    "pivotX": 0.5,
+    "pivotY": 0.52,
+    "dual": false,
+    "targetMax": 48
+  },
+  "treant_longbow": {
+    "file": "assets/weapons/treant_longbow.png",
+    "width": 256,
+    "height": 213,
+    "aspectRatio": 1.2019,
+    "defaultAngle": 0,
+    "pivotX": 0.5,
+    "pivotY": 0.52,
+    "dual": false,
+    "targetMax": 52
+  },
+  "staff": {
+    "file": "assets/weapons/staff.png",
+    "width": 92,
+    "height": 256,
+    "aspectRatio": 0.3594,
+    "defaultAngle": 0,
+    "pivotX": 0.5,
+    "pivotY": 0.68,
+    "dual": false,
+    "targetMax": 56
+  },
+  "void_twin_daggers": {
+    "file": "assets/weapons/void_twin_daggers.png",
+    "width": 93,
+    "height": 256,
+    "aspectRatio": 0.3633,
+    "defaultAngle": 0,
+    "pivotX": 0.5,
+    "pivotY": 0.82,
+    "dual": true,
+    "targetMax": 44
+  },
+  "revolver": {
+    "file": "assets/weapons/revolver.png",
+    "width": 101,
+    "height": 256,
+    "aspectRatio": 0.3945,
+    "defaultAngle": 0,
+    "pivotX": 0.62,
+    "pivotY": 0.77,
+    "dual": false,
+    "targetMax": 42
+  }
+}

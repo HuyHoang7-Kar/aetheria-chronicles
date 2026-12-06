@@ -17,7 +17,8 @@ const SpriteMgr = {
   npcSprites: {},    // npcId -> HTMLImageElement (native crisp pixel art)
   npcMeta: {},       // npcId -> metadata from assets/npcs/npcs_sprites.json
   propSprites: {},   // propKey -> HTMLImageElement
-  weaponSprites: {}, // weaponKey -> HTMLImageElement
+  weaponSprites: {}, // weaponKey -> HTMLImageElement (native crisp pixel art)
+  weaponMeta: {},    // weaponKey -> metadata from assets/weapons/weapons_sprites.json
   itemSprites: {},   // itemKey -> HTMLImageElement
   tileSprites: {},   // mapId -> HTMLImageElement
   wallSprites: {},   // mapId (1..7) -> HTMLImageElement from assets/walls/wall_chX.png
@@ -147,10 +148,11 @@ const SpriteMgr = {
   async init() {
     // Prioritize 4-dir hero metadata + boss & NPC metadata FIRST so Title/CharSelect/Bosses/NPCs load crisp & fast
     try {
-      const [hResp, bResp, nResp] = await Promise.all([
+      const [hResp, bResp, nResp, wResp] = await Promise.all([
         fetch('assets/heroes/characters_sprites.json?v=1'),
         fetch('assets/bosses/bosses_sprites.json?v=2'),
-        fetch('assets/npcs/npcs_sprites.json?v=3')
+        fetch('assets/npcs/npcs_sprites.json?v=3'),
+        fetch('assets/weapons/weapons_sprites.json?v=2')
       ]);
       if (hResp && hResp.ok) {
         const meta = await hResp.json();
@@ -163,6 +165,10 @@ const SpriteMgr = {
       if (nResp && nResp.ok) {
         const nMeta = await nResp.json();
         if (nMeta && typeof nMeta === 'object') this.npcMeta = nMeta;
+      }
+      if (wResp && wResp.ok) {
+        const wMeta = await wResp.json();
+        if (wMeta && typeof wMeta === 'object') this.weaponMeta = wMeta;
       }
     } catch (e) { /* offline / fallback cleanly */ }
 
@@ -230,7 +236,12 @@ const SpriteMgr = {
       this.preloadImage(`assets/props/${k}.png`, img => { img._scaled = this.prescaleImage(img, maxPx); this.propSprites[k] = img; });
     });
     this.ASSET_MANIFEST.weapons.forEach(k => {
-      this.preloadImage(`assets/weapons/${k}.png`, img => { img._scaled = this.prescaleImage(img, 96); this.weaponSprites[k] = img; });
+      const wMeta = this.weaponMeta && this.weaponMeta[k];
+      const url = (wMeta && wMeta.file) ? `${wMeta.file}?v=2` : `assets/weapons/${k}.png?v=2`;
+      this.preloadImage(url, img => {
+        img._scaled = null; // Preserve crisp pixel art (draw directly with imageSmoothingEnabled = false)
+        this.weaponSprites[k] = img;
+      });
     });
     this.ASSET_MANIFEST.items.forEach(k => {
       const maxPx = (k.startsWith('potion_') || k.startsWith('miniboss_mat_') || k === 'goblin_greed_charm' || k === 'boss_reset_token' || k === 'hydra_venom_sac' || k === 'scorpion_carapace_charm' || k === 'oasis_elixir' || k === 'mirage_cloak_charm') ? 96 : 72;

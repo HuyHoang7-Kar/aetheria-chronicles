@@ -2085,13 +2085,13 @@ function getSlotVisualHTML(itemOrSlot, color = '#fbbf24', size = 28) {
   let wk = null;
   if (itemOrSlot && typeof itemOrSlot === 'object') {
     if (itemOrSlot.customSprite && hasMgr && SpriteMgr.hasAsset('weapons', itemOrSlot.customSprite)) {
-      return `<img src="assets/weapons/${itemOrSlot.customSprite}.png" alt="${itemOrSlot.name || 'Vũ khí'}" style="width:${size + 6}px;height:${size + 6}px;object-fit:contain;filter:drop-shadow(0 0 6px ${color})">`;
+      return `<img src="assets/weapons/${itemOrSlot.customSprite}.png?v=2" alt="${itemOrSlot.name || 'Vũ khí'}" class="pixel-art weapon-pixel-art" style="width:${size + 6}px;height:${size + 6}px;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges;filter:drop-shadow(0 0 6px ${color})">`;
     }
     if (itemOrSlot.customSprite) wk = itemOrSlot.customSprite;
     if (!wk && itemOrSlot.slot === 'weapon' && (itemOrSlot.weaponType || itemOrSlot.subType)) {
       wk = WEAPON_SPRITE_MAP[itemOrSlot.weaponType] || WEAPON_SPRITE_MAP[itemOrSlot.subType] || null;
       if (wk && hasMgr && SpriteMgr.hasAsset('weapons', wk)) {
-        return `<img src="assets/weapons/${wk}.png" alt="${itemOrSlot.subType || itemOrSlot.weaponType}" style="width:${size + 4}px;height:${size + 4}px;object-fit:contain;filter:drop-shadow(0 0 5px ${color})">`;
+        return `<img src="assets/weapons/${wk}.png?v=2" alt="${itemOrSlot.subType || itemOrSlot.weaponType}" class="pixel-art weapon-pixel-art" style="width:${size + 4}px;height:${size + 4}px;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges;filter:drop-shadow(0 0 5px ${color})">`;
       }
     }
   }

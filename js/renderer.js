@@ -1144,20 +1144,24 @@ function drawWeaponProp(ctx, type, rarityId, angle, customSprite = null, time = 
   if (wKey && SpriteMgr.weaponSprites[wKey]) {
     const img = SpriteMgr.weaponSprites[wKey];
     if (img.complete && img.naturalWidth > 0) {
+      const wMeta = (typeof SpriteMgr !== 'undefined' && SpriteMgr.weaponMeta) ? SpriteMgr.weaponMeta[wKey] : null;
       if (wKey === 'inferno_blade' || wKey === 'treant_longbow' || rarityId >= 3) {
         drawGlowSprite(ctx, 0, -24, 30, wKey === 'inferno_blade' ? '#f97316' : wKey === 'treant_longbow' ? '#4ade80' : col, 0.42);
       }
-      if (wKey === 'inferno_blade') {
-        ctx.rotate(-Math.PI * 0.25);
-        ctx.drawImage(getFastSprite(img), -28, -56, 58, 58);
-      } else {
-        const aspect = img.naturalWidth / Math.max(1, img.naturalHeight);
-        const targetMax = wKey === 'grimoire' ? 32 : wKey === 'gauntlets' ? 36 : wKey === 'daggers' ? 38 : wKey === 'revolver' ? 40 : wKey === 'void_twin_daggers' ? 42 : wKey === 'longbow' ? 48 : wKey === 'treant_longbow' ? 52 : 54;
-        const drawH = aspect >= 1 ? targetMax / aspect : targetMax;
-        const drawW = aspect >= 1 ? targetMax : targetMax * aspect;
-        const anchorY = (wKey === 'grimoire' || wKey === 'longbow' || wKey === 'treant_longbow' || wKey === 'gauntlets') ? -drawH * 0.62 : -drawH * 0.88;
-        ctx.drawImage(getFastSprite(img), -drawW / 2, anchorY, drawW, drawH);
-      }
+      const defDeg = (wMeta && typeof wMeta.defaultAngle === 'number') ? wMeta.defaultAngle : (wKey === 'inferno_blade' ? 45 : 0);
+      if (defDeg) ctx.rotate((-defDeg * Math.PI) / 180);
+
+      const aspect = (wMeta && wMeta.aspectRatio) || (img.naturalWidth / Math.max(1, img.naturalHeight));
+      const fallbackMax = wKey === 'grimoire' ? 34 : wKey === 'gauntlets' ? 34 : wKey === 'daggers' ? 40 : wKey === 'revolver' ? 42 : wKey === 'void_twin_daggers' ? 44 : wKey === 'longbow' ? 48 : wKey === 'treant_longbow' ? 52 : wKey === 'inferno_blade' ? 58 : 54;
+      const targetMax = (wMeta && wMeta.targetMax) ? wMeta.targetMax : fallbackMax;
+      const drawW = Math.max(8, Math.round(aspect >= 1 ? targetMax : targetMax * aspect));
+      const drawH = Math.max(8, Math.round(aspect >= 1 ? targetMax / aspect : targetMax));
+      const pivotX = (wMeta && typeof wMeta.pivotX === 'number') ? wMeta.pivotX : 0.5;
+      const pivotY = (wMeta && typeof wMeta.pivotY === 'number')
+        ? wMeta.pivotY
+        : ((wKey === 'grimoire' || wKey === 'longbow' || wKey === 'treant_longbow' || wKey === 'gauntlets') ? 0.60 : 0.84);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(img, Math.round(-pivotX * drawW), Math.round(-pivotY * drawH), drawW, drawH);
       ctx.restore();
       return;
     }
@@ -1369,8 +1373,19 @@ function drawHeroVisual(ctx, heroId, opts) {
     ctx.globalAlpha = 0.55;
   }
 
-  const isDual = weaponType === 'dagger' || weaponType === 'Dao Găm' || weaponType === 'gloves' || weaponType === 'Găng Tay Đấm Bốc' || weaponSprite === 'void_twin_daggers';
-  const sw = swingProgress > 0 ? -1.45 + swingProgress * 2.9 : 0.42 + Math.sin(time * 4) * 0.08;
+  const isDual = weaponType === 'dagger' || weaponType === 'Dao Găm' || weaponType === 'gloves' || weaponType === 'Găng Tay Đấm Bốc' || weaponSprite === 'void_twin_daggers' || weaponSprite === 'daggers' || weaponSprite === 'gauntlets';
+  const isFirearm = weaponType === 'gun' || weaponType === 'Súng' || weaponSprite === 'revolver';
+  const isBow = weaponType === 'bow' || weaponType === 'Cung' || weaponSprite === 'longbow' || weaponSprite === 'treant_longbow';
+  const isBook = weaponType === 'book' || weaponType === 'Sách' || weaponSprite === 'grimoire';
+  let sw;
+  if (swingProgress > 0) {
+    if (isFirearm) sw = Math.PI * 0.5 - Math.sin(swingProgress * Math.PI) * 0.34;
+    else if (isBow) sw = Math.PI * 0.5 - Math.sin(swingProgress * Math.PI) * 0.24;
+    else if (isBook) sw = 0.22 - Math.sin(swingProgress * Math.PI) * 0.36;
+    else sw = -1.45 + swingProgress * 2.9;
+  } else {
+    sw = isFirearm ? (0.88 + Math.sin(time * 4) * 0.06) : (0.42 + Math.sin(time * 4) * 0.08);
+  }
 
   const drawHeroOverlays = () => {
     if (ragnarShield) {
@@ -1430,13 +1445,13 @@ function drawHeroVisual(ctx, heroId, opts) {
     const drawWeaponsFor4Dir = () => {
       if (!showWeapon || !weaponType) return;
       const wFlip = resolvedDir === 'left' ? -1 : 1;
-      const handX = resolvedDir === 'left' ? -dw * 0.30 : (resolvedDir === 'up' ? dw * 0.28 : dw * 0.32);
+      const handX = Math.round(resolvedDir === 'left' ? -dw * 0.30 : (resolvedDir === 'up' ? dw * 0.28 : dw * 0.32));
       const handY = resolvedDir === 'up' ? -14 : -13;
       if (isDual) {
         ctx.save();
-        ctx.translate(resolvedDir === 'left' ? dw * 0.26 : -dw * 0.28, -11);
-        ctx.scale(wFlip, 1);
-        drawWeaponProp(ctx, weaponType, weaponRarity, -sw * 0.85, weaponSprite, time);
+        ctx.translate(Math.round(resolvedDir === 'left' ? dw * 0.26 : -dw * 0.28), -11);
+        ctx.scale(-wFlip, 1);
+        drawWeaponProp(ctx, weaponType, weaponRarity, sw * 0.85, weaponSprite, time);
         ctx.restore();
       }
       ctx.save();
@@ -1485,12 +1500,13 @@ function drawHeroVisual(ctx, heroId, opts) {
     if (showWeapon && weaponType) {
       if (isDual) {
         ctx.save();
-        ctx.translate(-targetW * 0.3, -12);
-        drawWeaponProp(ctx, weaponType, weaponRarity, -sw * 0.85, weaponSprite, time);
+        ctx.translate(Math.round(-targetW * 0.3), -12);
+        ctx.scale(-1, 1);
+        drawWeaponProp(ctx, weaponType, weaponRarity, sw * 0.85, weaponSprite, time);
         ctx.restore();
       }
       ctx.save();
-      ctx.translate(targetW * 0.34, -14);
+      ctx.translate(Math.round(targetW * 0.34), -14);
       drawWeaponProp(ctx, weaponType, weaponRarity, sw, weaponSprite, time);
       ctx.restore();
     }

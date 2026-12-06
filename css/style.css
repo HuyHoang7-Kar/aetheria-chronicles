@@ -50,6 +50,7 @@ canvas[id^="coopSlotCv_"],
 img.pixel-art,
 img.boss-pixel-art,
 img.npc-pixel-art,
+img.weapon-pixel-art,
 #heroGrid img,
 #combatHUD img,
 #hudBoss img,
@@ -58,9 +59,12 @@ img.npc-pixel-art,
 #dialogueOverlay img,
 #storyCutsceneOverlay img,
 #modalBody img[src*="assets/bosses/"],
-#modalBody img[src*="assets/npcs/"] {
+#modalBody img[src*="assets/npcs/"],
+#modalBody img[src*="assets/weapons/"],
+img[src*="assets/weapons/"] {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
+  object-fit: contain;
 }
 
 /* Cartoon Dark Fantasy UI Tokens */
