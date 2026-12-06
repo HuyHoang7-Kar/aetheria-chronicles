@@ -8182,7 +8182,10 @@ const Game = {
     SFX.play('boss');
     const ab = document.getElementById('bossAwakenBanner');
     if (ab) {
-      ab.innerHTML = `<div class="text-xs uppercase tracking-[0.25em] text-amber-300 font-extrabold">☠️ NGHI THỨC TRIỆU HỒI ☠️</div><div class="text-2xl sm:text-3xl font-black text-rose-300 drop-shadow mt-1">${m.bossName}</div>`;
+      const bImgHtml = (m.bossSprite && typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('bosses', m.bossSprite))
+        ? `<img src="assets/bosses/${m.bossSprite}.png?v=2" alt="${m.bossName}" class="w-16 h-16 object-contain mx-auto mb-1 pixel-art boss-pixel-art">`
+        : '';
+      ab.innerHTML = `${bImgHtml}<div class="text-xs uppercase tracking-[0.25em] text-amber-300 font-extrabold">☠️ NGHI THỨC TRIỆU HỒI ☠️</div><div class="text-2xl sm:text-3xl font-black text-rose-300 drop-shadow mt-1">${m.bossName}</div>`;
       ab.classList.remove('hidden');
     }
   },
@@ -8199,7 +8202,11 @@ const Game = {
       SFX.play('boss');
       const ab = document.getElementById('bossAwakenBanner');
       if (ab) {
-        ab.innerHTML = `<div class="text-xs uppercase tracking-[0.25em] text-amber-300 font-extrabold">☠️ NGHI THỨC TRIỆU HỒI ☠️</div><div class="text-2xl sm:text-3xl font-black text-rose-300 drop-shadow mt-1">${d.nm}</div>`;
+        const rm = (typeof MAPS !== 'undefined' && MAPS[d.m]) ? MAPS[d.m] : null;
+        const bImgHtml = (rm && rm.bossSprite && typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('bosses', rm.bossSprite))
+          ? `<img src="assets/bosses/${rm.bossSprite}.png?v=2" alt="${d.nm}" class="w-16 h-16 object-contain mx-auto mb-1 pixel-art boss-pixel-art">`
+          : '';
+        ab.innerHTML = `${bImgHtml}<div class="text-xs uppercase tracking-[0.25em] text-amber-300 font-extrabold">☠️ NGHI THỨC TRIỆU HỒI ☠️</div><div class="text-2xl sm:text-3xl font-black text-rose-300 drop-shadow mt-1">${d.nm}</div>`;
         ab.classList.remove('hidden');
       }
     } else if (d.ph === 'end') {

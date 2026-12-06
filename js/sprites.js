@@ -11,7 +11,8 @@ const SpriteMgr = {
   heroSheets: {},    // heroId -> 4-dir sprite sheet HTMLImageElement (cols: down, left, right, up)
   heroMeta: {},      // heroId -> metadata from assets/heroes/characters_sprites.json
   customFlags: {},   // heroId -> true if user uploaded custom skin
-  bossSprites: {},   // bossKey -> HTMLImageElement
+  bossSprites: {},   // bossKey -> HTMLImageElement (native crisp pixel art)
+  bossMeta: {},      // bossKey -> metadata from assets/bosses/bosses_sprites.json
   mobSprites: {},    // mobKey -> HTMLImageElement
   npcSprites: {},    // npcId -> HTMLImageElement
   propSprites: {},   // propKey -> HTMLImageElement
@@ -137,12 +138,19 @@ const SpriteMgr = {
   },
 
   async init() {
-    // Prioritize 4-dir hero metadata + sheets FIRST so Title/CharSelect never wait behind 400+ secondary assets
+    // Prioritize 4-dir hero metadata + boss metadata FIRST so Title/CharSelect/Bosses load crisp & fast
     try {
-      const resp = await fetch('assets/heroes/characters_sprites.json?v=1');
-      if (resp.ok) {
-        const meta = await resp.json();
+      const [hResp, bResp] = await Promise.all([
+        fetch('assets/heroes/characters_sprites.json?v=1'),
+        fetch('assets/bosses/bosses_sprites.json?v=2')
+      ]);
+      if (hResp && hResp.ok) {
+        const meta = await hResp.json();
         if (meta && typeof meta === 'object') this.heroMeta = meta;
+      }
+      if (bResp && bResp.ok) {
+        const bMeta = await bResp.json();
+        if (bMeta && typeof bMeta === 'object') this.bossMeta = bMeta;
       }
     } catch (e) { /* offline / fallback cleanly */ }
 
@@ -174,10 +182,11 @@ const SpriteMgr = {
     await Promise.all(loaders);
     UI.renderCharSelect();
 
-    // Preload & pre-scale all built-in PNG sprites at 1.5x display resolution (eliminates runtime GPU downsampling)
+    // Preload crisp pixel-art Boss PNGs (img._scaled = null to avoid bilinear softening!)
     this.ASSET_MANIFEST.bosses.forEach(k => {
-      const maxPx = (k === 'slime_king' || k === 'goblin_warlord' || k === 'swamp_hydra' || k === 'swamp_scorpion_boss' || k === 'sand_sorcerer' || k === 'desert_stalker') ? 320 : 246;
-      this.preloadImage(`assets/bosses/${k}.png`, img => { img._scaled = this.prescaleImage(img, maxPx); this.bossSprites[k] = img; });
+      const bMeta = this.bossMeta && this.bossMeta[k];
+      const url = (bMeta && bMeta.file) ? `${bMeta.file}?v=2` : `assets/bosses/${k}.png?v=2`;
+      this.preloadImage(url, img => { img._scaled = null; this.bossSprites[k] = img; });
     });
     this.ASSET_MANIFEST.mobs.forEach(k => {
       const maxPx = k === 'toxic_flower_turret' ? 192 : 114;

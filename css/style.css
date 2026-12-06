@@ -47,8 +47,13 @@ canvas[id^="selPrev_"],
 canvas[id^="invMini_"],
 canvas[id^="coopSlotCv_"],
 img.pixel-art,
+img.boss-pixel-art,
 #heroGrid img,
-#combatHUD img {
+#combatHUD img,
+#hudBoss img,
+#bossAwakenBanner img,
+#bossThreatBanner img,
+#modalBody img[src*="assets/bosses/"] {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }

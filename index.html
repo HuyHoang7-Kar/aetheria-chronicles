@@ -7,7 +7,7 @@
   <title>AETHERIA CHRONICLES: BIÊN NIÊN SỬ 7 CHƯƠNG (v9.0)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=9.38">
+  <link rel="stylesheet" href="css/style.css?v=9.39">
 </head>
 <body>
 
@@ -362,13 +362,18 @@
     </div>
 
     <div id="hudBoss" class="hidden rpg-panel p-2.5 w-full bg-red-950/95 border-red-500">
-      <div class="flex items-center justify-between text-xs font-cartoon font-extrabold mb-1">
-        <span id="hudBossName" class="text-amber-300">☠️ BOSS</span>
-        <span id="hudBossPhase" class="text-rose-300">Giai đoạn 1/2</span>
-      </div>
-      <div class="relative w-full h-4 bg-slate-950 rounded-full overflow-hidden border-2 border-[#14101f]">
-        <div id="hudBossBar" class="h-full bg-gradient-to-r from-red-700 via-orange-500 to-amber-400 transition-all duration-75" style="width:100%"></div>
-        <span id="hudBossHp" class="absolute inset-0 text-[10px] font-extrabold flex items-center justify-center text-white drop-shadow"></span>
+      <div class="flex items-center gap-2.5">
+        <img id="hudBossIcon" src="" alt="" class="hidden w-10 h-10 object-contain rounded-lg bg-slate-950/85 border border-red-400/60 p-0.5 pixel-art boss-pixel-art shrink-0">
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center justify-between text-xs font-cartoon font-extrabold mb-1 gap-2">
+            <span id="hudBossName" class="text-amber-300 truncate">☠️ BOSS</span>
+            <span id="hudBossPhase" class="text-rose-300 shrink-0">Giai đoạn 1/2</span>
+          </div>
+          <div class="relative w-full h-4 bg-slate-950 rounded-full overflow-hidden border-2 border-[#14101f]">
+            <div id="hudBossBar" class="h-full bg-gradient-to-r from-red-700 via-orange-500 to-amber-400 transition-all duration-75" style="width:100%"></div>
+            <span id="hudBossHp" class="absolute inset-0 text-[10px] font-extrabold flex items-center justify-center text-white drop-shadow"></span>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -769,24 +774,24 @@
   </div>
 </div>
 
-<!-- ==================== MODULAR GAME SCRIPTS (CACHE-BUSTED v9.38) ==================== -->
+<!-- ==================== MODULAR GAME SCRIPTS (CACHE-BUSTED v9.39) ==================== -->
 <script src="js/security.js?v=9.3"></script>
 <script src="js/data.js?v=9.37"></script>
 <script src="js/skillTrees.js?v=9.28"></script>
 <script src="js/dungeonGenerator.js?v=9.37"></script>
 <script src="js/audio.js?v=9.24"></script>
 <script src="js/pool.js?v=9.38"></script>
-<script src="js/sprites.js?v=9.38"></script>
+<script src="js/sprites.js?v=9.39"></script>
 <script src="js/mobSprites.js?v=9.3"></script>
 <script src="js/housing.js?v=9.15"></script>
 <script src="js/state.js?v=9.37"></script>
 <script src="net/syncProtocol.js?v=9.38"></script>
 <script src="net/interpolator.js?v=9.38"></script>
 <script src="net/networkManager.js?v=9.34"></script>
-<script src="js/renderer.js?v=9.38"></script>
+<script src="js/renderer.js?v=9.39"></script>
 <script src="js/storyCh1.js?v=9.36"></script>
-<script src="js/engine.js?v=9.38"></script>
+<script src="js/engine.js?v=9.39"></script>
 <script src="js/mobileControls.js?v=9.38"></script>
-<script src="js/ui.js?v=9.38"></script>
+<script src="js/ui.js?v=9.39"></script>
 </body>
 </html>

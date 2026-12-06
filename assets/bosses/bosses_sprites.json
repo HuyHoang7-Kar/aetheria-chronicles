@@ -1,0 +1,128 @@
+{
+  "slime_king": {
+    "file": "assets/bosses/slime_king.png",
+    "width": 512,
+    "height": 481,
+    "aspectRatio": 1.0644,
+    "defaultFacing": "right",
+    "isFloating": false,
+    "scaleMultiplier": 0.98
+  },
+  "goblin_warlord": {
+    "file": "assets/bosses/goblin_warlord.png",
+    "width": 502,
+    "height": 512,
+    "aspectRatio": 0.9805,
+    "defaultFacing": "right",
+    "isFloating": false,
+    "scaleMultiplier": 1.0
+  },
+  "swamp_hydra": {
+    "file": "assets/bosses/swamp_hydra.png",
+    "width": 512,
+    "height": 512,
+    "aspectRatio": 1.0,
+    "defaultFacing": "right",
+    "isFloating": false,
+    "scaleMultiplier": 1.15
+  },
+  "swamp_scorpion_boss": {
+    "file": "assets/bosses/swamp_scorpion_boss.png",
+    "width": 512,
+    "height": 512,
+    "aspectRatio": 1.0,
+    "defaultFacing": "right",
+    "isFloating": false,
+    "scaleMultiplier": 1.05
+  },
+  "treant": {
+    "file": "assets/bosses/treant.png",
+    "width": 510,
+    "height": 512,
+    "aspectRatio": 0.9961,
+    "defaultFacing": "left",
+    "isFloating": false,
+    "scaleMultiplier": 1.16
+  },
+  "bone_dragon": {
+    "file": "assets/bosses/bone_dragon.png",
+    "width": 512,
+    "height": 381,
+    "aspectRatio": 1.3438,
+    "defaultFacing": "left",
+    "isFloating": false,
+    "scaleMultiplier": 1.18
+  },
+  "desert_stalker": {
+    "file": "assets/bosses/desert_stalker.png",
+    "width": 512,
+    "height": 465,
+    "aspectRatio": 1.1011,
+    "defaultFacing": "right",
+    "isFloating": false,
+    "scaleMultiplier": 0.94
+  },
+  "sand_sorcerer": {
+    "file": "assets/bosses/sand_sorcerer.png",
+    "width": 492,
+    "height": 512,
+    "aspectRatio": 0.9609,
+    "defaultFacing": "right",
+    "isFloating": true,
+    "scaleMultiplier": 1.04
+  },
+  "vampire_lord": {
+    "file": "assets/bosses/vampire_lord.png",
+    "width": 475,
+    "height": 512,
+    "aspectRatio": 0.9277,
+    "defaultFacing": "right",
+    "isFloating": false,
+    "scaleMultiplier": 0.94
+  },
+  "magma": {
+    "file": "assets/bosses/magma.png",
+    "width": 511,
+    "height": 512,
+    "aspectRatio": 0.998,
+    "defaultFacing": "right",
+    "isFloating": false,
+    "scaleMultiplier": 1.16
+  },
+  "frost_dragon": {
+    "file": "assets/bosses/frost_dragon.png",
+    "width": 476,
+    "height": 512,
+    "aspectRatio": 0.9297,
+    "defaultFacing": "right",
+    "isFloating": false,
+    "scaleMultiplier": 1.18
+  },
+  "void_lord": {
+    "file": "assets/bosses/void_lord.png",
+    "width": 481,
+    "height": 512,
+    "aspectRatio": 0.9395,
+    "defaultFacing": "right",
+    "isFloating": true,
+    "scaleMultiplier": 1.12
+  },
+  "bloodwolf": {
+    "file": "assets/bosses/bloodwolf.png",
+    "width": 502,
+    "height": 512,
+    "aspectRatio": 0.9805,
+    "defaultFacing": "right",
+    "isFloating": false,
+    "scaleMultiplier": 1.06
+  },
+  "mimic_king": {
+    "file": "assets/bosses/mimic_king.png",
+    "width": 439,
+    "height": 512,
+    "aspectRatio": 0.8574,
+    "defaultFacing": "right",
+    "isFloating": false,
+    "scaleMultiplier": 0.95
+  }
+}

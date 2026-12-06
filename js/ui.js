@@ -924,6 +924,20 @@ const UI = {
         : (Game.enemies ? Game.enemies.find(e => e && e.isBoss && e.hp > 0) : null));
     if (bossEntity) {
       this._setHidden('hudBoss', false);
+      const bKey = bossEntity.bossSprite || (bossEntity.mType === 'mimic' ? 'mimic_king' : bossEntity.mType);
+      const bIcon = document.getElementById('hudBossIcon');
+      if (bIcon) {
+        if (bKey && typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('bosses', bKey)) {
+          const wantSrc = `assets/bosses/${bKey}.png?v=2`;
+          if (this._domCache['bIconSrc'] !== wantSrc) {
+            this._domCache['bIconSrc'] = wantSrc;
+            bIcon.src = wantSrc;
+          }
+          bIcon.classList.remove('hidden');
+        } else {
+          bIcon.classList.add('hidden');
+        }
+      }
       this._setText('hudBossName', `☠️ ${bossEntity.name || m.bossName} (Lv.${bossEntity.level || 1})`);
       let phaseText = `Giai đoạn ${bossEntity.phase || 1}/3${bossEntity.phase === 3 ? ' 🔥 CUỒNG NỘ' : ''}`;
       if (bossEntity.mType === 'bloodwolf') {
@@ -3014,7 +3028,7 @@ const UI = {
           const bestImg = SpriteMgr.hasAsset('mobs', entry.id)
             ? `<img src="assets/mobs/${entry.id}.png" alt="${entry.name}" class="w-9 h-9 object-contain rounded-lg bg-slate-900/90 p-0.5 border border-slate-700 shrink-0">`
             : SpriteMgr.hasAsset('bosses', entry.id === 'mimic' ? 'mimic_king' : entry.id)
-              ? `<img src="assets/bosses/${entry.id === 'mimic' ? 'mimic_king' : entry.id}.png" alt="${entry.name}" class="w-9 h-9 object-contain rounded-lg bg-slate-900/90 p-0.5 border border-slate-700 shrink-0">`
+              ? `<img src="assets/bosses/${entry.id === 'mimic' ? 'mimic_king' : entry.id}.png?v=2" alt="${entry.name}" class="w-9 h-9 object-contain rounded-lg bg-slate-900/90 p-0.5 border border-slate-700 shrink-0 pixel-art boss-pixel-art">`
               : (typeof MobSpriteLib !== 'undefined' && MobSpriteLib.has(entry.id))
                 ? `<canvas width="44" height="44" data-mob-preview="${entry.id}" class="w-9 h-9 rounded-lg bg-slate-900/90 p-0.5 border border-slate-700 shrink-0"></canvas>`
                 : `<span class="w-9 h-9 rounded-lg bg-slate-900/90 border border-slate-700 flex items-center justify-center text-xl shrink-0">${entry.icon}</span>`;
@@ -3748,7 +3762,7 @@ const UI = {
               <div class="flex items-center justify-between p-2.5 rounded-xl border ${cur ? 'border-amber-400 bg-slate-950/90' : !unl ? 'border-slate-900 bg-slate-950/45 opacity-55 grayscale-[40%]' : 'border-slate-800 bg-slate-950/85'} gap-2">
                 <div class="flex items-center gap-2.5 min-w-0">
                   <div class="relative shrink-0">
-                    ${m.bossSprite && SpriteMgr.hasAsset('bosses', m.bossSprite) ? `<img src="assets/bosses/${m.bossSprite}.png" class="w-11 h-11 object-contain rounded-lg bg-slate-900 p-0.5">` : `<div class="w-11 h-11 rounded-lg bg-slate-900 flex items-center justify-center text-xl">${m.icon}</div>`}
+                    ${m.bossSprite && SpriteMgr.hasAsset('bosses', m.bossSprite) ? `<img src="assets/bosses/${m.bossSprite}.png?v=2" class="w-11 h-11 object-contain rounded-lg bg-slate-900 p-0.5 pixel-art boss-pixel-art">` : `<div class="w-11 h-11 rounded-lg bg-slate-900 flex items-center justify-center text-xl">${m.icon}</div>`}
                     ${!unl ? `<span class="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-rose-950 border border-rose-500 flex items-center justify-center text-[11px]">🔒</span>` : ''}
                   </div>
                   <div class="min-w-0">

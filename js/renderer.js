@@ -1611,20 +1611,26 @@ const ArtCache = {
   }
 };
 
-function drawBossPhaseAura(ctx, e, bKey, time) {
+function drawBossPhaseAura(ctx, e, bKey, time, drawW = 156, isFloating = false, floatBob = 0) {
   const baseCol = BOSS_AURA_COLORS[bKey] || '#fb923c';
   const ph = e.phase || 1;
+  const shBaseRx = Math.round(clamp(drawW * 0.36, 44, 92));
+  const shScale = isFloating ? clamp(1 - floatBob * 0.012, 0.80, 1.12) : 1;
+  const shRx = Math.round(shBaseRx * shScale);
+  const shRy = Math.round(clamp(shRx * 0.31, 13, 27));
+  const ringRx = shBaseRx + 14;
+  const ringRy = Math.round(ringRx * 0.32);
   ctx.save();
-  // Ground shadow
-  ctx.fillStyle = 'rgba(10, 7, 20, 0.54)';
-  ctx.beginPath(); ctx.ellipse(0, 48, 58, 19, 0, 0, Math.PI * 2); ctx.fill();
+  // Ground shadow matched to Boss visual footprint (softly pulsing for floating bosses)
+  ctx.fillStyle = isFloating ? 'rgba(10, 7, 20, 0.40)' : 'rgba(10, 7, 20, 0.54)';
+  ctx.beginPath(); ctx.ellipse(0, 48, shRx, shRy, 0, 0, Math.PI * 2); ctx.fill();
 
   // Outer runic ring
   const ringCol = ph >= 3 ? '#ef4444' : ph === 2 ? '#fb923c' : baseCol;
   ctx.strokeStyle = ringCol;
   ctx.lineWidth = ph >= 3 ? 4.5 : ph === 2 ? 3.5 : 3;
   ctx.globalAlpha = 0.52 + Math.sin(time * (ph >= 3 ? 11 : 6)) * 0.22;
-  ctx.beginPath(); ctx.ellipse(0, 48, 70, 23, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(0, 48, ringRx, ringRy, 0, 0, Math.PI * 2); ctx.stroke();
 
   if (ph >= 2) {
     // Rotating arcane segments on Boss arena floor
@@ -1826,7 +1832,7 @@ function drawMonster(ctx, e, time) {
     ctx.setLineDash([]); ctx.restore();
   }
 
-  // 1) Built-in Transparent Boss PNGs
+  // 1) Built-in Crisp Pixel-Art Boss PNGs (exact aspect ratio, smart defaultFacing flip, grounded/floating anchor)
   const bKey = e.isBoss ? (e.bossSprite || (e.mType === 'mimic' ? 'mimic_king' : e.mType)) : null;
   const bSprite = bKey && typeof SpriteMgr !== 'undefined' && SpriteMgr.bossSprites ? SpriteMgr.bossSprites[bKey] : null;
   if (bSprite && bSprite.complete && bSprite.naturalWidth > 0) {
@@ -1835,11 +1841,25 @@ function drawMonster(ctx, e, time) {
     const isHydra = bKey === 'swamp_hydra';
     const isScorpion = bKey === 'swamp_scorpion_boss';
     const isTreant = bKey === 'treant';
-    const isSandSorcerer = bKey === 'sand_sorcerer';
     const isDesertStalker = bKey === 'desert_stalker';
-    const targetH = isSlimeKing ? 152 : isWarlord ? 142 : isHydra ? 162 : isScorpion ? 148 : isSandSorcerer ? 172 : isDesertStalker ? 152 : bKey === 'bone_dragon' ? 166 : bKey === 'mimic_king' ? 152 : 164;
-    const targetW = targetH * (bSprite.naturalWidth / bSprite.naturalHeight);
-    const fastB = getFastSprite(bSprite);
+    const bMeta = (typeof SpriteMgr !== 'undefined' && SpriteMgr.bossMeta) ? SpriteMgr.bossMeta[bKey] : null;
+    const BASE_BOSS_H = 152;
+    const scaleMult = (bMeta && bMeta.scaleMultiplier) || (isSlimeKing ? 0.98 : isWarlord ? 1.00 : isHydra ? 1.15 : isScorpion ? 1.05 : isDesertStalker ? 0.94 : bKey === 'bone_dragon' ? 1.18 : bKey === 'mimic_king' ? 0.95 : 1.08);
+    const drawH = Math.round(BASE_BOSS_H * scaleMult);
+    const aspect = (bMeta && bMeta.aspectRatio) || (bSprite.naturalWidth / bSprite.naturalHeight);
+    const drawW = Math.round(drawH * aspect);
+    const defaultFacing = (bMeta && bMeta.defaultFacing) || ((bKey === 'bone_dragon' || bKey === 'treant') ? 'left' : 'right');
+    const isFloating = !!(bMeta ? bMeta.isFloating : (bKey === 'sand_sorcerer' || bKey === 'void_lord'));
+    const desiredFacing = (e.facing || 1) >= 0 ? 'right' : 'left';
+    const flipX = (desiredFacing === defaultFacing) ? 1 : -1;
+    const groundY = 48;
+    const centerY = -18;
+    const drawX = Math.round(-drawW / 2);
+    const drawY = isFloating ? Math.round(centerY - drawH / 2) : Math.round(groundY - drawH);
+
+    // Snap world translation to integer pixel for crisp nearest-neighbor boss rendering
+    ctx.translate(Math.round(e.x) - e.x, Math.round(e.y) - e.y);
+
     if (isDesertStalker && e.stealthed) {
       // Sát Thủ tàng hình 0.65s: chỉ lộ bóng mờ nhẹ
       ctx.save(); ctx.globalAlpha = 0.14;
@@ -1895,9 +1915,10 @@ function drawMonster(ctx, e, time) {
       if ((e.airHeight || 0) < 210) {
         ctx.save();
         ctx.globalAlpha = clamp(1 - (e.airHeight || 0) / 210, 0.15, 0.85);
-        ctx.translate(0, -(e.airHeight || 0));
-        ctx.scale((e.facing || 1) * (e.squashX || 0.78), e.squashY || 1.32);
-        ctx.drawImage(fastB, -targetW / 2, -targetH + 54, targetW, targetH);
+        ctx.translate(0, -Math.round(e.airHeight || 0));
+        ctx.scale(flipX * (e.squashX || 0.78), e.squashY || 1.32);
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(bSprite, drawX, drawY, drawW, drawH);
         ctx.restore();
       }
       ctx.restore();
@@ -1908,31 +1929,43 @@ function drawMonster(ctx, e, time) {
     if (isWarlord && e.chargeGhosts && e.chargeGhosts.length > 0) {
       for (const gh of e.chargeGhosts) {
         const ga = clamp((gh.life || 0) / 0.24, 0, 1) * 0.42;
+        const ghDesired = (gh.facing || 1) >= 0 ? 'right' : 'left';
+        const ghFlip = (ghDesired === defaultFacing) ? 1 : -1;
         ctx.save();
-        ctx.translate(gh.x - e.x, gh.y - e.y);
+        ctx.translate(Math.round(gh.x - e.x), Math.round(gh.y - e.y));
         ctx.globalAlpha = ga;
-        ctx.scale(gh.facing || 1, 1);
-        ctx.drawImage(fastB, -targetW / 2, -targetH + 54, targetW, targetH);
+        ctx.scale(ghFlip, 1);
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(bSprite, drawX, drawY, drawW, drawH);
         ctx.restore();
       }
     }
 
-    const hop = e.freeze > 0 ? 0 : (isSlimeKing ? Math.abs(Math.sin(time * 4.2 + e.id * 10)) * 5 : Math.abs(Math.sin(time * 4.5 + e.id * 10)) * 6) + (e.airHeight || 0);
-    const breathe = 1 + Math.sin(time * 3.8 + e.id) * 0.025;
+    const floatBob = isFloating ? (e.freeze > 0 ? 0 : Math.round(Math.sin(time * 3.2 + (e.id || 0) * 7) * 7)) : 0;
+    const hop = isFloating
+      ? 0
+      : ((e.freeze > 0 ? 0 : Math.round(Math.abs(Math.sin(time * (isSlimeKing ? 4.2 : 4.5) + (e.id || 0) * 10)) * (isSlimeKing ? 5 : 4))) + Math.round(e.airHeight || 0));
+    const offsetY = isFloating ? floatBob : -hop;
+    const bossTopY = drawY + offsetY;
     const sqX = isSlimeKing ? (e.squashX || 1) : 1;
     const sqY = isSlimeKing ? (e.squashY || 1) : 1;
-    drawBossPhaseAura(ctx, e, bKey, time);
+    drawBossPhaseAura(ctx, e, bKey, time, drawW, isFloating, floatBob);
 
     ctx.save();
-    ctx.translate(0, -hop);
-    ctx.scale((e.facing || 1) * sqX / breathe, breathe * sqY);
+    ctx.translate(0, offsetY);
+    ctx.scale(flipX * sqX, sqY);
     if (e.phase >= 2) {
-      drawGlowSprite(ctx, 0, -targetH * 0.25, targetH * 0.56, e.phase >= 3 ? '#ef4444' : (BOSS_AURA_COLORS[bKey] || '#fb923c'), e.phase >= 3 ? 0.52 : 0.36, true);
+      drawGlowSprite(ctx, 0, drawY + Math.round(drawH * 0.5), Math.round(drawH * 0.58), e.phase >= 3 ? '#ef4444' : (BOSS_AURA_COLORS[bKey] || '#fb923c'), e.phase >= 3 ? 0.52 : 0.36, true);
     }
-    ctx.drawImage(fastB, -targetW / 2, -targetH + 54, targetW, targetH);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(bSprite, drawX, drawY, drawW, drawH);
     if (e.hitFlash > 0 || e.freeze > 0) {
-      const bMask = SpriteTintCache.getMask('boss_' + bKey, fastB, e.hitFlash > 0 ? '#ffffff' : '#38bdf8');
-      if (bMask) { ctx.globalAlpha = e.hitFlash > 0 ? 0.72 : 0.42; ctx.drawImage(bMask, -targetW / 2, -targetH + 54, targetW, targetH); ctx.globalAlpha = 1; }
+      const bMask = SpriteTintCache.getMask('boss_' + bKey, bSprite, e.hitFlash > 0 ? '#ffffff' : '#38bdf8');
+      if (bMask) {
+        ctx.globalAlpha = e.hitFlash > 0 ? 0.72 : 0.42;
+        ctx.drawImage(bMask, drawX, drawY, drawW, drawH);
+        ctx.globalAlpha = 1;
+      }
     }
     ctx.restore();
 
@@ -1949,29 +1982,29 @@ function drawMonster(ctx, e, time) {
     // Swamp Hydra Coil Healing bright green regeneration aura + interrupt hint!
     if (isHydra && e.coiling) {
       const cPulse = 1 + Math.sin(time * 14) * 0.1;
-      drawGlowSprite(ctx, 0, -targetH * 0.3, 86 * cPulse, '#4ade80', 0.62, true);
+      drawGlowSprite(ctx, 0, drawY + Math.round(drawH * 0.5), 86 * cPulse, '#4ade80', 0.62, true);
       ctx.save(); ctx.translate(0, 14); ctx.scale(1, 0.38); ctx.rotate(time * 4.5);
       ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 4; ctx.setLineDash([12, 8]);
       ctx.beginPath(); ctx.arc(0, 0, 74 * cPulse, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
       ctx.restore();
       ctx.textAlign = 'center'; ctx.font = '900 12px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
-      ctx.strokeText('⚕️ ĐANG HỒI MÁU — ĐÁNH ĐỂ NGẮT!', 0, -targetH + 34);
-      ctx.fillStyle = '#4ade80'; ctx.fillText('⚕️ ĐANG HỒI MÁU — ĐÁNH ĐỂ NGẮT!', 0, -targetH + 34);
+      ctx.strokeText('⚕️ ĐANG HỒI MÁU — ĐÁNH ĐỂ NGẮT!', 0, bossTopY - 10);
+      ctx.fillStyle = '#4ade80'; ctx.fillText('⚕️ ĐANG HỒI MÁU — ĐÁNH ĐỂ NGẮT!', 0, bossTopY - 10);
     }
 
     // Slime King Golden Vortex Crown Flash sparkles!
     if (isSlimeKing && e.crownGlow) {
-      const cy = -targetH + 66 - hop;
+      const cy = bossTopY + Math.round(drawH * 0.14);
       const fl = 0.6 + Math.sin(time * 24) * 0.4;
-      drawGlowSprite(ctx, -6 * (e.facing || 1), cy, 54 * fl, '#fef08a', 0.72, true);
-      ctx.save(); ctx.translate(-6 * (e.facing || 1), cy); ctx.rotate(time * 4);
+      drawGlowSprite(ctx, -6 * flipX, cy, 54 * fl, '#fef08a', 0.72, true);
+      ctx.save(); ctx.translate(-6 * flipX, cy); ctx.rotate(time * 4);
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.6;
       ctx.beginPath(); ctx.moveTo(-18 * fl, 0); ctx.lineTo(18 * fl, 0); ctx.moveTo(0, -18 * fl); ctx.lineTo(0, 18 * fl); ctx.stroke();
       ctx.restore();
     }
 
     ctx.restore();
-    drawStatusOverlays(ctx, e, time, 2.6);
+    drawStatusOverlays(ctx, e, time, 2.6, bossTopY);
     return;
   }
 
@@ -2170,7 +2203,7 @@ function drawMonster(ctx, e, time) {
   }
 }
 
-function drawStatusOverlays(ctx, e, time, s) {
+function drawStatusOverlays(ctx, e, time, s, customTopY = null) {
   // Swamp Crab Co Mai defensive shell guard (shellTimer > 0)
   if ((e.shellTimer || 0) > 0) {
     const sp = 1 + Math.sin(time * 10) * 0.05;
@@ -2242,10 +2275,11 @@ function drawStatusOverlays(ctx, e, time, s) {
     }
   }
   if (e.stun > 0) {
+    const stunY = customTopY !== null ? (e.y + customTopY - 8) : (e.y - 28 * s);
     ctx.save();
     for (let i = 0; i < 3; i++) {
       const a = time * 6 + i * 2.1;
-      ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(e.x + Math.cos(a) * 16 * s, e.y - 28 * s + Math.sin(a) * 5, 3.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(e.x + Math.cos(a) * 16 * s, stunY + Math.sin(a) * 5, 3.5, 0, Math.PI * 2); ctx.fill();
     }
     ctx.restore();
   }
@@ -2256,8 +2290,9 @@ function drawStatusOverlays(ctx, e, time, s) {
     if (e.burn > 0) tags += '🔥';
     if (e.poison > 0) tags += '☠️';
     if (e.bleed > 0) tags += '🩸';
+    const tagY = customTopY !== null ? (e.y + customTopY - 18) : (e.y - 34 * s);
     ctx.font = '12px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText(tags, e.x, e.y - 34 * s);
+    ctx.fillText(tags, e.x, tagY);
   }
 }
 
