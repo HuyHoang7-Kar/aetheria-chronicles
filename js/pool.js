@@ -293,14 +293,14 @@ const Pools = {
     if (this.eProjFree.length < 256) this.eProjFree.push(ep);
   },
 
-  spawnGhost(ghosts, x, y, facing, life = 0.22) {
+  spawnGhost(ghosts, x, y, facing, life = 0.22, dir = null) {
     if (!ghosts) return;
     if (ghosts.length >= 12) {
       const oldest = ghosts.shift();
       this.ghostFree.push(oldest);
     }
     const g = this.ghostFree.pop() || {};
-    g.x = x; g.y = y; g.facing = facing; g.life = life;
+    g.x = x; g.y = y; g.facing = facing; g.dir = dir || (facing < 0 ? 'left' : 'right'); g.life = life;
     ghosts.push(g);
   },
 

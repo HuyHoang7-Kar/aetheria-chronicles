@@ -166,7 +166,7 @@ const UI = {
     const hd = Account.heroes[hId];
     const wep = hd && hd.equip ? hd.equip.weapon : null;
     drawHeroVisual(c, hId, {
-      x: cv.width / 2, y: cv.height * 0.72, time: t, moving: true, facing: 1, showWeapon: true,
+      x: cv.width / 2, y: cv.height * 0.72, time: t, moving: true, facing: 1, dir: 'down', showWeapon: true,
       weaponType: hd && hd.stats ? hd.stats.weaponType : getHeroDef(hId).weaponType,
       weaponRarity: wep ? wep.rarity : 1, weaponSprite: wep ? wep.customSprite : null, scale: 1.25
     });
@@ -441,14 +441,14 @@ const UI = {
       if (!cv) return;
       const c = cv.getContext('2d'); c.clearRect(0, 0, cv.width, cv.height);
       const isSel = Account.activeHeroId === h.id, hd = Account.heroes[h.id], wep = hd && hd.equip.weapon;
-      drawHeroVisual(c, h.id, { x: cv.width / 2, y: cv.height * 0.72, time: t + i * 0.65, moving: isSel, facing: 1, showWeapon: false, weaponType: wep ? (wep.weaponType || wep.subType) : h.weaponType, weaponRarity: wep ? wep.rarity : 1, scale: 0.78 });
+      drawHeroVisual(c, h.id, { x: cv.width / 2, y: cv.height * 0.72, time: t + i * 0.65, moving: isSel, facing: 1, dir: 'down', showWeapon: false, weaponType: wep ? (wep.weaponType || wep.subType) : h.weaponType, weaponRarity: wep ? wep.rarity : 1, scale: 0.78 });
     });
     const stCv = document.getElementById('selStageCanvas');
     if (stCv) {
       const c = stCv.getContext('2d'); c.clearRect(0, 0, stCv.width, stCv.height);
       const hId = Account.activeHeroId || 'kael', hd = Account.heroes[hId], wep = hd && hd.equip ? hd.equip.weapon : null;
       drawHeroVisual(c, hId, {
-        x: stCv.width / 2, y: stCv.height * 0.72, time: t, moving: true, facing: 1, showWeapon: true,
+        x: stCv.width / 2, y: stCv.height * 0.72, time: t, moving: true, facing: 1, dir: 'down', showWeapon: true,
         weaponType: hd && hd.stats ? hd.stats.weaponType : getHeroDef(hId).weaponType,
         weaponRarity: wep ? wep.rarity : 1, weaponSprite: wep ? wep.customSprite : null, scale: 1.62
       });
@@ -469,7 +469,7 @@ const UI = {
         const lc = document.getElementById('coopSlotCv_' + idx);
         if (!lc) return;
         const c = lc.getContext('2d'); c.clearRect(0, 0, lc.width, lc.height);
-        drawHeroVisual(c, rp.h || 'kael', { x: lc.width / 2, y: lc.height * 0.74, time: t + idx * 0.5, moving: !!rp.r, facing: 1, showWeapon: false, scale: 0.74 });
+        drawHeroVisual(c, rp.h || 'kael', { x: lc.width / 2, y: lc.height * 0.74, time: t + idx * 0.5, moving: !!rp.r, facing: 1, dir: 'down', showWeapon: false, scale: 0.74 });
       });
     }
     if (this.currentModal !== 'inv') return;
@@ -477,13 +477,13 @@ const UI = {
     if (pd) {
       const c = pd.getContext('2d'); c.clearRect(0, 0, pd.width, pd.height);
       const hd = Account.heroes[this.invHeroId], wep = hd.equip.weapon;
-      drawHeroVisual(c, this.invHeroId, { x: pd.width / 2, y: pd.height * 0.72, time: t, moving: true, facing: 1, showWeapon: true, weaponType: hd.stats.weaponType, weaponRarity: wep ? wep.rarity : 0, weaponSprite: wep ? wep.customSprite : null, scale: 1.38 });
+      drawHeroVisual(c, this.invHeroId, { x: pd.width / 2, y: pd.height * 0.72, time: t, moving: true, facing: 1, dir: 'down', showWeapon: true, weaponType: hd.stats.weaponType, weaponRarity: wep ? wep.rarity : 0, weaponSprite: wep ? wep.customSprite : null, scale: 1.38 });
     }
     HEROES.forEach(h => {
       const mc = document.getElementById('invMini_' + h.id);
       if (!mc) return;
       const c = mc.getContext('2d'); c.clearRect(0, 0, mc.width, mc.height);
-      drawHeroVisual(c, h.id, { x: mc.width / 2, y: mc.height * 0.72, time: 0, moving: false, facing: 1, showWeapon: false, scale: 0.48 });
+      drawHeroVisual(c, h.id, { x: mc.width / 2, y: mc.height * 0.72, time: 0, moving: false, facing: 1, dir: 'down', showWeapon: false, scale: 0.48 });
     });
   },
 
@@ -499,7 +499,7 @@ const UI = {
     if (mpE) mpE.textContent = '💧' + (def.skills.E.mp || 32);
     if (mpR) mpR.textContent = '💧' + (def.skills.R.mp || 55);
     const c = Game.pCtx; c.clearRect(0, 0, 58, 58);
-    drawHeroVisual(c, Game.p.id, { x: 29, y: 42, time: 0, moving: false, facing: 1, showWeapon: false, scale: 0.75 });
+    drawHeroVisual(c, Game.p.id, { x: 29, y: 42, time: 0, moving: false, facing: 1, dir: 'down', showWeapon: false, scale: 0.75 });
     this.updateHUD();
     if (typeof MobileControls !== 'undefined') MobileControls.syncHUD();
   },
@@ -1713,17 +1713,12 @@ const UI = {
     const sp = String(speakerName || '').toLowerCase();
     const t = (typeof Game !== 'undefined' && Game.time) ? Game.time : 0;
 
-    if (sp.includes('kael') && typeof drawHeroVisual === 'function') {
-      drawHeroVisual(c, 'kael', { x: cv.width / 2, y: cv.height * 0.72, time: t, moving: false, facing: 1, showWeapon: false, scale: 1.25 });
-      return;
-    }
-    if (sp.includes('lyra') && typeof drawHeroVisual === 'function') {
-      drawHeroVisual(c, 'lyra', { x: cv.width / 2, y: cv.height * 0.72, time: t, moving: false, facing: 1, showWeapon: false, scale: 1.25 });
-      return;
-    }
-    if (sp.includes('sylvan') && typeof drawHeroVisual === 'function') {
-      drawHeroVisual(c, 'sylvan', { x: cv.width / 2, y: cv.height * 0.72, time: t, moving: false, facing: 1, showWeapon: false, scale: 1.25 });
-      return;
+    if (typeof HEROES !== 'undefined' && typeof drawHeroVisual === 'function') {
+      const matchedHero = HEROES.find(h => sp.includes(h.id) || sp.includes(h.name.toLowerCase()));
+      if (matchedHero) {
+        drawHeroVisual(c, matchedHero.id, { x: cv.width / 2, y: cv.height * 0.72, time: t, moving: false, facing: 1, dir: 'down', showWeapon: false, scale: 1.25 });
+        return;
+      }
     }
     if (typeof STORY_CH1 !== 'undefined' && typeof drawNPCVisual === 'function') {
       const matched = STORY_CH1.npcs.find(n => sp.includes(n.name.toLowerCase()) || sp.includes(n.id));

@@ -8,6 +8,8 @@ const SpriteMgr = {
   STORE: 'sprites',
   db: null,
   sprites: {},       // heroId -> HTMLImageElement
+  heroSheets: {},    // heroId -> 4-dir sprite sheet HTMLImageElement (cols: down, left, right, up)
+  heroMeta: {},      // heroId -> metadata from assets/heroes/characters_sprites.json
   customFlags: {},   // heroId -> true if user uploaded custom skin
   bossSprites: {},   // bossKey -> HTMLImageElement
   mobSprites: {},    // mobKey -> HTMLImageElement
@@ -135,6 +137,15 @@ const SpriteMgr = {
   },
 
   async init() {
+    // Prioritize 4-dir hero metadata + sheets FIRST so Title/CharSelect never wait behind 400+ secondary assets
+    try {
+      const resp = await fetch('assets/heroes/characters_sprites.json?v=1');
+      if (resp.ok) {
+        const meta = await resp.json();
+        if (meta && typeof meta === 'object') this.heroMeta = meta;
+      }
+    } catch (e) { /* offline / fallback cleanly */ }
+
     try {
       this.db = await new Promise((res, rej) => {
         const req = indexedDB.open(this.DB_NAME, 1);
@@ -148,6 +159,20 @@ const SpriteMgr = {
     } catch (e) {
       this.db = null;
     }
+
+    // Load all 12 Heroes (Custom skin from IndexedDB takes priority, else built-in transparent PNG + 4-dir sheet)
+    const loaders = HEROES.map(async h => {
+      await this.loadHeroSheet(h.id);
+      const savedDataUrl = await this.getDB(h.id);
+      if (savedDataUrl) {
+        this.customFlags[h.id] = true;
+        await this.loadIntoMap(h.id, savedDataUrl, false);
+      } else {
+        await this.loadIntoMap(h.id, h.asset, false, true);
+      }
+    });
+    await Promise.all(loaders);
+    UI.renderCharSelect();
 
     // Preload & pre-scale all built-in PNG sprites at 1.5x display resolution (eliminates runtime GPU downsampling)
     this.ASSET_MANIFEST.bosses.forEach(k => {
@@ -241,20 +266,6 @@ const SpriteMgr = {
         });
       });
     });
-
-    // Load all 12 Heroes (Custom skin from IndexedDB takes priority, else built-in transparent PNG)
-    const loaders = HEROES.map(async h => {
-      const savedDataUrl = await this.getDB(h.id);
-      if (savedDataUrl) {
-        this.customFlags[h.id] = true;
-        await this.loadIntoMap(h.id, savedDataUrl, false);
-      } else {
-        await this.loadIntoMap(h.id, h.asset, false);
-      }
-    });
-
-    await Promise.all(loaders);
-    UI.renderCharSelect();
   },
 
   prescaleImage(img, maxDim) {
@@ -408,11 +419,30 @@ const SpriteMgr = {
     });
   },
 
-  loadIntoMap(heroId, src, saveToDB = true) {
+  loadHeroSheet(heroId) {
+    return new Promise(res => {
+      const meta = this.heroMeta && this.heroMeta[heroId];
+      const sheetUrl = (meta && meta.sheet) ? meta.sheet : `assets/heroes/${heroId}_sheet.png`;
+      const img = new Image();
+      img.onload = () => {
+        img._scaled = null; // Preserve native crisp pixel art (draw via imageSmoothingEnabled = false)
+        this.heroSheets[heroId] = img;
+        res(true);
+      };
+      img.onerror = () => {
+        this.heroSheets[heroId] = null;
+        res(false);
+      };
+      img.src = sheetUrl + '?v=1';
+    });
+  },
+
+  loadIntoMap(heroId, src, saveToDB = true, isPixelArt = false) {
     return new Promise(res => {
       const img = new Image();
       img.onload = async () => {
-        img._scaled = this.prescaleImage(img, 114);
+        // Never bilinear-prescale built-in crisp pixel-art hero sprites
+        img._scaled = isPixelArt ? null : this.prescaleImage(img, 114);
         this.sprites[heroId] = img;
         if (saveToDB) {
           this.customFlags[heroId] = true;
@@ -564,7 +594,10 @@ const SpriteMgr = {
   async resetAll() {
     this.customFlags = {};
     await this.clearDB(null);
-    await Promise.all(HEROES.map(h => this.loadIntoMap(h.id, h.asset, false)));
+    await Promise.all(HEROES.map(async h => {
+      await this.loadHeroSheet(h.id);
+      await this.loadIntoMap(h.id, h.asset, false, true);
+    }));
     UI.toast('🔄 Đã khôi phục toàn bộ bộ ảnh gốc của 12 tướng.', 'text-amber-300');
     UI.renderCharSelect();
   }

@@ -515,6 +515,9 @@ const MobileControls = {
       if (Input.keys['d'] || Input.keys['arrowright']) mx += 1;
     }
     if (Math.hypot(mx, my) > 0.08) return Math.atan2(my, mx);
+    if (p.dir === 'up') return -Math.PI / 2;
+    if (p.dir === 'down') return Math.PI / 2;
+    if (p.dir === 'left') return Math.PI;
     return (p.facing !== undefined && p.facing < 0) ? Math.PI : 0;
   },
 

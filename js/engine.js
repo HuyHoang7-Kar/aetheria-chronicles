@@ -359,10 +359,10 @@ const Game = {
     const companions = ['lyra', 'vesper', 'sylvan'].filter(id => id !== activeId).slice(0, 2);
     const hd = Account.heroes[activeId];
     const wep = hd && hd.equip ? hd.equip.weapon : null;
-    drawHeroVisual(ctx, companions[0], { x: cx - 175, y: cy + 55, time: t + 0.7, moving: false, facing: 1, showWeapon: true, scale: 1.05 });
-    drawHeroVisual(ctx, companions[1], { x: cx + 175, y: cy + 55, time: t + 1.4, moving: false, facing: -1, showWeapon: true, scale: 1.05 });
+    drawHeroVisual(ctx, companions[0], { x: cx - 175, y: cy + 55, time: t + 0.7, moving: false, facing: 1, dir: 'right', showWeapon: true, scale: 1.05 });
+    drawHeroVisual(ctx, companions[1], { x: cx + 175, y: cy + 55, time: t + 1.4, moving: false, facing: -1, dir: 'left', showWeapon: true, scale: 1.05 });
     drawHeroVisual(ctx, activeId, {
-      x: cx, y: cy + 78, time: t, moving: true, facing: 1, showWeapon: true,
+      x: cx, y: cy + 78, time: t, moving: true, facing: 1, dir: 'down', showWeapon: true,
       weaponType: hd && hd.stats ? hd.stats.weaponType : getHeroDef(activeId).weaponType,
       weaponRarity: wep ? wep.rarity : 1, weaponSprite: wep ? wep.customSprite : null, scale: 1.28
     });
@@ -387,6 +387,12 @@ const Game = {
       ctx.fillRect(0, 0, w, h);
     }
     ctx.restore();
+  },
+
+  resolveDirFromVec(dx, dy, prevDir = 'down') {
+    if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return prevDir || 'down';
+    if (Math.abs(dx) >= Math.abs(dy)) return dx < 0 ? 'left' : 'right';
+    return dy < 0 ? 'up' : 'down';
   },
 
   async init() {
@@ -1844,7 +1850,7 @@ const Game = {
       name: (typeof NetMgr !== 'undefined' && NetMgr.getLocalName) ? NetMgr.getLocalName() : getHeroDef(heroId).name,
       isRemote: false,
       x: 900, y: 1020, vx: 0, vy: 0, r: 18,
-      facing: 1, aimAngle: 0, moving: false,
+      facing: 1, dir: 'down', aimAngle: 0, moving: false,
       hp: hd.hp, maxHp: hd.stats.maxHp, mp: Math.min(hd.stats.maxMp, hd.mp), maxMp: hd.stats.maxMp, shield: 0,
       downed: false, downedTimer: 0, reviveProg: 0,
       atkCd: 0, attackCd: 0, swing: 0, swingTimer: 0, isAttacking: false,
@@ -3025,6 +3031,7 @@ const Game = {
     const aim = forcedAim !== null ? forcedAim : (actor === this.p ? this.getAim() : (actor.aimAngle || 0));
     actor.aimAngle = aim;
     actor.facing = Math.cos(aim) >= 0 ? 1 : -1;
+    if (!actor.moving) actor.dir = this.resolveDirFromVec(Math.cos(aim), Math.sin(aim), actor.dir);
 
     const actorId = this.getActorId(actor);
     const hasInferno = wep && wep.uniqueEffect === 'inferno_wave';
@@ -3639,6 +3646,7 @@ const Game = {
     const aim = forcedAim !== null ? forcedAim : (isLocal ? this.getAim() : (actor.aimAngle || 0));
     actor.aimAngle = aim;
     actor.facing = Math.cos(aim) >= 0 ? 1 : -1;
+    if (!actor.moving) actor.dir = this.resolveDirFromVec(Math.cos(aim), Math.sin(aim), actor.dir);
     const tx = (targetX !== null && targetX !== undefined) ? targetX : (actor.x + Math.cos(aim) * 165);
     const ty = (targetY !== null && targetY !== undefined) ? targetY : (actor.y + Math.sin(aim) * 165);
 
@@ -3653,7 +3661,7 @@ const Game = {
       this.playSkillVisual(actor, k, aim, tx, ty, mod);
       if (k === 'E') {
         if (heroId === 'vesper' || heroId === 'nyx') {
-          if (Account.getQualityCaps().ghosts) Pools.spawnGhost(actor.ghosts, actor.x, actor.y, actor.facing, 0.25);
+          if (Account.getQualityCaps().ghosts) Pools.spawnGhost(actor.ghosts, actor.x, actor.y, actor.facing, 0.25, actor.dir);
           this.moveActorClamped(actor, actor.x + Math.cos(aim) * (heroId === 'nyx' ? 240 : 205), actor.y + Math.sin(aim) * (heroId === 'nyx' ? 240 : 205));
           actor.iFrame = 0.6;
         } else if (heroId === 'vance') {
@@ -3778,7 +3786,7 @@ const Game = {
             atk: Math.round(st.atk * 0.32 * cloneScale),
             dmgScale: cloneScale,
             spd: 278, atkCd: 0.2, life: cloneDur, maxLife: cloneDur,
-            aim, facing: actor.facing,
+            aim, facing: actor.facing, dir: actor.dir || 'down',
             explodeBleed: mod.branch === 'B',
             awakened: mod.awakened,
             mirrorCount: 0, hitFlash: 0
@@ -6085,7 +6093,7 @@ const Game = {
     this.coopPlayers.set(peerObj.id, {
       id: peerObj.id, peerId: peerObj.id, name: peerObj.name, heroId: peerObj.heroId, isRemote: true,
       x: spawnEnt.x, y: spawnEnt.y, lastSafeX: spawnEnt.x, lastSafeY: spawnEnt.y, vx: 0, vy: 0, r: 18,
-      facing: 1, aimAngle: 0, moving: false,
+      facing: 1, dir: 'down', aimAngle: 0, moving: false,
       hp: maxHp, maxHp, mp: maxMp, maxMp, shield: 0,
       atk, spd, atkSpd, ranged: st.ranged, range: st.range, weaponShape: st.weaponShape,
       stats: st,
@@ -6398,6 +6406,7 @@ const Game = {
     if (data.aim !== undefined && data.aim !== null && !isNaN(data.aim)) {
       cp.aimAngle = data.aim;
       cp.facing = Math.cos(data.aim) >= 0 ? 1 : -1;
+      if (!cp.moving) cp.dir = this.resolveDirFromVec(Math.cos(data.aim), Math.sin(data.aim), cp.dir);
     }
     if (data.type === 'INTERACT') {
       if (data.kind === 'hub_door' && this.currentMap && this.currentMap.isHub && data.targetZone) {
@@ -6433,6 +6442,7 @@ const Game = {
     if (targetActor) {
       targetActor.aimAngle = aim;
       targetActor.facing = Math.cos(aim) >= 0 ? 1 : -1;
+      if (!targetActor.moving) targetActor.dir = this.resolveDirFromVec(Math.cos(aim), Math.sin(aim), targetActor.dir);
       if (d.action === 'ATK') {
         targetActor.swing = 1.0;
         targetActor.swingTimer = 0.22;
@@ -6466,7 +6476,7 @@ const Game = {
     const list = [{
       id: NetMgr.getLocalId(), name: NetMgr.getLocalName() || getHeroDef(this.p.id).name, heroId: this.p.id,
       x: this.p.x, y: this.p.y, vx: this.p.vx || 0, vy: this.p.vy || 0,
-      facing: this.p.facing, aimAngle: this.p.aimAngle, moving: this.p.moving,
+      facing: this.p.facing, dir: this.p.dir || 'down', aimAngle: this.p.aimAngle, moving: this.p.moving,
       hp: this.p.hp, maxHp: hd.stats.maxHp, shield: this.p.shield,
       downed: this.p.downed, downedTimer: this.p.downedTimer, reviveProg: this.p.reviveProg,
       swing: this.p.swing, weaponType: hd.stats.weaponType, weaponRarity: wep ? wep.rarity : 0,
@@ -6520,6 +6530,7 @@ const Game = {
         const maxStep = Math.max(mvSpd * 3.8 * dt + 48, 160);
         if (d > 2) {
           if (Math.abs(dx) > 1.5) cp.facing = dx > 0 ? 1 : -1;
+          cp.dir = this.resolveDirFromVec(dx, dy, cp.dir);
           if (d <= maxStep) { cp.x = inp.cx; cp.y = inp.cy; }
           else { cp.x += (dx / d) * maxStep; cp.y += (dy / d) * maxStep; }
           cp.moving = true;
@@ -6528,6 +6539,7 @@ const Game = {
         cp.x += (inp.mx || 0) * mvSpd * dt;
         cp.y += (inp.my || 0) * mvSpd * dt;
         if (Math.abs(inp.mx) > 0.05) cp.facing = inp.mx > 0 ? 1 : -1;
+        cp.dir = this.resolveDirFromVec(inp.mx || 0, inp.my || 0, cp.dir);
       }
       this.moveActorClamped(cp, cp.x, cp.y);
       cp.vx = dt > 0.001 ? (cp.x - prevCpX) / dt : 0;
@@ -8977,6 +8989,7 @@ const Game = {
         if (p.moving) {
           const l = Math.hypot(mx, my); if (l > 1) { mx /= l; my /= l; }
           if (Math.abs(mx) > 0.05) p.facing = mx > 0 ? 1 : -1;
+          p.dir = this.resolveDirFromVec(mx, my, p.dir);
           const bSpd = (p.buffs.spd > 0 ? 1.25 : 1)
             * (p.buffs.bloodThirst > 0 ? (1 + (p.buffs.bloodThirstSpdBonus || 0.2)) : 1)
             * (p.buffs.dragonSoulHaste > 0 ? 1.2 : 1)
@@ -8991,7 +9004,7 @@ const Game = {
             p._ghostCd = (p._ghostCd || 0) - dt;
             if (p._ghostCd <= 0) {
               p._ghostCd = 0.028;
-              Pools.spawnGhost(p.ghosts, p.x, p.y, p.facing, 0.22);
+              Pools.spawnGhost(p.ghosts, p.x, p.y, p.facing, 0.22, p.dir);
             }
           } else {
             p._ghostCd = 0;
@@ -9363,11 +9376,12 @@ const Game = {
       const l = Math.hypot(mx, my);
       if (l > 1) { mx /= l; my /= l; }
       if (Math.abs(mx) > 0.05) p.facing = mx > 0 ? 1 : -1;
+      p.dir = this.resolveDirFromVec(mx, my, p.dir);
       if (p.dashT > 0 && !p.downed && Account.getQualityCaps().ghosts) {
         p._ghostCd = (p._ghostCd || 0) - dt;
         if (p._ghostCd <= 0) {
           p._ghostCd = 0.028;
-          Pools.spawnGhost(p.ghosts, p.x, p.y, p.facing, 0.22);
+          Pools.spawnGhost(p.ghosts, p.x, p.y, p.facing, 0.22, p.dir);
         }
       } else {
         p._ghostCd = 0;
@@ -9499,6 +9513,7 @@ const Game = {
         if (tgt) {
           const a = Math.atan2(tgt.y - sm.y, tgt.x - sm.x);
           sm.aim = a; sm.facing = Math.cos(a) >= 0 ? 1 : -1;
+          sm.dir = this.resolveDirFromVec(Math.cos(a), Math.sin(a), sm.dir);
           const stopR = sm.r + tgt.r + 10;
           if (bdSq > stopR * stopR) {
             const moved = this.moveEntityInWorld(sm.x, sm.y, sm.x + Math.cos(a) * sm.spd * dt, sm.y + Math.sin(a) * sm.spd * dt, sm.r);
@@ -9512,6 +9527,7 @@ const Game = {
         } else if (distSq(sm.x, sm.y, owner.x, owner.y) > 85 * 85) {
           const a = Math.atan2(owner.y - sm.y, owner.x - sm.x);
           sm.aim = a; sm.facing = Math.cos(a) >= 0 ? 1 : -1;
+          sm.dir = this.resolveDirFromVec(Math.cos(a), Math.sin(a), sm.dir);
           const moved = this.moveEntityInWorld(sm.x, sm.y, sm.x + Math.cos(a) * sm.spd * dt, sm.y + Math.sin(a) * sm.spd * dt, sm.r);
           sm.x = moved.x; sm.y = moved.y;
         }
@@ -11518,7 +11534,7 @@ const Game = {
             ctx.restore();
           } else {
             drawHeroVisual(ctx, tm.heroId, {
-              x: tm.x, y: tm.y, time: this.time, moving: tm.moving, facing: tm.facing,
+              x: tm.x, y: tm.y, time: this.time, moving: tm.moving, facing: tm.facing, dir: tm.dir,
               swingProgress: tm.swing > 0 ? 1 - tm.swing : 0,
               weaponType: tm.weaponType, weaponRarity: tm.weaponRarity, weaponSprite: tm.weaponSprite,
               iFrame: tm.downed ? 0.2 : tm.iFrame, showWeapon: !tm.downed,
@@ -11538,12 +11554,12 @@ const Game = {
           for (let gi = 0; gi < p.ghosts.length; gi++) {
             const g = p.ghosts[gi];
             ctx.save(); ctx.globalAlpha = clamp(g.life * 2.1, 0, 0.45);
-            drawHeroVisual(ctx, p.id, { x: g.x, y: g.y, time: this.time, moving: true, facing: g.facing, showWeapon: false });
+            drawHeroVisual(ctx, p.id, { x: g.x, y: g.y, time: this.time, moving: true, facing: g.facing, dir: g.dir, showWeapon: false });
             ctx.restore();
           }
         }
         drawHeroVisual(ctx, p.id, {
-          x: p.x, y: p.y, time: this.time, moving: p.moving, facing: p.facing,
+          x: p.x, y: p.y, time: this.time, moving: p.moving, facing: p.facing, dir: p.dir,
           swingProgress: p.swing > 0 ? 1 - p.swing : 0,
           weaponType: hd.stats.weaponType, weaponRarity: wep ? wep.rarity : 0,
           weaponSprite: wep ? wep.customSprite : null,

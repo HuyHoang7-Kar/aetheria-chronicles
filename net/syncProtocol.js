@@ -208,6 +208,9 @@ const SyncProtocol = (() => {
     target.root = (st & 128) ? 1 : 0;
   }
 
+  const DIR_TO_IDX = { down: 0, left: 1, right: 2, up: 3 };
+  const IDX_TO_DIR = ['down', 'left', 'right', 'up'];
+
   function packPlayerStateFlags(p) {
     let f = 0;
     if (p.moving) f |= 1;
@@ -217,19 +220,20 @@ const SyncProtocol = (() => {
     if ((p.swing || 0) > 0) f |= 16;
     const dn10 = p.downed ? Math.min(255, Math.max(0, Math.round((p.downedTimer || 0) * 10))) : 0;
     const rvPct = p.downed ? Math.min(100, Math.max(0, Math.round((p.reviveProg || 0) * 100))) : 0;
-    return f | (dn10 << 5) | (rvPct << 13);
+    const dirIdx = DIR_TO_IDX[p.dir] !== undefined ? DIR_TO_IDX[p.dir] : ((p.facing || 1) < 0 ? 1 : 2);
+    return f | (dn10 << 5) | (rvPct << 13) | (dirIdx << 20);
   }
 
-  function unpackPlayerStateFlags(f) {
-    return {
-      moving: !!(f & 1),
-      facing: (f & 2) ? -1 : 1,
-      downed: !!(f & 4),
-      iFrame: (f & 8) ? 0.2 : 0,
-      swing: (f & 16) ? 0.8 : 0,
-      downedTimer: ((f >> 5) & 255) / 10,
-      reviveProg: ((f >> 13) & 127) / 100
-    };
+  function unpackPlayerStateFlags(f, out = {}) {
+    out.moving = !!(f & 1);
+    out.facing = (f & 2) ? -1 : 1;
+    out.downed = !!(f & 4);
+    out.iFrame = (f & 8) ? 0.1 : 0;
+    out.swing = (f & 16) ? 1 : 0;
+    out.downedTimer = ((f >>> 5) & 0xff) / 10;
+    out.reviveProg = ((f >>> 13) & 0x7f) / 100;
+    out.dir = IDX_TO_DIR[(f >>> 20) & 3] || (out.facing < 0 ? 'left' : 'right');
+    return out;
   }
 
   function packEnemyFlags(e) {

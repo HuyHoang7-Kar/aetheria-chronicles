@@ -312,20 +312,23 @@ function getFastSprite(img) {
 /* ==================== PRE-BAKED HIT-FLASH & FREEZE TINT CACHE (ZERO ctx.filter) ==================== */
 const SpriteTintCache = {
   _map: new Map(),
-  getMask(key, fastImg, tintCol) {
+  getMask(key, fastImg, tintCol, sx = null, sy = 0, sw = null, sh = null) {
     if (!fastImg || typeof document === 'undefined') return null;
-    const ck = `${key}_${tintCol}`;
+    const isSub = (sx !== null && sw > 0 && sh > 0);
+    const ck = isSub ? `${key}_${sx}_${sw}_${tintCol}` : `${key}_${tintCol}`;
     let c = this._map.get(ck);
     if (c) return c;
     try {
-      const w = fastImg.width || fastImg.naturalWidth || 64;
-      const h = fastImg.height || fastImg.naturalHeight || 64;
+      const w = isSub ? sw : (fastImg.width || fastImg.naturalWidth || 64);
+      const h = isSub ? sh : (fastImg.height || fastImg.naturalHeight || 64);
       c = (typeof OffscreenCanvas !== 'undefined')
         ? new OffscreenCanvas(w, h)
         : Object.assign(document.createElement('canvas'), { width: w, height: h });
       const g = c.getContext('2d');
       if (!g) return null;
-      g.drawImage(fastImg, 0, 0, w, h);
+      g.imageSmoothingEnabled = false;
+      if (isSub) g.drawImage(fastImg, sx, sy, sw, sh, 0, 0, w, h);
+      else g.drawImage(fastImg, 0, 0, w, h);
       g.globalCompositeOperation = 'source-in';
       g.fillStyle = tintCol;
       g.fillRect(0, 0, w, h);
@@ -1256,23 +1259,34 @@ function drawWeaponProp(ctx, type, rarityId, angle, customSprite = null, time = 
   ctx.restore();
 }
 
+const HERO_DIR_IDX = { down: 0, left: 1, right: 2, up: 3 };
+
 function drawHeroVisual(ctx, heroId, opts) {
   const {
-    x, y, time = 0, moving = false, facing = 1,
+    x, y, time = 0, moving = false, facing = 1, dir = null,
     swingProgress = 0, weaponType = null, weaponRarity = 0, weaponSprite = null,
     scale = 1, iFrame = 0, hitFlash = 0, showWeapon = true, fever = false, mist = false,
     ragnarShield = false, holyShield = false, bloodThirst = false, dragonSoul = false, necroEmpowered = false,
     rooted = false, slowed = false
   } = opts;
   const hDef = getHeroDef(heroId);
-  const customImg = SpriteMgr.sprites[heroId];
+  const resolvedDir = dir || ((facing < 0) ? 'left' : 'right');
+  const dirIdx = HERO_DIR_IDX[resolvedDir] !== undefined ? HERO_DIR_IDX[resolvedDir] : 0;
+  const isCustom = !!(typeof SpriteMgr !== 'undefined' && SpriteMgr.customFlags && SpriteMgr.customFlags[heroId]);
+  const sheet = (!isCustom && typeof SpriteMgr !== 'undefined' && SpriteMgr.heroSheets) ? SpriteMgr.heroSheets[heroId] : null;
+  const useSheet = !!(sheet && sheet.complete && sheet.naturalWidth > 0);
+  const meta = (useSheet && typeof SpriteMgr !== 'undefined' && SpriteMgr.heroMeta) ? SpriteMgr.heroMeta[heroId] : null;
+  const hasBakedShadow = !!(useSheet && meta && meta.hasBakedShadow);
+  const customImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.sprites) ? SpriteMgr.sprites[heroId] : null;
 
-  const bob = moving ? Math.abs(Math.sin(time * 13)) * 5 : Math.sin(time * 3.4) * 1.8;
-  const tilt = moving ? Math.sin(time * 13) * 0.065 : 0;
-  const breathe = 1 + Math.sin(time * 3.4) * 0.022;
+  const bob = useSheet
+    ? (moving ? Math.round(Math.abs(Math.sin(time * 12)) * 2) : 0)
+    : (moving ? Math.abs(Math.sin(time * 13)) * 5 : Math.sin(time * 3.4) * 1.8);
+  const tilt = useSheet ? 0 : (moving ? Math.sin(time * 13) * 0.065 : 0);
+  const breathe = useSheet ? 1 : (1 + Math.sin(time * 3.4) * 0.022);
 
   ctx.save();
-  ctx.translate(x, y);
+  ctx.translate(useSheet ? Math.round(x) : x, useSheet ? Math.round(y) : y);
   ctx.scale(scale, scale);
 
   if (fever) {
@@ -1318,8 +1332,10 @@ function drawHeroVisual(ctx, heroId, opts) {
     ctx.restore();
   }
 
-  ctx.fillStyle = 'rgba(10, 7, 20, 0.42)';
-  ctx.beginPath(); ctx.ellipse(0, 22, 20, 7, 0, 0, Math.PI * 2); ctx.fill();
+  if (!hasBakedShadow) {
+    ctx.fillStyle = 'rgba(10, 7, 20, 0.42)';
+    ctx.beginPath(); ctx.ellipse(0, 22, 20, 7, 0, 0, Math.PI * 2); ctx.fill();
+  }
 
   if (mist) {
     ctx.fillStyle = 'rgba(244, 63, 94, 0.42)';
@@ -1377,6 +1393,55 @@ function drawHeroVisual(ctx, heroId, opts) {
     }
   };
 
+  if (useSheet) {
+    const fw = (meta && meta.frameWidth) || Math.floor(sheet.naturalWidth / 4);
+    const fh = (meta && meta.frameHeight) || sheet.naturalHeight;
+    const sx = dirIdx * fw;
+    const targetH = 74;
+    const dw = Math.round(targetH * (fw / fh));
+    const dh = targetH;
+    const dx = Math.round(-dw / 2);
+    const dy = Math.round(-dh + 22);
+
+    const drawWeaponsFor4Dir = () => {
+      if (!showWeapon || !weaponType) return;
+      const wFlip = resolvedDir === 'left' ? -1 : 1;
+      const handX = resolvedDir === 'left' ? -dw * 0.30 : (resolvedDir === 'up' ? dw * 0.28 : dw * 0.32);
+      const handY = resolvedDir === 'up' ? -14 : -13;
+      if (isDual) {
+        ctx.save();
+        ctx.translate(resolvedDir === 'left' ? dw * 0.26 : -dw * 0.28, -11);
+        ctx.scale(wFlip, 1);
+        drawWeaponProp(ctx, weaponType, weaponRarity, -sw * 0.85, weaponSprite, time);
+        ctx.restore();
+      }
+      ctx.save();
+      ctx.translate(handX, handY);
+      ctx.scale(wFlip, 1);
+      drawWeaponProp(ctx, weaponType, weaponRarity, sw, weaponSprite, time);
+      ctx.restore();
+    };
+
+    ctx.save();
+    ctx.translate(0, -bob);
+    ctx.imageSmoothingEnabled = false;
+    if (resolvedDir === 'up') drawWeaponsFor4Dir();
+    ctx.drawImage(sheet, sx, 0, fw, fh, dx, dy, dw, dh);
+    if (hitFlash > 0) {
+      const wMask = SpriteTintCache.getMask(`hero_${heroId}_d${dirIdx}`, sheet, '#ffffff', sx, 0, fw, fh);
+      if (wMask) {
+        ctx.globalAlpha = 0.7;
+        ctx.drawImage(wMask, dx, dy, dw, dh);
+        ctx.globalAlpha = 1;
+      }
+    }
+    if (resolvedDir !== 'up') drawWeaponsFor4Dir();
+    ctx.restore();
+    drawHeroOverlays();
+    ctx.restore();
+    return;
+  }
+
   if (customImg && customImg.complete && customImg.naturalWidth > 0) {
     const targetH = 70;
     const targetW = targetH * (customImg.naturalWidth / customImg.naturalHeight);
@@ -1386,10 +1451,11 @@ function drawHeroVisual(ctx, heroId, opts) {
     ctx.scale(facing, 1);
     ctx.rotate(tilt);
     ctx.scale(1 / breathe, breathe);
-    ctx.drawImage(fastImg, -targetW / 2, -targetH + 22, targetW, targetH);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(fastImg, Math.round(-targetW / 2), Math.round(-targetH + 22), Math.round(targetW), targetH);
     if (hitFlash > 0) {
       const wMask = SpriteTintCache.getMask('hero_' + heroId, fastImg, '#ffffff');
-      if (wMask) { ctx.globalAlpha = 0.7; ctx.drawImage(wMask, -targetW / 2, -targetH + 22, targetW, targetH); ctx.globalAlpha = 1; }
+      if (wMask) { ctx.globalAlpha = 0.7; ctx.drawImage(wMask, Math.round(-targetW / 2), Math.round(-targetH + 22), Math.round(targetW), targetH); ctx.globalAlpha = 1; }
     }
 
     if (showWeapon && weaponType) {
@@ -1663,8 +1729,36 @@ function drawVesperShadowClone(ctx, sm, time) {
   ctx.beginPath(); ctx.arc(0, 0, 18, 0, Math.PI * 2); ctx.stroke();
   ctx.setLineDash([]); ctx.restore();
 
+  const isVCustom = !!(typeof SpriteMgr !== 'undefined' && SpriteMgr.customFlags && SpriteMgr.customFlags.vesper);
+  const vSheet = (!isVCustom && typeof SpriteMgr !== 'undefined' && SpriteMgr.heroSheets) ? SpriteMgr.heroSheets.vesper : null;
   const vImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.sprites) ? SpriteMgr.sprites.vesper : null;
-  if (vImg && vImg.complete && vImg.naturalWidth > 0) {
+  if (vSheet && vSheet.complete && vSheet.naturalWidth > 0) {
+    const meta = (SpriteMgr.heroMeta && SpriteMgr.heroMeta.vesper) || null;
+    const fw = (meta && meta.frameWidth) || Math.floor(vSheet.naturalWidth / 4);
+    const fh = (meta && meta.frameHeight) || vSheet.naturalHeight;
+    const cloneDir = sm.dir || ((facing < 0) ? 'left' : 'right');
+    const dIdx = HERO_DIR_IDX[cloneDir] !== undefined ? HERO_DIR_IDX[cloneDir] : 0;
+    const sx = dIdx * fw;
+    const targetH = 72;
+    const dw = Math.round(targetH * (fw / fh));
+    const dh = targetH;
+    const dx = Math.round(-dw / 2);
+    const dy = Math.round(-dh + 22);
+    const purpMask = SpriteTintCache.getMask('vesper_clone_p', vSheet, '#7e22ce', sx, 0, fw, fh);
+    const cyanMask = SpriteTintCache.getMask('vesper_clone_c', vSheet, '#22d3ee', sx, 0, fw, fh);
+    ctx.save();
+    ctx.translate(0, Math.round(-bob));
+    ctx.imageSmoothingEnabled = false;
+    ctx.globalAlpha = 0.72;
+    if (purpMask) ctx.drawImage(purpMask, dx - 2, dy, dw, dh);
+    ctx.globalAlpha = 0.42;
+    ctx.drawImage(vSheet, sx, 0, fw, fh, dx, dy, dw, dh);
+    if (cyanMask) {
+      ctx.globalAlpha = 0.42 + Math.sin(time * 10) * 0.1;
+      ctx.drawImage(cyanMask, dx + 2, dy, dw, dh);
+    }
+    ctx.restore();
+  } else if (vImg && vImg.complete && vImg.naturalWidth > 0) {
     const fastV = getFastSprite(vImg);
     const targetH = 68;
     const targetW = targetH * (vImg.naturalWidth / vImg.naturalHeight);
@@ -1673,6 +1767,7 @@ function drawVesperShadowClone(ctx, sm, time) {
     ctx.save();
     ctx.translate(0, -bob);
     ctx.scale(facing, 1);
+    ctx.imageSmoothingEnabled = false;
     ctx.globalAlpha = 0.72;
     if (purpMask) ctx.drawImage(purpMask, -targetW / 2 - 2, -targetH + 22, targetW, targetH);
     ctx.globalAlpha = 0.42;

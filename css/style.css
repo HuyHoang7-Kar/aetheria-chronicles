@@ -34,6 +34,23 @@ canvas#gameCanvas {
   height: 100%;
   cursor: crosshair;
   touch-action: none;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+#titleHeroCanvas,
+#selStageCanvas,
+#hudPortrait,
+#invPaperdoll,
+#storyPortraitCanvas,
+canvas[id^="selPrev_"],
+canvas[id^="invMini_"],
+canvas[id^="coopSlotCv_"],
+img.pixel-art,
+#heroGrid img,
+#combatHUD img {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 
 /* Cartoon Dark Fantasy UI Tokens */

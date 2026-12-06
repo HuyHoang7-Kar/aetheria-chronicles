@@ -59,7 +59,7 @@ const NetInterpolator = (() => {
         cur = {
           id, name, heroId,
           x, y, tx: x, ty: y, vx, vy,
-          facing: st.facing, aimAngle, moving: st.moving,
+          facing: st.facing, dir: st.dir || (st.facing < 0 ? 'left' : 'right'), aimAngle, moving: st.moving,
           hp, maxHp, shield,
           downed: st.downed, downedTimer: st.downedTimer, reviveProg: st.reviveProg,
           swing: st.swing, iFrame: st.iFrame,
@@ -70,7 +70,7 @@ const NetInterpolator = (() => {
       } else {
         cur.name = name; cur.heroId = heroId;
         cur.tx = x; cur.ty = y; cur.vx = vx; cur.vy = vy; cur.extrapAge = 0;
-        cur.facing = st.facing; cur.aimAngle = aimAngle; cur.moving = st.moving;
+        cur.facing = st.facing; cur.dir = st.dir || cur.dir || (st.facing < 0 ? 'left' : 'right'); cur.aimAngle = aimAngle; cur.moving = st.moving;
         cur.hp = hp; cur.maxHp = maxHp; cur.shield = shield;
         cur.downed = st.downed; cur.downedTimer = st.downedTimer; cur.reviveProg = st.reviveProg;
         cur.swing = st.swing; cur.iFrame = st.iFrame;
