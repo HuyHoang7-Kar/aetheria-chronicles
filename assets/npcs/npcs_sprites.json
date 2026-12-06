@@ -1,0 +1,242 @@
+{
+  "npc_nyx": {
+    "file": "assets/npcs/npc_nyx.png",
+    "width": 273,
+    "height": 503,
+    "aspectRatio": 0.5427,
+    "heightScale": 1.0,
+    "pixelArtReady": true
+  },
+  "npc_guard_tung": {
+    "file": "assets/npcs/npc_guard_tung.png",
+    "width": 272,
+    "height": 512,
+    "aspectRatio": 0.5312,
+    "heightScale": 1.06,
+    "pixelArtReady": true
+  },
+  "npc_acolyte_mac": {
+    "file": "assets/npcs/npc_acolyte_mac.png",
+    "width": 179,
+    "height": 495,
+    "aspectRatio": 0.3616,
+    "heightScale": 0.98,
+    "pixelArtReady": true
+  },
+  "npc_blacksmith_bach": {
+    "file": "assets/npcs/npc_blacksmith_bach.png",
+    "width": 310,
+    "height": 512,
+    "aspectRatio": 0.6055,
+    "heightScale": 1.04,
+    "pixelArtReady": true
+  },
+  "npc_innkeeper_sau": {
+    "file": "assets/npcs/npc_innkeeper_sau.png",
+    "width": 242,
+    "height": 512,
+    "aspectRatio": 0.4727,
+    "heightScale": 0.98,
+    "pixelArtReady": true
+  },
+  "npc_baker_minh": {
+    "file": "assets/npcs/npc_baker_minh.png",
+    "width": 233,
+    "height": 512,
+    "aspectRatio": 0.4551,
+    "heightScale": 1.0,
+    "pixelArtReady": true
+  },
+  "npc_grandma_lan": {
+    "file": "assets/npcs/npc_grandma_lan.png",
+    "width": 283,
+    "height": 512,
+    "aspectRatio": 0.5527,
+    "heightScale": 0.94,
+    "pixelArtReady": true
+  },
+  "npc_herb_girl_may": {
+    "file": "assets/npcs/npc_herb_girl_may.png",
+    "width": 201,
+    "height": 474,
+    "aspectRatio": 0.4241,
+    "heightScale": 0.82,
+    "pixelArtReady": true
+  },
+  "npc_kid_ti": {
+    "file": "assets/npcs/npc_kid_ti.png",
+    "width": 273,
+    "height": 474,
+    "aspectRatio": 0.5759,
+    "heightScale": 0.78,
+    "pixelArtReady": true
+  },
+  "npc_woodcutter_ba": {
+    "file": "assets/npcs/npc_woodcutter_ba.png",
+    "width": 310,
+    "height": 512,
+    "aspectRatio": 0.6055,
+    "heightScale": 1.02,
+    "pixelArtReady": true
+  },
+  "npc_refugee_hai": {
+    "file": "assets/npcs/npc_refugee_hai.png",
+    "width": 261,
+    "height": 512,
+    "aspectRatio": 0.5098,
+    "heightScale": 0.98,
+    "pixelArtReady": true
+  },
+  "npc_scout_quan": {
+    "file": "assets/npcs/npc_scout_quan.png",
+    "width": 266,
+    "height": 512,
+    "aspectRatio": 0.5195,
+    "heightScale": 1.0,
+    "pixelArtReady": true
+  },
+  "pope_valerius": {
+    "file": "assets/npcs/pope_valerius.png",
+    "width": 317,
+    "height": 512,
+    "aspectRatio": 0.6191,
+    "heightScale": 1.12,
+    "pixelArtReady": true
+  },
+  "cardinal_malakor": {
+    "file": "assets/npcs/cardinal_malakor.png",
+    "width": 320,
+    "height": 512,
+    "aspectRatio": 0.625,
+    "heightScale": 1.06,
+    "pixelArtReady": true
+  },
+  "archbishop_thaddeus": {
+    "file": "assets/npcs/archbishop_thaddeus.png",
+    "width": 217,
+    "height": 512,
+    "aspectRatio": 0.4238,
+    "heightScale": 1.04,
+    "pixelArtReady": true
+  },
+  "prop_secret_letter": {
+    "file": "assets/npcs/prop_secret_letter.png",
+    "width": 489,
+    "height": 512,
+    "aspectRatio": 0.9551,
+    "heightScale": 0.9,
+    "pixelArtReady": true
+  },
+  "prop_stone_stele": {
+    "file": "assets/npcs/prop_stone_stele.png",
+    "width": 325,
+    "height": 512,
+    "aspectRatio": 0.6348,
+    "heightScale": 1.0,
+    "pixelArtReady": true
+  },
+  "borin": {
+    "file": "assets/npcs/borin.png",
+    "width": 402,
+    "height": 512,
+    "aspectRatio": 0.7852,
+    "heightScale": 1.0,
+    "pixelArtReady": true
+  },
+  "carpenter": {
+    "file": "assets/npcs/carpenter.png",
+    "width": 376,
+    "height": 512,
+    "aspectRatio": 0.7344,
+    "heightScale": 1.0,
+    "pixelArtReady": true
+  },
+  "eldrin": {
+    "file": "assets/npcs/eldrin.png",
+    "width": 341,
+    "height": 512,
+    "aspectRatio": 0.666,
+    "heightScale": 1.04,
+    "pixelArtReady": true
+  },
+  "knight": {
+    "file": "assets/npcs/knight.png",
+    "width": 273,
+    "height": 512,
+    "aspectRatio": 0.5332,
+    "heightScale": 1.0,
+    "pixelArtReady": true
+  },
+  "seraphina": {
+    "file": "assets/npcs/seraphina.png",
+    "width": 354,
+    "height": 512,
+    "aspectRatio": 0.6914,
+    "heightScale": 1.04,
+    "pixelArtReady": true
+  },
+  "shade": {
+    "file": "assets/npcs/shade.png",
+    "width": 387,
+    "height": 512,
+    "aspectRatio": 0.7559,
+    "heightScale": 1.0,
+    "pixelArtReady": true
+  },
+  "villager": {
+    "file": "assets/npcs/villager.png",
+    "width": 290,
+    "height": 512,
+    "aspectRatio": 0.5664,
+    "heightScale": 0.96,
+    "pixelArtReady": true
+  },
+  "villager_baker": {
+    "file": "assets/npcs/villager_baker.png",
+    "width": 274,
+    "height": 512,
+    "aspectRatio": 0.5352,
+    "heightScale": 0.96,
+    "pixelArtReady": true
+  },
+  "villager_elder": {
+    "file": "assets/npcs/villager_elder.png",
+    "width": 161,
+    "height": 256,
+    "aspectRatio": 0.6289,
+    "heightScale": 0.96,
+    "pixelArtReady": false
+  },
+  "villager_flower": {
+    "file": "assets/npcs/villager_flower.png",
+    "width": 141,
+    "height": 256,
+    "aspectRatio": 0.5508,
+    "heightScale": 0.95,
+    "pixelArtReady": false
+  },
+  "villager_market": {
+    "file": "assets/npcs/villager_market.png",
+    "width": 119,
+    "height": 256,
+    "aspectRatio": 0.4648,
+    "heightScale": 0.96,
+    "pixelArtReady": false
+  },
+  "villager_merchant": {
+    "file": "assets/npcs/villager_merchant.png",
+    "width": 147,
+    "height": 256,
+    "aspectRatio": 0.5742,
+    "heightScale": 0.98,
+    "pixelArtReady": false
+  },
+  "demon_king": {
+    "file": "assets/npcs/demon_king.png",
+    "width": 502,
+    "height": 512,
+    "aspectRatio": 0.9805,
+    "heightScale": 1.32,
+    "pixelArtReady": true
+  }
+}

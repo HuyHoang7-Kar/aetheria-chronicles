@@ -14,7 +14,8 @@ const SpriteMgr = {
   bossSprites: {},   // bossKey -> HTMLImageElement (native crisp pixel art)
   bossMeta: {},      // bossKey -> metadata from assets/bosses/bosses_sprites.json
   mobSprites: {},    // mobKey -> HTMLImageElement
-  npcSprites: {},    // npcId -> HTMLImageElement
+  npcSprites: {},    // npcId -> HTMLImageElement (native crisp pixel art)
+  npcMeta: {},       // npcId -> metadata from assets/npcs/npcs_sprites.json
   propSprites: {},   // propKey -> HTMLImageElement
   weaponSprites: {}, // weaponKey -> HTMLImageElement
   itemSprites: {},   // itemKey -> HTMLImageElement
@@ -52,7 +53,13 @@ const SpriteMgr = {
       'fire_golem', 'fire_lizard', 'slime_fire',
       'slime_ice', 'ice_mage', 'ice_golem', 'ice_troll'
     ],
-    npcs:    ['eldrin', 'borin', 'seraphina', 'shade', 'knight', 'carpenter', 'villager', 'villager_baker', 'villager_elder', 'villager_flower', 'villager_market', 'villager_merchant'],
+    npcs:    [
+      'borin', 'carpenter', 'eldrin', 'knight', 'seraphina', 'shade',
+      'villager', 'villager_baker', 'villager_elder', 'villager_flower', 'villager_market', 'villager_merchant',
+      'npc_nyx', 'npc_guard_tung', 'npc_acolyte_mac', 'npc_blacksmith_bach', 'npc_innkeeper_sau', 'npc_baker_minh',
+      'npc_grandma_lan', 'npc_herb_girl_may', 'npc_kid_ti', 'npc_woodcutter_ba', 'npc_refugee_hai', 'npc_scout_quan',
+      'pope_valerius', 'cardinal_malakor', 'archbishop_thaddeus', 'demon_king', 'prop_secret_letter', 'prop_stone_stele'
+    ],
     props:   [
       'waypoint_hub', 'portal_locked', 'portal_open', 'cursed_monolith', 'blood_altar', 'devil_shrine',
       'quest_board', 'coop_board', 'tree', 'pinetree', 'mushroom', 'cactus', 'sea_brazier',
@@ -138,11 +145,12 @@ const SpriteMgr = {
   },
 
   async init() {
-    // Prioritize 4-dir hero metadata + boss metadata FIRST so Title/CharSelect/Bosses load crisp & fast
+    // Prioritize 4-dir hero metadata + boss & NPC metadata FIRST so Title/CharSelect/Bosses/NPCs load crisp & fast
     try {
-      const [hResp, bResp] = await Promise.all([
+      const [hResp, bResp, nResp] = await Promise.all([
         fetch('assets/heroes/characters_sprites.json?v=1'),
-        fetch('assets/bosses/bosses_sprites.json?v=2')
+        fetch('assets/bosses/bosses_sprites.json?v=2'),
+        fetch('assets/npcs/npcs_sprites.json?v=2')
       ]);
       if (hResp && hResp.ok) {
         const meta = await hResp.json();
@@ -151,6 +159,10 @@ const SpriteMgr = {
       if (bResp && bResp.ok) {
         const bMeta = await bResp.json();
         if (bMeta && typeof bMeta === 'object') this.bossMeta = bMeta;
+      }
+      if (nResp && nResp.ok) {
+        const nMeta = await nResp.json();
+        if (nMeta && typeof nMeta === 'object') this.npcMeta = nMeta;
       }
     } catch (e) { /* offline / fallback cleanly */ }
 
@@ -200,8 +212,10 @@ const SpriteMgr = {
       villager_market: 'villager_6'
     };
     this.ASSET_MANIFEST.npcs.forEach(k => {
-      this.preloadImage(`assets/npcs/${k}.png`, img => {
-        img._scaled = this.prescaleImage(img, 132);
+      const nMeta = this.npcMeta && this.npcMeta[k];
+      const url = (nMeta && nMeta.file) ? `${nMeta.file}?v=2` : `assets/npcs/${k}.png?v=2`;
+      this.preloadImage(url, img => {
+        img._scaled = null; // Preserve crisp pixel art (draw directly with imageSmoothingEnabled = false)
         this.npcSprites[k] = img;
         if (villagerAliasMap[k] && !this.npcSprites[villagerAliasMap[k]]) {
           this.npcSprites[villagerAliasMap[k]] = img;

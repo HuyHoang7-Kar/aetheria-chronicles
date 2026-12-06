@@ -7,7 +7,7 @@
   <title>AETHERIA CHRONICLES: BIÊN NIÊN SỬ 7 CHƯƠNG (v9.0)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=9.39">
+  <link rel="stylesheet" href="css/style.css?v=9.40">
 </head>
 <body>
 
@@ -692,6 +692,7 @@
   <div class="rpg-panel w-full max-w-4xl p-3.5 md:p-4 border-amber-400/80 flex flex-col sm:flex-row items-start gap-3.5 bg-slate-950/96">
     <div class="flex flex-col items-center shrink-0 mx-auto sm:mx-0">
       <canvas id="dlgPortrait" width="94" height="94" class="rounded-2xl bg-slate-900 border-2 border-amber-400/70"></canvas>
+      <img id="dlgPortraitImg" src="" alt="" class="hidden w-[94px] h-[94px] object-contain p-1 rounded-2xl bg-slate-900 border-2 border-amber-400/70 pixel-art npc-pixel-art shrink-0">
       <div id="dlgRole" class="text-[10px] font-extrabold text-amber-300 mt-1 text-center">NPC</div>
     </div>
     <div class="flex-1 min-w-0 w-full flex flex-col justify-between gap-2.5">
@@ -723,6 +724,7 @@
     <div class="flex flex-col sm:flex-row items-start gap-3">
       <div class="flex flex-row sm:flex-col items-center gap-2 sm:gap-1 shrink-0 mx-auto sm:mx-0">
         <canvas id="storyPortraitCanvas" width="96" height="96" class="rounded-2xl bg-slate-950 border-2 border-amber-400/75 shrink-0"></canvas>
+        <img id="storyPortraitImg" src="" alt="" class="hidden w-24 h-24 object-contain p-1 rounded-2xl bg-slate-950 border-2 border-amber-400/75 pixel-art npc-pixel-art shrink-0">
         <div class="text-left sm:text-center">
           <div id="storySpeakerName" class="font-cartoon text-base sm:text-lg font-extrabold text-amber-300 leading-tight">Kael</div>
           <div id="storySpeakerRole" class="text-[10px] font-extrabold text-slate-300">Mạo Hiểm Giả</div>
@@ -774,24 +776,24 @@
   </div>
 </div>
 
-<!-- ==================== MODULAR GAME SCRIPTS (CACHE-BUSTED v9.39) ==================== -->
+<!-- ==================== MODULAR GAME SCRIPTS (CACHE-BUSTED v9.40) ==================== -->
 <script src="js/security.js?v=9.3"></script>
 <script src="js/data.js?v=9.37"></script>
 <script src="js/skillTrees.js?v=9.28"></script>
 <script src="js/dungeonGenerator.js?v=9.37"></script>
 <script src="js/audio.js?v=9.24"></script>
 <script src="js/pool.js?v=9.38"></script>
-<script src="js/sprites.js?v=9.39"></script>
+<script src="js/sprites.js?v=9.40"></script>
 <script src="js/mobSprites.js?v=9.3"></script>
 <script src="js/housing.js?v=9.15"></script>
 <script src="js/state.js?v=9.37"></script>
 <script src="net/syncProtocol.js?v=9.38"></script>
 <script src="net/interpolator.js?v=9.38"></script>
 <script src="net/networkManager.js?v=9.34"></script>
-<script src="js/renderer.js?v=9.39"></script>
+<script src="js/renderer.js?v=9.40"></script>
 <script src="js/storyCh1.js?v=9.36"></script>
 <script src="js/engine.js?v=9.39"></script>
 <script src="js/mobileControls.js?v=9.38"></script>
-<script src="js/ui.js?v=9.39"></script>
+<script src="js/ui.js?v=9.40"></script>
 </body>
 </html>

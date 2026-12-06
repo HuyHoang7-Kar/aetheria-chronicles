@@ -817,52 +817,62 @@ function drawWaystone(ctx, x, y, time) {
 /* ==================== 5 DISTINCT CARTOON NPCS (WORLD & PORTRAIT) ==================== */
 function drawNPCVisual(ctx, npcId, x, y, time, scale = 1, marker = null, inRange = false, barkText = null) {
   ctx.save();
-  ctx.translate(x, y);
+  ctx.translate(Math.round(x), Math.round(y));
   ctx.scale(scale, scale);
 
   const nImg = typeof SpriteMgr !== 'undefined' && SpriteMgr.npcSprites ? SpriteMgr.npcSprites[npcId] : null;
   if (nImg && nImg.complete && nImg.naturalWidth > 0) {
-    // Portrait Mode (RPG Dialogue Box): sharp cropped half-body bust!
+    const npcMeta = (typeof SpriteMgr !== 'undefined' && SpriteMgr.npcMeta) ? SpriteMgr.npcMeta[npcId] : null;
+
+    // Portrait Mode (RPG Dialogue / Cutscene Canvas fallback): crisp full-frame contain, zero mitre/horn cropping!
     if (scale > 1.2) {
       const npcCol = (typeof NPCS !== 'undefined' && NPCS[npcId] && NPCS[npcId].color) || '#fbbf24';
       const npcGlow = GlowCache.get(npcCol);
       if (npcGlow) {
         const prevA = ctx.globalAlpha;
-        ctx.globalAlpha = prevA * 0.34;
-        ctx.drawImage(npcGlow, -34, -48, 68, 68);
+        ctx.globalAlpha = prevA * 0.30;
+        ctx.drawImage(npcGlow, -34, -44, 68, 68);
         ctx.globalAlpha = prevA;
       }
-
-      const cropH = Math.round(nImg.naturalHeight * 0.58);
-      const drawH = 52;
-      const drawW = drawH * (nImg.naturalWidth / Math.max(1, cropH));
-      ctx.drawImage(nImg, 0, 0, nImg.naturalWidth, cropH, -drawW / 2, -42, drawW, drawH);
+      const box = 56;
+      const asp = (npcMeta && npcMeta.aspectRatio) || (nImg.naturalWidth / Math.max(1, nImg.naturalHeight));
+      const dw = asp >= 1 ? box : Math.round(box * asp);
+      const dh = asp >= 1 ? Math.round(box / asp) : box;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(nImg, Math.round(-dw / 2), Math.round(-dh / 2 - 12), dw, dh);
       ctx.restore();
       return;
     }
 
-    const bob = Math.sin(time * 3 + x * 0.01) * 2;
-    const breathe = 1 + Math.sin(time * 3) * 0.018;
+    const heightScale = (npcMeta && npcMeta.heightScale) ? npcMeta.heightScale : 1.0;
+    const aspect = (npcMeta && npcMeta.aspectRatio) || (nImg.naturalWidth / Math.max(1, nImg.naturalHeight));
+    const targetH = Math.round(78 * heightScale);
+    const targetW = Math.round(targetH * aspect);
+    const bob = Math.round(Math.sin(time * 3 + x * 0.01) * 1.5);
     const npcDef = (typeof NPCS !== 'undefined' && NPCS[npcId]) ? NPCS[npcId] : null;
-    const npcCol = npcDef ? npcDef.color : '#fde047';
+    const snDef = (!npcDef && typeof STORY_CH1 !== 'undefined' && STORY_CH1.getNpcDef) ? STORY_CH1.getNpcDef(npcId) : null;
+    const npcCol = (npcDef && npcDef.color) || (snDef && snDef.palette && snDef.palette.accent) || '#fde047';
 
     // Interactive [F] proximity glow ring beneath NPC feet
     if (inRange) {
       const pulse = 1 + Math.sin(time * 8) * 0.07;
+      const ringR = Math.round(clamp(targetW * 0.52, 24, 38));
       ctx.save();
       ctx.strokeStyle = '#fde047';
       ctx.fillStyle = 'rgba(251, 191, 36, 0.22)';
       ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.ellipse(0, 22, 34 * pulse, 12 * pulse, 0, 0, Math.PI * 2);
+      ctx.beginPath(); ctx.ellipse(0, 22, ringR * pulse, Math.round(ringR * 0.35) * pulse, 0, 0, Math.PI * 2);
       ctx.fill(); ctx.stroke();
       ctx.restore();
     }
 
-    // Soft ground shadow
+    // Soft ground shadow fitted proportionally to NPC width
+    const shRx = Math.round(clamp(targetW * 0.34, 15, 28));
+    const shRy = Math.round(clamp(shRx * 0.34, 5, 9));
     ctx.fillStyle = 'rgba(10,7,20,0.44)';
-    ctx.beginPath(); ctx.ellipse(0, 22, 23, 8, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, 22, shRx, shRy, 0, 0, Math.PI * 2); ctx.fill();
 
-    // Environmental details per NPC
+    // Environmental details per special Hub NPC (Eldrin's floating book is now baked inside eldrin.png!)
     if (npcId === 'borin') {
       // Glowing 2.5D Stone Forge + flickering embers & Iron Anvil beside Borin
       ctx.save();
@@ -879,15 +889,6 @@ function drawNPCVisual(ctx, npcId, x, y, time, scale = 1, marker = null, inRange
       ctx.beginPath(); ctx.moveTo(-40, 2); ctx.lineTo(-18, 2); ctx.lineTo(-22, 11); ctx.lineTo(-36, 11); ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.fillRect(-35, 11, 12, 8); ctx.strokeRect(-35, 11, 12, 8);
       ctx.restore();
-    } else if (npcId === 'eldrin') {
-      // Orbiting ancient Bestiary tome beside Eldrin
-      ctx.save();
-      const bx = 30, by = -32 + Math.sin(time * 3.8) * 4;
-      ctx.fillStyle = 'rgba(96, 165, 250, 0.25)'; ctx.beginPath(); ctx.arc(bx, by, 14, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = INK; ctx.lineWidth = 2;
-      ctx.fillStyle = '#b45309'; ctx.fillRect(bx - 9, by - 7, 18, 14); ctx.strokeRect(bx - 9, by - 7, 18, 14);
-      ctx.fillStyle = '#fef3c7'; ctx.fillRect(bx - 7, by - 5, 6, 10); ctx.fillRect(bx + 1, by - 5, 6, 10);
-      ctx.restore();
     } else if (npcId === 'seraphina') {
       ctx.save();
       ctx.fillStyle = 'rgba(244, 114, 182, 0.20)';
@@ -895,28 +896,46 @@ function drawNPCVisual(ctx, npcId, x, y, time, scale = 1, marker = null, inRange
       ctx.restore();
     } else if (npcId === 'shade') {
       ctx.save();
-      ctx.fillStyle = 'rgba(192, 132, 252, 0.24)';
-      ctx.beginPath(); ctx.arc(22, -16, 16 + Math.sin(time * 6) * 3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(192, 132, 252, 0.22)';
+      ctx.beginPath(); ctx.arc(22, -14, 15 + Math.sin(time * 6) * 3, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
 
-    const targetH = 82;
-    const targetW = targetH * (nImg.naturalWidth / nImg.naturalHeight);
+    const dx = Math.round(-targetW / 2);
+    const dy = Math.round(22 - targetH);
     ctx.save();
     ctx.translate(0, -bob);
-    ctx.scale(1 / breathe, breathe);
-    if (inRange) drawGlowSprite(ctx, 0, -targetH * 0.45, 42, npcCol, 0.45);
-    ctx.drawImage(getFastSprite(nImg), -targetW / 2, -targetH + 24, targetW, targetH);
+    if (inRange) drawGlowSprite(ctx, 0, dy + Math.round(targetH * 0.45), Math.round(targetH * 0.52), npcCol, 0.42);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(nImg, dx, dy, targetW, targetH);
     ctx.restore();
 
+    const headTopY = 22 - targetH;
     if (marker && scale <= 1.05) {
-      const my = -targetH + 4 + Math.sin(time * 6) * 4.5;
+      const my = Math.round(headTopY - 14 + Math.sin(time * 6) * 4);
       drawGlowSprite(ctx, 0, my, 20, marker === '?' ? '#4ade80' : '#fde047', 0.48);
       ctx.fillStyle = marker === '?' ? '#22c55e' : '#facc15';
       ctx.strokeStyle = INK; ctx.lineWidth = 2.6;
       ctx.beginPath(); ctx.arc(0, my, 12.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = INK; ctx.font = '900 16px "Baloo 2"'; ctx.textAlign = 'center';
       ctx.fillText(marker, 0, my + 5.5);
+    }
+
+    // Crisp offscreen-culled Ambient Speech Bubble positioned cleanly above head/marker
+    if (barkText && scale <= 1.05) {
+      ctx.font = '800 11px Nunito';
+      const tw = Math.min(240, Math.max(76, ctx.measureText(barkText).width + 18));
+      const by = Math.round(headTopY - (marker ? 50 : 30));
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+      ctx.strokeStyle = npcCol;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(Math.round(-tw / 2), by, Math.round(tw), 22, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fef3c7';
+      ctx.textAlign = 'center';
+      ctx.fillText(barkText, 0, by + 15);
     }
     ctx.restore();
     return;

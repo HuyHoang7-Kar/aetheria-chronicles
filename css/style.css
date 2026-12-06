@@ -43,17 +43,22 @@ canvas#gameCanvas {
 #hudPortrait,
 #invPaperdoll,
 #storyPortraitCanvas,
+#dlgPortrait,
 canvas[id^="selPrev_"],
 canvas[id^="invMini_"],
 canvas[id^="coopSlotCv_"],
 img.pixel-art,
 img.boss-pixel-art,
+img.npc-pixel-art,
 #heroGrid img,
 #combatHUD img,
 #hudBoss img,
 #bossAwakenBanner img,
 #bossThreatBanner img,
-#modalBody img[src*="assets/bosses/"] {
+#dialogueOverlay img,
+#storyCutsceneOverlay img,
+#modalBody img[src*="assets/bosses/"],
+#modalBody img[src*="assets/npcs/"] {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }

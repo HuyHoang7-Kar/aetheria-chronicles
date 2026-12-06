@@ -457,8 +457,9 @@ const UI = {
 
   animateModalCanvases(t) {
     if (this.activeDialogueNpcId && Game.state === 'DIALOGUE') {
+      const dpImg = document.getElementById('dlgPortraitImg');
       const dp = document.getElementById('dlgPortrait');
-      if (dp) {
+      if (dp && (!dpImg || dpImg.classList.contains('hidden'))) {
         const c = dp.getContext('2d'); c.clearRect(0, 0, dp.width, dp.height);
         drawNPCVisual(c, this.activeDialogueNpcId, dp.width / 2, dp.height * 0.68, t, 1.45, null);
       }
@@ -1292,6 +1293,20 @@ const UI = {
   },
 
   /* ==================== RPG BOTTOM DIALOGUE WITH TYPEWRITER EFFECT ==================== */
+  setDialoguePortrait(npcId, altName = '') {
+    const dp = document.getElementById('dlgPortrait');
+    const dpImg = document.getElementById('dlgPortraitImg');
+    if (dpImg && npcId && typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('npcs', npcId)) {
+      dpImg.src = `assets/npcs/${npcId}.png?v=2`;
+      dpImg.alt = altName || npcId;
+      dpImg.classList.remove('hidden');
+      if (dp) dp.classList.add('hidden');
+    } else {
+      if (dpImg) dpImg.classList.add('hidden');
+      if (dp) dp.classList.remove('hidden');
+    }
+  },
+
   openDialogue(npcId) {
     const npc = NPCS[npcId];
     if (!npc) return;
@@ -1300,6 +1315,7 @@ const UI = {
     Game.state = 'DIALOGUE';
     if (typeof MobileControls !== 'undefined') { MobileControls.resetInputs(); MobileControls.applyModeClass(); }
     this.activeDialogueNpcId = npcId;
+    this.setDialoguePortrait(npcId, npc.name);
 
     document.getElementById('dlgName').textContent = npc.name;
     document.getElementById('dlgRole').textContent = npc.role;
@@ -1549,6 +1565,7 @@ const UI = {
     Game.state = 'DIALOGUE';
     if (typeof MobileControls !== 'undefined') { MobileControls.resetInputs(); MobileControls.applyModeClass(); }
     this.activeDialogueNpcId = npcId;
+    this.setDialoguePortrait(npcId, cur.speaker || npc.name);
 
     document.getElementById('dlgName').textContent = cur.speaker || npc.name;
     document.getElementById('dlgRole').textContent = cur.title || cur.role || npc.title;
@@ -1719,14 +1736,74 @@ const UI = {
     return true;
   },
 
-  drawCutscenePortrait(speakerName) {
+  resolveCutscenePortraitSrc(speakerName, lineText = '') {
+    const sp = String(speakerName || '').toLowerCase();
+    const tx = String(lineText || '').toLowerCase();
+    const hasNpc = id => (typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('npcs', id));
+
+    // 1) Church Leaders, Demon King, Bosses & Cutscene Props (pixel art PNGs)
+    if ((sp.includes('giáo hoàng') || sp.includes('valerius')) && hasNpc('pope_valerius')) return 'assets/npcs/pope_valerius.png?v=2';
+    if ((sp.includes('hồng y') || sp.includes('malakor')) && hasNpc('cardinal_malakor')) return 'assets/npcs/cardinal_malakor.png?v=2';
+    if ((sp.includes('giám mục') || sp.includes('thaddeus')) && hasNpc('archbishop_thaddeus')) return 'assets/npcs/archbishop_thaddeus.png?v=2';
+    if ((sp.includes('ma vương') || sp.includes('quỷ vương')) && hasNpc('demon_king')) return 'assets/npcs/demon_king.png?v=2';
+    if (sp.includes('bia đá') && hasNpc('prop_stone_stele')) return 'assets/npcs/prop_stone_stele.png?v=2';
+    if ((sp.includes('mật thư') || sp.includes('sáp đỏ') || sp.includes('mẩu giấy') || sp.includes('lá thư') || sp.includes('cuộn giấy')) && hasNpc('prop_secret_letter')) {
+      return 'assets/npcs/prop_secret_letter.png?v=2';
+    }
+    if ((sp.includes('thủ lĩnh goblin') || sp.includes('goblin bạo chúa')) && typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('bosses', 'goblin_warlord')) {
+      return 'assets/bosses/goblin_warlord.png?v=2';
+    }
+
+    // 2) All 12 Chapter I Story NPCs (checked before generic HEROES so Ch.I NPC Nyx uses npc_nyx.png!)
+    if (typeof STORY_CH1 !== 'undefined' && STORY_CH1.npcs) {
+      const matched = STORY_CH1.npcs.find(n => {
+        const nl = n.name.toLowerCase();
+        return sp.includes(nl) || sp.includes(n.id) || (sp.length >= 4 && nl.includes(sp));
+      });
+      if (matched && hasNpc(matched.id)) return `assets/npcs/${matched.id}.png?v=2`;
+    }
+
+    // 3) Existing Hub NPCs if speaking in cutscenes
+    if (typeof NPCS !== 'undefined') {
+      for (const [nid, nd] of Object.entries(NPCS)) {
+        if ((sp.includes(nid) || (nd.name && sp.includes(nd.name.toLowerCase()))) && hasNpc(nid)) {
+          return `assets/npcs/${nid}.png?v=2`;
+        }
+      }
+    }
+
+    // 4) Narrator lines referencing stele / letter / demon king -> crisp pixel art prop/emblem
+    if (sp.includes('dẫn chuyện') || sp === '') {
+      if (tx.includes('bia đá') && hasNpc('prop_stone_stele')) return 'assets/npcs/prop_stone_stele.png?v=2';
+      if ((tx.includes('mật thư') || tx.includes('sáp đỏ')) && hasNpc('prop_secret_letter')) return 'assets/npcs/prop_secret_letter.png?v=2';
+      if (hasNpc('prop_secret_letter')) return 'assets/npcs/prop_secret_letter.png?v=2';
+    }
+    return null;
+  },
+
+  drawCutscenePortrait(speakerName, lineText = '') {
     const cv = document.getElementById('storyPortraitCanvas');
-    if (!cv) return;
-    const c = cv.getContext('2d');
-    c.clearRect(0, 0, cv.width, cv.height);
+    const imgEl = document.getElementById('storyPortraitImg');
     const sp = String(speakerName || '').toLowerCase();
     const t = (typeof Game !== 'undefined' && Game.time) ? Game.time : 0;
 
+    // Prefer crisp pixel-art <img> (object-contain, zero head/mitre/horn clipping!) for NPCs, Leaders, Demon King & Props
+    const imgSrc = this.resolveCutscenePortraitSrc(speakerName, lineText);
+    if (imgSrc && imgEl) {
+      imgEl.src = imgSrc;
+      imgEl.alt = speakerName || '';
+      imgEl.classList.remove('hidden');
+      if (cv) cv.classList.add('hidden');
+      return;
+    }
+
+    if (imgEl) imgEl.classList.add('hidden');
+    if (!cv) return;
+    cv.classList.remove('hidden');
+    const c = cv.getContext('2d');
+    c.clearRect(0, 0, cv.width, cv.height);
+
+    // Playable Heroes (4-dir pixel art rendered cleanly via drawHeroVisual dir: 'down')
     if (typeof HEROES !== 'undefined' && typeof drawHeroVisual === 'function') {
       const matchedHero = HEROES.find(h => sp.includes(h.id) || sp.includes(h.name.toLowerCase()));
       if (matchedHero) {
@@ -1741,13 +1818,13 @@ const UI = {
         return;
       }
     }
-    // Symbolic crest for letters / demon king echo / notes
+    // Ultimate fallback crest if sprite asset is unavailable
     c.save();
-    c.fillStyle = sp.includes('quỷ vương') ? '#3b0764' : sp.includes('sáp đỏ') ? '#4c0519' : '#451a03';
+    c.fillStyle = sp.includes('quỷ vương') || sp.includes('ma vương') ? '#3b0764' : sp.includes('sáp đỏ') ? '#4c0519' : '#451a03';
     c.fillRect(0, 0, cv.width, cv.height);
     c.font = '900 36px Nunito'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillStyle = sp.includes('quỷ vương') ? '#e879f9' : sp.includes('sáp đỏ') ? '#fb7185' : '#fde68a';
-    c.fillText(sp.includes('quỷ vương') ? '👁️' : sp.includes('sáp đỏ') ? '📜' : '📝', cv.width / 2, cv.height / 2);
+    c.fillStyle = sp.includes('quỷ vương') || sp.includes('ma vương') ? '#e879f9' : sp.includes('sáp đỏ') ? '#fb7185' : '#fde68a';
+    c.fillText(sp.includes('quỷ vương') || sp.includes('ma vương') ? '👁️' : sp.includes('sáp đỏ') ? '📜' : '📝', cv.width / 2, cv.height / 2);
     c.restore();
   },
 
@@ -1764,7 +1841,7 @@ const UI = {
     if (rl) rl.textContent = line.title || line.role || '';
     if (pg) pg.textContent = `${cs.idx + 1}/${cs.lines.length}`;
     if (nxt) nxt.textContent = cs.idx >= cs.lines.length - 1 ? '✓ Hoàn Tất' : 'Tiếp Tục ▶';
-    this.drawCutscenePortrait(line.speaker);
+    this.drawCutscenePortrait(line.speaker, line.text || '');
     this.startCutsceneTypewriter(line.text || '');
   },
 
