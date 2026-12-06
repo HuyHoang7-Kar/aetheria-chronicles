@@ -40,10 +40,10 @@ ITEM_META = {
     'shade':             {'heightScale': 1.00, 'cavity': 'shade',       'usage': 'Map + Dialogue'},
     'villager':          {'heightScale': 0.96, 'cavity': 'none',        'usage': 'Map'},
     'villager_baker':    {'heightScale': 0.96, 'cavity': 'none',        'usage': 'Map'},
-    'villager_elder':    {'heightScale': 0.96, 'cavity': 'none',        'usage': 'Map'},
-    'villager_flower':   {'heightScale': 0.95, 'cavity': 'none',        'usage': 'Map'},
-    'villager_market':   {'heightScale': 0.96, 'cavity': 'none',        'usage': 'Map'},
-    'villager_merchant': {'heightScale': 0.98, 'cavity': 'none',        'usage': 'Map'},
+    'villager_elder':    {'heightScale': 0.96, 'cavity': 'none',            'usage': 'Map'},
+    'villager_flower':   {'heightScale': 0.95, 'cavity': 'villager_flower', 'usage': 'Map'},
+    'villager_market':   {'heightScale': 0.96, 'cavity': 'none',            'usage': 'Map'},
+    'villager_merchant': {'heightScale': 0.98, 'cavity': 'none',            'usage': 'Map'},
     # --- 12 Chapter 1 Story NPCs ---
     'npc_nyx':             {'heightScale': 1.00, 'cavity': 'all_40',          'usage': 'Map + Cutscene'},
     'npc_guard_tung':      {'heightScale': 1.06, 'cavity': 'all_40',          'usage': 'Map + Cutscene'},
@@ -109,10 +109,10 @@ SOURCE_SPECS = [
     {'stems': ['shade'],             'upload_file': 'media_1796542181199_0c3ab7cc.jpg', 'outputs': ['shade']},
     {'stems': ['villager'],          'upload_file': 'media_1796542181352_464a5356.jpg', 'outputs': ['villager']},
     {'stems': ['villager_baker'],    'upload_file': 'media_1796542181373_81352b0c.jpg', 'outputs': ['villager_baker']},
-    {'stems': ['villager_elder'],    'upload_file': None,                               'outputs': ['villager_elder']},
-    {'stems': ['villager_flower'],   'upload_file': None,                               'outputs': ['villager_flower']},
-    {'stems': ['villager_market'],   'upload_file': None,                               'outputs': ['villager_market']},
-    {'stems': ['villager_merchant'], 'upload_file': None,                               'outputs': ['villager_merchant']},
+    {'stems': ['villager_elder'],    'upload_file': 'media_1796543538718_06c08ffb.jpg', 'outputs': ['villager_elder']},
+    {'stems': ['villager_flower'],   'upload_file': 'media_1796543538698_758f9d1c.jpg', 'outputs': ['villager_flower']},
+    {'stems': ['villager_market'],   'upload_file': 'media_1796543538685_df4284ae.jpg', 'outputs': ['villager_market']},
+    {'stems': ['villager_merchant'], 'upload_file': 'media_1796543538712_d92ada46.jpg', 'outputs': ['villager_merchant']},
     {'stems': ['MaVuong', 'demon_king'], 'upload_file': 'media_1796542181110_ccad4eee.jpg', 'outputs': ['demon_king']},
 ]
 
@@ -296,6 +296,10 @@ def clear_safe_cavities(rgba: np.ndarray, cavity_mode: str) -> tuple[np.ndarray,
         elif cavity_mode == 'scout_quan':
             # Open ONLY the crossbow bowstring loop on right (x >= 180); protect entire white arm sling!
             ok = (area >= 200 and min_x >= 180)
+        elif cavity_mode == 'villager_flower':
+            # Open ONLY the 4 trapped background gaps (left braid/neck, left braid/sleeve,
+            # chin/right braid, basket handle top); protect BOTH white apron bibs (area > 6000)!
+            ok = (80 <= area <= 3500 and max_y <= 525)
 
         if ok:
             for cy, cx in comp:

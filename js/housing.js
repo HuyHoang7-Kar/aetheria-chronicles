@@ -2473,29 +2473,44 @@ const CityHousingRenderer = {
     ctx.restore();
   },
 
-  /* ==================== ROAMING VILLAGERS (CEL-SHADED CHIBI 2D + OPTIONAL PNG) ==================== */
+  /* ==================== ROAMING VILLAGERS (CRISP 2D PIXEL ART + CHIBI FALLBACK) ==================== */
   _drawVillager(ctx, v, time) {
     ctx.save();
-    ctx.translate(v.x, v.y);
-    const bob = v.moving ? Math.abs(Math.sin(time * 9 + v.phase)) * 3.5 : Math.sin(time * 2.5 + v.phase) * 1.2;
-
-    // Ground shadow
-    ctx.fillStyle = 'rgba(15, 10, 28, 0.34)';
-    ctx.beginPath(); ctx.ellipse(0, 14, 13, 5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.translate(Math.round(v.x), Math.round(v.y));
+    const bob = Math.round(v.moving ? Math.abs(Math.sin(time * 9 + v.phase)) * 3.5 : Math.sin(time * 2.5 + v.phase) * 1.2);
 
     const sKey = v.spriteKey || 'villager';
     const vImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.npcSprites)
       ? (SpriteMgr.npcSprites[sKey] || SpriteMgr.npcSprites.villager)
       : null;
+    const vMeta = (typeof SpriteMgr !== 'undefined' && SpriteMgr.npcMeta)
+      ? (SpriteMgr.npcMeta[sKey] || SpriteMgr.npcMeta.villager)
+      : null;
+
+    let headTopY = -36 - bob;
     if (vImg && vImg.complete && vImg.naturalWidth > 0) {
-      const fastImg = (typeof getFastSprite === 'function') ? getFastSprite(vImg) : vImg;
+      const hScale = (vMeta && vMeta.heightScale) ? vMeta.heightScale : 0.96;
+      const asp = (vMeta && vMeta.aspectRatio) || (vImg.naturalWidth / Math.max(1, vImg.naturalHeight));
+      const th = Math.round(74 * hScale);
+      const tw = Math.round(th * asp);
+      const shR = Math.round(Math.max(13, Math.min(24, tw * 0.44)));
+
+      // Ground shadow proportional to crisp sprite footprint
+      ctx.fillStyle = 'rgba(15, 10, 28, 0.34)';
+      ctx.beginPath(); ctx.ellipse(0, 15, shR, Math.max(5, Math.round(shR * 0.34)), 0, 0, Math.PI * 2); ctx.fill();
+
       ctx.save();
       ctx.translate(0, -bob);
       ctx.scale(v.facing || 1, 1);
-      const th = 56, tw = th * (vImg.naturalWidth / Math.max(1, vImg.naturalHeight));
-      ctx.drawImage(fastImg, -tw / 2, -th + 16, tw, th);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(vImg, Math.round(-tw / 2), Math.round(-th + 16), tw, th);
       ctx.restore();
+      headTopY = Math.round(-th + 16 - bob);
     } else {
+      // Ground shadow
+      ctx.fillStyle = 'rgba(15, 10, 28, 0.34)';
+      ctx.beginPath(); ctx.ellipse(0, 14, 13, 5, 0, 0, Math.PI * 2); ctx.fill();
+
       ctx.save();
       ctx.translate(0, -bob);
       ctx.scale(v.facing || 1, 1);
@@ -2517,15 +2532,16 @@ const CityHousingRenderer = {
       ctx.restore();
     }
 
-    // Occasional casual speech bubble
+    // Occasional casual speech bubble anchored cleanly above head/hat
     if (v.bubble && v.bubbleTimer > 0) {
       ctx.font = '800 10px Nunito, sans-serif';
-      const tw = Math.min(210, ctx.measureText(v.bubble).width + 18);
+      const bw = Math.round(Math.min(210, ctx.measureText(v.bubble).width + 18));
+      const bubbleY = Math.round(headTopY - 28);
       ctx.fillStyle = 'rgba(255, 251, 235, 0.94)';
       ctx.strokeStyle = INK; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.roundRect(-tw / 2, -56, tw, 22, 8); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.roundRect(Math.round(-bw / 2), bubbleY, bw, 22, 8); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#1e1b2e'; ctx.textAlign = 'center';
-      ctx.fillText(v.bubble, 0, -41, 198);
+      ctx.fillText(v.bubble, 0, bubbleY + 15, 198);
     }
     ctx.restore();
   },

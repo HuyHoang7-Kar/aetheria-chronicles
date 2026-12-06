@@ -150,7 +150,7 @@ const SpriteMgr = {
       const [hResp, bResp, nResp] = await Promise.all([
         fetch('assets/heroes/characters_sprites.json?v=1'),
         fetch('assets/bosses/bosses_sprites.json?v=2'),
-        fetch('assets/npcs/npcs_sprites.json?v=2')
+        fetch('assets/npcs/npcs_sprites.json?v=3')
       ]);
       if (hResp && hResp.ok) {
         const meta = await hResp.json();
@@ -213,12 +213,15 @@ const SpriteMgr = {
     };
     this.ASSET_MANIFEST.npcs.forEach(k => {
       const nMeta = this.npcMeta && this.npcMeta[k];
-      const url = (nMeta && nMeta.file) ? `${nMeta.file}?v=2` : `assets/npcs/${k}.png?v=2`;
+      const url = (nMeta && nMeta.file) ? `${nMeta.file}?v=3` : `assets/npcs/${k}.png?v=3`;
       this.preloadImage(url, img => {
         img._scaled = null; // Preserve crisp pixel art (draw directly with imageSmoothingEnabled = false)
         this.npcSprites[k] = img;
-        if (villagerAliasMap[k] && !this.npcSprites[villagerAliasMap[k]]) {
-          this.npcSprites[villagerAliasMap[k]] = img;
+        if (villagerAliasMap[k]) {
+          if (!this.npcSprites[villagerAliasMap[k]]) this.npcSprites[villagerAliasMap[k]] = img;
+          if (this.npcMeta && this.npcMeta[k] && !this.npcMeta[villagerAliasMap[k]]) {
+            this.npcMeta[villagerAliasMap[k]] = this.npcMeta[k];
+          }
         }
       });
     });

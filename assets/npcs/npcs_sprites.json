@@ -201,35 +201,35 @@
   },
   "villager_elder": {
     "file": "assets/npcs/villager_elder.png",
-    "width": 161,
-    "height": 256,
-    "aspectRatio": 0.6289,
+    "width": 330,
+    "height": 512,
+    "aspectRatio": 0.6445,
     "heightScale": 0.96,
-    "pixelArtReady": false
+    "pixelArtReady": true
   },
   "villager_flower": {
     "file": "assets/npcs/villager_flower.png",
-    "width": 141,
-    "height": 256,
-    "aspectRatio": 0.5508,
+    "width": 279,
+    "height": 512,
+    "aspectRatio": 0.5449,
     "heightScale": 0.95,
-    "pixelArtReady": false
+    "pixelArtReady": true
   },
   "villager_market": {
     "file": "assets/npcs/villager_market.png",
-    "width": 119,
-    "height": 256,
-    "aspectRatio": 0.4648,
+    "width": 205,
+    "height": 512,
+    "aspectRatio": 0.4004,
     "heightScale": 0.96,
-    "pixelArtReady": false
+    "pixelArtReady": true
   },
   "villager_merchant": {
     "file": "assets/npcs/villager_merchant.png",
-    "width": 147,
-    "height": 256,
-    "aspectRatio": 0.5742,
+    "width": 289,
+    "height": 512,
+    "aspectRatio": 0.5645,
     "heightScale": 0.98,
-    "pixelArtReady": false
+    "pixelArtReady": true
   },
   "demon_king": {
     "file": "assets/npcs/demon_king.png",
