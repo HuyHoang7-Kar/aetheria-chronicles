@@ -254,7 +254,8 @@ const SpriteMgr = {
     });
     Object.entries(this.ASSET_MANIFEST.tiles).forEach(([mapIdStr, src]) => {
       const mapId = Number(mapIdStr);
-      this.preloadImage(src, img => {
+      const tileUrl = src.includes('?') ? src : `${src}?v=2`;
+      this.preloadImage(tileUrl, img => {
         this.tileSprites[mapId] = img;
         if (typeof applyTilePattern === 'function') applyTilePattern(mapId, img);
       });

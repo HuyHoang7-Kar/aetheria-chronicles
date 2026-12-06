@@ -348,7 +348,8 @@ const Game = {
     const stepDt = Math.min(0.05, Math.max(0, dt || 0));
     const w = window.innerWidth || 1280, h = window.innerHeight || 720;
     ctx.save();
-    // Sanctuary courtyard tile background
+    // Sanctuary courtyard pixel-art tile background (crisp nearest-neighbor)
+    ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = MapPatterns[0] || '#2c2342';
     ctx.fillRect(0, 0, w, h);
 
@@ -11300,10 +11301,11 @@ const Game = {
     if (m.isHub && typeof CityHousingRenderer !== 'undefined') {
       CityHousingRenderer.drawFloor(ctx, this, viewRect, this.time);
     } else {
+      ctx.imageSmoothingEnabled = false;
       const usedChunks = (typeof MapChunkCache !== 'undefined') ? MapChunkCache.drawVisible(ctx, this, m, viewRect) : false;
       if (!usedChunks) {
         ctx.fillStyle = MapPatterns[m.id] || m.ground;
-        ctx.fillRect(0, 0, m.w, m.h);
+        ctx.fillRect(0, 0, Math.round(m.w), Math.round(m.h));
         drawMapBorders(ctx, m, this.time, viewRect);
       }
 

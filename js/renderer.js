@@ -9,6 +9,7 @@ function applyTilePattern(mapId, img) {
   const c = document.createElement('canvas');
   c.width = 256; c.height = 256;
   const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
   g.drawImage(img, 0, 0, 256, 256);
   MapPatterns[mapId] = _mapPatternCtx.createPattern(c, 'repeat');
   if (typeof MapChunkCache !== 'undefined') MapChunkCache.clear();
@@ -23,16 +24,16 @@ function updateCameraView(camCenterX, camCenterY, viewW, viewH, zoom, dpr, shake
   const invZm = 1 / zm;
   const halfW = (viewW * 0.5) * invZm;
   const halfH = (viewH * 0.5) * invZm;
-  const cx = camCenterX + shakeX;
-  const cy = camCenterY + shakeY;
+  const cx = Math.round(camCenterX + shakeX);
+  const cy = Math.round(camCenterY + shakeY);
   _camView.left = cx - halfW;
   _camView.right = cx + halfW;
   _camView.top = cy - halfH;
   _camView.bottom = cy + halfH;
   _camView.sx = dpr * zm;
   _camView.sy = dpr * zm;
-  _camView.tx = dpr * (viewW * 0.5 - cx * zm);
-  _camView.ty = dpr * (viewH * 0.5 - cy * zm);
+  _camView.tx = Math.round(dpr * (viewW * 0.5 - cx * zm));
+  _camView.ty = Math.round(dpr * (viewH * 0.5 - cy * zm));
   _camView.dpr = dpr;
   _camView.active = true;
   _paddedViewRect.left = _camView.left - 160;
@@ -374,6 +375,7 @@ const MapChunkCache = {
     const cy0 = Math.max(-1, Math.floor(viewRect.top / s));
     const cy1 = Math.min(Math.ceil((m.h + 256) / s), Math.floor(viewRect.bottom / s));
     let drew = false;
+    ctx.imageSmoothingEnabled = false;
     for (let cy = cy0; cy <= cy1; cy++) {
       for (let cx = cx0; cx <= cx1; cx++) {
         const key = `${prefix}:${cx}:${cy}`;
@@ -401,8 +403,9 @@ const MapChunkCache = {
       const ox = cx * s, oy = cy * s;
       const chunkRect = { left: ox - 32, right: ox + s + 32, top: oy - 32, bottom: oy + s + 32 };
       g.save();
+      g.imageSmoothingEnabled = false;
       g.translate(-ox, -oy);
-      // 1. Ground Biome Pattern
+      // 1. Ground Biome Pattern (crisp pixel art, zero shimmer)
       g.fillStyle = MapPatterns[m.id] || m.ground;
       g.fillRect(ox, oy, s, s);
       // 2. Natural Perimeter Borders intersecting this chunk
