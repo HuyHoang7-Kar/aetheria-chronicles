@@ -25,10 +25,18 @@ const UI = {
   activeDialogueNpcId: null,
   activeCutscene: null,
 
-  toast(msg, col = 'text-amber-300') {
+  toast(msg, col = 'text-amber-300', iconHtml = '') {
     const el = document.createElement('div');
-    el.className = `toast-item rpg-panel px-4 py-2 text-xs md:text-sm font-extrabold ${col}`;
-    el.textContent = msg;
+    el.className = `toast-item rpg-panel px-4 py-2 text-xs md:text-sm font-extrabold inline-flex items-center gap-2 ${col}`;
+    if (iconHtml) {
+      const ic = document.createElement('span');
+      ic.className = 'inline-flex items-center justify-center shrink-0';
+      ic.innerHTML = iconHtml;
+      el.appendChild(ic);
+    }
+    const tx = document.createElement('span');
+    tx.textContent = msg;
+    el.appendChild(tx);
     const box = document.getElementById('toastBox');
     if (box) {
       box.appendChild(el);
@@ -823,16 +831,27 @@ const UI = {
         const s = Math.ceil(sec);
         return s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `${s}s`;
       };
-      if (Account.alchemyBuffs.patk > 0) buffs.push(`⚔️ +20% Công VL (${fmtDur(Account.alchemyBuffs.patk)})`);
-      if (Account.alchemyBuffs.matk > 0) buffs.push(`🔮 +20% ST Kỹ Năng (${fmtDur(Account.alchemyBuffs.matk)})`);
-      if (Account.alchemyBuffs.aspd > 0) buffs.push(`⚡ +20% Tốc Đánh (${fmtDur(Account.alchemyBuffs.aspd)})`);
-      if (Account.alchemyBuffs.greed > 0) buffs.push(`🪙 Tham Lam +40%🪙/+25%Rơi (${fmtDur(Account.alchemyBuffs.greed)})`);
-      if (Account.alchemyBuffs.hydraVenom > 0) buffs.push(`🐍 Túi Nọc Mãng Xà (${fmtDur(Account.alchemyBuffs.hydraVenom)})`);
-      if (Account.alchemyBuffs.scorpionCarapace > 0) buffs.push(`🛡️ Giáp Bọ Cạp +25% Thủ (${fmtDur(Account.alchemyBuffs.scorpionCarapace)})`);
-      if (Account.alchemyBuffs.mirageCloak > 0) buffs.push(`🌀 Áo Ảo Ảnh +20% TChạy/+15% Né (${fmtDur(Account.alchemyBuffs.mirageCloak)})`);
+      const mkBuff = (itemId, fallbackIc, txt) => {
+        const ic = (typeof getAlchemyVisualHTML === 'function' && typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('items', itemId))
+          ? getAlchemyVisualHTML(itemId, 16)
+          : fallbackIc;
+        return `${ic} <span>${txt}</span>`;
+      };
+      if (Account.alchemyBuffs.patk > 0) buffs.push(mkBuff('potion_patk', '⚔️', `+20% Công VL (${fmtDur(Account.alchemyBuffs.patk)})`));
+      if (Account.alchemyBuffs.matk > 0) buffs.push(mkBuff('potion_matk', '🔮', `+20% ST Kỹ Năng (${fmtDur(Account.alchemyBuffs.matk)})`));
+      if (Account.alchemyBuffs.aspd > 0) buffs.push(mkBuff('potion_aspd', '⚡', `+20% Tốc Đánh (${fmtDur(Account.alchemyBuffs.aspd)})`));
+      if (Account.alchemyBuffs.greed > 0) buffs.push(mkBuff('goblin_greed_charm', '🪙', `Tham Lam +40%🪙/+25%Rơi (${fmtDur(Account.alchemyBuffs.greed)})`));
+      if (Account.alchemyBuffs.hydraVenom > 0) buffs.push(mkBuff('hydra_venom_sac', '🐍', `Túi Nọc Mãng Xà (${fmtDur(Account.alchemyBuffs.hydraVenom)})`));
+      if (Account.alchemyBuffs.scorpionCarapace > 0) buffs.push(mkBuff('scorpion_carapace_charm', '🛡️', `Giáp Bọ Cạp +25% Thủ (${fmtDur(Account.alchemyBuffs.scorpionCarapace)})`));
+      if (Account.alchemyBuffs.mirageCloak > 0) buffs.push(mkBuff('mirage_cloak_charm', '🌀', `Áo Ảo Ảnh +20% TChạy/+15% Né (${fmtDur(Account.alchemyBuffs.mirageCloak)})`));
     }
     if ((p.sandstormBlind || 0) > 0 || (p.sandstormBurn || 0) > 0) buffs.push(`🌪️ Bão Cát Mù/Đốt (${Math.ceil(Math.max(p.sandstormBlind || 0, p.sandstormBurn || 0))}s) — Dùng [6] Cam Lộ!`);
-    if ((p.sandstormImmune || 0) > 0) buffs.push(`💧 Miễn Bão Cát (${Math.ceil(p.sandstormImmune)}s)`);
+    if ((p.sandstormImmune || 0) > 0) {
+      const oIc = (typeof getAlchemyVisualHTML === 'function' && typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('items', 'oasis_elixir'))
+        ? getAlchemyVisualHTML('oasis_elixir', 16)
+        : '💧';
+      buffs.push(`${oIc} <span>Miễn Bão Cát (${Math.ceil(p.sandstormImmune)}s)</span>`);
+    }
     if (m.id === 3) {
       const bdCd = NetMgr.isClient() ? (cSnap && cSnap.bdc ? cSnap.bdc : 0) : (Game.getMiniBossCooldownSec ? Math.ceil(Game.getMiniBossCooldownSec('bone_dragon')) : 0);
       const dsCd = NetMgr.isClient() ? (cSnap && cSnap.dsc ? cSnap.dsc : 0) : (Game.getMiniBossCooldownSec ? Math.ceil(Game.getMiniBossCooldownSec('desert_stalker')) : 0);
@@ -854,7 +873,7 @@ const UI = {
     if ((p.slimeSlow || 0) > 0) buffs.push(`🟡 Nhớt Hoàng Kim -40% TChạy`);
     if ((p.acidSlow || 0) > 0) buffs.push(`🧪 Bùn Độc -${Math.round((p.acidSlowAmt || 0.30) * 100)}% TChạy`);
     if ((p.poisoned || 0) > 0) buffs.push(`☠️ Trúng Độc x${p.poisonStacks || 1}/5 (${p.poisoned.toFixed(1)}s)`);
-    this._setHtml('hudBuffs', buffs.map(t => `<span class="px-2 py-0.5 rounded-lg bg-slate-900/90 border border-amber-400/50 text-[10px] font-extrabold text-amber-200">${t}</span>`).join(''));
+    this._setHtml('hudBuffs', buffs.map(t => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-900/90 border border-amber-400/50 text-[10px] font-extrabold text-amber-200">${t}</span>`).join(''));
 
     // Event Banner (Portal Ready Vote / Endless Rift Full-Clear + Surprise / Monolith / Random Event)
     const pVote = NetMgr.isClient() ? (NetInterpolator.getPortalVoteView ? NetInterpolator.getPortalVoteView() : null) : Game.portalVote;
@@ -3103,7 +3122,7 @@ const UI = {
             ? `<span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 text-[10px] font-black text-sky-300">${entry.chapter}</span>`
             : '';
           const bestImg = SpriteMgr.hasAsset('mobs', entry.id)
-            ? `<img src="assets/mobs/${entry.id}.png" alt="${entry.name}" class="w-9 h-9 object-contain rounded-lg bg-slate-900/90 p-0.5 border border-slate-700 shrink-0">`
+            ? `<img src="assets/mobs/${entry.id}.png?v=2" alt="${entry.name}" class="w-10 h-10 object-contain rounded-lg bg-slate-900/90 p-0.5 border border-slate-700 shrink-0 pixel-art mob-pixel-art">`
             : SpriteMgr.hasAsset('bosses', entry.id === 'mimic' ? 'mimic_king' : entry.id)
               ? `<img src="assets/bosses/${entry.id === 'mimic' ? 'mimic_king' : entry.id}.png?v=2" alt="${entry.name}" class="w-9 h-9 object-contain rounded-lg bg-slate-900/90 p-0.5 border border-slate-700 shrink-0 pixel-art boss-pixel-art">`
               : (typeof MobSpriteLib !== 'undefined' && MobSpriteLib.has(entry.id))
@@ -3637,15 +3656,15 @@ const UI = {
           <button onclick="UI.buyShade('epic')" class="rpg-btn py-2 rounded-xl bg-purple-500 text-white font-extrabold">Mua — 🪙 850 Vàng</button>
         </div>
         <div class="rpg-card p-3.5 flex flex-col justify-between gap-2.5 border-amber-400/80">
-          <div><div class="text-2xl">🔮</div><div class="font-cartoon text-lg font-extrabold text-amber-300">Cổ Vật Bóng Đêm (Huyền Thoại+)</div><p class="text-slate-300">Đảm bảo nhận 1 Cổ Vật hoặc Nhẫn phẩm chất Huyền Thoại → Nguyên Sơ!</p></div>
+          <div><div class="mb-1 flex items-center gap-1.5">${getSlotVisualHTML('amulet', '#fbbf24', 32)}${getSlotVisualHTML('ring', '#38bdf8', 28)}</div><div class="font-cartoon text-lg font-extrabold text-amber-300">Cổ Vật Bóng Đêm (Huyền Thoại+)</div><p class="text-slate-300">Đảm bảo nhận 1 Cổ Vật hoặc Nhẫn phẩm chất Huyền Thoại → Nguyên Sơ!</p></div>
           <button onclick="UI.buyShade('relic')" class="rpg-btn py-2 rounded-xl bg-amber-400 text-slate-950 font-extrabold">Mua — ✨ 180 Tinh Chất</button>
         </div>
         <div class="rpg-card p-3.5 flex flex-col justify-between gap-2.5 border-cyan-400/70">
-          <div><div class="text-2xl">💎</div><div class="font-cartoon text-lg font-extrabold text-cyan-300">Đá Cường Hóa (+120 Tinh Chất)</div><p class="text-slate-300">Đổi Vàng dư thừa lấy Tinh Chất cường hóa trang bị.</p></div>
+          <div><div class="mb-1">${getGemVisualHTML('sapphire', 34)}</div><div class="font-cartoon text-lg font-extrabold text-cyan-300">Đá Cường Hóa (+120 Tinh Chất)</div><p class="text-slate-300">Đổi Vàng dư thừa lấy Tinh Chất cường hóa trang bị.</p></div>
           <button onclick="UI.buyShade('ess')" class="rpg-btn py-2 rounded-xl bg-cyan-400 text-slate-950 font-extrabold">Mua — 🪙 1.100 Vàng</button>
         </div>
         <div class="rpg-card p-3.5 flex flex-col justify-between gap-2.5 border-rose-400/70">
-          <div><div class="text-2xl">🧪</div><div class="font-cartoon text-lg font-extrabold text-rose-300">Túi Bình Máu Khẩn Cấp (x4)</div><p class="text-slate-300">Bổ sung nhanh Bình Hồi Máu giữa bản đồ chiến đấu (Hiện có: ${Account.getPotionCount('potion_hp')}/99).</p></div>
+          <div><div class="mb-1">${getAlchemyVisualHTML('potion_hp', 36)}</div><div class="font-cartoon text-lg font-extrabold text-rose-300">Túi Bình Máu Khẩn Cấp (x4)</div><p class="text-slate-300">Bổ sung nhanh Bình Hồi Máu giữa bản đồ chiến đấu (Hiện có: ${Account.getPotionCount('potion_hp')}/99).</p></div>
           <button onclick="UI.buyShade('pot')" class="rpg-btn py-2 rounded-xl bg-rose-500 text-white font-extrabold">Mua — 🪙 280 Vàng</button>
         </div>
       </div>`;
@@ -3660,22 +3679,22 @@ const UI = {
       const dropCh = clamp(Math.floor((Game.currentMap && Game.currentMap.id && !Game.currentMap.isHub && !Game.currentMap.isRift) ? Game.currentMap.id : 1), 1, 7);
       const it = LootSys.generateTreasureChestItem(dropCh, Account.activeHeroId);
       Account.bag.push(it); SFX.play('loot', it.rarity);
-      this.toast(`🎁 Nhận được: [${RARITIES[it.rarity].name}] ${it.name} (+0)!`, 'text-purple-300');
+      this.toast(`Nhận được: [${RARITIES[it.rarity].name}] ${it.name} (+0)!`, 'text-purple-300', getSlotVisualHTML(it, RARITIES[it.rarity].color, 22));
     } else if (kind === 'relic') {
       if (Account.bag.length >= MAX_BAG_SIZE) return this.toast('Túi đồ đầy!', 'text-rose-400');
       if (Account.essence < 180) return this.toast('Cần 180 Tinh Chất!', 'text-rose-400');
       Account.essence -= 180;
       const it = LootSys.generate(lv, Math.random() < 0.5 ? 'amulet' : 'ring', 4, 120);
       Account.bag.push(it); SFX.play('loot', it.rarity);
-      this.toast(`🔮 Nhận Cổ Vật: [${RARITIES[it.rarity].name}] ${it.name}!`, 'text-amber-300');
+      this.toast(`Nhận Cổ Vật: [${RARITIES[it.rarity].name}] ${it.name}!`, 'text-amber-300', getSlotVisualHTML(it, RARITIES[it.rarity].color, 22));
     } else if (kind === 'ess') {
       if (Account.gold < 1100) return this.toast('Cần 1.100 Vàng!', 'text-rose-400');
       Account.gold -= 1100; Account.essence += 120; SFX.play('equip');
-      this.toast('💎 Đã mua +120 Tinh Chất!', 'text-cyan-300');
+      this.toast('Đã mua +120 Tinh Chất!', 'text-cyan-300', getGemVisualHTML('sapphire', 22));
     } else if (kind === 'pot') {
       if (Account.gold < 280) return this.toast('Cần 280 Vàng!', 'text-rose-400');
       Account.gold -= 280; Account.addPotion('potion_hp', 4, 99); SFX.play('equip');
-      this.toast('🧪 Đã mua +4 Bình Hồi Máu!', 'text-emerald-300');
+      this.toast('Đã mua +4 Bình Hồi Máu!', 'text-emerald-300', getAlchemyVisualHTML('potion_hp', 22));
     }
     Account.save(false); this.openShadeModal();
   },

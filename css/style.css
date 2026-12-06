@@ -51,8 +51,14 @@ img.pixel-art,
 img.boss-pixel-art,
 img.npc-pixel-art,
 img.weapon-pixel-art,
+img.item-pixel-art,
+img.mob-pixel-art,
 #heroGrid img,
 #combatHUD img,
+#hudPotionBar img,
+#mPotionDock img,
+#hudBuffs img,
+#toastBox img,
 #hudBoss img,
 #bossAwakenBanner img,
 #bossThreatBanner img,
@@ -61,7 +67,11 @@ img.weapon-pixel-art,
 #modalBody img[src*="assets/bosses/"],
 #modalBody img[src*="assets/npcs/"],
 #modalBody img[src*="assets/weapons/"],
-img[src*="assets/weapons/"] {
+#modalBody img[src*="assets/items/"],
+#modalBody img[src*="assets/mobs/"],
+img[src*="assets/weapons/"],
+img[src*="assets/items/"],
+img[src*="assets/mobs/"] {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
   object-fit: contain;

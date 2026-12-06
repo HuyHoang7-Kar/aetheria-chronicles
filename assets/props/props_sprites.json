@@ -1,0 +1,330 @@
+{
+  "boss_ritual_ch7": {
+    "file": "assets/props/boss_ritual_ch7.png",
+    "width": 170,
+    "height": 260,
+    "aspectRatio": 0.6538,
+    "source": "FileA",
+    "row": 0,
+    "col": 0,
+    "pixelArtReady": true
+  },
+  "cactus": {
+    "file": "assets/props/cactus.png",
+    "width": 178,
+    "height": 260,
+    "aspectRatio": 0.6846,
+    "source": "FileA",
+    "row": 0,
+    "col": 1,
+    "pixelArtReady": true
+  },
+  "campfire": {
+    "file": "assets/props/campfire.png",
+    "width": 260,
+    "height": 229,
+    "aspectRatio": 1.1354,
+    "source": "FileA",
+    "row": 0,
+    "col": 2,
+    "pixelArtReady": true
+  },
+  "coop_board": {
+    "file": "assets/props/coop_board.png",
+    "width": 260,
+    "height": 255,
+    "aspectRatio": 1.0196,
+    "source": "FileA",
+    "row": 1,
+    "col": 1,
+    "pixelArtReady": true
+  },
+  "crystal": {
+    "file": "assets/props/crystal.png",
+    "width": 236,
+    "height": 260,
+    "aspectRatio": 0.9077,
+    "source": "FileA",
+    "row": 1,
+    "col": 2,
+    "pixelArtReady": true
+  },
+  "nova_drone": {
+    "file": "assets/props/nova_drone.png",
+    "width": 247,
+    "height": 260,
+    "aspectRatio": 0.95,
+    "source": "FileB",
+    "row": 0,
+    "col": 0,
+    "pixelArtReady": true
+  },
+  "mushroom": {
+    "file": "assets/props/mushroom.png",
+    "width": 243,
+    "height": 260,
+    "aspectRatio": 0.9346,
+    "source": "FileB",
+    "row": 0,
+    "col": 1,
+    "pixelArtReady": true
+  },
+  "hydra_nest": {
+    "file": "assets/props/hydra_nest.png",
+    "width": 147,
+    "height": 260,
+    "aspectRatio": 0.5654,
+    "source": "FileB",
+    "row": 0,
+    "col": 2,
+    "pixelArtReady": true
+  },
+  "goblin_war_drum": {
+    "file": "assets/props/goblin_war_drum.png",
+    "width": 243,
+    "height": 260,
+    "aspectRatio": 0.9346,
+    "source": "FileB",
+    "row": 1,
+    "col": 0,
+    "pixelArtReady": true
+  },
+  "devil_shrine": {
+    "file": "assets/props/devil_shrine.png",
+    "width": 255,
+    "height": 260,
+    "aspectRatio": 0.9808,
+    "source": "FileB",
+    "row": 1,
+    "col": 1,
+    "pixelArtReady": true
+  },
+  "cursed_monolith": {
+    "file": "assets/props/cursed_monolith.png",
+    "width": 168,
+    "height": 260,
+    "aspectRatio": 0.6462,
+    "source": "FileB",
+    "row": 1,
+    "col": 2,
+    "pixelArtReady": true
+  },
+  "ancient_stele": {
+    "file": "assets/props/ancient_stele.png",
+    "width": 158,
+    "height": 260,
+    "aspectRatio": 0.6077,
+    "source": "FileC",
+    "row": 0,
+    "col": 0,
+    "pixelArtReady": true
+  },
+  "arena_ice_crystal": {
+    "file": "assets/props/arena_ice_crystal.png",
+    "width": 198,
+    "height": 260,
+    "aspectRatio": 0.7615,
+    "source": "FileC",
+    "row": 0,
+    "col": 1,
+    "pixelArtReady": true
+  },
+  "arena_pillar": {
+    "file": "assets/props/arena_pillar.png",
+    "width": 162,
+    "height": 260,
+    "aspectRatio": 0.6231,
+    "source": "FileC",
+    "row": 0,
+    "col": 2,
+    "pixelArtReady": true
+  },
+  "blood_altar": {
+    "file": "assets/props/blood_altar.png",
+    "width": 248,
+    "height": 260,
+    "aspectRatio": 0.9538,
+    "source": "FileC",
+    "row": 1,
+    "col": 0,
+    "pixelArtReady": true
+  },
+  "bone_dragon_nest": {
+    "file": "assets/props/bone_dragon_nest.png",
+    "width": 260,
+    "height": 219,
+    "aspectRatio": 1.1872,
+    "source": "FileC",
+    "row": 1,
+    "col": 1,
+    "pixelArtReady": true
+  },
+  "boss_ritual_ch1": {
+    "file": "assets/props/boss_ritual_ch1.png",
+    "width": 211,
+    "height": 260,
+    "aspectRatio": 0.8115,
+    "source": "FileC",
+    "row": 1,
+    "col": 2,
+    "pixelArtReady": true
+  },
+  "boss_ritual_ch2": {
+    "file": "assets/props/boss_ritual_ch2.png",
+    "width": 245,
+    "height": 260,
+    "aspectRatio": 0.9423,
+    "source": "FileD",
+    "row": 0,
+    "col": 0,
+    "pixelArtReady": true
+  },
+  "boss_ritual_ch3": {
+    "file": "assets/props/boss_ritual_ch3.png",
+    "width": 252,
+    "height": 260,
+    "aspectRatio": 0.9692,
+    "source": "FileD",
+    "row": 0,
+    "col": 1,
+    "pixelArtReady": true
+  },
+  "boss_ritual_ch4": {
+    "file": "assets/props/boss_ritual_ch4.png",
+    "width": 255,
+    "height": 260,
+    "aspectRatio": 0.9808,
+    "source": "FileD",
+    "row": 1,
+    "col": 0,
+    "pixelArtReady": true
+  },
+  "boss_ritual_ch5": {
+    "file": "assets/props/boss_ritual_ch5.png",
+    "width": 226,
+    "height": 260,
+    "aspectRatio": 0.8692,
+    "source": "FileD",
+    "row": 1,
+    "col": 1,
+    "pixelArtReady": true
+  },
+  "scorpion_nest": {
+    "file": "assets/props/scorpion_nest.png",
+    "width": 260,
+    "height": 223,
+    "aspectRatio": 1.1659,
+    "source": "FileE",
+    "row": 0,
+    "col": 0,
+    "pixelArtReady": true
+  },
+  "rock": {
+    "file": "assets/props/rock.png",
+    "width": 260,
+    "height": 250,
+    "aspectRatio": 1.04,
+    "source": "FileE",
+    "row": 0,
+    "col": 1,
+    "pixelArtReady": true
+  },
+  "quest_board": {
+    "file": "assets/props/quest_board.png",
+    "width": 260,
+    "height": 260,
+    "aspectRatio": 1.0,
+    "source": "FileE",
+    "row": 0,
+    "col": 2,
+    "pixelArtReady": true
+  },
+  "portal_open": {
+    "file": "assets/props/portal_open.png",
+    "width": 237,
+    "height": 260,
+    "aspectRatio": 0.9115,
+    "source": "FileE",
+    "row": 1,
+    "col": 0,
+    "pixelArtReady": true
+  },
+  "portal_locked": {
+    "file": "assets/props/portal_locked.png",
+    "width": 245,
+    "height": 260,
+    "aspectRatio": 0.9423,
+    "source": "FileE",
+    "row": 1,
+    "col": 1,
+    "pixelArtReady": true
+  },
+  "pinetree": {
+    "file": "assets/props/pinetree.png",
+    "width": 186,
+    "height": 260,
+    "aspectRatio": 0.7154,
+    "source": "FileE",
+    "row": 1,
+    "col": 2,
+    "pixelArtReady": true
+  },
+  "waypoint_hub": {
+    "file": "assets/props/waypoint_hub.png",
+    "width": 237,
+    "height": 260,
+    "aspectRatio": 0.9115,
+    "source": "FileF",
+    "row": 0,
+    "col": 0,
+    "pixelArtReady": true
+  },
+  "tree": {
+    "file": "assets/props/tree.png",
+    "width": 245,
+    "height": 260,
+    "aspectRatio": 0.9423,
+    "source": "FileF",
+    "row": 0,
+    "col": 1,
+    "pixelArtReady": true
+  },
+  "treasure_chest": {
+    "file": "assets/props/treasure_chest.png",
+    "width": 260,
+    "height": 257,
+    "aspectRatio": 1.0117,
+    "source": "FileF",
+    "row": 0,
+    "col": 2,
+    "pixelArtReady": true
+  },
+  "stalker_totem": {
+    "file": "assets/props/stalker_totem.png",
+    "width": 199,
+    "height": 260,
+    "aspectRatio": 0.7654,
+    "source": "FileF",
+    "row": 1,
+    "col": 0,
+    "pixelArtReady": true
+  },
+  "sea_brazier": {
+    "file": "assets/props/sea_brazier.png",
+    "width": 155,
+    "height": 260,
+    "aspectRatio": 0.5962,
+    "source": "FileF",
+    "row": 1,
+    "col": 1,
+    "pixelArtReady": true
+  },
+  "boss_ritual_ch6": {
+    "file": "assets/props/boss_ritual_ch6.png",
+    "width": 184,
+    "height": 256,
+    "aspectRatio": 0.7188,
+    "source": "existing",
+    "pixelArtReady": true
+  }
+}

@@ -78,13 +78,13 @@ const getMiniBossDefsForChapter = (chapter) => Object.values(MINIBOSS_DEFS).filt
 const MAPS = [
   {
     id: 0, isHub: true, chapter: 'THÀNH PHỐ', name: 'Thành Phố Aetheria', icon: '🏛️',
-    w: 4200, h: 3400, border: 120, borderType: 'sanctuary',
-    ground: '#4e7c44', accent: '#fde047', tint: 'rgba(251, 191, 36, 0.04)',
+    w: 5600, h: 4400, border: 140, borderType: 'sanctuary',
+    ground: '#4f8442', accent: '#fde047', tint: 'rgba(251, 191, 36, 0.04)',
     weather: 'goldmotes', lvMin: 0, lvMax: 0, unlockLv: 1,
-    spawn: { x: 2100, y: 1875 },
-    waystone: { x: 2100, y: 2025 },
-    nextPortal: { x: 2100, y: 3165, targetMapId: 1, label: 'Cổng Nam → Chương I: Thảo Nguyên Cổ Đại' },
-    lore: 'Thành phố Aetheria rộng lớn với 6 phân khu: Quảng Trường Trung Tâm, Đại Lộ Thánh Đường, Phố Thương Mại Đông, Khu Dân Cư Tây, Hội Quán Mạo Hiểm Giả & Công Viên Hồ Nước.',
+    spawn: { x: 2800, y: 2360 },
+    waystone: { x: 2800, y: 2870 },
+    nextPortal: { x: 2800, y: 4050, targetMapId: 1, label: 'Cổng Nam → Chương I: Thảo Nguyên Cổ Đại' },
+    lore: 'Thành phố Aetheria rộng lớn chuẩn phong cách JRPG Pixel Art: Quảng Trường Trung Tâm, Khu Thánh Điện & Tượng Đài Oracle phía Bắc, Khu Lò Rèn & Dân Cư phía Tây, Khu Chợ & Quán Trọ phía Đông, Hội Quán & Cổng Chiến Đấu phía Nam.',
     mobTypes: []
   },
   {
@@ -146,7 +146,7 @@ const MAPS = [
     bossMat: { id: 'mat_vampire', name: 'Huyết Ấn Bá Tước', icon: '🧛' },
     lore: 'Hòn đảo lâu đài gothic cô lập giữa đại dương xanh thẫm về đêm. Lũ Dơi Huyết Ảnh và Hiệp Sĩ Hư Không canh gác Quan Tài Cổ của Bá Tước Huyết Ảnh.',
     rescueLore: 'Ánh trăng biển xanh rọi xuống tòa lâu đài ngập thảm đỏ. Khi Quan Tài Cổ bật nắp, Bá Tước sẽ hóa thành hàng trăm con dơi xé nát bầu trời!',
-    mobTypes: ['bat', 'voidknight']
+    mobTypes: ['bat', 'voidknight', 'lich']
   },
   {
     id: 5, isHub: false, chapter: 'CHƯƠNG V', name: 'Vùng Núi Hỏa', icon: '🌋',
@@ -205,7 +205,7 @@ const MAPS = [
     bossName: 'Hộ Vệ Vết Nứt', bossType: 'voidknight', bossSprite: null,
     bossMat: { id: 'mat_void', name: 'Mảnh Hư Không Tối Thượng', icon: '🌌' },
     lore: 'Đấu trường vô tận vượt ngoài thời gian. Mỗi tầng tăng mạnh sức mạnh quái vật, đổi lại rớt Ngọc Khảm, Đồ Bộ và Tinh Chất dồi dào!',
-    mobTypes: ['slime_grass', 'goblin_club', 'goblin_archer', 'slime_toxic', 'swamp_crab', 'lizardman', 'scorpion', 'desert_assassin', 'desert_mage', 'scarab', 'bat', 'skeleton', 'fire_golem', 'fire_lizard', 'ice_mage', 'ice_troll', 'voidknight']
+    mobTypes: ['slime_grass', 'goblin_club', 'goblin_archer', 'slime_toxic', 'swamp_crab', 'lizardman', 'scorpion', 'desert_assassin', 'desert_mage', 'scarab', 'bat', 'lich', 'skeleton', 'fire_golem', 'fire_lizard', 'ice_mage', 'ice_troll', 'voidknight']
   }
 ];
 
@@ -1036,22 +1036,22 @@ const SUBSTAT_POOL = [
 const NPCS = {
   eldrin: {
     id: 'eldrin', name: 'Học Giả Eldrin', role: 'Lưu Trữ Sư Thư Viện', color: '#60a5fa',
-    x: 2742, y: 1575,
+    x: 3770, y: 2025,
     greeting: 'Chào vị anh hùng! Chào mừng tới Thư Viện Phố Đông. Quân đoàn của Ma Vương đang bao trùm bảy vùng đất Aetheria. Hãy xem Sổ Tay Quái Vật hoặc nhận Nhiệm Vụ Chính Tuyến từ ta để cùng nhau dẹp yên tai họa!'
   },
   borin: {
     id: 'borin', name: 'Thợ Rèn Borin', role: 'Bậc Thầy Lò Rèn', color: '#fb923c',
-    x: 2745, y: 2265,
-    greeting: 'Haha! Nghe tiếng búa đập chưa? Đem Vàng, Tinh Chất hoặc Nguyên Liệu từ các Boss chương tới Lò Rèn Phố Đông, ta sẽ rèn cho ngươi những món Vũ Khí sắc bén đúng chuẩn từng lớp tướng!'
+    x: 1750, y: 2030,
+    greeting: 'Haha! Nghe tiếng búa đập chưa? Đem Vàng, Tinh Chất hoặc Nguyên Liệu từ các Boss chương tới Khu Lò Rèn Phía Tây, ta sẽ rèn cho ngươi những món Vũ Khí sắc bén đúng chuẩn từng lớp tướng!'
   },
   seraphina: {
     id: 'seraphina', name: 'Nữ Tu Sĩ Seraphina', role: 'Người Giữ Ánh Sáng', color: '#f472b6',
-    x: 1935, y: 885,
-    greeting: 'Ánh sáng từ Đại Thánh Đường luôn che chở cho ngươi. Hãy nghỉ ngơi hồi phục hoàn toàn sinh lực, nhận một Phước Lành Chuyến Đi kéo dài 10 phút, hoặc thanh tẩy lại điểm Kỹ Năng nếu muốn đổi lối đánh.'
+    x: 2570, y: 1040,
+    greeting: 'Ánh sáng từ Đại Thánh Đường và Tượng Đài Thần Khải luôn che chở cho ngươi. Hãy nghỉ ngơi hồi phục hoàn toàn sinh lực, nhận một Phước Lành Chuyến Đi kéo dài 10 phút, hoặc thanh tẩy lại điểm Kỹ Năng nếu muốn đổi lối đánh.'
   },
   carpenter: {
     id: 'carpenter', name: 'Thợ Mộc Cedric', role: 'Chủ Tiệm Nội Thất', color: '#fbbf24',
-    x: 3242, y: 1575,
+    x: 4465, y: 2025,
     greeting: 'Hoan nghênh ghé Tiệm Nội Thất Aetheria! Nhà riêng của bạn ở Khu Tây đã sẵn sàng rồi đấy — mua thêm bàn ghế, đèn chùm, lò sưởi, thảm hoàng gia hoặc lát sàn mới rồi về Phòng Riêng bấm [🔨 Trang Trí] nhé!'
   },
   shade: {
@@ -1140,9 +1140,10 @@ const MOB_PROFILES = {
   desert_mage:     { name: 'Pháp Sư Sa Mạc',      hpMult: 0.88, atkMult: 1.06, defMult: 0.82, spd: 96,  r: 16, ai: 'sand_mage', rangeMin: 245, rangeMax: 340 },
   scarab:          { name: 'Quái Vật Bọ Hung',    hpMult: 1.32, atkMult: 1.18, defMult: 1.85, spd: 96,  r: 18, ai: 'scarab_charge' },
   skeleton:        { name: 'Người Xương',         hpMult: 1.08, atkMult: 1.12, defMult: 1.12, spd: 108, r: 17, ai: 'melee_rush' },
-  // Ch.IV Đảo Ma Cà Rồng (dùng bat.png & voidknight.png sẵn có)
-  bat:             { name: 'Dơi Huyết Ảnh',       hpMult: 0.88, atkMult: 1.08, defMult: 0.85, spd: 130, r: 16, ai: 'bat_ranged', rangeMin: 240, rangeMax: 330 },
-  voidknight:      { name: 'Hiệp Sĩ Hư Không',    hpMult: 1.28, atkMult: 1.26, defMult: 1.35, spd: 124, r: 19, ai: 'lunge_melee' },
+  // Ch.IV Đảo Ma Cà Rồng (Lâu đài Ma Cà Rồng)
+  bat:             { name: 'Dơi Huyết Ảnh',          hpMult: 0.88, atkMult: 1.08, defMult: 0.85, spd: 130, r: 16, ai: 'bat_ranged', rangeMin: 240, rangeMax: 330 },
+  lich:            { name: 'Pháp Sư Tử Linh (Lich)', hpMult: 0.96, atkMult: 1.18, defMult: 0.90, spd: 98,  r: 17, ai: 'lich_mage',  rangeMin: 250, rangeMax: 345 },
+  voidknight:      { name: 'Hiệp Sĩ Hư Không',       hpMult: 1.28, atkMult: 1.26, defMult: 1.35, spd: 124, r: 19, ai: 'lunge_melee' },
   // Ch.V Vùng Núi Hỏa
   fire_golem:      { name: 'Golem Hỏa',           hpMult: 1.65, atkMult: 1.28, defMult: 1.80, spd: 78,  r: 22, ai: 'fire_stomp' },
   fire_lizard:     { name: 'Thằn Lằn Lửa',        hpMult: 1.02, atkMult: 1.16, defMult: 0.95, spd: 132, r: 17, ai: 'fire_spit', rangeMin: 240, rangeMax: 335 },
@@ -1154,6 +1155,7 @@ const MOB_PROFILES = {
   ice_troll:       { name: 'Troll Băng',          hpMult: 1.58, atkMult: 1.34, defMult: 1.30, spd: 108, r: 22, ai: 'ice_troll' },
   // Legacy & Special
   slime:           { name: 'Slime Cổ Đại',        hpMult: 0.95, atkMult: 0.95, defMult: 0.90, spd: 102, r: 16, ai: 'melee_hop' },
+  slime_blood:     { name: 'Slime Huyết',         hpMult: 1.00, atkMult: 1.06, defMult: 0.92, spd: 106, r: 16, ai: 'melee_hop' },
   goblin:          { name: 'Goblin Đột Kích',     hpMult: 0.96, atkMult: 1.02, defMult: 0.90, spd: 124, r: 16, ai: 'melee_rush' },
   golem:           { name: 'Golem Hư Không',      hpMult: 1.65, atkMult: 1.24, defMult: 1.85, spd: 82,  r: 21, ai: 'melee_rush' }
 };
@@ -1176,6 +1178,7 @@ const BESTIARY_DEFS = [
   { id: 'skeleton',        chapter: 'Ch.III', name: 'Chiến Binh Khô Lâu',  icon: '💀', target: 15, bonusKey: 'atk',      bonusVal: 10,  bonusLabel: '+10 Công (ATK) vĩnh viễn',bio: 'Cận vệ bất tử của các Pharaoh cổ đại, vung kiếm khiên áp sát chém mạnh.' },
   // Ch.IV
   { id: 'bat',             chapter: 'Ch.IV',  name: 'Dơi Huyết Ảnh',       icon: '🦇', target: 15, bonusKey: 'crit',     bonusVal: 3,   bonusLabel: '+3% Chí Mạng vĩnh viễn',  bio: 'Đàn dơi đêm trên Đảo Ma Cà Rồng, bay lượn phóng sóng âm và cầu huyết năng từ xa.' },
+  { id: 'lich',            chapter: 'Ch.IV',  name: 'Pháp Sư Tử Linh',     icon: '💀', target: 12, bonusKey: 'critDmg',  bonusVal: 14,  bonusLabel: '+14% ST Chí Mạng vĩnh viễn', bio: 'Pháp sư tử linh cổ đại phục vụ trong lâu đài huyết tộc, sử dụng quyền trượng triệu hồi ma thuật bóng tối và cầu phép tím từ xa.' },
   { id: 'voidknight',      chapter: 'Ch.IV',  name: 'Hiệp Sĩ Hư Không',    icon: '👾', target: 12, bonusKey: 'critDmg',  bonusVal: 16,  bonusLabel: '+16% ST Chí Mạng vĩnh viễn',bio: 'Chiến binh bóng tối tuần tra lâu đài Ma Cà Rồng và Vực Hư Không với những nhát chém chớp nhoáng.' },
   { id: 'vampire_lord',    chapter: 'Ch.IV',  name: 'Bá Tước Huyết Ảnh',   icon: '🧛', target: 1,  bonusKey: 'lifesteal',bonusVal: 2,   bonusLabel: '+2% Hút Máu vĩnh viễn',   bio: 'Chúa tể lâu đài giữa biển đêm, hóa thân thành đàn dơi lao xé và gọi mưa dơi huyết tộc.' },
   // Ch.V
@@ -1701,6 +1704,8 @@ const MOB_ALCHEMY_DROP_POOL = {
   fire_lizard:     ['mat_beast_fang', 'mat_arcane_core'],
   desert_assassin: ['mat_swift_wing'],
   bat:             ['mat_mana_dust', 'mat_swift_wing'],
+  lich:            ['mat_mana_dust', 'mat_arcane_core'],
+  slime_blood:     ['mat_slime_gel', 'mat_arcane_core'],
   scarab:          ['mat_mana_dust', 'mat_swift_wing'],
   desert_mage:     ['mat_mana_dust', 'mat_arcane_core'],
   ice_mage:        ['mat_mana_dust', 'mat_arcane_core'],
@@ -1934,7 +1939,7 @@ function getMiniBossMaterialVisualHTML(matIdOrTier, size = 36) {
   const def = getMiniBossMaterialDef(matIdOrTier);
   if (!def) return '';
   if (typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('items', def.id)) {
-    return `<img src="assets/items/${def.id}.png" alt="${def.name}" style="width:${size}px;height:${size}px;object-fit:contain;display:inline-block;vertical-align:middle;filter:drop-shadow(0 0 5px ${def.color})">`;
+    return `<img src="assets/items/${def.id}.png?v=2" alt="${def.name}" class="pixel-art item-pixel-art" style="width:${size}px;height:${size}px;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges;display:inline-block;vertical-align:middle;filter:drop-shadow(0 0 5px ${def.color})">`;
   }
   return `<canvas data-miniboss-mat="${def.id}" width="${size}" height="${size}" style="width:${size}px;height:${size}px;display:inline-block;vertical-align:middle;flex-shrink:0"></canvas>`;
 }
@@ -1945,17 +1950,17 @@ function getBossMaterialVisualHTML(matId, size = 36) {
   const def = getBossMaterialDef(matId);
   if (!def) return '';
   if (typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('items', matId)) {
-    return `<img src="assets/items/${matId}.png" alt="${def.name}" style="width:${size}px;height:${size}px;object-fit:contain;display:inline-block;vertical-align:middle;filter:drop-shadow(0 0 5px ${def.color})">`;
+    return `<img src="assets/items/${matId}.png?v=2" alt="${def.name}" class="pixel-art item-pixel-art" style="width:${size}px;height:${size}px;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges;display:inline-block;vertical-align:middle;filter:drop-shadow(0 0 5px ${def.color})">`;
   }
   return `<canvas data-boss-mat="${matId}" width="${size}" height="${size}" style="width:${size}px;height:${size}px;display:inline-block;vertical-align:middle;flex-shrink:0"></canvas>`;
 }
 
-/** Crisp visual HTML for 5 Potions, 2 Goblin Special Items, and 5 Alchemy Mob Materials (PNG + Canvas fallback, zero shadowBlur) */
+/** Crisp visual HTML for 5 Potions, Special Items, and Alchemy Materials (pixel-art PNG + fallback, zero shadowBlur) */
 function getAlchemyVisualHTML(itemId, size = 36) {
   const def = ALCHEMY_POTIONS[itemId] || SPECIAL_ITEMS[itemId] || ALCHEMY_MATERIALS[itemId] || MINIBOSS_MATERIALS[itemId];
   if (!def) return '';
   if (typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('items', itemId)) {
-    return `<img src="assets/items/${itemId}.png" alt="${def.name}" style="width:${size}px;height:${size}px;object-fit:contain;display:inline-block;vertical-align:middle">`;
+    return `<img src="assets/items/${itemId}.png?v=2" alt="${def.name}" class="pixel-art item-pixel-art" style="width:${size}px;height:${size}px;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges;display:inline-block;vertical-align:middle">`;
   }
   return `<span style="width:${size}px;height:${size}px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;font-size:${Math.round(size * 0.56)}px;background:${def.color}22;border:1.5px solid ${def.color}99;flex-shrink:0">${def.icon || '🧪'}</span>`;
 }
@@ -2030,7 +2035,7 @@ function getGemVisualHTML(gemId, size = 18) {
   const gd = getGemDef(gemId);
   const key = 'gem_' + gd.id;
   if (typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('items', key)) {
-    return `<img src="assets/items/${key}.png" alt="${gd.name}" style="width:${size}px;height:${size}px;object-fit:contain;display:inline-block;vertical-align:middle;filter:drop-shadow(0 0 4px rgba(251,191,36,0.45))">`;
+    return `<img src="assets/items/${key}.png?v=2" alt="${gd.name}" class="pixel-art item-pixel-art" style="width:${size}px;height:${size}px;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges;display:inline-block;vertical-align:middle;filter:drop-shadow(0 0 4px rgba(251,191,36,0.45))">`;
   }
   const gc = GEM_COLORS[gd.id] || GEM_COLORS.ruby;
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" style="display:inline-block;vertical-align:middle;filter:drop-shadow(0 0 3px ${gc.mid})" xmlns="http://www.w3.org/2000/svg"><polygon points="12,2 21,9 18,21 6,21 3,9" fill="${gc.dark}" stroke="#14101f" stroke-width="2" stroke-linejoin="round"/><polygon points="12,3 19,9 16,19 8,19 5,9" fill="${gc.mid}"/><polygon points="12,5 15,9 12,15 9,9" fill="${gc.hi}" opacity="0.88"/><circle cx="9.5" cy="7.5" r="1.4" fill="#ffffff"/></svg>`;
@@ -2098,7 +2103,7 @@ function getSlotVisualHTML(itemOrSlot, color = '#fbbf24', size = 28) {
   const slot = typeof itemOrSlot === 'string' ? itemOrSlot : itemOrSlot.slot;
   const itemKey = slot === 'amulet' ? 'relic' : slot;
   if (slot !== 'weapon' && hasMgr && SpriteMgr.hasAsset('items', itemKey)) {
-    return `<img src="assets/items/${itemKey}.png" alt="${slot}" style="width:${size + 4}px;height:${size + 4}px;object-fit:contain;filter:drop-shadow(0 0 4px ${color})">`;
+    return `<img src="assets/items/${itemKey}.png?v=2" alt="${slot}" class="pixel-art item-pixel-art" style="width:${size + 4}px;height:${size + 4}px;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges;filter:drop-shadow(0 0 4px ${color})">`;
   }
   const s = `<svg width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" style="filter:drop-shadow(0 0 3px ${color}55)" xmlns="http://www.w3.org/2000/svg">`;
   if (slot === 'weapon') return `${s}${getWeaponIconMarkup(wk || 'greatsword', color)}</svg>`;

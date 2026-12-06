@@ -13,16 +13,19 @@ const SpriteMgr = {
   customFlags: {},   // heroId -> true if user uploaded custom skin
   bossSprites: {},   // bossKey -> HTMLImageElement (native crisp pixel art)
   bossMeta: {},      // bossKey -> metadata from assets/bosses/bosses_sprites.json
-  mobSprites: {},    // mobKey -> HTMLImageElement
+  mobSprites: {},    // mobKey -> HTMLImageElement (native crisp pixel art)
+  mobMeta: {},       // mobKey -> metadata from assets/mobs/monsters_sprites.json
   npcSprites: {},    // npcId -> HTMLImageElement (native crisp pixel art)
   npcMeta: {},       // npcId -> metadata from assets/npcs/npcs_sprites.json
-  propSprites: {},   // propKey -> HTMLImageElement
+  propSprites: {},   // propKey -> HTMLImageElement (native crisp pixel art)
+  propMeta: {},      // propKey -> metadata from assets/props/props_sprites.json
   weaponSprites: {}, // weaponKey -> HTMLImageElement (native crisp pixel art)
   weaponMeta: {},    // weaponKey -> metadata from assets/weapons/weapons_sprites.json
-  itemSprites: {},   // itemKey -> HTMLImageElement
+  itemSprites: {},   // itemKey -> HTMLImageElement (native crisp pixel art)
   tileSprites: {},   // mapId -> HTMLImageElement
   wallSprites: {},   // mapId (1..7) -> HTMLImageElement from assets/walls/wall_chX.png
-  buildingSprites: {}, // buildingKey -> HTMLImageElement from assets/buildings/<key>.png
+  buildingSprites: {}, // buildingKey -> HTMLImageElement (native crisp pixel art from assets/buildings/<key>.png)
+  cityMeta: {},      // buildingKey -> metadata from assets/buildings/city_sprites.json
   furnitureSprites: {}, // furnitureKey -> HTMLImageElement from assets/furniture/<key>.png
   vfxSprites: {},    // vfxKey (54 combat VFX PNGs) -> HTMLImageElement from assets/vfx/<subGroup>/<key>.png
   targetHeroId: null,
@@ -51,6 +54,7 @@ const SpriteMgr = {
       'slime_grass', 'goblin_club', 'goblin_archer',
       'slime_toxic', 'swamp_crab', 'lizardman', 'toxic_flower_turret',
       'scorpion', 'desert_assassin', 'desert_mage', 'scarab',
+      'lich', 'slime_blood',
       'fire_golem', 'fire_lizard', 'slime_fire',
       'slime_ice', 'ice_mage', 'ice_golem', 'ice_troll'
     ],
@@ -148,11 +152,14 @@ const SpriteMgr = {
   async init() {
     // Prioritize 4-dir hero metadata + boss & NPC metadata FIRST so Title/CharSelect/Bosses/NPCs load crisp & fast
     try {
-      const [hResp, bResp, nResp, wResp] = await Promise.all([
+      const [hResp, bResp, nResp, wResp, mResp, cResp, pResp] = await Promise.all([
         fetch('assets/heroes/characters_sprites.json?v=1'),
         fetch('assets/bosses/bosses_sprites.json?v=2'),
         fetch('assets/npcs/npcs_sprites.json?v=3'),
-        fetch('assets/weapons/weapons_sprites.json?v=2')
+        fetch('assets/weapons/weapons_sprites.json?v=2'),
+        fetch('assets/mobs/monsters_sprites.json?v=2'),
+        fetch('assets/buildings/city_sprites.json?v=2'),
+        fetch('assets/props/props_sprites.json?v=2')
       ]);
       if (hResp && hResp.ok) {
         const meta = await hResp.json();
@@ -169,6 +176,18 @@ const SpriteMgr = {
       if (wResp && wResp.ok) {
         const wMeta = await wResp.json();
         if (wMeta && typeof wMeta === 'object') this.weaponMeta = wMeta;
+      }
+      if (mResp && mResp.ok) {
+        const mMeta = await mResp.json();
+        if (mMeta && typeof mMeta === 'object') this.mobMeta = mMeta;
+      }
+      if (cResp && cResp.ok) {
+        const cMeta = await cResp.json();
+        if (cMeta && typeof cMeta === 'object') this.cityMeta = cMeta;
+      }
+      if (pResp && pResp.ok) {
+        const pMeta = await pResp.json();
+        if (pMeta && typeof pMeta === 'object') this.propMeta = pMeta;
       }
     } catch (e) { /* offline / fallback cleanly */ }
 
@@ -207,8 +226,12 @@ const SpriteMgr = {
       this.preloadImage(url, img => { img._scaled = null; this.bossSprites[k] = img; });
     });
     this.ASSET_MANIFEST.mobs.forEach(k => {
-      const maxPx = k === 'toxic_flower_turret' ? 192 : 114;
-      this.preloadImage(`assets/mobs/${k}.png`, img => { img._scaled = this.prescaleImage(img, maxPx); this.mobSprites[k] = img; });
+      const mMeta = this.mobMeta && this.mobMeta[k];
+      const url = (mMeta && mMeta.file) ? `${mMeta.file}?v=2` : `assets/mobs/${k}.png?v=2`;
+      this.preloadImage(url, img => {
+        img._scaled = null; // Preserve crisp pixel art (draw directly with imageSmoothingEnabled = false)
+        this.mobSprites[k] = img;
+      });
     });
     const villagerAliasMap = {
       villager_flower: 'villager_2',
@@ -232,8 +255,12 @@ const SpriteMgr = {
       });
     });
     this.ASSET_MANIFEST.props.forEach(k => {
-      const maxPx = (k.startsWith('boss_ritual_') || k === 'arena_pillar' || k === 'goblin_war_drum' || k === 'hydra_nest' || k === 'scorpion_nest' || k === 'bone_dragon_nest') ? 256 : (k === 'stalker_totem' ? 220 : (k === 'arena_ice_crystal' ? 192 : 186));
-      this.preloadImage(`assets/props/${k}.png`, img => { img._scaled = this.prescaleImage(img, maxPx); this.propSprites[k] = img; });
+      const pMeta = this.propMeta && this.propMeta[k];
+      const url = (pMeta && pMeta.file) ? `${pMeta.file}?v=2` : `assets/props/${k}.png?v=2`;
+      this.preloadImage(url, img => {
+        img._scaled = null; // Preserve crisp pixel art (draw directly with imageSmoothingEnabled = false)
+        this.propSprites[k] = img;
+      });
     });
     this.ASSET_MANIFEST.weapons.forEach(k => {
       const wMeta = this.weaponMeta && this.weaponMeta[k];
@@ -244,13 +271,16 @@ const SpriteMgr = {
       });
     });
     this.ASSET_MANIFEST.items.forEach(k => {
-      const maxPx = (k.startsWith('potion_') || k.startsWith('miniboss_mat_') || k === 'goblin_greed_charm' || k === 'boss_reset_token' || k === 'hydra_venom_sac' || k === 'scorpion_carapace_charm' || k === 'oasis_elixir' || k === 'mirage_cloak_charm') ? 96 : 72;
-      this.preloadImage(`assets/items/${k}.png`, img => { img._scaled = this.prescaleImage(img, maxPx); this.itemSprites[k] = img; });
+      this.preloadImage(`assets/items/${k}.png?v=2`, img => {
+        img._scaled = null; // Preserve crisp pixel art (draw directly with imageSmoothingEnabled = false)
+        this.itemSprites[k] = img;
+      });
     });
     (this.ASSET_MANIFEST.buildings || []).forEach(k => {
-      this.preloadImage(`assets/buildings/${k}.png`, img => {
-        const maxPx = k === 'cathedral_facade' ? 760 : (k === 'guild_hall' || k === 'tavern') ? 448 : 384;
-        img._scaled = this.prescaleImage(img, maxPx);
+      const cMeta = this.cityMeta && this.cityMeta[k];
+      const url = (cMeta && cMeta.file) ? `${cMeta.file}?v=2` : `assets/buildings/${k}.png?v=2`;
+      this.preloadImage(url, img => {
+        img._scaled = null; // Preserve crisp 2D JRPG pixel art (imageSmoothingEnabled = false)
         this.buildingSprites[k] = img;
       });
     });

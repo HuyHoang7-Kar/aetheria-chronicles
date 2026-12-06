@@ -31,6 +31,12 @@ const Game = {
     return arr;
   },
 
+  /** Compute overhead floating-text Y above a playable hero synced with PLAYER_VISUAL_SCALE */
+  playerFloatY(actor, baseOffset = 42) {
+    const lift = (typeof getPlayerVisualMetrics === 'function') ? getPlayerVisualMetrics().headLift : 0;
+    return Math.round((actor ? actor.y : 0) - baseOffset - lift);
+  },
+
   countAliveMobsByType(mType) {
     let cnt = 0;
     for (let i = this.enemies.length - 1; i >= 0; i--) {
@@ -2272,7 +2278,7 @@ const Game = {
         actor.skillCds = [actor.cd.Q, actor.cd.E, actor.cd.R];
         actor.iFrame = Math.max(actor.iFrame, 0.75);
         this.slashArcs.push({ x: actor.x, y: actor.y, angle: 0, r: 78, life: 0.25, maxLife: 0.25, color: '#fde047', full: true });
-        Pools.spawnFloat(actor.x, actor.y - 44, '✨ PHẢN ĐÒN! (-2s CD)', '#fde047', 15, 0.85, true);
+        Pools.spawnFloat(actor.x, this.playerFloatY(actor, 44), '✨ PHẢN ĐÒN! (-2s CD)', '#fde047', 15, 0.85, true);
         if (NetMgr.isHost()) NetMgr.emitVfxAoe(actor.x, actor.y, 78, '#fde047');
         if (isLocal) SFX.play('crit');
       }
@@ -2331,7 +2337,7 @@ const Game = {
       p.potCds[potId] = def.cd || 8;
       const mpGain = Math.min(st.maxMp - (p.mp || 0), Math.round(st.maxMp * (def.mpPct || 0.55)));
       p.mp = Math.min(st.maxMp, (p.mp || 0) + mpGain);
-      Pools.spawnFloat(p.x, p.y - 46, `+${Math.round(mpGain)} MP`, '#38bdf8', 15, 0.85, false);
+      Pools.spawnFloat(p.x, this.playerFloatY(p, 46), `+${Math.round(mpGain)} MP`, '#38bdf8', 15, 0.85, false);
       SFX.play('equip');
       Account.save(false);
       return true;
@@ -2344,7 +2350,7 @@ const Game = {
       Account.alchemyBuffs[def.buffKey] = def.durSec || 180;
       Account.computeHeroStats(p.id);
       if (NetMgr.isCoop && NetMgr.isCoop() && NetMgr.syncMyProfile) NetMgr.syncMyProfile();
-      Pools.spawnFloat(p.x, p.y - 48, `${def.icon} ${def.effectShort}`, def.color, 15, 1.05, true);
+      Pools.spawnFloat(p.x, this.playerFloatY(p, 48), `${def.icon} ${def.effectShort}`, def.color, 15, 1.05, true);
       SFX.play('lvl');
       Account.save(false);
       return true;
@@ -2378,7 +2384,7 @@ const Game = {
     p.sandstormImmune = def.immuneSec || 6.0;
     const healAmt = Math.round(st.maxHp * (def.healPct || 0.55));
     this.healActor(p, healAmt, { isDirectSkillHeal: true });
-    Pools.spawnFloat(p.x, p.y - 54, '💧 CAM LỘ ỐC ĐẢO! GIẢI BÃO CÁT!', '#2dd4bf', 16, 1.15, true);
+    Pools.spawnFloat(p.x, this.playerFloatY(p, 54), '💧 CAM LỘ ỐC ĐẢO! GIẢI BÃO CÁT!', '#2dd4bf', 16, 1.15, true);
     SFX.play('lvl');
     if (NetMgr.isClient()) {
       NetMgr.sendClientAction({ type: 'INTERACT', kind: 'use_oasis_elixir', healAmt });
@@ -2562,7 +2568,7 @@ const Game = {
     }
     // Note: Vlad overheal-to-Blood-Shield has been completely removed per design! Healing caps strictly at maxHp.
     if (actualHeal >= 4 && (actor === this.p || !NetMgr.isClient())) {
-      Pools.spawnFloat(actor.x, actor.y - 36, `+${fmt(actualHeal)} HP`, '#4ade80', 15, 0.78, false);
+      Pools.spawnFloat(actor.x, this.playerFloatY(actor, 36), `+${fmt(actualHeal)} HP`, '#4ade80', 15, 0.78, false);
     }
     return actualHeal;
   },
@@ -3619,7 +3625,7 @@ const Game = {
         if (isLocal && (actor.noMpCd || 0) <= 0) {
           actor.noMpCd = 0.7;
           SFX.play('blip');
-          Pools.spawnFloat(actor.x, actor.y - 42, '⚠️ Hãy đặt Tháp Pháo [E] trước!', '#fbbf24', 14, 0.95, false);
+          Pools.spawnFloat(actor.x, this.playerFloatY(actor, 42), '⚠️ Hãy đặt Tháp Pháo [E] trước!', '#fbbf24', 14, 0.95, false);
           UI.toast('⚠️ Hãy đặt Tháp Pháo [E] trước!', 'text-amber-300');
         }
         return false;
@@ -3633,7 +3639,7 @@ const Game = {
       if ((actor.noMpCd || 0) <= 0) {
         actor.noMpCd = 0.7;
         SFX.play('blip');
-        Pools.spawnFloat(actor.x, actor.y - 40, `💧 Thiếu Mana (${mpCost} MP)`, '#38bdf8', 14, 0.85, false);
+        Pools.spawnFloat(actor.x, this.playerFloatY(actor, 40), `💧 Thiếu Mana (${mpCost} MP)`, '#38bdf8', 14, 0.85, false);
         UI.toast(`💧 Không đủ Mana để dùng [${k}] ${def.skills[k].name} (Cần ${mpCost} MP)!`, 'text-sky-300');
       }
       return false;
@@ -3983,7 +3989,7 @@ const Game = {
           Pools.spawnParticle(actor.x, actor.y, Math.cos(pa) * rand(80, 190), Math.sin(pa) * rand(80, 190), 0.38, k2 % 2 === 0 ? '#f97316' : '#ef4444', rand(4, 6.5));
         }
         if (isLocal) {
-          Pools.spawnFloat(actor.x, actor.y - 42, `🛡️ +${fmt(actualSh)} GIÁP!`, '#fb923c', 17, 0.9, true);
+          Pools.spawnFloat(actor.x, this.playerFloatY(actor, 42), `🛡️ +${fmt(actualSh)} GIÁP!`, '#fb923c', 17, 0.9, true);
           UI.toast(`🛡️ Chiến Hống Tạo Giáp! Nhận ${fmt(actualSh)} Giáp Ảo (${Math.round(shieldPct * 100)}% HP, ${SHIELD_DURATION_SEC}s)!`, 'text-orange-300');
         }
       } else {
@@ -4152,7 +4158,7 @@ const Game = {
           Pools.spawnParticle(actor.x + Math.cos(pa) * 26, actor.y + Math.sin(pa) * 26, Math.cos(pa) * 65, rand(-70, -20), 0.55, k2 % 2 === 0 ? '#be123c' : '#fb7185', rand(3.5, 6));
         }
         if (isLocal) {
-          Pools.spawnFloat(actor.x, actor.y - 42, `🩸 +${lsBonus.toFixed(1)}% HÚT MÁU!`, '#fb7185', 16, 0.9, true);
+          Pools.spawnFloat(actor.x, this.playerFloatY(actor, 42), `🩸 +${lsBonus.toFixed(1)}% HÚT MÁU!`, '#fb7185', 16, 0.9, true);
           UI.toast(`🩸 Khát Máu Quý Tộc! +${lsBonus.toFixed(1)}% Hút Máu & +${Math.round(buffs.bloodThirstSpdBonus * 100)}% Tốc Chạy (${dur}s)!`, 'text-rose-300');
         }
       } else {
@@ -4212,7 +4218,7 @@ const Game = {
           Pools.spawnParticle(actor.x, actor.y, Math.cos(pa) * rand(80, 195), Math.sin(pa) * rand(80, 195), 0.42, k2 % 2 === 0 ? '#fb923c' : '#fde047', rand(4, 6.5));
         }
         if (isLocal) {
-          Pools.spawnFloat(actor.x, actor.y - 42, `🐉 +${Math.round((buffs.dragonSoulMult - 1) * 100)}% SÁT THƯƠNG!`, '#fb923c', 17, 0.9, true);
+          Pools.spawnFloat(actor.x, this.playerFloatY(actor, 42), `🐉 +${Math.round((buffs.dragonSoulMult - 1) * 100)}% SÁT THƯƠNG!`, '#fb923c', 17, 0.9, true);
           UI.toast(`🐉 Long Hồn Bộc Phát! +${Math.round((buffs.dragonSoulMult - 1) * 100)}% Sát Thương trực tiếp & tia lửa đòn đánh (7s)!`, 'text-orange-300');
         }
       } else {
@@ -5823,7 +5829,7 @@ const Game = {
       }
       SFX.play('lvl');
       if (this.p) {
-        Pools.spawnFloat(this.p.x, this.p.y - 42, `LÊN CẤP ${hd.level}! (+${spGain} ✨)`, '#fde047', 22, 1.15, true);
+        Pools.spawnFloat(this.p.x, this.playerFloatY(this.p, 42), `LÊN CẤP ${hd.level}! (+${spGain} ✨)`, '#fde047', 22, 1.15, true);
       }
     }
     if (leveled) {
@@ -5847,7 +5853,7 @@ const Game = {
     actor.poisoned = Math.max(actor.poisoned || 0, resDur);
     actor.poisonPct = Math.max(actor.poisonPct || 0.016, basePct);
     if (actor === this.p && Math.random() < 0.45) {
-      Pools.spawnFloat(actor.x, actor.y - 38, `☠️ ĐỘC x${actor.poisonStacks}/5${hasHydraRes ? ' (-50%)' : ''}`, '#a3e635', 13, 0.72, false);
+      Pools.spawnFloat(actor.x, this.playerFloatY(actor, 38), `☠️ ĐỘC x${actor.poisonStacks}/5${hasHydraRes ? ' (-50%)' : ''}`, '#a3e635', 13, 0.72, false);
     }
   },
 
@@ -5856,7 +5862,7 @@ const Game = {
     actor.playerBleed = Math.max(actor.playerBleed || 0, dur);
     actor.playerBleedDmg = Math.max(actor.playerBleedDmg || 0, Math.max(6, Math.round(dmgPerSec)));
     if (actor === this.p) {
-      Pools.spawnFloat(actor.x, actor.y - 40, `🩸 XUẤT HUYẾT (${dur.toFixed(1)}s)!`, '#f43f5e', 14, 0.85, true);
+      Pools.spawnFloat(actor.x, this.playerFloatY(actor, 40), `🩸 XUẤT HUYẾT (${dur.toFixed(1)}s)!`, '#f43f5e', 14, 0.85, true);
     }
   },
 
@@ -5874,7 +5880,7 @@ const Game = {
     const evadeTotal = (af.evadePct || 0) + (st.evasionPct || 0);
     if (!forceBypassIFrame && !isTrueDmg && evadeTotal > 0 && Math.random() * 100 < evadeTotal) {
       if (isLocal || !NetMgr.isClient()) {
-        Pools.spawnFloat(actor.x, actor.y - 34, '💨 NÉ TRÁNH!', '#fde047', 15, 0.78, true);
+        Pools.spawnFloat(actor.x, this.playerFloatY(actor, 34), '💨 NÉ TRÁNH!', '#fde047', 15, 0.78, true);
       }
       return;
     }
@@ -5979,7 +5985,7 @@ const Game = {
       actor.hitFlash = 0.14;
       if (isLocal) {
         this.shake = Math.max(this.shake, 6);
-        Pools.spawnFloat(actor.x, actor.y - 30, '-' + fmt(dmg), '#f87171', 16, 0.72, false, { targetId: 'p_' + this.getActorId(actor), dmg, prefix: '-' });
+        Pools.spawnFloat(actor.x, this.playerFloatY(actor, 30), '-' + fmt(dmg), '#f87171', 16, 0.72, false, { targetId: 'p_' + this.getActorId(actor), dmg, prefix: '-' });
       } else if (NetMgr.isHost()) {
         NetMgr.emitDmgPopup(actor.x, actor.y - 24, dmg, false, '#f87171', this.getActorId(actor));
       }
@@ -5994,7 +6000,7 @@ const Game = {
         actor.iFrame = Math.max(actor.iFrame || 0, 2.5);
         this.slashArcs.push({ x: actor.x, y: actor.y, angle: 0, r: 210, life: 0.45, maxLife: 0.45, color: '#d946ef', full: true });
         if (NetMgr.isHost()) NetMgr.emitVfxAoe(actor.x, actor.y, 210, '#d946ef');
-        Pools.spawnFloat(actor.x, actor.y - 44, '👑 BẤT HOẠI HỒI SINH!', '#f0abfc', 18, 1.3, true);
+        Pools.spawnFloat(actor.x, this.playerFloatY(actor, 44), '👑 BẤT HOẠI HỒI SINH!', '#f0abfc', 18, 1.3, true);
         if (isLocal) {
           SFX.play('lvl');
           UI.toast('👑 BẤT HOẠI VÔ CỰC kích hoạt! Hồi sinh 65% HP & bất tử 2.5s!', 'text-fuchsia-300');
@@ -6298,7 +6304,7 @@ const Game = {
           actor.artAutoShieldCd = 12.0;
           const shGain = this.grantActorShield(actor, maxHpT * (afT.autoShield12sPct / 100));
           if (shGain > 0 && actor === this.p) {
-            Pools.spawnFloat(actor.x, actor.y - 42, `🧊 +${fmt(shGain)} GIÁP BĂNG`, '#38bdf8', 14, 0.85, false);
+            Pools.spawnFloat(actor.x, this.playerFloatY(actor, 42), `🧊 +${fmt(shGain)} GIÁP BĂNG`, '#38bdf8', 14, 0.85, false);
           }
         }
       }
@@ -7674,7 +7680,7 @@ const Game = {
       actor.sandstormImmune = def.immuneSec || 6.0;
       const hAmt = Math.round(((stA && stA.maxHp) || actor.maxHp || 200) * (def.healPct || 0.55));
       this.healActor(actor, hAmt, { isDirectSkillHeal: true });
-      Pools.spawnFloat(actor.x, actor.y - 52, '💧 CAM LỘ ỐC ĐẢO!', '#2dd4bf', 15, 1.0, true);
+      Pools.spawnFloat(actor.x, this.playerFloatY(actor, 52), '💧 CAM LỘ ỐC ĐẢO!', '#2dd4bf', 15, 1.0, true);
       return true;
     }
     if (kind === 'bone_dragon_nest' && dg.boneGraveyard) {
@@ -8014,7 +8020,7 @@ const Game = {
     this._stalkerPendingAmbush = { timer: 1.2 };
     SFX.play('curse');
     this.shake = Math.max(this.shake, 7);
-    if (this.p) Pools.spawnFloat(this.p.x, this.p.y - 68, '⚠️ MÀN ĐÊM ẬP ĐẾN!', '#ef4444', 19, 1.4, true);
+    if (this.p) Pools.spawnFloat(this.p.x, this.playerFloatY(this.p, 68), '⚠️ MÀN ĐÊM ẬP ĐẾN!', '#ef4444', 19, 1.4, true);
     UI.toast('⚠️ MÀN ĐÊM ẬP ĐẾN... SÁT THỦ SA MẠC ĐANG Ở NGAY ĐÂY!', 'text-rose-400');
     if (NetMgr.isHost() && this.getSerializableDungeonState) NetMgr.emitDungeonState(this.getSerializableDungeonState());
     return true;
@@ -11106,6 +11112,19 @@ const Game = {
         } else if (e.mType === 'bat' && d2 <= 380 * 380) {
           e.atkCd = 2.2;
           this.addEProj(Pools.allocEProj(e.x, e.y, Math.cos(a) * 290, Math.sin(a) * 290, 6.5, 2.2, eAtk, '#f43f5e', 'mob_vampire_bolt'));
+        } else if (e.mType === 'lich' && d2 <= 440 * 440) {
+          e.atkCd = 2.6;
+          e._lichAlt = !e._lichAlt;
+          if (e._lichAlt) {
+            // Chùm 2 cầu ma thuật tím hắc ám từ trượng Lich
+            for (const off of [-0.14, 0.14]) {
+              this.addEProj(Pools.allocEProj(e.x, e.y - 8, Math.cos(a + off) * 305, Math.sin(a + off) * 305, 7.5, 2.3, eAtk * 0.95, '#a855f7', 'proj_skull'));
+            }
+          } else {
+            // Ấn chú hắc ám nổ dưới chân mục tiêu
+            this.telegraphs.push({ x: tp.x, y: tp.y, r: 66, t: 0, dur: 0.72, dmg: eAtk * 1.25 });
+            this.addEProj(Pools.allocEProj(e.x, e.y - 8, Math.cos(a) * 320, Math.sin(a) * 320, 8, 2.1, eAtk * 0.85, '#c084fc', 'proj_galaxy_orb'));
+          }
         } else if (e.mType === 'fire_golem' && e.specCd <= 0 && d2 < 165 * 165) {
           e.specCd = 4.2; e.atkCd = 1.8;
           this.telegraphs.push({ x: e.x, y: e.y, r: 105, t: 0, dur: 0.68, dmg: eAtk * 1.45 });
@@ -11156,10 +11175,10 @@ const Game = {
         if (pk.kind === 'gold') {
           const coinGold = Math.max(1, Math.round(45 * GOLD_DROP_MULT));
           Account.gold += coinGold;
-          Pools.spawnFloat(p.x, p.y - 30, `+${coinGold}🪙`, '#fde047', 13, 0.6, false);
+          Pools.spawnFloat(p.x, this.playerFloatY(p, 30), `+${coinGold}🪙`, '#fde047', 13, 0.6, false);
         } else if (pk.kind === 'bloodgem' && this.activeEvent && this.activeEvent.type === 'bloodmoon') {
           this.activeEvent.gems++;
-          Pools.spawnFloat(p.x, p.y - 30, `🩸 ${this.activeEvent.gems}/20`, '#f43f5e', 14, 0.7, false);
+          Pools.spawnFloat(p.x, this.playerFloatY(p, 30), `🩸 ${this.activeEvent.gems}/20`, '#f43f5e', 14, 0.7, false);
           if (this.activeEvent.gems >= 20 && !this.activeEvent.bossSpawned) this.summonBloodwolfBoss();
         }
         SFX.play('equip');
@@ -11184,7 +11203,7 @@ const Game = {
           if (Account.addRune) Account.addRune(l.runeId, 1);
           Account.save(false);
           SFX.play('lvl');
-          Pools.spawnFloat(p.x, p.y - 42, `+1 ${rDef ? rDef.icon : '💎'} ${rDef ? rDef.name : l.runeId}`, rDef ? rDef.color : '#fb923c', 17, 1.25, true);
+          Pools.spawnFloat(p.x, this.playerFloatY(p, 42), `+1 ${rDef ? rDef.icon : '💎'} ${rDef ? rDef.name : l.runeId}`, rDef ? rDef.color : '#fb923c', 17, 1.25, true);
           Pools.swapPop(this.loots, i);
         }
         continue;
@@ -11199,7 +11218,10 @@ const Game = {
           Account.addMaterial(l.matId, 1);
           Account.save(false);
           SFX.play('loot', mDef && (mDef.tier >= 3) ? 5 : 3);
-          Pools.spawnFloat(p.x, p.y - 38, `+1 ${mDef ? mDef.name : l.matId}`, mDef ? mDef.color : '#fbbf24', mDef && mDef.tier >= 3 ? 17 : 15, 1.15, !!(mDef && mDef.tier >= 3));
+          Pools.spawnFloat(p.x, this.playerFloatY(p, 38), `+1 ${mDef ? mDef.name : l.matId}`, mDef ? mDef.color : '#fbbf24', mDef && mDef.tier >= 3 ? 17 : 15, 1.15, !!(mDef && mDef.tier >= 3));
+          if (typeof UI !== 'undefined' && UI.toast && typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('items', l.matId)) {
+            UI.toast(`Nhặt được: +1 ${mDef ? mDef.name : l.matId}`, 'text-amber-300', getAlchemyVisualHTML(l.matId, 22));
+          }
           Pools.swapPop(this.loots, i);
         }
         continue;
@@ -11210,7 +11232,11 @@ const Game = {
       }
       if (ld2 < LOOT_GET_SQ && Account.bag.length < MAX_BAG_SIZE) {
         Account.bag.push(l.item);
-        Pools.spawnFloat(p.x, p.y - 34, `+ ${l.item.name}`, RARITIES[l.item.rarity].color, 14, 0.95, false);
+        const rarCol = RARITIES[l.item.rarity].color;
+        Pools.spawnFloat(p.x, this.playerFloatY(p, 34), `+ ${l.item.name}`, rarCol, 14, 0.95, false);
+        if (l.item.rarity >= 3 && typeof UI !== 'undefined' && UI.toast && typeof getSlotVisualHTML === 'function') {
+          UI.toast(`Nhặt được [${RARITIES[l.item.rarity].name}] ${l.item.name}!`, 'text-amber-300', getSlotVisualHTML(l.item, rarCol, 20));
+        }
         Pools.swapPop(this.loots, i);
       }
     }
@@ -11316,18 +11342,6 @@ const Game = {
     }
 
     const hubInCity = !m.isHub || (this.hubSubZone || 'city') === 'city';
-    if (m.isHub && hubInCity && m.waystone && isOnScreen(m.waystone.x, m.waystone.y, 160)) drawWaystone(ctx, m.waystone.x, m.waystone.y, this.time);
-    if (m.returnPortal && isOnScreen(m.returnPortal.x, m.returnPortal.y, 160)) {
-      const rpLabel = m.isDomain ? '🚪 Bước Ra Cổng (Về Mê Cung) [F]' : '🏛️ Cổng Về Thành Phố';
-      drawPortal(ctx, m.returnPortal.x, m.returnPortal.y, rpLabel, true, '#38bdf8', this.time);
-    }
-    if (m.nextPortal && hubInCity && isOnScreen(m.nextPortal.x, m.nextPortal.y, 160)) {
-      const bossDead = m.isHub || !!(Account.defeatedBossMaps && Account.defeatedBossMaps[m.id]) || !!(this.dungeonState && this.dungeonState.bossRitualState === 'defeated');
-      const unl = bossDead && Account.isMapUnlocked(m.nextPortal.targetMapId);
-      const lockMsg = unl ? '' : `Hạ gục ${m.bossName} để mở khóa`;
-      drawPortal(ctx, m.nextPortal.x, m.nextPortal.y, m.nextPortal.label, unl, '#fbbf24', this.time, lockMsg);
-    }
-
     if (!m.isHub && !m.isRift && m.bossPos && !this.dungeon && isOnScreen(m.bossPos.x, m.bossPos.y, 280)) {
       const snapBc = NetMgr.isClient() && NetInterpolator.getLastSnapshot() ? (NetInterpolator.getLastSnapshot().bc || 0) : 0;
       const bossCd = NetMgr.isClient() ? snapBc : Math.ceil(this.getBossCooldownSec(m.id));
@@ -11342,7 +11356,7 @@ const Game = {
       ctx.fillText(arenaLbl, m.bossPos.x, m.bossPos.y - 245);
     }
 
-    drawSpecialEventObjects(ctx, this, this.time);
+    if (typeof drawSpecialEventFloor === 'function') drawSpecialEventFloor(ctx, this, this.time);
 
     const isCliRender = NetMgr.isClient();
     const zonesToDraw = isCliRender && NetInterpolator.getZonesView ? NetInterpolator.getZonesView() : this.zones;
@@ -11353,24 +11367,30 @@ const Game = {
     // Pass 1A: Opaque ground zones (blackhole, toxic/acid puddles, frost_field, quake_wave, meteor) & telegraphs
     drawOpaquePreEntitiesPass(ctx, zonesToDraw, tgsToDraw, this.time);
 
+    let cEvGameObj = null;
     if (cEvView) {
       if (cEvView.k === 'ml') {
-        drawSpecialEventObjects(ctx, { monolith: { x: cEvView.x, y: cEvView.y, radius: 500, active: true, done: false, timer: cEvView.t, wave: cEvView.w, laserAngle: cEvView.la / 100 }, pickups: [] }, this.time);
+        cEvGameObj = { monolith: { x: cEvView.x, y: cEvView.y, radius: 500, active: true, done: false, timer: cEvView.t, wave: cEvView.w, laserAngle: cEvView.la / 100 }, pickups: [] };
       } else if (cEvView.k === 'bloodmoon') {
-        drawSpecialEventObjects(ctx, { activeEvent: { type: 'bloodmoon', altar: (cEvView.ax || cEvView.ay) ? { x: cEvView.ax, y: cEvView.ay } : null, gems: cEvView.g, bossSpawned: !!cEvView.bs }, pickups: [] }, this.time);
+        cEvGameObj = { activeEvent: { type: 'bloodmoon', altar: (cEvView.ax || cEvView.ay) ? { x: cEvView.ax, y: cEvView.ay } : null, gems: cEvView.g, bossSpawned: !!cEvView.bs }, pickups: [] };
       } else if (cEvView.k === 'meteor_storm' && cEvView.cr) {
         const crList = [];
         for (let ci = 0; ci < cEvView.cr.length; ci++) {
           const c = cEvView.cr[ci];
           crList.push({ x: c.x, y: c.y, hp: c.hp, maxHp: c.mh });
         }
-        drawSpecialEventObjects(ctx, { activeEvent: { type: 'meteor_storm', crystals: crList }, pickups: [] }, this.time);
+        cEvGameObj = { activeEvent: { type: 'meteor_storm', crystals: crList }, pickups: [] };
       } else if (cEvView.k === 'caravan') {
-        drawSpecialEventObjects(ctx, { activeEvent: { type: 'caravan', exitPortal: { x: cEvView.ex, y: cEvView.ey }, chest: cEvView.chest ? { x: cEvView.ex, y: cEvView.ey, opened: false } : null }, pickups: [] }, this.time);
+        cEvGameObj = { activeEvent: { type: 'caravan', exitPortal: { x: cEvView.ex, y: cEvView.ey }, chest: cEvView.chest ? { x: cEvView.ex, y: cEvView.ey, opened: false } : null }, pickups: [] };
+      }
+      if (cEvGameObj && typeof drawSpecialEventFloor === 'function') {
+        drawSpecialEventFloor(ctx, cEvGameObj, this.time);
       }
     }
 
-    // Loot Drops (frustum culled at 160px + cached offscreen vertical beam gradient!)
+    // Loot Drops (frustum culled at 160px + crisp nearest-neighbor pixel-art item icons!)
+    const prevLootSmooth = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = false;
     const bob5 = Math.sin(this.time * 5) * 4;
     for (let li = 0; li < this.loots.length; li++) {
       const l = this.loots[li];
@@ -11379,22 +11399,23 @@ const Game = {
         const rDef = l.runeDef || (typeof getWeaponRuneDef === 'function' ? getWeaponRuneDef(l.runeId) : null);
         const col = rDef ? rDef.color : '#fb923c';
         const beamC = GradientSpriteCache.getLootBeam(col, true);
-        if (beamC) ctx.drawImage(beamC, l.x - 9, l.y - 135, 18, 135);
-        const bobY = l.y + Math.sin(this.time * 5.8 + l.x) * 4.5;
+        if (beamC) ctx.drawImage(beamC, Math.round(l.x - 9), Math.round(l.y - 135), 18, 135);
+        const bobY = Math.round(l.y + Math.sin(this.time * 5.8 + l.x) * 4.5);
+        const lx = Math.round(l.x);
         ctx.fillStyle = '#0f172a'; ctx.strokeStyle = col; ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.moveTo(l.x, bobY - 16); ctx.lineTo(l.x + 15, bobY);
-        ctx.lineTo(l.x, bobY + 16); ctx.lineTo(l.x - 15, bobY);
+        ctx.moveTo(lx, bobY - 16); ctx.lineTo(lx + 15, bobY);
+        ctx.lineTo(lx, bobY + 16); ctx.lineTo(lx - 15, bobY);
         ctx.closePath(); ctx.fill(); ctx.stroke();
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.font = '900 15px Nunito';
         ctx.fillStyle = '#ffffff';
-        ctx.fillText(rDef ? rDef.icon : '💎', l.x, bobY + 1);
+        ctx.fillText(rDef ? rDef.icon : '💎', lx, bobY + 1);
         ctx.textBaseline = 'alphabetic';
         ctx.font = '900 11px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
         const lbl = `✦ ${rDef ? rDef.name : l.runeId}`;
-        ctx.strokeText(lbl, l.x, bobY - 23);
-        ctx.fillStyle = col; ctx.fillText(lbl, l.x, bobY - 23);
+        ctx.strokeText(lbl, lx, bobY - 23);
+        ctx.fillStyle = col; ctx.fillText(lbl, lx, bobY - 23);
         continue;
       }
       if (l.kind === 'material' && l.matId) {
@@ -11405,40 +11426,67 @@ const Game = {
         const bh = isSpec ? 155 : (mDef && mDef.tier >= 3 ? 115 : 85);
         const bw = isSpec ? 18 : 12;
         const beamC = GradientSpriteCache.getLootBeam(col, true);
-        if (beamC) ctx.drawImage(beamC, l.x - bw * 0.5, l.y - bh, bw, bh);
-        const bobY = l.y + Math.sin(this.time * 5.5 + l.x) * 4;
+        if (beamC) ctx.drawImage(beamC, Math.round(l.x - bw * 0.5), Math.round(l.y - bh), bw, bh);
+        const lx = Math.round(l.x);
+        const bobY = Math.round(l.y + Math.sin(this.time * 5.5 + l.x) * 4);
         const mSpr = (typeof SpriteMgr !== 'undefined' && SpriteMgr.itemSprites) ? SpriteMgr.itemSprites[l.matId] : null;
         if (mSpr && mSpr.complete && mSpr.naturalWidth > 0) {
-          const sz = isSpec ? 38 : 32;
-          ctx.drawImage(mSpr, l.x - sz * 0.5, bobY - sz * 0.5, sz, sz);
+          const sz = isSpec ? 34 : 30;
+          ctx.drawImage(mSpr, Math.round(lx - sz * 0.5), Math.round(bobY - sz * 0.5), sz, sz);
         } else if (isMbMat && typeof drawMiniBossMaterialIconOnCtx === 'function') {
-          ctx.save(); ctx.translate(l.x - 16, bobY - 16);
+          ctx.save(); ctx.translate(lx - 16, bobY - 16);
           drawMiniBossMaterialIconOnCtx(ctx, l.matId, 32);
           ctx.restore();
         } else if (typeof drawBossMaterialIconOnCtx === 'function') {
-          ctx.save(); ctx.translate(l.x - 16, bobY - 16);
+          ctx.save(); ctx.translate(lx - 16, bobY - 16);
           drawBossMaterialIconOnCtx(ctx, l.matId, 32);
           ctx.restore();
         } else {
           ctx.fillStyle = col; ctx.strokeStyle = INK; ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.arc(l.x, bobY, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.beginPath(); ctx.arc(lx, bobY, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         }
         if (isSpec && mDef) {
           ctx.textAlign = 'center'; ctx.font = '900 11px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
-          ctx.strokeText(`★ ${mDef.name}`, l.x, bobY - 26);
-          ctx.fillStyle = col; ctx.fillText(`★ ${mDef.name}`, l.x, bobY - 26);
+          ctx.strokeText(`★ ${mDef.name}`, lx, bobY - 24);
+          ctx.fillStyle = col; ctx.fillText(`★ ${mDef.name}`, lx, bobY - 24);
         }
         continue;
       }
       const col = RARITIES[l.item.rarity].color;
+      const lx = Math.round(l.x);
+      const ly = Math.round(l.y + bob5);
       if (l.item.rarity >= 2) {
         const bh = 70 + l.item.rarity * 13;
         const beamC = GradientSpriteCache.getLootBeam(col, false);
-        if (beamC) ctx.drawImage(beamC, l.x - 5, l.y - bh, 10, bh);
+        if (beamC) ctx.drawImage(beamC, lx - 5, Math.round(l.y - bh), 10, bh);
       }
-      ctx.fillStyle = col; ctx.strokeStyle = INK; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(l.x, l.y + bob5, (l.item.redPassive || l.item.uniqueEffect) ? 12 : 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      let eqSpr = null;
+      if (typeof SpriteMgr !== 'undefined') {
+        if (l.item.slot === 'weapon') {
+          const wk = l.item.customSprite || (typeof WEAPON_SPRITE_MAP !== 'undefined' && (WEAPON_SPRITE_MAP[l.item.weaponType] || WEAPON_SPRITE_MAP[l.item.subType]));
+          if (wk && SpriteMgr.weaponSprites) eqSpr = SpriteMgr.weaponSprites[wk] || null;
+        } else if (SpriteMgr.itemSprites) {
+          const ik = l.item.slot === 'amulet' ? 'relic' : l.item.slot;
+          eqSpr = SpriteMgr.itemSprites[ik] || null;
+        }
+      }
+      if (eqSpr && eqSpr.complete && eqSpr.naturalWidth > 0) {
+        const sz = (l.item.redPassive || l.item.uniqueEffect) ? 32 : 28;
+        ctx.save();
+        ctx.globalAlpha = 0.34;
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.arc(lx, ly + 2, sz * 0.44, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+        const aspect = eqSpr.naturalWidth / Math.max(1, eqSpr.naturalHeight);
+        const dw = aspect >= 1 ? sz : Math.max(12, Math.round(sz * aspect));
+        const dh = aspect >= 1 ? Math.max(12, Math.round(sz / aspect)) : sz;
+        ctx.drawImage(eqSpr, Math.round(lx - dw * 0.5), Math.round(ly - dh * 0.5), dw, dh);
+      } else {
+        ctx.fillStyle = col; ctx.strokeStyle = INK; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(lx, ly, (l.item.redPassive || l.item.uniqueEffect) ? 12 : 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
     }
+    ctx.imageSmoothingEnabled = prevLootSmooth;
 
     const hd = Account.heroes[p.id], wep = hd.equip.weapon;
     const renderList = this._renderList;
@@ -11536,14 +11584,26 @@ const Game = {
       const bubble = chatBubbles.get(tm.id);
       renderList.push({
         y: tm.y, fn: () => {
+          const pVisScale = (typeof PLAYER_VISUAL_SCALE !== 'undefined') ? PLAYER_VISUAL_SCALE : 1;
           if (customAv && customAv.complete) {
-            ctx.save(); ctx.translate(tm.x, tm.y); ctx.scale(tm.facing, 1);
+            const footY = (typeof HERO_FOOT_Y !== 'undefined') ? HERO_FOOT_Y : 22;
+            const avH = Math.round(68 * pVisScale);
+            const avAsp = (customAv.naturalWidth || 68) / Math.max(1, customAv.naturalHeight || 68);
+            const avW = Math.max(12, Math.round(avH * avAsp));
+            const shRx = Math.round(Math.max(17 * pVisScale, avW * 0.44));
+            const shRy = Math.round(Math.max(6, shRx * 0.34));
+            ctx.save(); ctx.translate(Math.round(tm.x), Math.round(tm.y));
+            ctx.fillStyle = 'rgba(10, 7, 20, 0.42)';
+            ctx.beginPath(); ctx.ellipse(0, footY, shRx, shRy, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.scale(tm.facing, 1);
             if (tm.downed) ctx.globalAlpha = 0.55;
-            ctx.drawImage(customAv, -34, -48, 68, 68);
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(customAv, Math.round(-avW / 2), Math.round(footY - avH), avW, avH);
             ctx.restore();
           } else {
             drawHeroVisual(ctx, tm.heroId, {
               x: tm.x, y: tm.y, time: this.time, moving: tm.moving, facing: tm.facing, dir: tm.dir,
+              visualScale: pVisScale,
               swingProgress: tm.swing > 0 ? 1 - tm.swing : 0,
               weaponType: tm.weaponType, weaponRarity: tm.weaponRarity, weaponSprite: tm.weaponSprite,
               iFrame: tm.downed ? 0.2 : tm.iFrame, showWeapon: !tm.downed,
@@ -11551,7 +11611,7 @@ const Game = {
               holyShield: (tm.shield || 0) > 0 && tm.heroId !== 'ragnar'
             });
           }
-          drawCoopHeroOverlay(ctx, tm.x, tm.y, tm.name, tm.hp, tm.maxHp, tm.downed, tm.downedTimer, tm.reviveProg, bubble, this.time);
+          drawCoopHeroOverlay(ctx, tm.x, tm.y, tm.name, tm.hp, tm.maxHp, tm.downed, tm.downedTimer, tm.reviveProg, bubble, this.time, pVisScale);
         }
       });
     }
@@ -11559,16 +11619,18 @@ const Game = {
     const myBubble = chatBubbles.get(NetMgr.getLocalId());
     renderList.push({
       y: p.y, fn: () => {
+        const pVisScale = (typeof PLAYER_VISUAL_SCALE !== 'undefined') ? PLAYER_VISUAL_SCALE : 1;
         if (caps.ghosts && p.ghosts.length > 0) {
           for (let gi = 0; gi < p.ghosts.length; gi++) {
             const g = p.ghosts[gi];
             ctx.save(); ctx.globalAlpha = clamp(g.life * 2.1, 0, 0.45);
-            drawHeroVisual(ctx, p.id, { x: g.x, y: g.y, time: this.time, moving: true, facing: g.facing, dir: g.dir, showWeapon: false });
+            drawHeroVisual(ctx, p.id, { x: g.x, y: g.y, time: this.time, moving: true, facing: g.facing, dir: g.dir, visualScale: pVisScale, showWeapon: false });
             ctx.restore();
           }
         }
         drawHeroVisual(ctx, p.id, {
           x: p.x, y: p.y, time: this.time, moving: p.moving, facing: p.facing, dir: p.dir,
+          visualScale: pVisScale,
           swingProgress: p.swing > 0 ? 1 - p.swing : 0,
           weaponType: hd.stats.weaponType, weaponRarity: wep ? wep.rarity : 0,
           weaponSprite: wep ? wep.customSprite : null,
@@ -11583,10 +11645,33 @@ const Game = {
           slowed: (p.slowed || 0) > 0
         });
         if (p.downed || myBubble) {
-          drawCoopHeroOverlay(ctx, p.x, p.y, NetMgr.getLocalName() || getHeroDef(p.id).name, p.hp, hd.stats.maxHp, p.downed, p.downedTimer, p.reviveProg, myBubble, this.time);
+          drawCoopHeroOverlay(ctx, p.x, p.y, NetMgr.getLocalName() || getHeroDef(p.id).name, p.hp, hd.stats.maxHp, p.downed, p.downedTimer, p.reviveProg, myBubble, this.time, pVisScale);
         }
       }
     });
+    if (m.isHub && hubInCity && m.waystone && isOnScreen(m.waystone.x, m.waystone.y, 160)) {
+      renderList.push({ y: m.waystone.y + 18, fn: () => drawWaystone(ctx, m.waystone.x, m.waystone.y, this.time) });
+    }
+    if (m.returnPortal && isOnScreen(m.returnPortal.x, m.returnPortal.y, 160)) {
+      const rpLabel = m.isDomain ? '🚪 Bước Ra Cổng (Về Mê Cung) [F]' : '🏛️ Cổng Về Thành Phố';
+      renderList.push({ y: m.returnPortal.y + 12, fn: () => drawPortal(ctx, m.returnPortal.x, m.returnPortal.y, rpLabel, true, '#38bdf8', this.time) });
+    }
+    if (m.nextPortal && hubInCity && isOnScreen(m.nextPortal.x, m.nextPortal.y, 160)) {
+      const bossDead = m.isHub || !!(Account.defeatedBossMaps && Account.defeatedBossMaps[m.id]) || !!(this.dungeonState && this.dungeonState.bossRitualState === 'defeated');
+      const unl = bossDead && Account.isMapUnlocked(m.nextPortal.targetMapId);
+      const lockMsg = unl ? '' : `Hạ gục ${m.bossName} để mở khóa`;
+      renderList.push({ y: m.nextPortal.y + 12, fn: () => drawPortal(ctx, m.nextPortal.x, m.nextPortal.y, m.nextPortal.label, unl, '#fbbf24', this.time, lockMsg) });
+    }
+    const riftOpen = (this.riftState && this.riftState.nextPortalOpen) || (cRiftView && cRiftView.nextPortalOpen);
+    if (riftOpen && isOnScreen(1200, 1200, 160)) {
+      const flNum = (this.riftState && this.riftState.floor) || (cRiftView ? cRiftView.floor : 1);
+      renderList.push({ y: 1200 + 12, fn: () => drawPortal(ctx, 1200, 1200, `🌀 Sang Tầng ${flNum + 1} [F]`, true, '#38bdf8', this.time) });
+    }
+    if (typeof collectSpecialEventRenderables === 'function') {
+      collectSpecialEventRenderables(ctx, this, renderList, this.time);
+      if (cEvGameObj) collectSpecialEventRenderables(ctx, cEvGameObj, renderList, this.time);
+    }
+
     if (m.isHub && typeof CityHousingRenderer !== 'undefined') {
       CityHousingRenderer.collectRenderables(ctx, this, renderList, viewRect, this.time);
     }
@@ -11618,12 +11703,6 @@ const Game = {
       ctx.fillStyle = (m.id === 2 && this.ch2GuideTimer > 0) ? '#4ade80' : '#ef4444'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-6, -6); ctx.lineTo(-3, 0); ctx.lineTo(-6, 6); ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.restore();
-    }
-
-    const riftOpen = (this.riftState && this.riftState.nextPortalOpen) || (cRiftView && cRiftView.nextPortalOpen);
-    if (riftOpen && isOnScreen(1200, 1200, 160)) {
-      const flNum = (this.riftState && this.riftState.floor) || (cRiftView ? cRiftView.floor : 1);
-      drawPortal(ctx, 1200, 1200, `🌀 Sang Tầng ${flNum + 1} [F]`, true, '#38bdf8', this.time);
     }
 
     // Artifact Domain Reward Ancient Tree / Chest (20 Resin) — ZERO shadowBlur!

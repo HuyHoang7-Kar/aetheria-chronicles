@@ -313,7 +313,7 @@
       title: 'Anh Hùng Giáo Hội',
       zone: 'town',
       roleType: 'story',
-      anchor: { x: 2045, y: 1745 },
+      anchor: { x: 2595, y: 2350 },
       palette: {
         cloak: '#581c87',
         robe: '#581c87',
@@ -343,7 +343,7 @@
       title: 'Tu Sĩ Áo Xám — Phái 70%',
       zone: 'town',
       roleType: 'puzzle',
-      anchor: { x: 1840, y: 1240 },
+      anchor: { x: 3040, y: 1075 },
       palette: {
         cloak: '#475569',
         robe: '#475569',
@@ -373,7 +373,7 @@
       title: 'Chủ Quán Trọ',
       zone: 'town',
       roleType: 'villager',
-      anchor: { x: 1715, y: 1850 },
+      anchor: { x: 3795, y: 2970 },
       grantsClue: { stage: 'early', clueId: 'clue_midnight_cart' },
       palette: {
         cloak: '#b45309',
@@ -404,7 +404,7 @@
       title: 'Thợ Rèn Lão Luyện',
       zone: 'town',
       roleType: 'merchant',
-      anchor: { x: 2560, y: 2180 },
+      anchor: { x: 1545, y: 2045 },
       grantsClue: { stage: 'mid', clueId: 'clue_red_mud_boots' },
       palette: {
         cloak: '#374151',
@@ -435,7 +435,7 @@
       title: 'Con Gái Người Hái Thuốc',
       zone: 'town',
       roleType: 'quest',
-      anchor: { x: 2290, y: 2140 },
+      anchor: { x: 3120, y: 3050 },
       reward: {
         flag: 'ch1_may_basket_done',
         gold: 150,
@@ -471,7 +471,7 @@
       title: 'Trưởng Lão Khu Phố',
       zone: 'town',
       roleType: 'villager',
-      anchor: { x: 1580, y: 2050 },
+      anchor: { x: 1345, y: 2935 },
       palette: {
         cloak: '#64748b',
         robe: '#64748b',
@@ -501,7 +501,7 @@
       title: 'Trẻ Con Quảng Trường',
       zone: 'town',
       roleType: 'villager',
-      anchor: { x: 2195, y: 1730 },
+      anchor: { x: 3005, y: 2350 },
       palette: {
         cloak: '#0284c7',
         robe: '#0284c7',
@@ -531,7 +531,7 @@
       title: 'Lính Gác — Phái Thánh Thuần 30%',
       zone: 'town',
       roleType: 'story',
-      anchor: { x: 1965, y: 2945 },
+      anchor: { x: 2640, y: 4005 },
       reward: {
         flag: 'ch1_tung_epilogue_done',
         gold: 350,
@@ -570,7 +570,7 @@
       title: 'Chủ Quầy Bánh Mì',
       zone: 'town',
       roleType: 'quest',
-      anchor: { x: 2430, y: 1930 },
+      anchor: { x: 4495, y: 2970 },
       firstTalkGift: {
         flag: 'ch1_baker_bread_gift',
         potionId: 'potion_hp',

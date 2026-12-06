@@ -1,0 +1,119 @@
+{
+  "cathedral_facade": {
+    "file": "assets/buildings/cathedral_facade.png",
+    "width": 435,
+    "height": 516,
+    "aspectRatio": 0.843,
+    "source": "cathedral",
+    "pixelArtReady": true
+  },
+  "city_fountain": {
+    "file": "assets/buildings/city_fountain.png",
+    "width": 388,
+    "height": 371,
+    "aspectRatio": 1.0458,
+    "source": "fountain",
+    "pixelArtReady": true
+  },
+  "oracle_statue": {
+    "file": "assets/buildings/oracle_statue.png",
+    "width": 278,
+    "height": 388,
+    "aspectRatio": 0.7165,
+    "source": "oracle",
+    "pixelArtReady": true
+  },
+  "borin_forge": {
+    "file": "assets/buildings/borin_forge.png",
+    "width": 334,
+    "height": 452,
+    "aspectRatio": 0.7389,
+    "source": "shops2_left",
+    "pixelArtReady": true
+  },
+  "tavern": {
+    "file": "assets/buildings/tavern.png",
+    "width": 360,
+    "height": 452,
+    "aspectRatio": 0.7965,
+    "source": "shops2_right",
+    "pixelArtReady": true
+  },
+  "player_house": {
+    "file": "assets/buildings/player_house.png",
+    "width": 362,
+    "height": 388,
+    "aspectRatio": 0.933,
+    "source": "houses4_r0c0",
+    "pixelArtReady": true
+  },
+  "townhouse_blue": {
+    "file": "assets/buildings/townhouse_blue.png",
+    "width": 377,
+    "height": 388,
+    "aspectRatio": 0.9716,
+    "source": "houses4_r0c1",
+    "pixelArtReady": true
+  },
+  "eldrin_library": {
+    "file": "assets/buildings/eldrin_library.png",
+    "width": 420,
+    "height": 301,
+    "aspectRatio": 1.3953,
+    "source": "houses4_r1c0",
+    "pixelArtReady": true
+  },
+  "furniture_stall": {
+    "file": "assets/buildings/furniture_stall.png",
+    "width": 388,
+    "height": 348,
+    "aspectRatio": 1.1149,
+    "source": "houses4_r1c1",
+    "pixelArtReady": true
+  },
+  "bakery": {
+    "file": "assets/buildings/bakery.png",
+    "width": 360,
+    "height": 452,
+    "aspectRatio": 0.7965,
+    "source": "shops2_right",
+    "pixelArtReady": true,
+    "aliasOf": "tavern"
+  },
+  "guild_hall": {
+    "file": "assets/buildings/guild_hall.png",
+    "width": 377,
+    "height": 388,
+    "aspectRatio": 0.9716,
+    "source": "houses4_r0c1",
+    "pixelArtReady": true,
+    "aliasOf": "townhouse_blue"
+  },
+  "cottage": {
+    "file": "assets/buildings/cottage.png",
+    "width": 362,
+    "height": 388,
+    "aspectRatio": 0.933,
+    "source": "houses4_r0c0",
+    "pixelArtReady": true,
+    "aliasOf": "player_house"
+  },
+  "manor_green": {
+    "file": "assets/buildings/manor_green.png",
+    "width": 388,
+    "height": 348,
+    "aspectRatio": 1.1149,
+    "source": "houses4_r1c1",
+    "pixelArtReady": true,
+    "aliasOf": "furniture_stall"
+  },
+  "townhouse_stone": {
+    "file": "assets/buildings/townhouse_stone.png",
+    "width": 420,
+    "height": 301,
+    "aspectRatio": 1.3953,
+    "source": "houses4_r1c0",
+    "pixelArtReady": true,
+    "aliasOf": "eldrin_library"
+  }
+}

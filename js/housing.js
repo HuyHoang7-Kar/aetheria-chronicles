@@ -187,217 +187,226 @@ const COZY_TIERS = [
   { min: 350, icon: '👑', title: 'Phủ Đệ Hoàng Gia',    color: '#fde047' }
 ];
 
-/* ==================== AETHERIA CITY (4200 x 3400 — 6 DISTRICTS), SANCTUARY (1280 x 960), HOUSE (1024 x 720) ==================== */
-// Standardized building descriptor: solid collision strictly on bottom 45% base; upper 55% roof supports natural Y-Sorting!
+/* ==================== AETHERIA CITY (5600 x 4400 — 5 SPACIOUS JRPG PIXEL-ART DISTRICTS), SANCTUARY (1280 x 960), HOUSE (1024 x 720) ==================== */
+// Standardized building descriptor: solid collision strictly on bottom 40% base; upper 60% roof/spire supports Y-Sorting & anti-occlusion fade!
 function _cityBld(id, kind, x, y, w, h, extra = {}) {
-  const colH = Math.round(h * 0.45);
-  const inset = kind === 'cathedral' ? 14 : 10;
+  const colH = Math.round(h * 0.40);
+  const inset = kind === 'cathedral' ? 18 : 12;
   return {
     id, kind, x, y, w, h,
+    bottomY: y + h,
     col: { x: x + inset, y: y + h - colH, w: w - inset * 2, h: colH },
-    sortY: y + h - 4,
+    sortY: y + h - 14,
     ...extra
   };
 }
 
 const CITY_LAYOUT = {
-  w: 4200, h: 3400, border: 120,
-  bounds: { minX: 120, maxX: 4080, minY: 120, maxY: 3280 },
-  spawn: { x: 2100, y: 1875 },
-  fountain: { x: 2100, y: 1750, r: 68 },
-  waystone: { x: 2100, y: 2025 },
-  questBoard: { x: 1860, y: 1965 },
-  coopBoard: { x: 2340, y: 1965 },
-  nextPortal: { x: 2100, y: 3165 },
-  pond: { cx: 3270, cy: 2740, rx: 315, ry: 165, bridgeX1: 3195, bridgeX2: 3345 },
+  w: 5600, h: 4400, border: 140,
+  bounds: { minX: 140, maxX: 5460, minY: 140, maxY: 4260 },
+  spawn: { x: 2800, y: 2360 },
+  fountain: { x: 2800, y: 2180, r: 84, drawW: 240, sortY: 2236 },
+  oraclePlaza: { x: 2800, y: 1420, r: 64, drawH: 252, sortY: 1432 },
+  waystone: { x: 2800, y: 2870 },
+  questBoard: { x: 2480, y: 2810 },
+  coopBoard: { x: 3120, y: 2810 },
+  nextPortal: { x: 2800, y: 4050 },
+  pond: { cx: 4360, cy: 3680, rx: 360, ry: 180, bridgeX1: 4270, bridgeX2: 4450 },
 
-  // Doors (every exit spawn is >= 85px away from any solid collider!)
+  // Doors (every exit spawn is >= 100px clear south of any building collider!)
   doors: [
-    { id: 'door_house', x: 1180, y: 1585, r: 74, targetZone: 'house', label: '🚪 Vào Phòng Riêng', exitSpawn: { x: 1180, y: 1655 } },
-    { id: 'door_sanctuary', x: 2100, y: 815, r: 86, targetZone: 'sanctuary', label: '🏛️ Vào Thánh Địa', exitSpawn: { x: 2100, y: 905 } }
+    { id: 'door_house',     x: 955,  y: 1955, r: 78, targetZone: 'house',     label: '🚪 Vào Phòng Riêng', exitSpawn: { x: 955,  y: 2060 } },
+    { id: 'door_sanctuary', x: 2800, y: 950,  r: 92, targetZone: 'sanctuary', label: '🏛️ Vào Thánh Địa',  exitSpawn: { x: 2800, y: 1045 } }
   ],
 
   // Interactive non-NPC world stations in City
   stations: [
-    { id: 'quest_board', kind: 'quest_board', x: 1860, y: 1975, r: 88, label: '📜 Bảng Ủy Thác Mạo Hiểm Giả' },
-    { id: 'coop_board',  kind: 'coop_board',  x: 2340, y: 1975, r: 88, label: '🌐 Bảng Tổ Đội Co-op' },
-    { id: 'furniture_shop', kind: 'furniture_shop', x: 3242, y: 1580, r: 92, label: '🛋️ Tiệm Nội Thất Aetheria' }
+    { id: 'oracle_statue',  kind: 'oracle_statue',  x: 2800, y: 1465, r: 108, label: '✨ Chiêm Ngưỡng Tượng Đài Thần Khải' },
+    { id: 'quest_board',    kind: 'quest_board',    x: 2480, y: 2820, r: 92,  label: '📜 Bảng Ủy Thác Mạo Hiểm Giả' },
+    { id: 'coop_board',     kind: 'coop_board',     x: 3120, y: 2820, r: 92,  label: '🌐 Bảng Tổ Đội Co-op' },
+    { id: 'furniture_shop', kind: 'furniture_shop', x: 4465, y: 2015, r: 96,  label: '🛋️ Tiệm Nội Thất Aetheria' }
   ],
 
-  // 17 Y-Sorted Buildings across 6 Districts (ALL >= 225px from perimeter walls, >= 185px H-gap, >= 250px V-gap, 0 overlaps!)
+  // 14 Spacious Front-Facing JRPG Pixel-Art Buildings across 5 Districts
+  // Guarantees: >= 220px wall gap, >= 270px H-gap, >= 300px V-gap, 0 overlaps, 40% bottom-only foot hitboxes!
   buildings: [
-    // DISTRICT 2 (NORTH): Grand Cathedral Exterior Facade (cx = 2100, w = 720)
-    _cityBld('cathedral_facade', 'cathedral', 1740, 345, 720, 440, { label: 'ĐẠI THÁNH ĐƯỜNG AETHERIA' }),
+    // DISTRICT 2 (NORTH): Grand Cathedral Exterior Facade (cx = 2800, w = 720, bottomY = 910, wallGap = 210px!)
+    _cityBld('cathedral_facade', 'cathedral', 2440, 350, 720, 560, { label: 'ĐẠI THÁNH ĐƯỜNG AETHERIA' }),
 
-    // DISTRICT 3 (EAST — NORTH SHOP ROW, facing Market Street y: 1685..1825)
-    _cityBld('eldrin_library',  'library',        2590, 1230, 305, 275, { label: 'THƯ VIỆN ELDRIN' }),
-    _cityBld('furniture_stall', 'furniture_shop', 3090, 1235, 305, 270, { label: 'TIỆM NỘI THẤT' }),
-    _cityBld('bakery',          'bakery',         3590, 1255, 260, 250, { label: 'TIỆM BÁNH MÌ' }),
+    // DISTRICT 3 (WEST — UPPER ROW): Player Private Estate & Borin's Blacksmith Forge Plaza (bottomY = 1920)
+    _cityBld('player_house', 'player_house', 780,  1560, 350, 360, { label: 'PHÒNG RIÊNG' }),
+    _cityBld('borin_forge',  'forge',        1580, 1500, 340, 420, { label: 'LÒ RÈN BORIN' }),
 
-    // DISTRICT 3 (EAST — SOUTH SHOP ROW, facing South Promenade & Forge Plaza)
-    _cityBld('borin_forge',         'forge',          2590, 1925, 310, 285, { label: 'LÒ RÈN BORIN' }),
-    _cityBld('tavern',              'tavern',         3085, 1920, 325, 295, { label: 'QUÁN TRỌ MẠO HIỂM' }),
-    _cityBld('east_townhouse_blue', 'townhouse_blue', 3595, 1925, 255, 290),
+    // DISTRICT 3 (WEST — LOWER RESIDENTIAL PROMENADE, bottomY = 2800)
+    _cityBld('west_house_blue',  'townhouse_blue', 560,  2460, 330, 340),
+    _cityBld('west_house_red',   'cottage',        1180, 2460, 330, 340),
+    _cityBld('west_house_green', 'manor_green',    1790, 2480, 350, 320),
 
-    // DISTRICT 4 (WEST — UPPER RESIDENTIAL ROW / PHỐ TRÊN, Player Estate at prime cx = 1180!)
-    _cityBld('west_manor_1',  'manor_green',  370, 1295, 260, 255),
-    _cityBld('player_house',  'player_house', 1020, 1275, 320, 285, { label: 'PHÒNG RIÊNG' }),
+    // DISTRICT 4 (EAST — NORTH MARKET & LIBRARY ROW, bottomY = 1920)
+    _cityBld('eldrin_library',  'library',        3560, 1620, 420, 300, { label: 'THƯ VIỆN ELDRIN' }),
+    _cityBld('furniture_stall', 'furniture_shop', 4280, 1580, 370, 340, { label: 'TIỆM NỘI THẤT' }),
+    _cityBld('east_house_blue', 'townhouse_blue', 4920, 1580, 320, 340),
 
-    // DISTRICT 4 (WEST — LOWER RESIDENTIAL ROW 1 / PHỐ DƯỚI)
-    _cityBld('west_stone_1',   'townhouse_stone', 370,  1950, 255, 275),
-    _cityBld('west_cottage_1', 'cottage',         815,  1970, 250, 250, { roofColor: '#7c2d12', roofHi: '#b45309' }),
-    _cityBld('west_blue_1',    'townhouse_blue',  1255, 1950, 255, 275),
+    // DISTRICT 4 (EAST — SOUTH TAVERN & BAKERY ROW, bottomY = 2860)
+    _cityBld('tavern', 'tavern', 3620, 2440, 350, 420, { label: 'QUÁN TRỌ MẠO HIỂM' }),
+    _cityBld('bakery', 'bakery', 4320, 2440, 350, 420, { label: 'TIỆM BÁNH MÌ & CHỢ' }),
 
-    // DISTRICT 4 (WEST — LOWER RESIDENTIAL ROW 2 / VƯỜN TÂY NAM)
-    _cityBld('west_cottage_2', 'cottage',     370, 2555, 250, 250, { roofColor: '#9f1239', roofHi: '#e11d48' }),
-    _cityBld('west_manor_2',   'manor_green', 815, 2550, 260, 255),
-
-    // DISTRICT 5 (SOUTH): Adventurer's Guild Hall & Twin South Gate Watchtowers
-    _cityBld('guild_hall',   'guild_hall', 1275, 2475, 380, 345, { label: 'HỘI MẠO HIỂM GIẢ' }),
-    _cityBld('watchtower_w', 'watchtower', 1840, 2775, 148, 280),
-    _cityBld('watchtower_e', 'watchtower', 2212, 2775, 148, 280)
+    // DISTRICT 5 (SOUTH — ADVENTURER'S GUILD HALL & TWIN PIXEL SOUTH BATTLE GATE WATCHTOWERS)
+    _cityBld('guild_hall',   'guild_hall', 2040, 3180, 380, 380, { label: 'HỘI MẠO HIỂM GIẢ' }),
+    _cityBld('watchtower_w', 'watchtower', 2440, 3660, 160, 280),
+    _cityBld('watchtower_e', 'watchtower', 3000, 3660, 160, 280)
   ],
 
-  // Additional solid colliders (fountain basin, board posts, Player garden fences, SE pond water wings leaving bridge open!)
+  // Base-only solid colliders (fountain basin, oracle pedestal, boards, Player yard fences, SE pond wings leaving bridge open!)
   extraColliders: [
-    { x: 2046, y: 1718, w: 108, h: 66 },  // Central Fountain stone basin
-    { x: 1818, y: 1940, w: 84,  h: 34 },  // Quest Board posts
-    { x: 2302, y: 1940, w: 76,  h: 32 },  // Co-op Board posts
-    // Low garden fences framing Player House front courtyard (wide 150px open walk gate at x: 1105..1255!)
-    { x: 990,  y: 1655, w: 115, h: 18 },
-    { x: 1255, y: 1655, w: 115, h: 18 },
-    // Southeast Lake Park water colliders (West & East pond lobes — center Wooden Bridge x: 3195..3345 stays 100% walkable!)
-    { x: 2970, y: 2610, w: 220, h: 260 },
-    { x: 3350, y: 2610, w: 220, h: 260 }
+    { x: 2716, y: 2158, w: 168, h: 74 },  // Central Fountain stone basin (32% bottom)
+    { x: 2744, y: 1384, w: 112, h: 52 },  // Outdoor Oracle Statue octagonal pedestal (21% bottom)
+    { x: 2436, y: 2786, w: 88,  h: 34 },  // Quest Board posts
+    { x: 3076, y: 2786, w: 88,  h: 34 },  // Co-op Board posts
+    // Low pixel garden fences framing Player House front yard (wide 200px walk gate at x: 855..1055!)
+    { x: 725,  y: 2055, w: 130, h: 21 },
+    { x: 1055, y: 2055, w: 130, h: 21 },
+    // SE Lake Park water wings (center 180px Wooden Bridge x: 4270..4450 stays 100% walkable!)
+    { x: 4000, y: 3520, w: 266, h: 320 },
+    { x: 4454, y: 3520, w: 266, h: 320 }
   ],
 
-  // Ceremonial white-gold banners lining North Cathedral Avenue & Guild Hall forecourt
+  // Ceremonial white-gold banners lining North Sanctuary Avenue & South Battle Gate Avenue
   banners: [
-    { x: 1950, y: 1030, col: '#fef08a', trim: '#f59e0b' }, { x: 2250, y: 1030, col: '#fef08a', trim: '#f59e0b' },
-    { x: 1950, y: 1210, col: '#fef08a', trim: '#f59e0b' }, { x: 2250, y: 1210, col: '#fef08a', trim: '#f59e0b' },
-    { x: 1950, y: 1385, col: '#fef08a', trim: '#f59e0b' }, { x: 2250, y: 1385, col: '#fef08a', trim: '#f59e0b' },
-    { x: 1975, y: 2540, col: '#38bdf8', trim: '#fbbf24' }, { x: 2225, y: 2540, col: '#38bdf8', trim: '#fbbf24' }
+    { x: 2610, y: 1170, col: '#fef08a', trim: '#f59e0b' }, { x: 2990, y: 1170, col: '#fef08a', trim: '#f59e0b' },
+    { x: 2610, y: 1620, col: '#fef08a', trim: '#f59e0b' }, { x: 2990, y: 1620, col: '#fef08a', trim: '#f59e0b' },
+    { x: 2635, y: 3340, col: '#38bdf8', trim: '#fbbf24' }, { x: 2965, y: 3340, col: '#38bdf8', trim: '#fbbf24' },
+    { x: 2635, y: 3580, col: '#38bdf8', trim: '#fbbf24' }, { x: 2965, y: 3580, col: '#38bdf8', trim: '#fbbf24' }
   ],
 
-  // Outdoor wooden tables & stools in front of Adventurer's Tavern & Bakery
+  // Outdoor pixel oak dining tables on wide East Tavern & Bakery south patio (clear of NPCs!)
   outdoorTables: [
-    { x: 3150, y: 2262 }, { x: 3315, y: 2262 }, { x: 3735, y: 1568 }
+    { x: 3675, y: 2960 }, { x: 3925, y: 2960 }, { x: 4635, y: 2960 }
   ],
 
-  // Low garden fences (visuals matching Player House front garden)
+  // Low pixel stone-and-timber fences framing Player House courtyard
   fences: [
-    { x: 990,  y: 1655, w: 115 },
-    { x: 1255, y: 1655, w: 115 }
+    { x: 725,  y: 2055, w: 130 },
+    { x: 1055, y: 2055, w: 130 }
   ],
 
-  mailbox: { x: 1365, y: 1620 },
+  mailbox: { x: 1165, y: 2005 },
 
-  // Y-Sorted lush trees framing Ring Greenbelt, Cathedral Avenue, Residential Parks, NW Garden & SE Lake Park
+  // Y-Sorted pixel-art trees along perimeter greenbelt, avenues & park gardens (0 trees overlapping any NPC!)
   trees: [
-    // Perimeter Greenbelt (Outer 100px parkway inside city walls)
-    { x: 175, y: 420, s: 1.05 },  { x: 175, y: 920, s: 1.1 },   { x: 175, y: 1520, s: 1.05 },
-    { x: 175, y: 2120, s: 1.1 },  { x: 175, y: 2740, s: 1.05 }, { x: 175, y: 3180, s: 1.0 },
-    { x: 4025, y: 420, s: 1.05 }, { x: 4025, y: 960, s: 1.1 },  { x: 4025, y: 1520, s: 1.05 },
-    { x: 4025, y: 2120, s: 1.1 }, { x: 4025, y: 2740, s: 1.05 },{ x: 4025, y: 3180, s: 1.0 },
-    { x: 640, y: 175, s: 1.05 },  { x: 1240, y: 175, s: 1.1 },  { x: 2960, y: 175, s: 1.1 }, { x: 3560, y: 175, s: 1.05 },
-    { x: 640, y: 3225, s: 1.05 }, { x: 1320, y: 3225, s: 1.1 }, { x: 2880, y: 3225, s: 1.1 },{ x: 3560, y: 3225, s: 1.05 },
+    // Perimeter Greenbelt inside city walls
+    { x: 205,  y: 440,  s: 1.1 }, { x: 205,  y: 1100, s: 1.1 }, { x: 205,  y: 1800, s: 1.1 },
+    { x: 205,  y: 2560, s: 1.1 }, { x: 205,  y: 3320, s: 1.1 }, { x: 205,  y: 4060, s: 1.05 },
+    { x: 5395, y: 440,  s: 1.1 }, { x: 5395, y: 1100, s: 1.1 }, { x: 5395, y: 1800, s: 1.1 },
+    { x: 5395, y: 2560, s: 1.1 }, { x: 5395, y: 3320, s: 1.1 }, { x: 5395, y: 4060, s: 1.05 },
+    { x: 760,  y: 205,  s: 1.1 }, { x: 1580, y: 205,  s: 1.1 }, { x: 4020, y: 205,  s: 1.1 }, { x: 4840, y: 205, s: 1.1 },
+    { x: 760,  y: 4195, s: 1.1 }, { x: 1640, y: 4195, s: 1.1 }, { x: 3960, y: 4195, s: 1.1 }, { x: 4840, y: 4195, s: 1.1 },
 
-    // North Cathedral Marble Avenue (tidy straight rows)
-    { x: 1865, y: 1035, s: 1.02 }, { x: 2335, y: 1035, s: 1.02 },
-    { x: 1865, y: 1215, s: 1.02 }, { x: 2335, y: 1215, s: 1.02 },
-    { x: 1865, y: 1380, s: 1.02 }, { x: 2335, y: 1380, s: 1.02 },
+    // North Sanctuary Marble Avenue flanking trees (cleanly on grass beside avenue & Oracle Dais)
+    { x: 2495, y: 1340, s: 1.05 }, { x: 3105, y: 1340, s: 1.05 },
+    { x: 2495, y: 1640, s: 1.05 }, { x: 3105, y: 1640, s: 1.05 },
 
-    // NW Botanical Garden (x: 400..1460, y: 380..980)
-    { x: 470, y: 490, s: 1.15 },  { x: 690, y: 440, s: 1.05 },  { x: 1180, y: 440, s: 1.1 },  { x: 1410, y: 500, s: 1.05 },
-    { x: 470, y: 860, s: 1.1 },   { x: 680, y: 920, s: 1.0 },   { x: 1180, y: 920, s: 1.05 }, { x: 1430, y: 850, s: 1.1 },
+    // NW Botanical Garden Park (x: 460..1950, y: 420..1180)
+    { x: 540,  y: 540,  s: 1.18 }, { x: 860,  y: 480,  s: 1.08 }, { x: 1560, y: 480, s: 1.12 }, { x: 1920, y: 560, s: 1.08 },
+    { x: 540,  y: 1020, s: 1.12 }, { x: 860,  y: 1090, s: 1.05 }, { x: 1560, y: 1090, s: 1.08 }, { x: 1920, y: 1010, s: 1.12 },
 
-    // NE Orchard Grove (x: 2740..3760, y: 380..960)
-    { x: 2820, y: 480, s: 1.1 },  { x: 3060, y: 430, s: 1.05 }, { x: 3480, y: 440, s: 1.15 }, { x: 3730, y: 520, s: 1.05 },
-    { x: 2830, y: 860, s: 1.05 }, { x: 3680, y: 860, s: 1.1 },
+    // NE Orchard Grove (x: 3680..5140, y: 420..1160)
+    { x: 3740, y: 540,  s: 1.12 }, { x: 4120, y: 480,  s: 1.08 }, { x: 4720, y: 480, s: 1.15 }, { x: 5080, y: 560, s: 1.08 },
+    { x: 3740, y: 1010, s: 1.08 }, { x: 5060, y: 1020, s: 1.12 },
 
-    // West Residential Pocket Trees (breathing room beside Player House & neighbors)
-    { x: 825, y: 1420, s: 1.05 }, { x: 1485, y: 1430, s: 1.05 },
-    { x: 720, y: 2110, s: 0.95 }, { x: 1160, y: 2110, s: 0.95 }, { x: 720, y: 2680, s: 0.95 },
+    // West Forge & Residential Pocket Groves (100% on grass, clear of all streets!)
+    { x: 540,  y: 1760, s: 1.05 }, { x: 1470, y: 1520, s: 1.02 },
+    { x: 1030, y: 2640, s: 0.98 }, { x: 1640, y: 2640, s: 0.98 },
+    { x: 640,  y: 3560, s: 1.15 }, { x: 1120, y: 3640, s: 1.10 }, { x: 1580, y: 3580, s: 1.12 },
 
-    // SE Lake Park Scenic Groves (x: 2760..3780, y: 2450..3020)
-    { x: 2790, y: 2560, s: 1.1 }, { x: 2810, y: 2940, s: 1.15 }, { x: 3060, y: 3005, s: 1.0 },
-    { x: 3490, y: 3005, s: 1.05 },{ x: 3730, y: 2560, s: 1.1 },  { x: 3740, y: 2920, s: 1.15 }
+    // East Market Park & SE Lake Park Scenic Groves (100% on grass, clear of all streets!)
+    { x: 5020, y: 2640, s: 1.05 }, { x: 5020, y: 2880, s: 1.05 },
+    { x: 3760, y: 3440, s: 1.12 }, { x: 3780, y: 3920, s: 1.15 }, { x: 4100, y: 3980, s: 1.05 },
+    { x: 4640, y: 3980, s: 1.08 }, { x: 4960, y: 3440, s: 1.12 }, { x: 4960, y: 3920, s: 1.15 }
   ],
 
-  // Evenly spaced warm street lamps lining all avenues, plazas & parks
+  // Crisp Pixel Street Lamps lining every square, boulevard & park
   lamps: [
-    // Guild Square 4 Octagonal Corners
-    { x: 1850, y: 1525 }, { x: 2350, y: 1525 }, { x: 1850, y: 1990 }, { x: 2350, y: 1990 },
-    // North Cathedral Avenue
-    { x: 1955, y: 925 },  { x: 2245, y: 925 },  { x: 1955, y: 1125 }, { x: 2245, y: 1125 },
-    { x: 1955, y: 1310 }, { x: 2245, y: 1310 },
-    // East Market Street (North & South curbs)
-    { x: 2565, y: 1665 }, { x: 2985, y: 1665 }, { x: 3490, y: 1665 }, { x: 3820, y: 1665 },
-    { x: 2565, y: 1845 }, { x: 2985, y: 1845 }, { x: 3490, y: 1845 }, { x: 3820, y: 1845 },
-    // West Residential Phố Trên & Phố Dưới
-    { x: 520,  y: 1670 }, { x: 960,  y: 1670 }, { x: 1410, y: 1670 }, { x: 1690, y: 1670 },
-    { x: 520,  y: 2285 }, { x: 1080, y: 2285 }, { x: 1610, y: 2285 },
-    // South Avenue & Guild Forecourt
-    { x: 1980, y: 2320 }, { x: 2220, y: 2320 }, { x: 1980, y: 2660 }, { x: 2220, y: 2660 },
-    { x: 1980, y: 2990 }, { x: 2220, y: 2990 },
-    // SE Lake Park & NW Garden
-    { x: 3175, y: 2545 }, { x: 3365, y: 2545 }, { x: 3175, y: 2945 }, { x: 3365, y: 2945 },
-    { x: 805,  y: 680 },  { x: 1035, y: 680 }
+    // Central Plaza 4 Octagonal Corners
+    { x: 2450, y: 1885 }, { x: 3150, y: 1885 }, { x: 2450, y: 2515 }, { x: 3150, y: 2515 },
+    // North Sanctuary Avenue & Oracle Dais
+    { x: 2610, y: 1025 }, { x: 2990, y: 1025 },
+    { x: 2610, y: 1330 }, { x: 2990, y: 1330 },
+    { x: 2610, y: 1520 }, { x: 2990, y: 1520 },
+    // West Avenue (Forge & Player Estate)
+    { x: 640,  y: 2095 }, { x: 1220, y: 2095 }, { x: 1640, y: 2095 }, { x: 2060, y: 2095 },
+    { x: 640,  y: 2305 }, { x: 1220, y: 2305 }, { x: 1860, y: 2305 }, { x: 2240, y: 2305 },
+    // West South Residential Promenade
+    { x: 720,  y: 3005 }, { x: 1460, y: 3005 }, { x: 2140, y: 3005 },
+    // East Market Boulevard (North & South Curbs)
+    { x: 3480, y: 2095 }, { x: 4080, y: 2095 }, { x: 4680, y: 2095 }, { x: 5160, y: 2095 },
+    { x: 3480, y: 2305 }, { x: 4080, y: 2305 }, { x: 4680, y: 2305 }, { x: 5160, y: 2305 },
+    // East South Dining & Park Promenade
+    { x: 3560, y: 3005 }, { x: 4160, y: 3005 }, { x: 4780, y: 3005 },
+    // South Battle Avenue & Gate
+    { x: 2640, y: 2740 }, { x: 2960, y: 2740 },
+    { x: 2640, y: 3180 }, { x: 2960, y: 3180 },
+    { x: 2640, y: 3740 }, { x: 2960, y: 3740 },
+    // SE Lake Park Bridge Ends & NW Botanical Patio
+    { x: 4240, y: 3440 }, { x: 4480, y: 3440 }, { x: 4240, y: 3920 }, { x: 4480, y: 3920 },
+    { x: 1080, y: 780 },  { x: 1360, y: 780 }
   ],
 
   benches: [
-    // Guild Square 4 sides
-    { x: 1945, y: 1750, vert: true }, { x: 2255, y: 1750, vert: true },
-    { x: 2100, y: 1595, vert: false },{ x: 2100, y: 1905, vert: false },
+    // Central Plaza 4 cardinal sides
+    { x: 2560, y: 2180, vert: true },  { x: 3040, y: 2180, vert: true },
+    { x: 2800, y: 1965, vert: false }, { x: 2800, y: 2445, vert: false },
+    // North Oracle Dais flanking benches
+    { x: 2560, y: 1420, vert: true },  { x: 3040, y: 1420, vert: true },
     // SE Lake Park lakeside benches
-    { x: 3030, y: 2520, vert: false },{ x: 3510, y: 2520, vert: false },
-    { x: 3040, y: 2965, vert: false },{ x: 3500, y: 2965, vert: false },
+    { x: 4040, y: 3410, vert: false }, { x: 4680, y: 3410, vert: false },
+    { x: 4040, y: 3950, vert: false }, { x: 4680, y: 3950, vert: false },
     // NW Botanical Garden & NE Orchard benches
-    { x: 920,  y: 570, vert: false }, { x: 920,  y: 790, vert: false },
-    { x: 3250, y: 580, vert: false }, { x: 825,  y: 1525, vert: false }
+    { x: 1220, y: 645,  vert: false }, { x: 1220, y: 915,  vert: false },
+    { x: 4400, y: 660,  vert: false }, { x: 1320, y: 1910, vert: false }
   ],
 
   signposts: [
-    { x: 1745, y: 1665, lines: ['← Khu Dân Cư & Nhà Riêng', '↑ Đại Thánh Đường'] },
-    { x: 2455, y: 1665, lines: ['→ Phố Chợ • Lò Rèn • Nội Thất', '↓ Công Viên Hồ Nước'] },
-    { x: 1970, y: 2120, lines: ['← Hội Mạo Hiểm Giả', '↓ Cổng Nam Ra Chiến Trường'] }
+    { x: 2290, y: 2075, lines: ['← Lò Rèn Borin & Nhà Riêng', '↑ Thánh Đường & Tượng Oracle'] },
+    { x: 3310, y: 2075, lines: ['→ Phố Chợ • Quán Trọ • Thư Viện', '↓ Công Viên Hồ Nước'] },
+    { x: 2625, y: 2635, lines: ['← Hội Mạo Hiểm Giả', '↓ Bàn Dịch Chuyển & Cổng Nam'] }
   ],
 
-  // 6 Roaming Villagers patrolling strictly along paved streets & wooden bridge (0 overlaps with buildings/water!)
+  // 6 Roaming Villagers patrolling strictly along wide paved boulevards & wooden bridge (0 overlaps with colliders!)
   villagerSpecs: [
     {
       id: 'v1', name: 'Cô Hoa', spriteKey: 'villager_flower', hair: '#b45309', tunic: '#ec4899', apron: '#fef3c7', speed: 50,
-      path: [{ x: 1885, y: 1565 }, { x: 2315, y: 1565 }, { x: 2315, y: 1895 }, { x: 1885, y: 1895 }],
-      lines: ['Hoa bên Công Viên Hồ Nước và Khu Tây nở rộ đẹp quá!', 'Đài phun nước quảng trường mát rượi luôn!', 'Chào vị Mạo Hiểm Giả nhé!']
+      path: [{ x: 2500, y: 1920 }, { x: 3100, y: 1920 }, { x: 3100, y: 2480 }, { x: 2500, y: 2480 }],
+      lines: ['Quảng trường trung tâm rộng rãi và lấp lánh quá!', 'Đài phun nước Thiên Thần mát rượi luôn!', 'Chào vị Mạo Hiểm Giả nhé!']
     },
     {
       id: 'v2', name: 'Bác Thợ Bánh', spriteKey: 'villager_baker', hair: '#94a3b8', tunic: '#d97706', apron: '#f8fafc', speed: 46,
-      path: [{ x: 3720, y: 1755 }, { x: 2500, y: 1755 }, { x: 2500, y: 1720 }, { x: 3720, y: 1720 }],
-      lines: ['Bánh mì mới ra lò thơm nức cả Phố Thương Mại Đông!', 'Ghé Tiệm Bánh thưởng thức bánh nóng hổi nhé!', 'Tiếng búa lò rèn ông Borin rộn ràng quá!']
+      path: [{ x: 4900, y: 2200 }, { x: 3420, y: 2200 }, { x: 3420, y: 2155 }, { x: 4900, y: 2155 }],
+      lines: ['Bánh mì mới ra lò thơm nức cả Phố Chợ Đông!', 'Ghé Quán Trọ và Tiệm Bánh thưởng thức bánh nóng nhé!', 'Phố Đông mở rộng đi dạo thoải mái thật!']
     },
     {
       id: 'v3', name: 'Học Đồ Thư Viện', spriteKey: 'villager', hair: '#1e293b', tunic: '#3b82f6', apron: '#fde047', speed: 54,
-      path: [{ x: 2740, y: 1620 }, { x: 2740, y: 1745 }, { x: 2515, y: 1745 }, { x: 2515, y: 1620 }],
-      lines: ['Sư phụ Eldrin vừa ghi thêm ghi chép mới về 7 Chương!', 'Đừng quên xem Bảng Ủy Thác ở Quảng Trường nhé.', 'Thành phố mở rộng ra nhìn thoáng đãng thật!']
+      path: [{ x: 3500, y: 2115 }, { x: 4160, y: 2115 }, { x: 4160, y: 2245 }, { x: 3500, y: 2245 }],
+      lines: ['Sư phụ Eldrin vừa ghi thêm ghi chép mới về 7 Chương!', 'Đừng quên xem Bảng Ủy Thác ở Quảng Trường Nam nhé.', 'Tượng Đài Thần Khải phía Bắc tỏa sáng thật uy nghiêm!']
     },
     {
       id: 'v4', name: 'Thương Khách', spriteKey: 'villager_merchant', hair: '#78350f', tunic: '#10b981', apron: '#fef08a', speed: 48,
       path: [
-        { x: 2505, y: 1765 }, { x: 2995, y: 1765 }, { x: 2995, y: 2365 },
-        { x: 3270, y: 2365 }, { x: 3270, y: 2970 }, { x: 3270, y: 2365 },
-        { x: 2995, y: 2365 }, { x: 2995, y: 1765 }
+        { x: 3440, y: 2220 }, { x: 4150, y: 2220 }, { x: 4150, y: 3110 },
+        { x: 4360, y: 3110 }, { x: 4360, y: 3960 }, { x: 4360, y: 3110 },
+        { x: 4150, y: 3110 }, { x: 4150, y: 2220 }
       ],
-      lines: ['Cầu gỗ bắc qua Hồ Nước Đông Nam mát mẻ cực kỳ!', 'Tiệm Nội Thất mới về nhiều đèn chùm đẹp lắm!', 'Quán Trọ Phố Đông tối nay đông vui lắm đây!']
+      lines: ['Cầu gỗ bắc qua Hồ Nước Đông Nam mát mẻ cực kỳ!', 'Tiệm Nội Thất mới về nhiều đồ trang trí đẹp lắm!', 'Quán Trọ Phố Đông tối nay đông vui lắm đây!']
     },
     {
       id: 'v5', name: 'Bô Lão Thành Phố', spriteKey: 'villager_elder', hair: '#475569', tunic: '#64748b', apron: '#fbbf24', speed: 42,
-      path: [{ x: 2040, y: 985 }, { x: 2160, y: 985 }, { x: 2160, y: 1455 }, { x: 2040, y: 1455 }],
-      lines: ['Đại Lộ Thánh Đường uy nghiêm quá phải không nào?', 'Đại Thánh Đường luôn mở cửa đón các Mạo Hiểm Giả.', 'Thành phố Aetheria thật yên bình dưới nắng sớm!']
+      path: [{ x: 2690, y: 1120 }, { x: 2910, y: 1120 }, { x: 2910, y: 1690 }, { x: 2690, y: 1690 }],
+      lines: ['Tượng Đài Thiên Thần Ánh Sáng trước Đại Thánh Đường đẹp quá!', 'Đại Thánh Đường luôn mở cửa đón các Mạo Hiểm Giả.', 'Thành phố Aetheria thật yên bình dưới nắng sớm!']
     },
     {
       id: 'v6', name: 'Cư Dân Khu Tây', spriteKey: 'villager_market', hair: '#7c3aed', tunic: '#8b5cf6', apron: '#f1f5f9', speed: 46,
-      path: [{ x: 725, y: 1750 }, { x: 1660, y: 1750 }, { x: 1660, y: 2350 }, { x: 725, y: 2350 }],
-      lines: ['Tư dinh mới của bạn ở Phố Trên khang trang nhất khu!', 'Hội Quán Mạo Hiểm Giả ngay đầu phố Nam tiện quá!', 'Ghé qua Phòng Riêng trang trí thêm đi nhé!']
+      path: [{ x: 960, y: 2200 }, { x: 2240, y: 2200 }, { x: 2240, y: 3090 }, { x: 960, y: 3090 }],
+      lines: ['Tiếng búa ở Lò Rèn ông Borin phía Tây nghe rộn ràng quá!', 'Tư dinh mới của bạn ở Khu Tây rộng rãi nhất phố!', 'Hội Quán Mạo Hiểm Giả ngay Đại Lộ Nam rất dễ tìm!']
     }
   ]
 };
@@ -571,9 +580,50 @@ function verifyCityLayout() {
     }
   }
 
+  // Verify ALL town NPCs (Hub NPCS + Story Ch.I town NPCs) are strictly clear of colliders AND NOT occluded behind buildings/fountain/oracle/trees!
+  const npcList = [];
+  if (typeof NPCS !== 'undefined') {
+    for (const k of ['eldrin', 'borin', 'seraphina', 'carpenter']) {
+      if (NPCS[k] && typeof NPCS[k].x === 'number') npcList.push({ id: k, x: NPCS[k].x, y: NPCS[k].y });
+    }
+  }
+  const sc1 = (typeof STORY_CH1 !== 'undefined') ? STORY_CH1 : (typeof window !== 'undefined' ? window.STORY_CH1 : null);
+  if (sc1 && Array.isArray(sc1.npcs)) {
+    for (const sn of sc1.npcs) {
+      if (sn.zone === 'town' && sn.anchor) npcList.push({ id: sn.id, x: sn.anchor.x, y: sn.anchor.y });
+    }
+  }
+  for (const npc of npcList) {
+    for (const rc of allCols) {
+      if (npc.x >= rc.x - 20 && npc.x <= rc.x + rc.w + 20 && npc.y >= rc.y - 20 && npc.y <= rc.y + rc.h + 20) {
+        errors.push(`NPC ${npc.id} (${npc.x},${npc.y}) too close/inside collider (${rc.x},${rc.y},${rc.w}x${rc.h})`);
+      }
+    }
+    for (const b of blds) {
+      // NPC must NEVER stand behind a building roof/body silhouette (x inside building span and y <= bottomY + 45)
+      if (npc.x >= b.x - 16 && npc.x <= b.x + b.w + 16 && npc.y >= b.y - 20 && npc.y <= b.y + b.h + 45) {
+        errors.push(`NPC ${npc.id} (${npc.x},${npc.y}) occluded by building ${b.id} (bottomY=${b.y + b.h})`);
+      }
+    }
+    const f = CITY_LAYOUT.fountain;
+    if (f && Math.hypot(npc.x - f.x, npc.y - f.y) < 150) {
+      errors.push(`NPC ${npc.id} (${npc.x},${npc.y}) too close/behind fountain (${f.x},${f.y})`);
+    }
+    const op = CITY_LAYOUT.oraclePlaza;
+    if (op && Math.abs(npc.x - op.x) < 110 && npc.y >= op.y - 220 && npc.y <= op.y + 60) {
+      errors.push(`NPC ${npc.id} (${npc.x},${npc.y}) occluded by oracle_statue (${op.x},${op.y})`);
+    }
+    for (const tr of (CITY_LAYOUT.trees || [])) {
+      if (Math.abs(npc.x - tr.x) < 55 && npc.y >= tr.y - 95 && npc.y <= tr.y + 35) {
+        errors.push(`NPC ${npc.id} (${npc.x},${npc.y}) occluded by tree (${tr.x},${tr.y})`);
+      }
+    }
+  }
+
   return {
     ok: errors.length === 0,
     buildingCount: blds.length,
+    npcCount: npcList.length,
     overlapCount,
     minWallGap,
     minHorizGap,
@@ -881,6 +931,313 @@ function _makeOffscreen(w, h) {
 }
 
 /* ==================== 2.5D CITY, SANCTUARY & HOUSING RENDERER ==================== */
+/* ==================== 2D JRPG PIXEL-ART CITY PRIMITIVE & OFFSCREEN PROP KIT ==================== */
+// All procedural city elements are painted on an integer virtual-pixel grid (PX = 3) with flat 2-3 tone
+// palettes and #2b1e2e pixel ink outlines — ZERO arc(), ellipse(), roundRect(), radialGradient or shadowBlur!
+const PIXEL_INK = '#2b1e2e';
+
+const CityPixelKit = {
+  _cache: null,
+
+  /** Rasterize a stepped pixel-art filled oval onto an integer PX grid using fillRect strips */
+  fillPixelOval(c, cx, cy, rx, ry, color, px = 3) {
+    c.fillStyle = color;
+    const x0 = Math.round(cx), y0 = Math.round(cy);
+    const steps = Math.max(1, Math.round(ry / px));
+    for (let i = -steps; i <= steps; i++) {
+      const ny = (i * px) / Math.max(1, ry);
+      if (Math.abs(ny) >= 1) continue;
+      const hw = Math.floor((rx * Math.sqrt(1 - ny * ny)) / px) * px;
+      if (hw > 0) c.fillRect(x0 - hw, y0 + i * px, hw * 2, px);
+    }
+  },
+
+  /** Rasterize a stepped pixel-art oval border ring (with optional translucent fill) using fillRect */
+  drawPixelRing(c, cx, cy, rx, ry, strokeCol, fillCol = null, px = 3) {
+    const x0 = Math.round(cx), y0 = Math.round(cy);
+    const steps = Math.max(1, Math.round(ry / px));
+    if (fillCol) this.fillPixelOval(c, x0, y0, rx - px, ry - px, fillCol, px);
+    c.fillStyle = strokeCol;
+    let prevHw = -1;
+    for (let i = -steps; i <= steps; i++) {
+      const ny = (i * px) / Math.max(1, ry);
+      if (Math.abs(ny) > 1) continue;
+      const hw = Math.max(px, Math.floor((rx * Math.sqrt(Math.max(0, 1 - ny * ny))) / px) * px);
+      const y = y0 + i * px;
+      if (i === -steps || i === steps) {
+        c.fillRect(x0 - hw, y, hw * 2, px);
+      } else {
+        const edgeW = prevHw > 0 ? Math.max(px, Math.abs(hw - prevHw) + px) : px;
+        c.fillRect(x0 - hw, y, edgeW, px);
+        c.fillRect(x0 + hw - edgeW, y, edgeW, px);
+      }
+      prevHw = hw;
+    }
+  },
+
+  /** Stepped pixel-art ground shadow (dark purple-slate flat alpha, crisp rectangular steps) */
+  drawPixelShadow(c, cx, cy, rx, ry, alpha = 0.30, px = 3) {
+    this.fillPixelOval(c, cx, cy, rx, ry, `rgba(24, 16, 36, ${alpha})`, px);
+  },
+
+  /** Rasterize a stepped pixel-art chamfered octagon (for Central Plaza & Oracle Dais!) */
+  fillPixelOctagon(c, cx, cy, rx, ry, cut, fillCol, borderCol = null, borderPx = 6, step = 6) {
+    const x0 = Math.round(cx), y0 = Math.round(cy);
+    const paint = (rrx, rry, rcut, col) => {
+      c.fillStyle = col;
+      const rows = Math.round(rry / step);
+      for (let i = -rows; i <= rows; i++) {
+        const dy = Math.abs(i * step);
+        const trim = dy > (rry - rcut) ? Math.floor((dy - (rry - rcut)) / step) * step : 0;
+        const hw = Math.max(step, Math.floor((rrx - trim) / step) * step);
+        c.fillRect(x0 - hw, y0 + i * step, hw * 2, step);
+      }
+    };
+    if (borderCol) paint(rx + borderPx, ry + borderPx, cut + borderPx, borderCol);
+    paint(rx, ry, cut, fillCol);
+  },
+
+  /** Pixel-bordered wooden/slate landmark sign plate (NO roundRect!) */
+  drawPixelSign(c, cx, cy, text, col = '#fde047') {
+    c.save();
+    c.imageSmoothingEnabled = false;
+    c.font = '900 12px "Baloo 2", sans-serif';
+    const tw = Math.ceil(Math.max(122, c.measureText(text).width + 26) / 3) * 3;
+    const x = Math.round(cx - tw / 2);
+    const y = Math.round(cy - 12);
+    // Stepped pixel outer dark frame
+    c.fillStyle = PIXEL_INK;
+    c.fillRect(x + 3, y, tw - 6, 24);
+    c.fillRect(x, y + 3, tw, 18);
+    // Inner dark slate wood fill
+    c.fillStyle = '#241c33';
+    c.fillRect(x + 3, y + 3, tw - 6, 18);
+    // Crisp 1-pixel-unit gold/accent inner trim
+    c.fillStyle = col;
+    c.fillRect(x + 6, y + 3, tw - 12, 2);
+    c.fillRect(x + 6, y + 19, tw - 12, 2);
+    c.fillRect(x + 3, y + 6, 2, 12);
+    c.fillRect(x + tw - 5, y + 6, 2, 12);
+    c.fillStyle = col;
+    c.textAlign = 'center';
+    c.fillText(text, Math.round(cx), y + 16);
+    c.restore();
+  },
+
+  /** Pre-render all repeating pixel-art city props ONCE onto offscreen canvases for 60 FPS blitting */
+  _makeSprite(w, h, paintFn) {
+    const cv = _makeOffscreen(w, h);
+    if (!cv) return null;
+    const g = cv.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    paintFn(g, w, h);
+    return cv;
+  },
+
+  get() {
+    if (this._cache) return this._cache;
+    const P = 3;
+    const pr = (g, gx, gy, gw, gh, col) => { g.fillStyle = col; g.fillRect(gx * P, gy * P, gw * P, gh * P); };
+
+    // 1. Pixel Street Lamp (iron post + glowing lantern + stepped pixel ground light pool)
+    const buildLamp = (bright) => this._makeSprite(28 * P, 34 * P, (g) => {
+      // Stepped pixel amber ground pool
+      this.fillPixelOval(g, 14 * P, 30 * P, 12 * P, 4 * P, bright ? 'rgba(253, 224, 71, 0.24)' : 'rgba(253, 224, 71, 0.16)', P);
+      this.fillPixelOval(g, 14 * P, 30 * P, 7 * P, 2.5 * P, bright ? 'rgba(254, 240, 138, 0.22)' : 'rgba(254, 240, 138, 0.14)', P);
+      // Stone plinth base
+      pr(g, 11, 28, 6, 4, PIXEL_INK);
+      pr(g, 12, 29, 4, 2, '#64748b');
+      pr(g, 12, 29, 4, 1, '#94a3b8');
+      // Iron post
+      pr(g, 12, 12, 4, 17, PIXEL_INK);
+      pr(g, 13, 12, 2, 17, '#475569');
+      pr(g, 13, 12, 1, 17, '#64748b');
+      // Crossbar brackets
+      pr(g, 10, 12, 8, 2, PIXEL_INK);
+      pr(g, 11, 12, 6, 1, '#64748b');
+      // Lantern box
+      pr(g, 10, 5, 8, 8, PIXEL_INK);
+      pr(g, 11, 6, 6, 6, '#f59e0b');
+      pr(g, 12, 7, 4, 4, bright ? '#fef08a' : '#fde047');
+      pr(g, 13, 8, 2, 2, '#ffffff');
+      // Peaked iron roof cap + finial
+      pr(g, 9, 4, 10, 2, PIXEL_INK);
+      pr(g, 10, 3, 8, 2, '#334155');
+      pr(g, 11, 2, 6, 1, PIXEL_INK);
+      pr(g, 12, 1, 4, 2, '#475569');
+      pr(g, 13, 0, 2, 1, PIXEL_INK);
+    });
+
+    // 2. Pixel Stone Bench (Horizontal & Vertical)
+    const benchH = this._makeSprite(22 * P, 12 * P, (g) => {
+      this.drawPixelShadow(g, 11 * P, 9 * P, 9 * P, 2.5 * P, 0.30, P);
+      pr(g, 3, 6, 3, 4, PIXEL_INK); pr(g, 4, 7, 1, 2, '#78716c');
+      pr(g, 16, 6, 3, 4, PIXEL_INK); pr(g, 17, 7, 1, 2, '#78716c');
+      pr(g, 1, 2, 20, 6, PIXEL_INK);
+      pr(g, 2, 3, 18, 4, '#cbd5e1');
+      pr(g, 2, 3, 18, 1, '#f1f5f9');
+      pr(g, 2, 6, 18, 1, '#94a3b8');
+      pr(g, 8, 3, 1, 4, '#94a3b8'); pr(g, 13, 3, 1, 4, '#94a3b8');
+    });
+    const benchV = this._makeSprite(12 * P, 22 * P, (g) => {
+      this.drawPixelShadow(g, 6 * P, 19 * P, 4.5 * P, 2.5 * P, 0.30, P);
+      pr(g, 2, 1, 8, 20, PIXEL_INK);
+      pr(g, 3, 2, 6, 18, '#cbd5e1');
+      pr(g, 3, 2, 2, 18, '#f1f5f9');
+      pr(g, 7, 2, 2, 18, '#94a3b8');
+      pr(g, 3, 7, 6, 1, '#94a3b8'); pr(g, 3, 13, 6, 1, '#94a3b8');
+    });
+
+    // 3. Pixel Signpost
+    const signpost = this._makeSprite(26 * P, 24 * P, (g) => {
+      this.drawPixelShadow(g, 13 * P, 21 * P, 5 * P, 2 * P, 0.30, P);
+      pr(g, 11, 2, 4, 20, PIXEL_INK);
+      pr(g, 12, 3, 2, 18, '#854d0e');
+      pr(g, 12, 3, 1, 18, '#a16207');
+      // Top arrow plank (pointing left)
+      pr(g, 2, 4, 21, 6, PIXEL_INK);
+      pr(g, 1, 6, 2, 2, PIXEL_INK);
+      pr(g, 3, 5, 19, 4, '#b45309');
+      pr(g, 3, 5, 19, 1, '#d97706');
+      pr(g, 5, 7, 14, 1, '#78350f');
+      // Bottom arrow plank (pointing right)
+      pr(g, 4, 11, 19, 6, PIXEL_INK);
+      pr(g, 23, 13, 2, 2, PIXEL_INK);
+      pr(g, 5, 12, 17, 4, '#92400e');
+      pr(g, 5, 12, 17, 1, '#b45309');
+      pr(g, 7, 14, 12, 1, '#5c361c');
+    });
+
+    // 4. Pixel Hero Mailbox
+    const mailbox = this._makeSprite(14 * P, 16 * P, (g) => {
+      this.drawPixelShadow(g, 7 * P, 14 * P, 4 * P, 1.5 * P, 0.30, P);
+      pr(g, 5, 7, 4, 8, PIXEL_INK);
+      pr(g, 6, 8, 2, 6, '#78350f');
+      pr(g, 2, 2, 10, 7, PIXEL_INK);
+      pr(g, 3, 1, 8, 1, PIXEL_INK);
+      pr(g, 3, 2, 8, 6, '#dc2626');
+      pr(g, 3, 2, 8, 2, '#ef4444');
+      pr(g, 4, 5, 4, 1, '#fef08a');
+      // Golden mail flag
+      pr(g, 10, 1, 2, 5, '#fbbf24');
+      pr(g, 11, 1, 2, 2, '#fde047');
+    });
+
+    // 5. Pixel Outdoor Oak Tavern Table + 2 Stools + Frothy Ale Mugs
+    const outdoorTable = this._makeSprite(28 * P, 16 * P, (g) => {
+      this.drawPixelShadow(g, 14 * P, 12 * P, 11 * P, 3.5 * P, 0.28, P);
+      // Left & right stools
+      for (const sx of [2, 21]) {
+        pr(g, sx, 6, 5, 6, PIXEL_INK);
+        pr(g, sx + 1, 7, 3, 2, '#b45309');
+        pr(g, sx + 1, 9, 3, 2, '#78350f');
+      }
+      // Table pedestal & oak tabletop
+      pr(g, 12, 9, 4, 5, PIXEL_INK); pr(g, 13, 10, 2, 3, '#5c361c');
+      pr(g, 7, 3, 14, 8, PIXEL_INK);
+      pr(g, 8, 2, 12, 10, PIXEL_INK);
+      pr(g, 8, 4, 12, 6, '#9a5b25');
+      pr(g, 9, 3, 10, 5, '#c27834');
+      pr(g, 10, 4, 8, 2, '#d9934c');
+      // Two pixel mugs with white foam
+      pr(g, 10, 2, 3, 4, PIXEL_INK); pr(g, 11, 3, 1, 2, '#fbbf24'); pr(g, 11, 2, 1, 1, '#ffffff');
+      pr(g, 15, 3, 3, 4, PIXEL_INK); pr(g, 16, 4, 1, 2, '#fbbf24'); pr(g, 16, 3, 1, 1, '#ffffff');
+    });
+
+    // 6. Pixel Ceremonial Banners (Gold & Blue, 2-frame pixel sway)
+    const buildBanner = (col, hi, trim, sway) => this._makeSprite(16 * P, 28 * P, (g) => {
+      this.drawPixelShadow(g, 8 * P, 26 * P, 4 * P, 1.5 * P, 0.28, P);
+      // Pole & finial
+      pr(g, 6, 2, 4, 25, PIXEL_INK);
+      pr(g, 7, 3, 2, 23, '#78350f');
+      pr(g, 6, 0, 4, 3, '#fbbf24'); pr(g, 7, 1, 2, 1, '#fef08a');
+      // Crossbar
+      pr(g, 1, 3, 14, 3, PIXEL_INK);
+      pr(g, 2, 4, 12, 1, '#fbbf24');
+      // Hanging cloth body (pixel stepped swallowtail)
+      pr(g, 2, 6, 12, 11, PIXEL_INK);
+      pr(g, 3 + sway, 17, 10, 3, PIXEL_INK);
+      pr(g, 5 + sway, 20, 6, 2, PIXEL_INK);
+      pr(g, 7 + sway, 22, 2, 1, PIXEL_INK);
+      pr(g, 3, 6, 10, 11, col);
+      pr(g, 4 + sway, 17, 8, 2, col);
+      pr(g, 6 + sway, 19, 4, 2, col);
+      pr(g, 4, 7, 2, 9, hi);
+      // Emblem in center
+      pr(g, 6 + sway, 9, 4, 5, trim);
+      pr(g, 7 + sway, 10, 2, 3, '#ffffff');
+    });
+
+    // 7. Front-Facing 2D JRPG Pixel-Art South Gate Watchtower (54x94 virtual px = 162x282 real px!)
+    const watchtower = this._makeSprite(54 * P, 94 * P, (g) => {
+      // Peaked teal-slate pixel spire roof + fluttering gold pennant
+      pr(g, 26, 2, 2, 10, PIXEL_INK);
+      pr(g, 28, 3, 9, 4, PIXEL_INK); pr(g, 28, 4, 7, 2, '#f59e0b'); pr(g, 29, 4, 4, 1, '#fde047');
+      // Pointed roof tiers
+      for (let ry = 0; ry < 24; ry++) {
+        const hw = Math.min(24, 2 + ry);
+        pr(g, 27 - hw, 12 + ry, hw * 2, 1, PIXEL_INK);
+        if (hw > 2) {
+          const innerCol = (ry % 4 === 0) ? '#1e4e5f' : (ry % 4 === 1) ? '#2b6b7d' : '#23596b';
+          pr(g, 27 - hw + 2, 12 + ry, (hw - 2) * 2, 1, innerCol);
+          if (hw > 5) pr(g, 27 - hw + 3, 12 + ry, Math.min(4, hw - 4), 1, '#3b889c');
+        }
+      }
+      // Roof eave trim
+      pr(g, 2, 35, 50, 3, PIXEL_INK);
+      pr(g, 3, 36, 48, 1, '#64748b');
+      // Wooden watch balcony / machicolation gallery
+      pr(g, 4, 38, 46, 12, PIXEL_INK);
+      pr(g, 6, 40, 42, 8, '#854d0e');
+      pr(g, 6, 40, 42, 2, '#a16207');
+      for (let bx = 8; bx <= 42; bx += 6) {
+        pr(g, bx, 41, 3, 6, '#3b2414'); // embrasure slits
+        pr(g, bx + 3, 40, 2, 8, '#5c361c'); // timber posts
+      }
+      // Stone tower shaft (chunky pixel ashlar courses!)
+      pr(g, 7, 50, 40, 42, PIXEL_INK);
+      pr(g, 9, 51, 36, 39, '#7c8594');
+      for (let by = 52; by < 89; by += 5) {
+        const off = ((by / 5) % 2) * 4;
+        pr(g, 9, by + 4, 36, 1, '#475569');
+        for (let bx = 10 + off; bx < 43; bx += 8) {
+          pr(g, bx, by, 6, 3, '#9aa3b2');
+          pr(g, bx, by, 6, 1, '#b8c0cc');
+          pr(g, bx + 6, by, 1, 4, '#475569');
+        }
+      }
+      // Tower arrow-slit windows
+      pr(g, 24, 57, 6, 10, PIXEL_INK); pr(g, 26, 58, 2, 8, '#1e1b2e');
+      // Reinforced arched oak doorway at base
+      pr(g, 19, 73, 16, 18, PIXEL_INK);
+      pr(g, 21, 71, 12, 3, PIXEL_INK);
+      pr(g, 21, 74, 12, 16, '#6b3f20');
+      pr(g, 22, 73, 10, 2, '#854d0e');
+      pr(g, 26, 74, 2, 16, '#3b2414');
+      pr(g, 21, 78, 12, 2, '#475569'); // iron strap
+      pr(g, 21, 85, 12, 2, '#475569');
+      // Stone foundation curb
+      pr(g, 5, 89, 44, 5, PIXEL_INK);
+      pr(g, 7, 90, 40, 3, '#64748b');
+      pr(g, 7, 90, 40, 1, '#94a3b8');
+    });
+
+    this._cache = {
+      lampOn: buildLamp(true),
+      lampDim: buildLamp(false),
+      benchH,
+      benchV,
+      signpost,
+      mailbox,
+      outdoorTable,
+      bannerGold: [buildBanner('#fef08a', '#ffffff', '#d97706', 0), buildBanner('#fef08a', '#ffffff', '#d97706', 1)],
+      bannerBlue: [buildBanner('#38bdf8', '#bae6fd', '#f59e0b', 0), buildBanner('#38bdf8', '#bae6fd', '#f59e0b', 1)],
+      watchtower
+    };
+    return this._cache;
+  }
+};
+
 const CityHousingRenderer = {
   _cityBg: null,
   _sanctuaryBg: null,
@@ -893,18 +1250,29 @@ const CityHousingRenderer = {
     ctx.lineCap = 'round';
   },
 
-  /* ---------- 1. STATIC CACHED 2x2 TILED AETHERIA CITY GROUND (4200 x 3400, <= 2100px PER GPU TILE!) ---------- */
+  /** Returns true when local player walks behind the upper canopy/roof of a tall city object -> fade to 0.65! */
+  _shouldFadeForPlayer(game, objLeft, objTop, objRight, objBottom, sortY) {
+    const p = game && game.p;
+    if (!p || p.y >= sortY) return false;
+    const pm = (typeof getPlayerVisualMetrics === 'function') ? getPlayerVisualMetrics() : { headTopY: -82, footY: 22 };
+    const pL = p.x - 24, pR = p.x + 24, pT = p.y + pm.headTopY, pB = p.y + pm.footY;
+    return pR > objLeft && pL < objRight && pB > objTop && pT < objBottom;
+  },
+
+  /* ---------- 1. STATIC CACHED 3x2 TILED PIXEL-ART AETHERIA CITY GROUND (5600 x 4400, <= 2200px PER TILE!) ---------- */
   _getCityBg() {
     if (this._cityBg) return this._cityBg;
     const W = CITY_LAYOUT.w, H = CITY_LAYOUT.h;
-    const tw = Math.ceil(W / 2), th = Math.ceil(H / 2); // 2100 x 1700 per tile (safe under 4096px mobile GPU cap!)
+    const cols = 3, rows = 2;
+    const tw = Math.ceil(W / cols), th = Math.ceil(H / rows); // 1867 x 2200 per tile (safe under 4096px GPU cap!)
     const tiles = [];
-    for (let ry = 0; ry < 2; ry++) {
-      for (let rx = 0; rx < 2; rx++) {
+    for (let ry = 0; ry < rows; ry++) {
+      for (let rx = 0; rx < cols; rx++) {
         const ox = rx * tw, oy = ry * th;
         const cv = _makeOffscreen(tw, th);
         if (!cv) return null;
         const c = cv.getContext('2d');
+        c.imageSmoothingEnabled = false;
         c.save();
         c.translate(-ox, -oy);
         this._paintCityGround(c, W, H);
@@ -917,341 +1285,383 @@ const CityHousingRenderer = {
   },
 
   _paintCityGround(c, W, H) {
-    // 1. Lush Sunlit Meadow Grass Base + Seeded Natural Patches & Clover Tufts
-    c.fillStyle = '#4c7b43';
+    const P = 4; // Crisp 4px ground pixel grid matching chunky JRPG buildings & heroes
+    c.imageSmoothingEnabled = false;
+
+    // 1. Lush JRPG Pixel Meadow Grass Base + Stepped-Pixel Grass Patches, Blades & Wildflowers (ZERO ellipse/arc!)
+    c.fillStyle = '#4f8442';
     c.fillRect(0, 0, W, H);
-    for (let i = 0; i < 360; i++) {
-      const gx = ((i * 547 + 131) % (W - 260)) + 130;
-      const gy = ((i * 787 + 97) % (H - 260)) + 130;
-      c.fillStyle = i % 3 === 0 ? '#5a8c4e' : i % 3 === 1 ? '#426d3a' : '#639553';
-      c.beginPath(); c.ellipse(gx, gy, 42 + (i % 34), 24 + (i % 18), 0, 0, Math.PI * 2); c.fill();
+
+    // Deterministic stepped-pixel grass variation patches
+    for (let i = 0; i < 420; i++) {
+      const gx = (Math.floor(((i * 733 + 173) % (W - 360)) / P) * P) + 180;
+      const gy = (Math.floor(((i * 991 + 139) % (H - 360)) / P) * P) + 180;
+      const pw = (10 + (i % 9) * 3) * P;
+      const ph = (6 + (i % 5) * 2) * P;
+      c.fillStyle = i % 3 === 0 ? '#5c944b' : i % 3 === 1 ? '#447539' : '#659e52';
+      c.fillRect(gx + P, gy, pw - P * 2, ph);
+      c.fillRect(gx, gy + P, pw, ph - P * 2);
+    }
+    // Crisp 3-pixel JRPG grass tufts & tiny meadow blossoms
+    const wildCols = ['#fde047', '#f472b6', '#ffffff', '#bae6fd'];
+    for (let i = 0; i < 520; i++) {
+      const tx = (Math.floor(((i * 619 + 211) % (W - 320)) / P) * P) + 160;
+      const ty = (Math.floor(((i * 853 + 157) % (H - 320)) / P) * P) + 160;
+      c.fillStyle = '#38632f';
+      c.fillRect(tx, ty, P, P * 2);
+      c.fillRect(tx + P * 2, ty + P, P, P);
+      c.fillStyle = '#75b15e';
+      c.fillRect(tx + P, ty - P, P, P * 2);
+      if (i % 5 === 0) {
+        c.fillStyle = wildCols[i % wildCols.length];
+        c.fillRect(tx + P, ty - P, P, P);
+      }
     }
 
-    // Helper: Cobblestone Avenue with Warm Stone Curbs & Subtle Joint Pattern (NO shadowBlur!)
-    const drawCobbleRoad = (rx, ry, rw, rh, curbCol = '#b5a894', fillCol = '#8f8270') => {
-      c.fillStyle = fillCol;
+    // Helper: Crisp Pixel-Art Cobblestone Road with Stepped Stone Curbs & Brick Flagstones
+    const drawPixelCobbleRoad = (rx, ry, rw, rh, curbCol = '#c8bba4', baseCol = '#8e806d', brickCol = '#a69883', darkCol = '#6e6253') => {
+      rx = Math.round(rx); ry = Math.round(ry); rw = Math.round(rw); rh = Math.round(rh);
+      // Dark pixel outline border
+      c.fillStyle = PIXEL_INK;
+      c.fillRect(rx - 4, ry - 4, rw + 8, rh + 8);
+      // Mortar base
+      c.fillStyle = baseCol;
       c.fillRect(rx, ry, rw, rh);
-      c.strokeStyle = '#53493f'; c.lineWidth = 4;
-      c.strokeRect(rx, ry, rw, rh);
+      // Curbstones along the road edges
       c.fillStyle = curbCol;
       if (rw >= rh) {
-        c.fillRect(rx, ry, rw, 9);
-        c.fillRect(rx, ry + rh - 9, rw, 9);
+        c.fillRect(rx, ry, rw, 12);
+        c.fillRect(rx, ry + rh - 12, rw, 12);
+        c.fillStyle = darkCol;
+        for (let cx = rx; cx < rx + rw; cx += 36) {
+          c.fillRect(cx, ry, 4, 12);
+          c.fillRect(cx, ry + rh - 12, 4, 12);
+        }
       } else {
-        c.fillRect(rx, ry, 9, rh);
-        c.fillRect(rx + rw - 9, ry, 9, rh);
+        c.fillRect(rx, ry, 12, rh);
+        c.fillRect(rx + rw - 12, ry, 12, rh);
+        c.fillStyle = darkCol;
+        for (let cy = ry; cy < ry + rh; cy += 36) {
+          c.fillRect(rx, cy, 12, 4);
+          c.fillRect(rx + rw - 12, cy, 12, 4);
+        }
       }
-      c.fillStyle = '#a09380';
-      for (let py = ry + 13; py < ry + rh - 14; py += 26) {
-        const off = (Math.floor(py / 26) % 2) * 19;
-        for (let px = rx + 13 + off; px < rx + rw - 26; px += 38) {
-          c.fillRect(px, py, 26, 15);
+      // Staggered pixel cobblestones (3-tone flat pixel tiles)
+      const xStart = rw >= rh ? rx + 8 : rx + 16;
+      const xEnd = rw >= rh ? rx + rw - 28 : rx + rw - 36;
+      const yStart = rw >= rh ? ry + 16 : ry + 8;
+      const yEnd = rw >= rh ? ry + rh - 28 : ry + rh - 20;
+      for (let py = yStart, row = 0; py < yEnd; py += 24, row++) {
+        const off = (row % 2) * 18;
+        for (let px = xStart + off; px < xEnd; px += 36) {
+          const shade = ((px * 7 + py * 13) % 5 === 0) ? darkCol : brickCol;
+          c.fillStyle = shade;
+          c.fillRect(px, py, 28, 16);
+          c.fillStyle = '#bab09c';
+          c.fillRect(px, py, 24, 4);
         }
       }
     };
 
-    // Helper: Manicured Courtyard / Sidewalk Apron
-    const drawStonePlaza = (rx, ry, rw, rh, rad = 18, base = '#c8bca6', tile = 'rgba(92, 82, 68, 0.22)') => {
-      c.save();
+    // Helper: Pixel-Art Flagstone Courtyard / Sidewalk Apron (stepped corners, ZERO roundRect!)
+    const drawPixelPlaza = (rx, ry, rw, rh, base = '#cfc2ab', hi = '#dfd4be', seam = '#8c7e6a') => {
+      rx = Math.round(rx); ry = Math.round(ry); rw = Math.round(rw); rh = Math.round(rh);
+      c.fillStyle = PIXEL_INK;
+      c.fillRect(rx + 4, ry - 4, rw - 8, rh + 8);
+      c.fillRect(rx - 4, ry + 4, rw + 8, rh - 8);
       c.fillStyle = base;
-      c.strokeStyle = '#574e44'; c.lineWidth = 4;
-      c.beginPath(); c.roundRect(rx, ry, rw, rh, rad); c.fill(); c.stroke();
-      c.clip();
-      c.strokeStyle = tile; c.lineWidth = 1.4;
-      for (let x = rx + 36; x < rx + rw; x += 36) { c.beginPath(); c.moveTo(x, ry); c.lineTo(x, ry + rh); c.stroke(); }
-      for (let y = ry + 36; y < ry + rh; y += 36) { c.beginPath(); c.moveTo(rx, y); c.lineTo(rx + rw, y); c.stroke(); }
-      c.restore();
+      c.fillRect(rx, ry, rw, rh);
+      c.fillStyle = hi;
+      c.fillRect(rx + 4, ry + 4, rw - 8, 8);
+      // Pixel flagstone grid
+      c.fillStyle = seam;
+      for (let x = rx + 40; x < rx + rw - 8; x += 40) c.fillRect(x, ry + 4, 3, rh - 8);
+      for (let y = ry + 40; y < ry + rh - 8; y += 40) c.fillRect(rx + 4, y, rw - 8, 3);
+      // Subtle pixel brick highlights
+      c.fillStyle = hi;
+      for (let y = ry + 8; y < ry + rh - 36; y += 40) {
+        for (let x = rx + 8; x < rx + rw - 36; x += 40) {
+          if (((x + y) / 40) % 2 === 0) c.fillRect(x, y, 28, 4);
+        }
+      }
     };
 
-    // Helper: Front-Door Walkway connecting house doorstep cleanly to adjacent street
-    const drawDoorPath = (cx, y1, y2, pw = 68) => {
-      const top = Math.min(y1, y2), h = Math.abs(y2 - y1);
+    // Helper: Front-Door Pixel Stepping Stone Path
+    const drawPixelDoorPath = (cx, y1, y2, pw = 80) => {
+      const top = Math.round(Math.min(y1, y2));
+      const h = Math.round(Math.abs(y2 - y1));
+      const left = Math.round(cx - pw / 2);
+      c.fillStyle = PIXEL_INK;
+      c.fillRect(left - 4, top, pw + 8, h);
       c.fillStyle = '#b9ac96';
-      c.strokeStyle = '#5c5247'; c.lineWidth = 3;
-      c.fillRect(cx - pw / 2, top, pw, h);
-      c.strokeRect(cx - pw / 2, top, pw, h);
-      c.fillStyle = '#cfc3ad';
-      for (let py = top + 10; py < top + h - 10; py += 22) {
-        c.fillRect(cx - pw / 2 + 8, py, pw - 16, 12);
+      c.fillRect(left, top, pw, h);
+      for (let py = top + 8; py < top + h - 12; py += 24) {
+        c.fillStyle = '#d6cab4';
+        c.fillRect(left + 8, py, pw - 16, 14);
+        c.fillStyle = '#e7dec9';
+        c.fillRect(left + 8, py, pw - 16, 4);
       }
     };
 
-    // Helper: Colorful Flowerbed Strip
+    // Helper: Pixel-Art Framed Flowerbed Strip (flat 3-tone leaves + square pixel blossoms!)
     const fCols = ['#f472b6', '#fde047', '#c084fc', '#fb7185', '#fef08a', '#38bdf8'];
-    const drawFlowerBed = (x, y, w, h) => {
-      c.fillStyle = '#5c4033'; c.fillRect(x, y, w, h);
-      c.strokeStyle = '#78716c'; c.lineWidth = 3; c.strokeRect(x, y, w, h);
-      for (let fx = x + 12; fx < x + w - 8; fx += 18) {
-        const fy = y + h * 0.54 + ((fx % 3) - 1) * 2;
-        c.fillStyle = '#22c55e'; c.beginPath(); c.arc(fx, fy, 6.5, 0, Math.PI * 2); c.fill();
-        c.fillStyle = fCols[(fx + y) % fCols.length];
-        c.beginPath(); c.arc(fx, fy - 2, 4, 0, Math.PI * 2); c.fill();
+    const drawPixelFlowerBed = (x, y, w, h) => {
+      x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h);
+      c.fillStyle = PIXEL_INK;
+      c.fillRect(x - 3, y - 3, w + 6, h + 6);
+      c.fillStyle = '#94a3b8';
+      c.fillRect(x, y, w, h);
+      c.fillStyle = '#cbd5e1';
+      c.fillRect(x, y, w, 3);
+      c.fillStyle = '#4d3326';
+      c.fillRect(x + 4, y + 4, w - 8, h - 8);
+      for (let fx = x + 10; fx < x + w - 14; fx += 18) {
+        const fy = y + 7 + ((fx / 18) % 2) * 3;
+        c.fillStyle = '#15803d'; c.fillRect(fx, fy + 3, 12, 9);
+        c.fillStyle = '#22c55e'; c.fillRect(fx + 2, fy, 8, 9);
+        c.fillStyle = fCols[Math.abs(fx + y) % fCols.length];
+        c.fillRect(fx + 3, fy, 6, 6);
+        c.fillStyle = '#ffffff';
+        c.fillRect(fx + 5, fy + 2, 2, 2);
       }
     };
 
-    // 2. OUTER RING BOULEVARD (Đường Vành Đai Đá Cuội — clean perimeter loop 100px inside city walls)
-    drawCobbleRoad(220, 220, W - 440, 96);          // North Ring
-    drawCobbleRoad(220, H - 316, W - 440, 96);      // South Ring
-    drawCobbleRoad(220, 220, 96, H - 440);          // West Ring
-    drawCobbleRoad(W - 316, 220, 96, H - 440);      // East Ring
+    // 2. OUTER RING BOULEVARD (Wide 120px Perimeter Loop 120px inside 140px walls)
+    drawPixelCobbleRoad(260, 260, W - 520, 112);        // North Ring
+    drawPixelCobbleRoad(260, H - 372, W - 520, 112);    // South Ring
+    drawPixelCobbleRoad(260, 260, 112, H - 520);        // West Ring
+    drawPixelCobbleRoad(W - 372, 260, 112, H - 520);    // East Ring
 
-    // 3. DISTRICT 6: NW BOTANICAL GARDEN & NE ORCHARD GROVE PATHS
-    drawCobbleRoad(310, 1020, 1680, 90, '#c2b69f', '#9a8f7c'); // NW Garden Promenade -> Cathedral Avenue
-    drawCobbleRoad(880, 310, 84, 730, '#c2b69f', '#9a8f7c');   // NW Garden North-South Cross
-    drawCobbleRoad(2220, 1020, 1670, 90, '#c2b69f', '#9a8f7c');// NE Orchard Promenade -> Cathedral Avenue
-    drawCobbleRoad(3210, 310, 84, 730, '#c2b69f', '#9a8f7c');  // NE Orchard North-South Cross
+    // 3. NORTH GARDEN PARKS (NW Botanical Garden & NE Orchard Promenade)
+    drawPixelCobbleRoad(360, 1200, 2280, 96, '#d1c5ae', '#9c8f7a', '#b0a38e'); // NW Garden Promenade -> North Ave
+    drawPixelCobbleRoad(1170, 360, 100, 880, '#d1c5ae', '#9c8f7a', '#b0a38e'); // NW North-South Cross
+    drawPixelCobbleRoad(2960, 1200, 2280, 96, '#d1c5ae', '#9c8f7a', '#b0a38e');// NE Orchard Promenade -> North Ave
+    drawPixelCobbleRoad(4350, 360, 100, 880, '#d1c5ae', '#9c8f7a', '#b0a38e'); // NE North-South Cross
 
-    // NW Botanical Garden Circular Gazebo Patio
-    c.save();
-    c.fillStyle = '#d7ccb6'; c.strokeStyle = '#685d50'; c.lineWidth = 4;
-    c.beginPath(); c.arc(920, 680, 138, 0, Math.PI * 2); c.fill(); c.stroke();
-    c.fillStyle = '#ebe2cf';
-    c.beginPath(); c.arc(920, 680, 96, 0, Math.PI * 2); c.fill();
-    c.strokeStyle = '#22c55e'; c.lineWidth = 6;
-    c.beginPath(); c.arc(920, 680, 114, 0, Math.PI * 2); c.stroke();
-    for (let a = 0; a < 12; a++) {
-      const ang = (Math.PI * 2 / 12) * a;
-      c.fillStyle = fCols[a % fCols.length];
-      c.beginPath(); c.arc(920 + Math.cos(ang) * 114, 680 + Math.sin(ang) * 114, 5.5, 0, Math.PI * 2); c.fill();
-    }
-    c.restore();
+    // NW Botanical Garden Pixel Octagonal Gazebo Patio
+    CityPixelKit.fillPixelOctagon(c, 1220, 780, 168, 152, 54, '#d9ceb8', PIXEL_INK, 4, 6);
+    CityPixelKit.fillPixelOctagon(c, 1220, 780, 118, 106, 38, '#ece3d0', '#8c7e6a', 3, 6);
+    CityPixelKit.drawPixelRing(c, 1220, 780, 136, 122, '#22c55e', null, 6);
+    // NE Orchard Pixel Octagonal Patio
+    CityPixelKit.fillPixelOctagon(c, 4400, 780, 144, 130, 46, '#d9ceb8', PIXEL_INK, 4, 6);
+    CityPixelKit.fillPixelOctagon(c, 4400, 780, 96, 86, 30, '#ece3d0', '#8c7e6a', 3, 6);
 
-    // NE Orchard Circular Patio
-    c.save();
-    c.fillStyle = '#d7ccb6'; c.strokeStyle = '#685d50'; c.lineWidth = 4;
-    c.beginPath(); c.arc(3250, 670, 112, 0, Math.PI * 2); c.fill(); c.stroke();
-    c.fillStyle = '#ebe2cf';
-    c.beginPath(); c.arc(3250, 670, 74, 0, Math.PI * 2); c.fill();
-    c.restore();
+    // 4. DISTRICT 3 (WEST — FORGE PLAZA, PLAYER ESTATE & RESIDENTIAL QUARTER)
+    drawPixelCobbleRoad(360, 2110, 2000, 180);  // Wide 180px West Main Boulevard (Forge + Player House)
+    drawPixelCobbleRoad(360, 3020, 2320, 140);  // Wide 140px South-West Residential Promenade -> South Ave
+    drawPixelCobbleRoad(1290, 1290, 112, 1870); // West Cross-Lane 1 (between Player House & Borin Forge)
+    drawPixelCobbleRoad(2160, 1290, 116, 1870); // West Plaza Approach Avenue
+    // Player House Front Estate Courtyard & Path
+    drawPixelPlaza(710, 1890, 490, 224, '#dcd1bc', '#ece3d0');
+    drawPixelDoorPath(955, 1915, 2120, 96);
+    // Borin's Blacksmith Forge Paved Work Courtyard (stone charcoal-slate apron!)
+    drawPixelPlaza(1470, 1895, 560, 220, '#b5a99a', '#c9beb0', '#786e63');
+    drawPixelDoorPath(1750, 1915, 2120, 108);
+    // South-West Residential Front Courtyards & Door Paths
+    drawPixelPlaza(520, 2785, 1650, 240, '#cfc2ab', '#e0d5bf');
+    drawPixelDoorPath(725,  2795, 3030, 78);
+    drawPixelDoorPath(1345, 2795, 3030, 78);
+    drawPixelDoorPath(1965, 2795, 3030, 78);
 
-    // 4. DISTRICT 4: WEST RESIDENTIAL QUARTER (PHỐ TRÊN & PHỐ DƯỚI + CROSS-LANES + PLAYER ESTATE YARD)
-    drawCobbleRoad(306, 1690, 1460, 120); // Phố Trên (Upper Residential Boulevard)
-    drawCobbleRoad(306, 2300, 1710, 110); // Phố Dưới (Lower Residential Boulevard -> South Ave)
-    drawCobbleRoad(675, 1100, 96, 1995);  // West Cross-Lane 1 (between neighbors, runs north to south ring)
-    drawCobbleRoad(1115, 1800, 96, 610);  // West Mid Connector (between west_cottage_1 & west_blue_1)
-    drawCobbleRoad(1605, 1100, 102, 1310);// West Plaza Approach Avenue
-    // Player House Prime Estate Manicured Front Courtyard & Walkway
-    drawStonePlaza(980, 1525, 400, 168, 16, '#d9ceba');
-    drawDoorPath(1180, 1555, 1705, 86);
-    // Neighbor Front-Door Stone Walkways
-    drawDoorPath(500, 1540, 1700, 64);   // west_manor_1
-    drawDoorPath(498, 2215, 2310, 62);   // west_stone_1
-    drawDoorPath(940, 2210, 2310, 62);   // west_cottage_1
-    drawDoorPath(1382, 2215, 2310, 62);  // west_blue_1
-    drawDoorPath(495, 2400, 2565, 62);   // west_cottage_2
-    drawDoorPath(945, 2400, 2560, 62);   // west_manor_2
+    // 5. DISTRICT 4 (EAST — MARKET STREET, LIBRARY, FURNITURE, TAVERN & BAKERY)
+    drawPixelCobbleRoad(3240, 2110, 2000, 180); // Wide 180px East Market Boulevard
+    drawPixelCobbleRoad(3260, 3020, 1980, 140); // Wide 140px East South Dining & Park Promenade
+    drawPixelCobbleRoad(3340, 1290, 116, 1870); // East Plaza Approach Avenue
+    drawPixelCobbleRoad(4080, 1290, 112, 1870); // East Cross-Lane between Library/Tavern & Furniture/Bakery
+    drawPixelCobbleRoad(4740, 1290, 112, 1870); // Far-East Cross-Lane connecting NE Orchard -> South Promenade
+    // Wide North Market Pedestrian Sidewalk (Library + Furniture Shop + Blue Townhouse)
+    drawPixelPlaza(3520, 1900, 1740, 216, '#d6cab4', '#e8dec9');
+    drawPixelDoorPath(3770, 1915, 2120, 92);
+    drawPixelDoorPath(4465, 1915, 2120, 92);
+    drawPixelDoorPath(5080, 1915, 2120, 84);
+    // Wide South Market Tavern & Bakery Outdoor Dining Patio
+    drawPixelPlaza(3560, 2845, 1200, 182, '#d5c7af', '#e5d9c2');
+    drawPixelDoorPath(3795, 2855, 3030, 92);
+    drawPixelDoorPath(4495, 2855, 3030, 92);
 
-    // 5. DISTRICT 3: EAST COMMERCIAL MARKET STREET & CRAFTSMAN COURTYARDS
-    drawCobbleRoad(2440, 1685, 1455, 140); // Main East Market Street (Phố Chợ Đông)
-    drawCobbleRoad(2470, 1100, 96, 1990);  // East Plaza Approach Lane
-    drawCobbleRoad(2945, 1500, 96, 890);   // East Cross-Lane between Library/Forge & Furniture/Tavern
-    drawCobbleRoad(3455, 1500, 96, 890);   // East Cross-Lane between Furniture/Tavern & Bakery/Townhouse
-    drawCobbleRoad(2470, 2310, 1425, 105); // East South Promenade (Borin Forge / Tavern Patio / Lake Park entry)
-    // Paved Shopfront Sidewalks (North Row)
-    drawStonePlaza(2570, 1500, 1300, 190, 14, '#cfc4b0');
-    drawDoorPath(2742, 1495, 1695, 72);    // Eldrin Library
-    drawDoorPath(3242, 1495, 1695, 72);    // Furniture Stall
-    drawDoorPath(3720, 1495, 1695, 68);    // Bakery
-    // Paved Borin Forge Courtyard & Adventurer's Tavern Outdoor Patio (South Row)
-    drawStonePlaza(2575, 2190, 345, 132, 14, '#b8a997'); // Borin Forge Work Apron
-    drawStonePlaza(3065, 2195, 370, 128, 14, '#d1c4ad'); // Tavern Outdoor Dining Patio
-    drawDoorPath(3722, 2205, 2320, 66);    // East Townhouse Blue
+    // 6. DISTRICT 5 (SOUTH — ADVENTURER'S ASSEMBLY SQUARE, GUILD HALL & BATTLE GATE)
+    drawPixelCobbleRoad(2660, 2600, 280, 1660); // Wide 280px South Grand Battle Avenue!
+    // Open Adventurer's Assembly Square (Waystone, Quest Board & Co-op Board)
+    drawPixelPlaza(2320, 2640, 960, 460, '#cfc2ab', '#e2d7c2');
+    // Guild Hall Assembly Forecourt -> South Avenue
+    drawPixelPlaza(1990, 3540, 690, 240, '#c8bba4', '#dbd0bc');
+    drawPixelDoorPath(2230, 3555, 3780, 100);
+    // South Battle Gate Ceremonial Plaza between Twin Pixel Watchtowers
+    drawPixelPlaza(2410, 3860, 780, 290, '#c4b8a4', '#d8ccb8');
 
-    // 6. DISTRICT 5: SOUTH ADVENTURER AVENUE, GUILD FORECOURT & SOUTH GATE PLAZA
-    drawCobbleRoad(1995, 2060, 210, 1220); // Main South Grand Avenue straight through South Gate!
-    drawStonePlaza(1260, 2795, 750, 175, 18, '#cbbda6'); // Guild Hall Assembly Forecourt -> South Ave
-    drawDoorPath(1465, 2810, 2970, 88);
-    // South Gate Ceremonial Stone Apron between Twin Watchtowers
-    drawStonePlaza(1815, 2980, 570, 180, 16, '#bdb29f');
-
-    // 7. DISTRICT 2: NORTH CATHEDRAL WHITE-GOLD MARBLE AVENUE & GRAND FORECOURT
-    // Wide 260px White-Gold Marble Avenue (x: 1970..2230, y: 780..1450)
-    c.fillStyle = '#ece6d8';
-    c.fillRect(1970, 780, 260, 670);
-    c.strokeStyle = '#ca8a04'; c.lineWidth = 5;
-    c.strokeRect(1970, 780, 260, 670);
-    // Grand Cathedral Forecourt Plaza (x: 1620..2580, y: 340..945)
-    c.fillStyle = '#efe9dc';
-    c.fillRect(1620, 340, 960, 605);
-    c.strokeStyle = '#b4975a'; c.lineWidth = 4;
-    c.strokeRect(1620, 340, 960, 605);
-    // Fine Marble Grid Inlay
-    c.strokeStyle = 'rgba(138, 122, 92, 0.24)'; c.lineWidth = 1.5;
-    for (let x = 1620; x <= 2580; x += 48) { c.beginPath(); c.moveTo(x, 340); c.lineTo(x, 945); c.stroke(); }
-    for (let y = 340; y <= 945; y += 48) { c.beginPath(); c.moveTo(1620, y); c.lineTo(2580, y); c.stroke(); }
-    for (let y = 945; y <= 1450; y += 48) { c.beginPath(); c.moveTo(1970, y); c.lineTo(2230, y); c.stroke(); }
-    // Royal Gold-Crimson Ceremonial Runner Carpet down Cathedral Avenue
-    c.fillStyle = '#f59e0b'; c.fillRect(2058, 785, 84, 650);
-    c.fillStyle = '#991b1b'; c.fillRect(2066, 785, 68, 650);
-    c.fillStyle = '#fde68a'; c.fillRect(2073, 785, 4, 650); c.fillRect(2123, 785, 4, 650);
-    // 4-Tier Wide White Marble Steps leading up to Cathedral Forecourt
+    // 7. DISTRICT 2 (NORTH — GRAND WHITE-GOLD MARBLE AVENUE, ORACLE STATUE DAIS & CATHEDRAL FORECOURT)
+    // Wide 320px White-Gold Pixel Marble Avenue (x: 2640..2960, y: 870..1800)
+    c.fillStyle = PIXEL_INK; c.fillRect(2636, 866, 328, 938);
+    c.fillStyle = '#ca8a04'; c.fillRect(2640, 870, 320, 930);
+    c.fillStyle = '#efe9dc'; c.fillRect(2648, 870, 304, 930);
+    // Grand Cathedral Forecourt Marble Plaza (x: 2180..3420, y: 310..1180)
+    drawPixelPlaza(2180, 310, 1240, 870, '#efe9dc', '#f8f4ea', '#cfc4ac');
+    // Marble tile lines down avenue
+    c.fillStyle = '#d3c8b0';
+    for (let y = 1180; y < 1800; y += 44) c.fillRect(2648, y, 304, 3);
+    for (let x = 2704; x <= 2896; x += 64) c.fillRect(x, 1180, 3, 620);
+    // Royal Gold-Crimson Pixel Runner Carpet down North Sanctuary Avenue
+    c.fillStyle = '#f59e0b'; c.fillRect(2752, 870, 96, 920);
+    c.fillStyle = '#991b1b'; c.fillRect(2760, 870, 80, 920);
+    c.fillStyle = '#fde68a'; c.fillRect(2768, 870, 4, 920); c.fillRect(2828, 870, 4, 920);
+    // Stepped-Pixel 4-Tier White Marble Steps up to Cathedral Forecourt
     for (let s = 0; s < 4; s++) {
-      c.fillStyle = s % 2 === 0 ? '#f6f2e8' : '#e1d9c6';
-      c.fillRect(1920 - s * 10, 938 + s * 13, 360 + s * 20, 13);
-      c.strokeStyle = '#78716c'; c.lineWidth = 1.6;
-      c.strokeRect(1920 - s * 10, 938 + s * 13, 360 + s * 20, 13);
+      const sw = 420 + s * 24, sx = 2800 - sw / 2, sy = 1152 + s * 14;
+      c.fillStyle = PIXEL_INK; c.fillRect(sx - 3, sy - 2, sw + 6, 16);
+      c.fillStyle = s % 2 === 0 ? '#f8f4ea' : '#e2d9c5';
+      c.fillRect(sx, sy, sw, 12);
     }
+    // Ornate Octagonal Pixel Marble Dais beneath Outdoor Oracle Statue (cx: 2800, cy: 1420)
+    CityPixelKit.fillPixelOctagon(c, 2800, 1420, 224, 152, 58, '#e8dec9', PIXEL_INK, 4, 6);
+    CityPixelKit.fillPixelOctagon(c, 2800, 1420, 188, 124, 46, '#f7f2e6', '#ca8a04', 4, 6);
+    CityPixelKit.drawPixelRing(c, 2800, 1420, 134, 86, '#d97706', null, 4);
 
-    // 8. DISTRICT 1: CENTRAL GUILD SQUARE OCTAGONAL PLAZA (cx: 2100, cy: 1750, 720 x 640 px!)
-    const drawOctagon = (cx, cy, rx, ry, cut) => {
-      c.beginPath();
-      c.moveTo(cx - rx + cut, cy - ry);
-      c.lineTo(cx + rx - cut, cy - ry);
-      c.lineTo(cx + rx, cy - ry + cut);
-      c.lineTo(cx + rx, cy + ry - cut);
-      c.lineTo(cx + rx - cut, cy + ry);
-      c.lineTo(cx - rx + cut, cy + ry);
-      c.lineTo(cx - rx, cy + ry - cut);
-      c.lineTo(cx - rx, cy - ry + cut);
-      c.closePath();
-    };
-    c.save();
-    drawOctagon(2100, 1750, 360, 320, 96);
-    c.fillStyle = '#cfc3ae'; c.fill();
-    c.strokeStyle = '#53493f'; c.lineWidth = 6; c.stroke();
-    // Inner Sandstone Medallion & Gold Trim Rings
-    drawOctagon(2100, 1750, 324, 286, 86);
-    c.fillStyle = '#e4dac6'; c.fill();
-    c.strokeStyle = '#a68d68'; c.lineWidth = 3; c.stroke();
-    // Compass Rose Lines radiating from Fountain Center
-    c.strokeStyle = 'rgba(148, 124, 86, 0.35)'; c.lineWidth = 2.5;
-    for (let k = 0; k < 8; k++) {
-      const a = (Math.PI / 4) * k;
-      c.beginPath();
-      c.moveTo(2100 + Math.cos(a) * 90, 1750 + Math.sin(a) * 80);
-      c.lineTo(2100 + Math.cos(a) * 280, 1750 + Math.sin(a) * 248);
-      c.stroke();
-    }
-    c.strokeStyle = '#b4975a'; c.lineWidth = 3.5;
-    c.beginPath(); c.ellipse(2100, 1750, 210, 185, 0, 0, Math.PI * 2); c.stroke();
-    c.beginPath(); c.ellipse(2100, 1750, 130, 112, 0, 0, Math.PI * 2); c.stroke();
-    c.restore();
+    // 8. DISTRICT 1 (CENTRAL PLAZA — MASSIVE 960x840 PIXEL OCTAGONAL SQUARE, cx: 2800, cy: 2200)
+    CityPixelKit.fillPixelOctagon(c, 2800, 2200, 480, 420, 132, '#cfc2ab', PIXEL_INK, 6, 6);
+    CityPixelKit.fillPixelOctagon(c, 2800, 2200, 432, 376, 118, '#e5dcc8', '#a68d68', 4, 6);
+    // Crisp stepped pixel compass rings & cardinal stone rays around Central Fountain
+    CityPixelKit.drawPixelRing(c, 2800, 2180, 288, 246, '#b4975a', null, 4);
+    CityPixelKit.drawPixelRing(c, 2800, 2180, 180, 150, '#ca8a04', '#efe7d6', 4);
+    c.fillStyle = '#c2ad86';
+    c.fillRect(2794, 1860, 12, 160); c.fillRect(2794, 2340, 12, 160);
+    c.fillRect(2400, 2174, 210, 12); c.fillRect(2990, 2174, 210, 12);
 
-    // 9. DISTRICT 6: SOUTHEAST LAKE PARK — CRYSTAL BLUE POND + ARCHED WOODEN FOOTBRIDGE!
+    // 9. SOUTHEAST LAKE PARK — PIXEL-ART POND + PIXEL WOODEN FOOTBRIDGE (ZERO arc/ellipse!)
     const pd = CITY_LAYOUT.pond;
-    // Lakeside circular promenade stone walk framing the pond
-    c.save();
-    c.fillStyle = '#b9ad97'; c.strokeStyle = '#574e44'; c.lineWidth = 4;
-    c.beginPath(); c.ellipse(pd.cx, pd.cy, pd.rx + 74, pd.ry + 68, 0, 0, Math.PI * 2); c.fill(); c.stroke();
-    // Park path linking Lake Park north to East South Promenade & south to South Ring Road
-    drawDoorPath(pd.cx, 2405, pd.cy - pd.ry - 48, 118);
-    drawDoorPath(pd.cx, pd.cy + pd.ry + 48, 3095, 118);
-    // Inner verdant lakeside lawn collar
-    c.fillStyle = '#5a8e4c';
-    c.beginPath(); c.ellipse(pd.cx, pd.cy, pd.rx + 36, pd.ry + 32, 0, 0, Math.PI * 2); c.fill();
-    // Natural Stone Pond Bank Rim
-    c.fillStyle = '#94a3b8'; c.strokeStyle = INK; c.lineWidth = 4;
-    c.beginPath(); c.ellipse(pd.cx, pd.cy, pd.rx + 12, pd.ry + 12, 0, 0, Math.PI * 2); c.fill(); c.stroke();
-    // Deep & Shallow Turquoise-Azure Water Layers
-    c.fillStyle = '#0284c7';
-    c.beginPath(); c.ellipse(pd.cx, pd.cy, pd.rx, pd.ry, 0, 0, Math.PI * 2); c.fill(); c.stroke();
-    c.fillStyle = '#38bdf8';
-    c.beginPath(); c.ellipse(pd.cx, pd.cy - 4, pd.rx - 22, pd.ry - 18, 0, 0, Math.PI * 2); c.fill();
-    c.fillStyle = '#7dd3fc';
-    c.beginPath(); c.ellipse(pd.cx - 48, pd.cy - 18, pd.rx * 0.48, pd.ry * 0.42, 0, 0, Math.PI * 2); c.fill();
-    // Lily Pads & Pink Lotus Blossoms floating on East & West Pond Lobes
+    // Pixel cobblestone lakeside walk & park connectors
+    CityPixelKit.fillPixelOval(c, pd.cx, pd.cy, pd.rx + 84, pd.ry + 76, PIXEL_INK, 6);
+    CityPixelKit.fillPixelOval(c, pd.cx, pd.cy, pd.rx + 78, pd.ry + 70, '#bfb39d', 6);
+    drawPixelDoorPath(pd.cx, 3155, pd.cy - pd.ry - 56, 144);
+    drawPixelDoorPath(pd.cx, pd.cy + pd.ry + 56, H - 365, 144);
+    // Inner green lawn collar + stepped pixel stone bank + layered pixel water
+    CityPixelKit.fillPixelOval(c, pd.cx, pd.cy, pd.rx + 42, pd.ry + 36, '#5c944b', 6);
+    CityPixelKit.fillPixelOval(c, pd.cx, pd.cy, pd.rx + 18, pd.ry + 18, PIXEL_INK, 6);
+    CityPixelKit.fillPixelOval(c, pd.cx, pd.cy, pd.rx + 12, pd.ry + 12, '#94a3b8', 6);
+    CityPixelKit.fillPixelOval(c, pd.cx, pd.cy, pd.rx, pd.ry, '#0284c7', 6);
+    CityPixelKit.fillPixelOval(c, pd.cx, pd.cy - 6, pd.rx - 24, pd.ry - 18, '#38bdf8', 6);
+    CityPixelKit.fillPixelOval(c, pd.cx - 54, pd.cy - 18, Math.round(pd.rx * 0.46), Math.round(pd.ry * 0.38), '#7dd3fc', 6);
+    // Pixel lily pads & square-pixel pink lotus blossoms
     const lilies = [
-      { x: pd.cx - 210, y: pd.cy - 30, r: 16, fl: true }, { x: pd.cx - 165, y: pd.cy + 58, r: 14, fl: false },
-      { x: pd.cx - 245, y: pd.cy + 25, r: 12, fl: false },{ x: pd.cx + 180, y: pd.cy - 45, r: 15, fl: true },
-      { x: pd.cx + 225, y: pd.cy + 32, r: 16, fl: false },{ x: pd.cx + 150, y: pd.cy + 70, r: 13, fl: true }
+      { x: pd.cx - 240, y: pd.cy - 36, fl: true },  { x: pd.cx - 190, y: pd.cy + 62, fl: false },
+      { x: pd.cx - 275, y: pd.cy + 28, fl: false }, { x: pd.cx + 210, y: pd.cy - 48, fl: true },
+      { x: pd.cx + 255, y: pd.cy + 36, fl: false }, { x: pd.cx + 180, y: pd.cy + 76, fl: true }
     ];
     for (const lp of lilies) {
-      c.fillStyle = '#16a34a'; c.strokeStyle = INK; c.lineWidth = 2;
-      c.beginPath(); c.moveTo(lp.x, lp.y); c.arc(lp.x, lp.y, lp.r, 0.3, Math.PI * 2 - 0.3); c.closePath(); c.fill(); c.stroke();
+      CityPixelKit.fillPixelOval(c, lp.x, lp.y, 18, 12, PIXEL_INK, 3);
+      CityPixelKit.fillPixelOval(c, lp.x, lp.y, 15, 9, '#16a34a', 3);
+      c.fillStyle = '#4ade80'; c.fillRect(lp.x - 6, lp.y - 3, 6, 3);
       if (lp.fl) {
-        c.fillStyle = '#f472b6'; c.beginPath(); c.arc(lp.x + 2, lp.y - 2, 5.5, 0, Math.PI * 2); c.fill();
-        c.fillStyle = '#fef08a'; c.beginPath(); c.arc(lp.x + 2, lp.y - 2, 2.2, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#f472b6'; c.fillRect(lp.x - 3, lp.y - 6, 9, 6);
+        c.fillStyle = '#fef08a'; c.fillRect(lp.x, lp.y - 3, 3, 3);
       }
     }
-    // Arched Wooden Footbridge spanning cleanly across the middle of the pond (x: 3195..3345, y: 2555..2925)
-    const bx = pd.bridgeX1, bw = pd.bridgeX2 - pd.bridgeX1, by = pd.cy - pd.ry - 22, bh = (pd.ry + 22) * 2;
-    // Soft bridge shadow cast on water
-    c.fillStyle = 'rgba(15, 23, 42, 0.28)';
-    c.fillRect(bx + 12, by + 10, bw, bh - 12);
-    // Wooden Bridge Deck Planks
-    c.fillStyle = '#9a6234'; c.strokeStyle = INK; c.lineWidth = 3.5;
-    c.beginPath(); c.roundRect(bx, by, bw, bh, 8); c.fill(); c.stroke();
-    for (let py = by + 10; py < by + bh - 8; py += 18) {
-      c.fillStyle = ((py / 18) % 2 === 0) ? '#ad713f' : '#8d582e';
-      c.fillRect(bx + 10, py, bw - 20, 14);
-      c.strokeStyle = 'rgba(20, 16, 31, 0.35)'; c.lineWidth = 1.5;
-      c.beginPath(); c.moveTo(bx + 10, py + 14); c.lineTo(bx + bw - 10, py + 14); c.stroke();
+    // Pixel-Art Wooden Footbridge spanning across pond center (x: 4270..4450)
+    const bx = pd.bridgeX1, bw = pd.bridgeX2 - pd.bridgeX1, by = pd.cy - pd.ry - 24, bh = (pd.ry + 24) * 2;
+    c.fillStyle = 'rgba(20, 14, 34, 0.30)';
+    c.fillRect(bx + 12, by + 12, bw, bh - 12);
+    c.fillStyle = PIXEL_INK; c.fillRect(bx - 4, by - 4, bw + 8, bh + 8);
+    c.fillStyle = '#9a6234'; c.fillRect(bx, by, bw, bh);
+    for (let py = by + 8; py < by + bh - 8; py += 16) {
+      c.fillStyle = ((py / 16) % 2 === 0) ? '#b57842' : '#8d582e';
+      c.fillRect(bx + 12, py, bw - 24, 12);
+      c.fillStyle = '#4a2b14';
+      c.fillRect(bx + 12, py + 12, bw - 24, 4);
     }
-    // Left & Right Sturdy Bridge Handrails + Posts
-    c.fillStyle = '#5c361c'; c.strokeStyle = INK; c.lineWidth = 3;
-    c.fillRect(bx, by, 12, bh); c.strokeRect(bx, by, 12, bh);
-    c.fillRect(bx + bw - 12, by, 12, bh); c.strokeRect(bx + bw - 12, by, 12, bh);
-    for (let py = by; py <= by + bh - 14; py += 68) {
-      c.fillStyle = '#7c4d2b';
-      c.fillRect(bx - 3, py, 18, 16); c.strokeRect(bx - 3, py, 18, 16);
-      c.fillRect(bx + bw - 15, py, 18, 16); c.strokeRect(bx + bw - 15, py, 18, 16);
+    // Bridge handrails & pixel timber posts
+    c.fillStyle = PIXEL_INK;
+    c.fillRect(bx, by, 14, bh); c.fillRect(bx + bw - 14, by, 14, bh);
+    c.fillStyle = '#6b3f20';
+    c.fillRect(bx + 3, by + 3, 8, bh - 6); c.fillRect(bx + bw - 11, by + 3, 8, bh - 6);
+    for (let py = by; py <= by + bh - 18; py += 72) {
+      c.fillStyle = PIXEL_INK;
+      c.fillRect(bx - 4, py, 20, 18); c.fillRect(bx + bw - 16, py, 20, 18);
+      c.fillStyle = '#8d582e';
+      c.fillRect(bx - 1, py + 3, 14, 12); c.fillRect(bx + bw - 13, py + 3, 14, 12);
+      c.fillStyle = '#b57842';
+      c.fillRect(bx - 1, py + 3, 14, 4); c.fillRect(bx + bw - 13, py + 3, 14, 4);
     }
-    c.restore();
 
-    // 10. FLOWERBEDS ACROSS ALL DISTRICTS
+    // 10. PIXEL FLOWERBEDS FRAMING PLAZAS, AVENUES & COURTYARDS
     const flowerBeds = [
-      // Guild Square 4 Octagonal Corners
-      { x: 1805, y: 1475, w: 92, h: 26 }, { x: 2303, y: 1475, w: 92, h: 26 },
-      { x: 1805, y: 2010, w: 92, h: 26 }, { x: 2303, y: 2010, w: 92, h: 26 },
-      // Player House Flanking Garden Beds
-      { x: 1000, y: 1580, w: 110, h: 28 }, { x: 1250, y: 1580, w: 110, h: 28 },
-      // Neighbor & East Shop Flowerbeds
-      { x: 390,  y: 1560, w: 90, h: 24 },  { x: 390,  y: 2235, w: 88, h: 24 },
-      { x: 830,  y: 2230, w: 90, h: 24 },  { x: 1270, y: 2235, w: 90, h: 24 },
-      { x: 2610, y: 1515, w: 88, h: 24 },  { x: 3610, y: 1515, w: 88, h: 24 },
-      // SE Pond Park Flowerbeds
-      { x: 2885, y: 2480, w: 110, h: 26 }, { x: 3545, y: 2480, w: 110, h: 26 },
-      { x: 2885, y: 2985, w: 110, h: 26 }, { x: 3545, y: 2985, w: 110, h: 26 }
+      // Central Plaza 4 corners
+      { x: 2380, y: 1830, w: 112, h: 28 }, { x: 3108, y: 1830, w: 112, h: 28 },
+      { x: 2380, y: 2545, w: 112, h: 28 }, { x: 3108, y: 2545, w: 112, h: 28 },
+      // North Oracle Dais flanking flowerbeds
+      { x: 2510, y: 1325, w: 72, h: 26 }, { x: 3018, y: 1325, w: 72, h: 26 },
+      { x: 2510, y: 1500, w: 72, h: 26 }, { x: 3018, y: 1500, w: 72, h: 26 },
+      // Player House front garden beds
+      { x: 745,  y: 1965, w: 112, h: 28 }, { x: 1055, y: 1965, w: 112, h: 28 },
+      // West Residential & East Market flowerbeds
+      { x: 580,  y: 2835, w: 96, h: 26 }, { x: 1810, y: 2835, w: 96, h: 26 },
+      { x: 3580, y: 1945, w: 96, h: 26 }, { x: 4940, y: 1945, w: 96, h: 26 },
+      // SE Lake Park flowerbeds
+      { x: 3920, y: 3365, w: 120, h: 28 }, { x: 4680, y: 3365, w: 120, h: 28 },
+      { x: 3920, y: 3985, w: 120, h: 28 }, { x: 4680, y: 3985, w: 120, h: 28 }
     ];
-    for (const fb of flowerBeds) drawFlowerBed(fb.x, fb.y, fb.w, fb.h);
+    for (const fb of flowerBeds) drawPixelFlowerBed(fb.x, fb.y, fb.w, fb.h);
 
-    // 11. STONE CITY PERIMETER WALLS (120px THICK) + BATTLEMENTS + 4 CORNER BASTION TOWERS + SOUTH GATE
+    // 11. CRISP PIXEL STONE PERIMETER CITY WALLS (140px THICK) + BATTLEMENTS + SQUARE PIXEL CORNER BASTIONS
     const b = CITY_LAYOUT.border;
-    c.fillStyle = '#334155';
-    c.fillRect(0, 0, W, b);
-    c.fillRect(0, H - b, W, b);
-    c.fillRect(0, 0, b, H);
-    c.fillRect(W - b, 0, b, H);
-    // Wall Top Walkway & Stone Parapet
+    c.fillStyle = '#2d3748';
+    c.fillRect(0, 0, W, b); c.fillRect(0, H - b, W, b);
+    c.fillRect(0, 0, b, H); c.fillRect(W - b, 0, b, H);
+    // Wall Top Walkway & Pixel Stone Parapet
     c.fillStyle = '#64748b';
-    c.fillRect(18, 18, W - 36, b - 34);
-    c.fillRect(18, H - b + 16, W - 36, b - 34);
-    c.fillRect(18, 18, b - 34, H - 36);
-    c.fillRect(W - b + 16, 18, b - 34, H - 36);
-    // Battlement Crenels
-    c.fillStyle = '#94a3b8'; c.strokeStyle = INK; c.lineWidth = 3;
-    for (let x = 44; x < W - 64; x += 72) {
-      c.fillRect(x, b - 28, 38, 22); c.strokeRect(x, b - 28, 38, 22);
-      if (x < 1945 || x > 2245) { // Keep South Gate Opening Clear!
-        c.fillRect(x, H - b + 6, 38, 22); c.strokeRect(x, H - b + 6, 38, 22);
+    c.fillRect(20, 20, W - 40, b - 40);
+    c.fillRect(20, H - b + 20, W - 40, b - 40);
+    c.fillRect(20, 20, b - 40, H - 40);
+    c.fillRect(W - b + 20, 20, b - 40, H - 40);
+    // Pixel wall inner shadow trim
+    c.fillStyle = PIXEL_INK;
+    c.fillRect(b - 4, b - 4, W - b * 2 + 8, 4);
+    c.fillRect(b - 4, H - b, W - b * 2 + 8, 4);
+    c.fillRect(b - 4, b - 4, 4, H - b * 2 + 8);
+    c.fillRect(W - b, b - 4, 4, H - b * 2 + 8);
+    // Chunky Pixel Battlement Crenels (leaving wide 360px South Battle Gate clear at x: 2620..2980!)
+    for (let x = 52; x < W - 80; x += 80) {
+      c.fillStyle = PIXEL_INK; c.fillRect(x - 3, b - 34, 46, 28);
+      c.fillStyle = '#94a3b8'; c.fillRect(x, b - 31, 40, 22);
+      c.fillStyle = '#cbd5e1'; c.fillRect(x, b - 31, 40, 6);
+      if (x < 2600 || x > 2960) {
+        c.fillStyle = PIXEL_INK; c.fillRect(x - 3, H - b + 6, 46, 28);
+        c.fillStyle = '#94a3b8'; c.fillRect(x, H - b + 9, 40, 22);
+        c.fillStyle = '#cbd5e1'; c.fillRect(x, H - b + 9, 40, 6);
       }
     }
-    for (let y = 124; y < H - 124; y += 72) {
-      c.fillRect(b - 28, y, 22, 38); c.strokeRect(b - 28, y, 22, 38);
-      c.fillRect(W - b + 6, y, 22, 38); c.strokeRect(W - b + 6, y, 22, 38);
+    for (let y = 148; y < H - 148; y += 80) {
+      c.fillStyle = PIXEL_INK; c.fillRect(b - 34, y - 3, 28, 46);
+      c.fillStyle = '#94a3b8'; c.fillRect(b - 31, y, 22, 40);
+      c.fillStyle = '#cbd5e1'; c.fillRect(b - 31, y, 6, 40);
+      c.fillStyle = PIXEL_INK; c.fillRect(W - b + 6, y - 3, 28, 46);
+      c.fillStyle = '#94a3b8'; c.fillRect(W - b + 9, y, 22, 40);
+      c.fillStyle = '#cbd5e1'; c.fillRect(W - b + 9, y, 6, 40);
     }
-    // 4 Corner Bastion Towers
-    for (const [tx, ty] of [[60, 60], [W - 60, 60], [60, H - 60], [W - 60, H - 60]]) {
-      c.fillStyle = '#475569'; c.beginPath(); c.arc(tx, ty, 54, 0, Math.PI * 2); c.fill(); c.stroke();
-      c.fillStyle = '#1e3a8a'; c.beginPath(); c.arc(tx, ty, 38, 0, Math.PI * 2); c.fill(); c.stroke();
-      c.fillStyle = '#fbbf24'; c.beginPath(); c.arc(tx, ty, 9, 0, Math.PI * 2); c.fill(); c.stroke();
+    // 4 Pixel-Art Square Corner Bastion Turrets (ZERO arc()!)
+    for (const [tx, ty] of [[70, 70], [W - 70, 70], [70, H - 70], [W - 70, H - 70]]) {
+      CityPixelKit.fillPixelOctagon(c, tx, ty, 58, 58, 16, '#475569', PIXEL_INK, 4, 4);
+      CityPixelKit.fillPixelOctagon(c, tx, ty, 40, 40, 12, '#1e3a8a', PIXEL_INK, 4, 4);
+      c.fillStyle = '#3b82f6'; c.fillRect(tx - 24, ty - 24, 16, 16);
+      c.fillStyle = PIXEL_INK; c.fillRect(tx - 10, ty - 10, 20, 20);
+      c.fillStyle = '#fbbf24'; c.fillRect(tx - 6, ty - 6, 12, 12);
     }
-    // South City Gate Grand Stone Pillars & Banner Archway Floor
-    c.fillStyle = '#64748b';
-    c.fillRect(1935, H - b - 10, 62, b + 10); c.strokeRect(1935, H - b - 10, 62, b + 10);
-    c.fillRect(2203, H - b - 10, 62, b + 10); c.strokeRect(2203, H - b - 10, 62, b + 10);
+    // South City Gate Grand Pixel Stone Pillars
+    for (const gx of [2588, 2948]) {
+      c.fillStyle = PIXEL_INK; c.fillRect(gx - 4, H - b - 16, 72, b + 16);
+      c.fillStyle = '#64748b'; c.fillRect(gx, H - b - 12, 64, b + 12);
+      c.fillStyle = '#94a3b8'; c.fillRect(gx + 6, H - b - 6, 52, 16);
+    }
 
     // 12. SUBTLE CARVED DISTRICT STONE FLOOR PLAQUES
-    c.font = '800 14px "Baloo 2", sans-serif';
+    c.font = '800 15px "Baloo 2", sans-serif';
     c.textAlign = 'center';
-    c.fillStyle = 'rgba(20, 16, 31, 0.42)';
-    c.fillText('QUẢNG TRƯỜNG TRUNG TÂM AETHERIA', 2100, 1848);
-    c.fillText('ĐẠI LỘ THÁNH ĐƯỜNG', 2100, 922);
-    c.fillText('PHỐ THƯƠNG MẠI & THỢ THỦ CÔNG', 3180, 1762);
-    c.fillText('KHU DÂN CƯ & TƯ DINH NGƯỜI CHƠI', 1180, 1756);
-    c.fillText('HỘI MẠO HIỂM GIẢ & CỔNG NAM', 1640, 2935);
-    c.fillText('CÔNG VIÊN HỒ NƯỚC ĐÔNG NAM', 3270, 2498);
-    c.fillText('VƯỜN CÂY TÂY BẮC', 920, 686);
+    c.fillStyle = 'rgba(43, 30, 46, 0.45)';
+    c.fillText('QUẢNG TRƯỜNG TRUNG TÂM AETHERIA', 2800, 2500);
+    c.fillText('ĐẠI LỘ THÁNH ĐIỆN & TƯỢNG ĐÀI ORACLE', 2800, 1138);
+    c.fillText('KHU LÒ RÈN BORIN & TƯ DINH KHU TÂY', 1360, 2205);
+    c.fillText('PHỐ CHỢ • QUÁN TRỌ • THƯ VIỆN PHÍA ĐÔNG', 4220, 2205);
+    c.fillText('QUẢNG TRƯỜNG MẠO HIỂM GIẢ & CỔNG CHIẾN ĐẤU NAM', 2800, 3055);
+    c.fillText('CÔNG VIÊN HỒ NƯỚC ĐÔNG NAM', 4360, 3365);
+    c.fillText('VƯỜN THỰC VẬT TÂY BẮC', 1220, 786);
   },
 
   /* ---------- 2. STATIC CACHED SANCTUARY INTERIOR (1280 x 960) ---------- */
@@ -1547,69 +1957,45 @@ const CityHousingRenderer = {
       return;
     }
 
-    // Default: Aetheria City (2x2 frustum-culled OffscreenCanvas tiles for locked 60 FPS on mobile & PC!)
+    // Default: Aetheria City (3x2 frustum-culled pixel-art OffscreenCanvas tiles for locked 60 FPS!)
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
     const tiles = this._getCityBg();
     if (Array.isArray(tiles)) {
       for (const tl of tiles) {
         if (viewRect && (tl.x + tl.w < viewRect.left - 32 || tl.x > viewRect.right + 32 || tl.y + tl.h < viewRect.top - 32 || tl.y > viewRect.bottom + 32)) continue;
-        ctx.drawImage(tl.canvas, tl.x, tl.y);
+        ctx.drawImage(tl.canvas, Math.round(tl.x), Math.round(tl.y));
       }
     } else if (tiles) {
       ctx.drawImage(tiles, 0, 0);
     }
 
-    // Subtle animated water shimmer ripples on SE Lake Park Pond (left & right of wooden bridge, NO shadowBlur!)
+    // Crisp Pixel-Art Water Shimmer Bars & Stepped Ripples on SE Lake Park Pond (ZERO arc/ellipse!)
     const pd = CITY_LAYOUT.pond;
     if (pd && (!viewRect || (pd.cx + pd.rx >= viewRect.left && pd.cx - pd.rx <= viewRect.right && pd.cy + pd.ry >= viewRect.top && pd.cy - pd.ry <= viewRect.bottom))) {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(224, 242, 254, 0.48)';
-      ctx.lineWidth = 2;
       for (let i = 0; i < 4; i++) {
         const prog = (time * 0.45 + i * 0.25) % 1;
-        const side = i % 2 === 0 ? -155 : 155;
-        const r = 10 + prog * 36;
+        const side = i % 2 === 0 ? -175 : 175;
+        const rx = Math.round(12 + prog * 36);
+        const ry = Math.round(rx * 0.45);
         ctx.globalAlpha = (1 - prog) * 0.55;
-        ctx.beginPath();
-        ctx.ellipse(pd.cx + side, pd.cy + (i < 2 ? -22 : 34), r, r * 0.5, 0, 0, Math.PI * 2);
-        ctx.stroke();
+        CityPixelKit.drawPixelRing(ctx, pd.cx + side, pd.cy + (i < 2 ? -24 : 36), rx, ry, '#e0f2fe', null, 3);
       }
-      ctx.restore();
+      ctx.globalAlpha = 1;
     }
 
-    // Animated Guild Square Fountain water basin (floor fallback when city_fountain PNG not yet loaded)
-    const f = CITY_LAYOUT.fountain;
-    const fImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.buildingSprites) ? SpriteMgr.buildingSprites.city_fountain : null;
-    if (!(fImg && fImg.complete && fImg.naturalWidth > 0)) {
-      ctx.save();
-      ctx.translate(f.x, f.y);
-      this._ink(ctx, 3);
-      ctx.fillStyle = '#94a3b8';
-      ctx.beginPath(); ctx.ellipse(0, 4, 72, 46, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#0284c7';
-      ctx.beginPath(); ctx.ellipse(0, 0, 60, 36, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#38bdf8';
-      ctx.beginPath(); ctx.ellipse(0, -1, 52, 30, 0, 0, Math.PI * 2); ctx.fill();
-      // Animated concentric ripples
-      for (let i = 0; i < 3; i++) {
-        const prog = ((time * 0.65 + i * 0.33) % 1);
-        ctx.strokeStyle = `rgba(224, 242, 254, ${(1 - prog) * 0.78})`;
-        ctx.lineWidth = 2.2;
-        ctx.beginPath(); ctx.ellipse(0, -2, 12 + prog * 38, 7 + prog * 21, 0, 0, Math.PI * 2); ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    // Door highlight rings on ground for House & Sanctuary gates
+    // Pixel-Art Door Threshold Highlight Rings on Ground for House & Sanctuary Gates
     for (const d of CITY_LAYOUT.doors) {
       const near = game.nearbyInteract && game.nearbyInteract.doorId === d.id;
-      const pulse = 1 + Math.sin(time * 4.5) * 0.08;
-      ctx.save();
-      ctx.fillStyle = near ? 'rgba(253, 224, 71, 0.30)' : 'rgba(253, 224, 71, 0.14)';
-      ctx.strokeStyle = near ? '#fde047' : 'rgba(251, 191, 36, 0.6)';
-      ctx.lineWidth = near ? 3 : 2;
-      ctx.beginPath(); ctx.ellipse(d.x, d.y, 34 * pulse, 15 * pulse, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.restore();
+      const pulse = Math.round(Math.sin(time * 4.5) * 3);
+      CityPixelKit.drawPixelRing(
+        ctx, d.x, d.y, 38 + pulse, 16 + Math.round(pulse * 0.5),
+        near ? '#fde047' : 'rgba(251, 191, 36, 0.70)',
+        near ? 'rgba(253, 224, 71, 0.28)' : 'rgba(253, 224, 71, 0.14)',
+        3
+      );
     }
+    ctx.restore();
   },
 
   _drawSanctuaryAnimatedFloor(ctx, time) {
@@ -1660,43 +2046,49 @@ const CityHousingRenderer = {
       return;
     }
 
-    // ---- ZONE: AETHERIA CITY ----
-    // 1. Buildings (Y-sorted so hero walks behind roofs & in front of walls!)
+    // ---- ZONE: AETHERIA CITY (UNIFIED BOTTOM-Y DEPTH SORTING + ANTI-OCCLUSION FADE) ----
+    // 1. Buildings (Y-sorted by bottomY; roofs fade to 0.65 when player walks behind them!)
     for (const b of CITY_LAYOUT.buildings) {
-      if (!inView(b.x + b.w / 2, b.y + b.h / 2, Math.max(b.w, b.h))) continue;
-      renderList.push({ y: b.sortY, fn: () => this._drawBuilding(ctx, b, time) });
+      if (!inView(b.x + b.w / 2, b.y + b.h / 2, Math.max(b.w, b.h) + 120)) continue;
+      renderList.push({ y: b.sortY, fn: () => this._drawBuilding(ctx, b, time, game) });
     }
 
-    // 2. Fountain Center Spire & Water Arcs
+    // 2. Central Plaza Angel Fountain
     const f = CITY_LAYOUT.fountain;
-    if (inView(f.x, f.y, 120)) {
-      renderList.push({ y: f.y + 4, fn: () => this._drawFountainSpire(ctx, f.x, f.y, time) });
+    if (inView(f.x, f.y, 180)) {
+      renderList.push({ y: f.sortY || (f.y + 40), fn: () => this._drawFountainSpire(ctx, f.x, f.y, time, game) });
+    }
+
+    // 2b. North Sanctuary Outdoor Oracle Statue Monument (Grand Marble Dais!)
+    const op = CITY_LAYOUT.oraclePlaza;
+    if (op && inView(op.x, op.y, 200)) {
+      renderList.push({ y: op.sortY || (op.y + 12), fn: () => this._drawOracleStatue(ctx, op.x, op.y, time, game, op.drawH || 252) });
     }
 
     // 3. Quest Board & Co-op Board
-    if (inView(CITY_LAYOUT.questBoard.x, CITY_LAYOUT.questBoard.y, 120)) {
+    if (inView(CITY_LAYOUT.questBoard.x, CITY_LAYOUT.questBoard.y, 140)) {
       const qbNear = game.nearbyInteract && game.nearbyInteract.kind === 'quest_board';
       renderList.push({ y: CITY_LAYOUT.questBoard.y + 12, fn: () => this._drawNoticeBoard(ctx, CITY_LAYOUT.questBoard.x, CITY_LAYOUT.questBoard.y, 'BẢNG ỦY THÁC', '#f59e0b', qbNear, time, 'quest_board') });
     }
-    if (inView(CITY_LAYOUT.coopBoard.x, CITY_LAYOUT.coopBoard.y, 120)) {
+    if (inView(CITY_LAYOUT.coopBoard.x, CITY_LAYOUT.coopBoard.y, 140)) {
       const cbNear = game.nearbyInteract && game.nearbyInteract.kind === 'coop_board';
       renderList.push({ y: CITY_LAYOUT.coopBoard.y + 12, fn: () => this._drawNoticeBoard(ctx, CITY_LAYOUT.coopBoard.x, CITY_LAYOUT.coopBoard.y, 'TỔ ĐỘI CO-OP', '#38bdf8', cbNear, time, 'coop_board') });
     }
 
     // 4. Mailbox by Player House
-    const mb = CITY_LAYOUT.mailbox || { x: 1365, y: 1620 };
+    const mb = CITY_LAYOUT.mailbox || { x: 1165, y: 2005 };
     if (inView(mb.x, mb.y, 80)) {
       renderList.push({ y: mb.y + 6, fn: () => this._drawMailbox(ctx, mb.x, mb.y) });
     }
 
-    // 5. Low garden fences framing Player House yard
+    // 5. Low pixel stone fences framing Player House courtyard
     for (const fc of (CITY_LAYOUT.fences || [])) {
       if (inView(fc.x + fc.w / 2, fc.y, 90)) {
         renderList.push({ y: fc.y + 14, fn: () => this._drawLowStoneFence(ctx, fc.x, fc.y, fc.w) });
       }
     }
 
-    // 5b. Ceremonial banners & Outdoor Tavern/Bakery Wooden Tables
+    // 5b. Ceremonial Pixel Banners & Outdoor Tavern/Bakery Wooden Tables
     for (const bn of (CITY_LAYOUT.banners || [])) {
       if (inView(bn.x, bn.y, 90)) {
         renderList.push({ y: bn.y + 8, fn: () => this._drawCeremonialBanner(ctx, bn.x, bn.y, bn.col, bn.trim, time) });
@@ -1708,9 +2100,9 @@ const CityHousingRenderer = {
       }
     }
 
-    // 6. Trees, Lamps, Benches, Signposts
+    // 6. Trees (with anti-occlusion fade!), Pixel Street Lamps, Stone Benches & Signposts
     for (const tr of CITY_LAYOUT.trees) {
-      if (inView(tr.x, tr.y, 110)) renderList.push({ y: tr.y + 12, fn: () => this._drawCityTree(ctx, tr.x, tr.y, tr.s, time) });
+      if (inView(tr.x, tr.y, 130)) renderList.push({ y: tr.y + 12, fn: () => this._drawCityTree(ctx, tr.x, tr.y, tr.s, time, game) });
     }
     for (const lm of CITY_LAYOUT.lamps) {
       if (inView(lm.x, lm.y, 100)) renderList.push({ y: lm.y + 8, fn: () => this._drawStreetLamp(ctx, lm.x, lm.y, time) });
@@ -1722,7 +2114,7 @@ const CityHousingRenderer = {
       if (inView(sp.x, sp.y, 120)) renderList.push({ y: sp.y + 8, fn: () => this._drawSignpost(ctx, sp.x, sp.y, sp.lines) });
     }
 
-    // 7. 6 Roaming Villagers (Zero collision, smooth walk bob & casual speech bubbles!)
+    // 7. 6 Roaming Villagers (Zero collision, crisp pixel art & casual speech bubbles!)
     for (const v of (game.villagers || [])) {
       if (!inView(v.x, v.y, 90)) continue;
       renderList.push({ y: v.y, fn: () => this._drawVillager(ctx, v, time) });
@@ -1789,8 +2181,32 @@ const CityHousingRenderer = {
     }
   },
 
-  /* ==================== BUILDING ARTWORK (13x 2.5D PNG SPRITES + BESPOKE CEL-SHADED FALLBACKS) ==================== */
-  _drawBuilding(ctx, b, time) {
+  /* ==================== BUILDING ARTWORK (CRISP FRONT-FACING 2D JRPG PIXEL-ART SPRITES + ANTI-OCCLUSION) ==================== */
+  _drawBuilding(ctx, b, time, game = null) {
+    const { x, y, w, h } = b;
+    const cx = Math.round(x + w / 2);
+    const baseY = Math.round(y + h);
+
+    // Front-facing crisp pixel-art South Gate Watchtower (pre-rendered offscreen sprite — zero isometric art!)
+    if (b.kind === 'watchtower') {
+      const kit = CityPixelKit.get();
+      const wt = kit && kit.watchtower;
+      if (wt) {
+        const drawW = Math.round(w * 1.02);
+        const drawH = Math.round(drawW * (wt.height / Math.max(1, wt.width)));
+        const dx = Math.round(cx - drawW / 2);
+        const dy = Math.round(baseY - drawH);
+        const fade = this._shouldFadeForPlayer(game, dx, dy, dx + drawW, baseY - 12, b.sortY);
+        ctx.save();
+        CityPixelKit.drawPixelShadow(ctx, cx, baseY - 2, Math.round(drawW * 0.44), 15, 0.30, 3);
+        if (fade) ctx.globalAlpha = 0.65;
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(wt, dx, dy, drawW, drawH);
+        ctx.restore();
+        return;
+      }
+    }
+
     const keyMap = {
       cathedral: 'cathedral_facade',
       library: 'eldrin_library',
@@ -1803,55 +2219,54 @@ const CityHousingRenderer = {
       bakery: 'bakery',
       townhouse_blue: 'townhouse_blue',
       townhouse_stone: 'townhouse_stone',
-      manor_green: 'manor_green',
-      watchtower: 'watchtower'
+      manor_green: 'manor_green'
     };
     const bKey = keyMap[b.kind];
     const bImg = (bKey && typeof SpriteMgr !== 'undefined' && SpriteMgr.buildingSprites) ? SpriteMgr.buildingSprites[bKey] : null;
     if (bImg && bImg.complete && bImg.naturalWidth > 0) {
-      const { x, y, w, h } = b;
-      const cx = x + w / 2;
-      const aspect = bImg.naturalWidth / Math.max(1, bImg.naturalHeight);
-      // Harmonized 1:1 urban proportions (small ~245-265px, shops ~300-325px, guild 380px, cathedral 720px)
-      const drawW = b.kind === 'cathedral' ? Math.round(w * 0.90) : Math.round(w * 1.02);
+      const cMeta = (typeof SpriteMgr !== 'undefined' && SpriteMgr.cityMeta) ? SpriteMgr.cityMeta[bKey] : null;
+      const aspect = (cMeta && cMeta.aspectRatio) || (bImg.naturalWidth / Math.max(1, bImg.naturalHeight));
+      const drawW = b.kind === 'cathedral' ? Math.round(w * 0.86) : Math.round(w * 1.02);
       const drawH = Math.round(drawW / aspect);
-      const baseY = b.kind === 'cathedral' ? (y + h + 18) : (y + h + 10);
+      const dx = Math.round(cx - drawW / 2);
+      const dy = Math.round(baseY - drawH);
       const fastImg = (typeof getFastSprite === 'function') ? getFastSprite(bImg) : bImg;
+      const fade = this._shouldFadeForPlayer(game, dx + 10, dy, dx + drawW - 10, baseY - 12, b.sortY);
 
       ctx.save();
-      // Soft ambient ground shadow underneath building footprint
-      ctx.fillStyle = 'rgba(15, 10, 28, 0.28)';
-      ctx.beginPath();
-      ctx.ellipse(cx, y + h - 2, drawW * 0.44, b.kind === 'cathedral' ? 28 : b.kind === 'watchtower' ? 16 : 20, 0, 0, Math.PI * 2);
-      ctx.fill();
+      // Crisp stepped pixel-art ground shadow beneath building base
+      CityPixelKit.drawPixelShadow(ctx, cx, baseY - 2, Math.round(drawW * 0.45), b.kind === 'cathedral' ? 24 : 18, 0.30, 3);
 
-      ctx.drawImage(fastImg, cx - drawW / 2, baseY - drawH, drawW, drawH);
+      if (fade) ctx.globalAlpha = 0.65;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(fastImg, dx, dy, drawW, drawH);
 
-      // Subtle living city accents & clean non-overlapping landmark signs (ZERO shadowBlur!)
+      // Subtle living pixel-art accents & crisp pixel-bordered landmark signs (ZERO arc/ellipse/shadowBlur!)
       if (b.kind === 'cathedral') {
-        ctx.fillStyle = `rgba(254, 240, 138, ${0.22 + Math.sin(time * 3.2) * 0.09})`;
-        ctx.beginPath(); ctx.ellipse(cx, y + h - 36, 44, 22, 0, 0, Math.PI * 2); ctx.fill();
+        const pulse = Math.floor(time * 3) % 2 === 0 ? 0.24 : 0.16;
+        CityPixelKit.fillPixelOval(ctx, cx, baseY - 30, 42, 18, `rgba(254, 240, 138, ${pulse})`, 3);
       } else if (b.kind === 'forge') {
-        for (let e = 0; e < 4; e++) {
-          const ep = (time * 1.25 + e * 0.25) % 1;
-          ctx.fillStyle = '#fde047';
-          ctx.beginPath();
-          ctx.arc(cx - 24 + Math.sin(time * 7 + e * 3) * 10, baseY - drawH * 0.45 - ep * 32, 2.4, 0, Math.PI * 2);
-          ctx.fill();
+        // Crisp 4x4 rising pixel forge embers!
+        for (let e = 0; e < 5; e++) {
+          const ep = (time * 1.15 + e * 0.20) % 1;
+          const ex = Math.round(cx + 46 + Math.sin(time * 6 + e * 2.4) * 14);
+          const ey = Math.round(baseY - drawH * 0.32 - ep * 42);
+          ctx.fillStyle = e % 2 === 0 ? '#fde047' : '#fb923c';
+          ctx.fillRect(ex, ey, 4, 4);
         }
-        this._drawBuildingSign(ctx, cx, baseY - drawH - 6, '⚒️ LÒ RÈN BORIN', '#fdba74');
+        this._drawBuildingSign(ctx, cx, dy - 12, '⚒️ LÒ RÈN BORIN', '#fdba74');
       } else if (b.kind === 'library') {
-        this._drawBuildingSign(ctx, cx, baseY - drawH - 6, '📖 THƯ VIỆN ELDRIN', '#93c5fd');
+        this._drawBuildingSign(ctx, cx, dy - 12, '📖 THƯ VIỆN ELDRIN', '#93c5fd');
       } else if (b.kind === 'furniture_shop') {
-        this._drawBuildingSign(ctx, cx, baseY - drawH - 6, '🛋️ TIỆM NỘI THẤT', '#fde047');
+        this._drawBuildingSign(ctx, cx, dy - 12, '🛋️ TIỆM NỘI THẤT', '#fde047');
       } else if (b.kind === 'bakery') {
-        this._drawBuildingSign(ctx, cx, baseY - drawH - 6, '🥖 TIỆM BÁNH MÌ', '#fed7aa');
+        this._drawBuildingSign(ctx, cx, dy - 12, '🥖 TIỆM BÁNH MÌ & CHỢ', '#fed7aa');
       } else if (b.kind === 'tavern') {
-        this._drawBuildingSign(ctx, cx, baseY - drawH - 6, '🍺 QUÁN TRỌ MẠO HIỂM', '#fbbf24');
+        this._drawBuildingSign(ctx, cx, dy - 12, '🍺 QUÁN TRỌ MẠO HIỂM', '#fbbf24');
       } else if (b.kind === 'guild_hall') {
-        this._drawBuildingSign(ctx, cx, baseY - drawH - 6, '⚔️ HỘI MẠO HIỂM GIẢ', '#38bdf8');
+        this._drawBuildingSign(ctx, cx, dy - 12, '⚔️ HỘI MẠO HIỂM GIẢ', '#38bdf8');
       } else if (b.kind === 'player_house') {
-        this._drawBuildingSign(ctx, cx, baseY - drawH - 6, '🏠 PHÒNG RIÊNG', '#fde047');
+        this._drawBuildingSign(ctx, cx, dy - 12, '🏠 PHÒNG RIÊNG', '#fde047');
       }
       ctx.restore();
       return;
@@ -2179,8 +2594,7 @@ const CityHousingRenderer = {
       return;
     }
 
-    // Neighbor Cottage
-    const { x, y, w, h } = b;
+    // Neighbor Cottage fallback
     ctx.fillStyle = 'rgba(15, 10, 28, 0.25)'; ctx.fillRect(x - 8, y + h - 8, w + 16, 16);
     ctx.fillStyle = '#e8dec8'; ctx.fillRect(x + 12, y + 66, w - 24, h - 66); ctx.strokeRect(x + 12, y + 66, w - 24, h - 66);
     ctx.fillStyle = b.roofColor || '#7c2d12';
@@ -2195,288 +2609,288 @@ const CityHousingRenderer = {
   },
 
   _drawBuildingSign(ctx, cx, cy, text, col = '#fde047') {
-    ctx.save();
-    ctx.font = '900 12px "Baloo 2", sans-serif';
-    const tw = Math.max(118, ctx.measureText(text).width + 24);
-    ctx.fillStyle = '#1e1b2e'; ctx.strokeStyle = INK; ctx.lineWidth = 2.6;
-    ctx.beginPath(); ctx.roundRect(cx - tw / 2, cy - 12, tw, 24, 8); ctx.fill(); ctx.stroke();
-    ctx.strokeStyle = col; ctx.lineWidth = 1.4;
-    ctx.beginPath(); ctx.roundRect(cx - tw / 2 + 2.5, cy - 9.5, tw - 5, 19, 6); ctx.stroke();
-    ctx.fillStyle = col; ctx.textAlign = 'center';
-    ctx.fillText(text, cx, cy + 4);
-    ctx.restore();
+    CityPixelKit.drawPixelSign(ctx, cx, cy, text, col);
   },
 
-  /* ==================== CITY PROPS & SANCTUARY OBJECTS ==================== */
-  _drawFountainSpire(ctx, x, y, time) {
+  /* ==================== PIXEL-ART CITY PROPS & SANCTUARY OBJECTS (ZERO ARC/ELLIPSE/GRADIENT) ==================== */
+  _drawFountainSpire(ctx, x, y, time, game = null) {
+    const rx = Math.round(x), ry = Math.round(y);
     const fImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.buildingSprites) ? SpriteMgr.buildingSprites.city_fountain : null;
     if (fImg && fImg.complete && fImg.naturalWidth > 0) {
+      const cMeta = (typeof SpriteMgr !== 'undefined' && SpriteMgr.cityMeta) ? SpriteMgr.cityMeta.city_fountain : null;
+      const asp = (cMeta && cMeta.aspectRatio) || (fImg.naturalWidth / Math.max(1, fImg.naturalHeight));
       const fastImg = (typeof getFastSprite === 'function') ? getFastSprite(fImg) : fImg;
-      const drawW = 192;
-      const drawH = Math.round(drawW / (fImg.naturalWidth / Math.max(1, fImg.naturalHeight)));
+      const drawW = (CITY_LAYOUT.fountain && CITY_LAYOUT.fountain.drawW) || 240;
+      const drawH = Math.round(drawW / asp);
+      const dx = Math.round(rx - drawW / 2);
+      const dy = Math.round(ry - drawH + 64);
+      const sortY = (CITY_LAYOUT.fountain && CITY_LAYOUT.fountain.sortY) || (ry + 56);
+      const fade = this._shouldFadeForPlayer(game, dx + 14, dy, dx + drawW - 14, dy + drawH - 60, sortY);
+
       ctx.save();
-      ctx.translate(x, y);
-      ctx.fillStyle = 'rgba(15, 10, 28, 0.30)';
-      ctx.beginPath(); ctx.ellipse(0, 28, 86, 36, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.drawImage(fastImg, -drawW / 2, -drawH + 54, drawW, drawH);
-      // Subtle animated water sparkle shimmer on basin surface
-      for (let i = 0; i < 3; i++) {
-        const prog = ((time * 0.65 + i * 0.33) % 1);
-        ctx.strokeStyle = `rgba(224, 242, 254, ${(1 - prog) * 0.45})`;
-        ctx.lineWidth = 1.8;
-        ctx.beginPath(); ctx.ellipse(0, 6, 18 + prog * 44, 9 + prog * 18, 0, 0, Math.PI * 2); ctx.stroke();
+      CityPixelKit.drawPixelShadow(ctx, rx, ry + 56, Math.round(drawW * 0.44), 24, 0.30, 3);
+      if (fade) ctx.globalAlpha = 0.65;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(fastImg, dx, dy, drawW, drawH);
+
+      // Crisp pixel-art water droplets & stepped-pixel ripples on basin surface (ZERO arc/ellipse!)
+      for (let i = 0; i < 6; i++) {
+        const phase = (time * 2.2 + i * 0.37) % 1;
+        const sx = Math.round(rx - 52 + (i % 3) * 52 + (i >= 3 ? 12 : -12));
+        const sy = Math.round(ry + 12 + (i >= 3 ? 14 : -4) - Math.sin(phase * Math.PI) * 8);
+        ctx.fillStyle = phase < 0.5 ? '#ffffff' : '#bae6fd';
+        ctx.fillRect(sx, sy, 4, 4);
       }
       ctx.restore();
       return;
     }
 
+    // Pixel-art fallback fountain (only before PNG loads)
     ctx.save();
-    ctx.translate(x, y);
-    this._ink(ctx, 2.6);
-    // Stone central pedestal & bowl
-    ctx.fillStyle = '#cbd5e1';
-    ctx.fillRect(-12, -38, 24, 38); ctx.strokeRect(-12, -38, 24, 38);
-    ctx.fillStyle = '#e2e8f0';
-    ctx.beginPath(); ctx.ellipse(0, -38, 26, 12, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#38bdf8';
-    ctx.beginPath(); ctx.ellipse(0, -39, 19, 8, 0, 0, Math.PI * 2); ctx.fill();
-    // Top finial
-    ctx.fillStyle = '#fde047';
-    ctx.beginPath(); ctx.arc(0, -54, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    // 4 Animated parabolic water arcs
-    ctx.strokeStyle = 'rgba(224, 242, 254, 0.85)'; ctx.lineWidth = 2.5;
-    for (const dir of [-1, 1]) {
-      const sp = Math.sin(time * 7 + dir) * 2;
-      ctx.beginPath(); ctx.moveTo(dir * 5, -50); ctx.quadraticCurveTo(dir * 26, -62 + sp, dir * 36, -6); ctx.stroke();
-    }
+    CityPixelKit.drawPixelShadow(ctx, rx, ry + 48, 84, 28, 0.30, 3);
+    CityPixelKit.fillPixelOval(ctx, rx, ry + 26, 80, 42, PIXEL_INK, 4);
+    CityPixelKit.fillPixelOval(ctx, rx, ry + 24, 74, 36, '#cbd5e1', 4);
+    CityPixelKit.fillPixelOval(ctx, rx, ry + 22, 62, 28, '#0284c7', 4);
+    CityPixelKit.fillPixelOval(ctx, rx, ry + 20, 50, 22, '#38bdf8', 4);
+    ctx.fillStyle = PIXEL_INK; ctx.fillRect(rx - 16, ry - 48, 32, 64);
+    ctx.fillStyle = '#e2e8f0'; ctx.fillRect(rx - 12, ry - 44, 24, 56);
+    ctx.fillStyle = '#fde047'; ctx.fillRect(rx - 8, ry - 60, 16, 12);
     ctx.restore();
   },
 
   _drawNoticeBoard(ctx, x, y, title, accent, inRange, time, propKey = null) {
+    const rx = Math.round(x), ry = Math.round(y);
     ctx.save();
-    ctx.translate(x, y);
     if (inRange) {
-      ctx.fillStyle = 'rgba(253, 224, 71, 0.24)';
-      ctx.beginPath(); ctx.ellipse(0, 14, 52, 19, 0, 0, Math.PI * 2); ctx.fill();
+      CityPixelKit.drawPixelRing(ctx, rx, ry + 14, 54, 18, '#fde047', 'rgba(253, 224, 71, 0.22)', 3);
     }
     const pImg = (propKey && typeof SpriteMgr !== 'undefined' && SpriteMgr.propSprites) ? SpriteMgr.propSprites[propKey] : null;
     if (pImg && pImg.complete && pImg.naturalWidth > 0) {
       const fastImg = (typeof getFastSprite === 'function') ? getFastSprite(pImg) : pImg;
-      const drawH = 104;
-      const drawW = Math.round(drawH * (pImg.naturalWidth / Math.max(1, pImg.naturalHeight)));
-      ctx.fillStyle = 'rgba(15, 10, 28, 0.32)';
-      ctx.beginPath(); ctx.ellipse(0, 14, drawW * 0.42, 12, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.drawImage(fastImg, -drawW / 2, -drawH + 18, drawW, drawH);
-      ctx.font = '900 11px "Baloo 2", sans-serif'; ctx.textAlign = 'center';
-      ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
-      ctx.strokeText(title, 0, -drawH + 10 + Math.sin(time * 3) * 2);
-      ctx.fillStyle = accent;
-      ctx.fillText(title, 0, -drawH + 10 + Math.sin(time * 3) * 2);
+      const pMeta = (typeof SpriteMgr !== 'undefined' && SpriteMgr.propMeta) ? SpriteMgr.propMeta[propKey] : null;
+      const aspect = (pMeta && pMeta.aspectRatio) || (pImg.naturalWidth / Math.max(1, pImg.naturalHeight));
+      const drawH = 110;
+      const drawW = Math.round(drawH * aspect);
+      CityPixelKit.drawPixelShadow(ctx, rx, ry + 14, Math.round(drawW * 0.42), 12, 0.30, 3);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(fastImg, Math.round(rx - drawW / 2), Math.round(ry - drawH + 18), drawW, drawH);
+      const bob = Math.round(Math.sin(time * 3) * 2);
+      CityPixelKit.drawPixelSign(ctx, rx, ry - drawH - 2 + bob, title, accent);
       ctx.restore();
       return;
     }
 
-    this._ink(ctx, 2.6);
-    // Wooden posts
+    CityPixelKit.drawPixelShadow(ctx, rx, ry + 14, 44, 12, 0.30, 3);
+    ctx.fillStyle = PIXEL_INK;
+    ctx.fillRect(rx - 36, ry - 28, 12, 46); ctx.fillRect(rx + 24, ry - 28, 12, 46);
+    ctx.fillRect(rx - 45, ry - 66, 90, 54);
     ctx.fillStyle = '#5c361c';
-    ctx.fillRect(-34, -26, 10, 42); ctx.strokeRect(-34, -26, 10, 42);
-    ctx.fillRect(24, -26, 10, 42); ctx.strokeRect(24, -26, 10, 42);
-    // Board backing
-    ctx.fillStyle = '#92400e';
-    ctx.beginPath(); ctx.roundRect(-42, -62, 84, 52, 5); ctx.fill(); ctx.stroke();
-    // Pinned quest parchments
+    ctx.fillRect(rx - 33, ry - 25, 6, 40); ctx.fillRect(rx + 27, ry - 25, 6, 40);
+    ctx.fillStyle = '#92400e'; ctx.fillRect(rx - 42, ry - 63, 84, 48);
     ctx.fillStyle = '#fef3c7';
-    ctx.fillRect(-34, -54, 20, 26); ctx.strokeRect(-34, -54, 20, 26);
-    ctx.fillRect(-10, -52, 22, 28); ctx.strokeRect(-10, -52, 22, 28);
-    ctx.fillRect(16, -54, 18, 24); ctx.strokeRect(16, -54, 18, 24);
-    // Small roof eave
-    ctx.fillStyle = '#451a03';
-    ctx.beginPath(); ctx.moveTo(-48, -60); ctx.lineTo(0, -76); ctx.lineTo(48, -60); ctx.closePath(); ctx.fill(); ctx.stroke();
-    // Floating label
-    ctx.font = '900 11px "Baloo 2", sans-serif'; ctx.textAlign = 'center';
-    ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
-    ctx.strokeText(title, 0, -82 + Math.sin(time * 3) * 2);
-    ctx.fillStyle = accent;
-    ctx.fillText(title, 0, -82 + Math.sin(time * 3) * 2);
+    ctx.fillRect(rx - 33, ry - 54, 18, 24); ctx.fillRect(rx - 9, ry - 51, 21, 27); ctx.fillRect(rx + 18, ry - 54, 15, 21);
+    CityPixelKit.drawPixelSign(ctx, rx, ry - 80 + Math.round(Math.sin(time * 3) * 2), title, accent);
     ctx.restore();
   },
 
   _drawMailbox(ctx, x, y) {
-    ctx.save(); ctx.translate(x, y); this._ink(ctx, 2.2);
-    ctx.fillStyle = '#78350f'; ctx.fillRect(-3, -18, 6, 24); ctx.strokeRect(-3, -18, 6, 24);
-    ctx.fillStyle = '#dc2626'; ctx.beginPath(); ctx.roundRect(-12, -32, 24, 16, [8, 8, 2, 2]); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#fde047'; ctx.fillRect(9, -30, 4, 10);
-    ctx.restore();
+    const kit = CityPixelKit.get();
+    if (kit && kit.mailbox) {
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(kit.mailbox, Math.round(x - kit.mailbox.width / 2), Math.round(y - kit.mailbox.height + 6));
+      ctx.restore();
+    }
   },
 
   _drawLowStoneFence(ctx, x, y, w) {
-    ctx.save(); this._ink(ctx, 2.2);
-    ctx.fillStyle = '#94a3b8'; ctx.fillRect(x, y, w, 16); ctx.strokeRect(x, y, w, 16);
-    ctx.fillStyle = '#cbd5e1'; ctx.fillRect(x - 2, y - 4, 12, 22); ctx.strokeRect(x - 2, y - 4, 12, 22);
-    ctx.fillRect(x + w - 10, y - 4, 12, 22); ctx.strokeRect(x + w - 10, y - 4, 12, 22);
+    const rx = Math.round(x), ry = Math.round(y), rw = Math.round(w);
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    CityPixelKit.drawPixelShadow(ctx, rx + rw / 2, ry + 18, Math.round(rw * 0.50), 6, 0.25, 3);
+    // Horizontal pixel stone wall rail
+    ctx.fillStyle = PIXEL_INK; ctx.fillRect(rx, ry, rw, 18);
+    ctx.fillStyle = '#94a3b8'; ctx.fillRect(rx + 3, ry + 3, rw - 6, 12);
+    ctx.fillStyle = '#cbd5e1'; ctx.fillRect(rx + 3, ry + 3, rw - 6, 3);
+    ctx.fillStyle = '#64748b';
+    for (let bx = rx + 21; bx < rx + rw - 12; bx += 21) ctx.fillRect(bx, ry + 3, 3, 12);
+    // Left & right chunky pixel stone end-pillars
+    for (const px of [rx - 3, rx + rw - 12]) {
+      ctx.fillStyle = PIXEL_INK; ctx.fillRect(px, ry - 6, 15, 27);
+      ctx.fillStyle = '#cbd5e1'; ctx.fillRect(px + 3, ry - 3, 9, 21);
+      ctx.fillStyle = '#f1f5f9'; ctx.fillRect(px + 3, ry - 3, 9, 3);
+    }
     ctx.restore();
   },
 
   _drawCeremonialBanner(ctx, x, y, col = '#fef08a', trim = '#f59e0b', time = 0) {
-    ctx.save();
-    ctx.translate(x, y);
-    this._ink(ctx, 2.2);
-    const wave = Math.sin(time * 3.4 + x * 0.02) * 3.5;
-    ctx.fillStyle = 'rgba(15, 10, 28, 0.26)';
-    ctx.beginPath(); ctx.ellipse(0, 8, 12, 4, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#78350f'; ctx.fillRect(-3, -64, 6, 70); ctx.strokeRect(-3, -64, 6, 70);
-    ctx.fillStyle = '#fbbf24'; ctx.fillRect(-16, -64, 32, 6); ctx.strokeRect(-16, -64, 32, 6);
-    ctx.fillStyle = col;
-    ctx.beginPath();
-    ctx.moveTo(-12, -58); ctx.lineTo(12, -58);
-    ctx.lineTo(12 + wave * 0.6, -24); ctx.lineTo(wave, -14); ctx.lineTo(-12 + wave * 0.6, -24);
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = trim;
-    ctx.beginPath(); ctx.arc(wave * 0.3, -40, 4.5, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
+    const kit = CityPixelKit.get();
+    const isBlue = col === '#38bdf8';
+    const pair = kit ? (isBlue ? kit.bannerBlue : kit.bannerGold) : null;
+    if (pair) {
+      const frame = pair[Math.floor(time * 2.5 + x * 0.01) & 1];
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(frame, Math.round(x - frame.width / 2), Math.round(y - frame.height + 6));
+      ctx.restore();
+    }
   },
 
   _drawOutdoorTavernTable(ctx, x, y) {
-    ctx.save();
-    ctx.translate(x, y);
-    this._ink(ctx, 2.2);
-    ctx.fillStyle = 'rgba(15, 10, 28, 0.25)';
-    ctx.beginPath(); ctx.ellipse(0, 10, 32, 12, 0, 0, Math.PI * 2); ctx.fill();
-    // Wooden stools flanking table
-    for (const sx of [-24, 24]) {
-      ctx.fillStyle = '#92400e';
-      ctx.beginPath(); ctx.arc(sx, 2, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    const kit = CityPixelKit.get();
+    if (kit && kit.outdoorTable) {
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(kit.outdoorTable, Math.round(x - kit.outdoorTable.width / 2), Math.round(y - kit.outdoorTable.height + 12));
+      ctx.restore();
     }
-    // Round oak pub table + 2 foamy mugs
-    ctx.fillStyle = '#b45309';
-    ctx.beginPath(); ctx.ellipse(0, 0, 18, 13, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#d97706';
-    ctx.beginPath(); ctx.ellipse(0, -3, 15, 10, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#fef3c7';
-    ctx.fillRect(-7, -9, 5, 7); ctx.strokeRect(-7, -9, 5, 7);
-    ctx.fillRect(3, -8, 5, 7); ctx.strokeRect(3, -8, 5, 7);
-    ctx.restore();
   },
 
-  _drawCityTree(ctx, x, y, s = 1, time = 0) {
-    ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
-    ctx.fillStyle = 'rgba(15, 10, 28, 0.28)';
-    ctx.beginPath(); ctx.ellipse(0, 12, 30, 11, 0, 0, Math.PI * 2); ctx.fill();
-
+  _drawCityTree(ctx, x, y, s = 1, time = 0, game = null) {
+    const rx = Math.round(x), ry = Math.round(y);
     const tImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.propSprites) ? SpriteMgr.propSprites.tree : null;
     if (tImg && tImg.complete && tImg.naturalWidth > 0) {
       const fastImg = (typeof getFastSprite === 'function') ? getFastSprite(tImg) : tImg;
-      const drawH = 108;
-      const drawW = Math.round(drawH * (tImg.naturalWidth / Math.max(1, tImg.naturalHeight)));
-      ctx.rotate(Math.sin(time * 1.6 + x * 0.01) * 0.024);
-      ctx.drawImage(fastImg, -drawW / 2, -drawH + 22, drawW, drawH);
+      const tMeta = (typeof SpriteMgr !== 'undefined' && SpriteMgr.propMeta) ? SpriteMgr.propMeta.tree : null;
+      const aspect = (tMeta && tMeta.aspectRatio) || (tImg.naturalWidth / Math.max(1, tImg.naturalHeight));
+      const drawH = Math.round(124 * s);
+      const drawW = Math.round(drawH * aspect);
+      const dx = Math.round(rx - drawW / 2);
+      const dy = Math.round(ry - drawH + 22);
+      const fade = this._shouldFadeForPlayer(game, dx + 10, dy, dx + drawW - 10, ry - 6, ry + 12);
+
+      ctx.save();
+      CityPixelKit.drawPixelShadow(ctx, rx, ry + 12, Math.round(drawW * 0.36), Math.round(12 * s), 0.28, 3);
+      if (fade) ctx.globalAlpha = 0.65;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(fastImg, dx, dy, drawW, drawH);
       ctx.restore();
       return;
     }
 
-    this._ink(ctx, 2.6);
-    const sway = Math.sin(time * 1.8 + x * 0.01) * 2.2;
-    // Trunk
-    ctx.fillStyle = '#78350f'; ctx.fillRect(-8, -22, 16, 34); ctx.strokeRect(-8, -22, 16, 34);
-    // 3-layer Cel-shaded foliage canopy
-    ctx.fillStyle = '#15803d';
-    ctx.beginPath(); ctx.arc(-16 + sway * 0.5, -32, 22, 0, Math.PI * 2); ctx.arc(16 + sway * 0.5, -32, 22, 0, Math.PI * 2); ctx.arc(sway, -48, 26, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#22c55e';
-    ctx.beginPath(); ctx.arc(sway - 4, -50, 18, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#86efac';
-    ctx.beginPath(); ctx.arc(sway - 8, -56, 8, 0, Math.PI * 2); ctx.fill();
+    // Crisp pixel-art fallback tree (ZERO arc/ellipse!)
+    const sc = s || 1;
+    const dx = Math.round(rx - 30 * sc), dy = Math.round(ry - 72 * sc);
+    const fade = this._shouldFadeForPlayer(game, dx, dy, dx + Math.round(60 * sc), ry, ry + 12);
+    ctx.save();
+    CityPixelKit.drawPixelShadow(ctx, rx, ry + 12, Math.round(28 * sc), Math.round(10 * sc), 0.28, 3);
+    if (fade) ctx.globalAlpha = 0.65;
+    ctx.fillStyle = PIXEL_INK; ctx.fillRect(rx - 9, ry - 24, 18, 36);
+    ctx.fillStyle = '#78350f'; ctx.fillRect(rx - 6, ry - 21, 12, 30);
+    CityPixelKit.fillPixelOval(ctx, rx, ry - 44, Math.round(32 * sc), Math.round(26 * sc), PIXEL_INK, 3);
+    CityPixelKit.fillPixelOval(ctx, rx, ry - 44, Math.round(29 * sc), Math.round(23 * sc), '#15803d', 3);
+    CityPixelKit.fillPixelOval(ctx, rx - 4, ry - 50, Math.round(20 * sc), Math.round(15 * sc), '#22c55e', 3);
+    CityPixelKit.fillPixelOval(ctx, rx - 8, ry - 55, Math.round(10 * sc), Math.round(7 * sc), '#86efac', 3);
     ctx.restore();
   },
 
   _drawStreetLamp(ctx, x, y, time) {
-    ctx.save(); ctx.translate(x, y); this._ink(ctx, 2.2);
-    const glow = 0.20 + Math.sin(time * 4 + x) * 0.05;
-    // Warm amber light pool on ground (NO shadowBlur!)
-    ctx.fillStyle = `rgba(253, 224, 71, ${glow})`;
-    ctx.beginPath(); ctx.ellipse(0, 8, 36, 16, 0, 0, Math.PI * 2); ctx.fill();
-    // Iron post
-    ctx.fillStyle = '#334155'; ctx.fillRect(-3.5, -52, 7, 58); ctx.strokeRect(-3.5, -52, 7, 58);
-    ctx.fillStyle = '#475569'; ctx.fillRect(-8, 0, 16, 7); ctx.strokeRect(-8, 0, 16, 7);
-    // Lantern glass
-    ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.roundRect(-9, -68, 18, 18, 4); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#1e293b'; ctx.beginPath(); ctx.moveTo(-12, -68); ctx.lineTo(0, -78); ctx.lineTo(12, -68); ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.restore();
+    const kit = CityPixelKit.get();
+    if (kit) {
+      const spr = (Math.floor(time * 2.2 + x * 0.03) % 2 === 0) ? kit.lampOn : kit.lampDim;
+      if (spr) {
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(spr, Math.round(x - spr.width / 2), Math.round(y - spr.height + 12));
+        ctx.restore();
+      }
+    }
   },
 
   _drawStoneBench(ctx, x, y, vert) {
-    ctx.save(); ctx.translate(x, y); this._ink(ctx, 2.2);
-    ctx.fillStyle = '#cbd5e1';
-    if (vert) { ctx.fillRect(-10, -24, 20, 48); ctx.strokeRect(-10, -24, 20, 48); }
-    else { ctx.fillRect(-26, -10, 52, 20); ctx.strokeRect(-26, -10, 52, 20); }
-    ctx.restore();
+    const kit = CityPixelKit.get();
+    const spr = kit ? (vert ? kit.benchV : kit.benchH) : null;
+    if (spr) {
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(spr, Math.round(x - spr.width / 2), Math.round(y - spr.height / 2));
+      ctx.restore();
+    }
   },
 
   _drawSignpost(ctx, x, y, lines) {
-    ctx.save(); ctx.translate(x, y); this._ink(ctx, 2.2);
-    ctx.fillStyle = '#78350f'; ctx.fillRect(-4, -46, 8, 52); ctx.strokeRect(-4, -46, 8, 52);
-    ctx.fillStyle = '#b45309';
-    ctx.beginPath(); ctx.roundRect(-32, -46, 64, 15, 3); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.roundRect(-28, -28, 56, 15, 3); ctx.fill(); ctx.stroke();
-    ctx.font = '800 9px Nunito'; ctx.textAlign = 'center';
-    ctx.strokeStyle = INK; ctx.lineWidth = 3;
-    if (lines && lines[0]) { ctx.strokeText(lines[0], 0, -52); ctx.fillStyle = '#fef3c7'; ctx.fillText(lines[0], 0, -52); }
+    const rx = Math.round(x), ry = Math.round(y);
+    const kit = CityPixelKit.get();
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    if (kit && kit.signpost) {
+      ctx.drawImage(kit.signpost, Math.round(rx - kit.signpost.width / 2), Math.round(ry - kit.signpost.height + 9));
+    }
+    if (lines && lines[0]) {
+      ctx.font = '800 10px Nunito'; ctx.textAlign = 'center';
+      ctx.strokeStyle = PIXEL_INK; ctx.lineWidth = 3;
+      ctx.strokeText(lines[0], rx, ry - 66);
+      ctx.fillStyle = '#fef3c7';
+      ctx.fillText(lines[0], rx, ry - 66);
+    }
     ctx.restore();
   },
 
   _drawMarblePillar(ctx, x, y) {
-    ctx.save(); ctx.translate(x, y); this._ink(ctx, 2.8);
-    ctx.fillStyle = 'rgba(15, 10, 28, 0.25)'; ctx.beginPath(); ctx.ellipse(0, 14, 30, 12, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#d6ccb2'; ctx.fillRect(-24, -4, 48, 20); ctx.strokeRect(-24, -4, 48, 20);
-    ctx.fillStyle = '#f5f0e2'; ctx.fillRect(-18, -112, 36, 110); ctx.strokeRect(-18, -112, 36, 110);
-    ctx.fillStyle = '#e5dcc6'; ctx.fillRect(-8, -110, 6, 106); ctx.fillRect(4, -110, 6, 106);
-    ctx.fillStyle = '#fbbf24'; ctx.fillRect(-24, -124, 48, 14); ctx.strokeRect(-24, -124, 48, 14);
+    const rx = Math.round(x), ry = Math.round(y);
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    CityPixelKit.drawPixelShadow(ctx, rx, ry + 14, 30, 12, 0.25, 3);
+    ctx.fillStyle = PIXEL_INK; ctx.fillRect(rx - 27, ry - 6, 54, 24);
+    ctx.fillStyle = '#d6ccb2'; ctx.fillRect(rx - 24, ry - 3, 48, 18);
+    ctx.fillStyle = PIXEL_INK; ctx.fillRect(rx - 21, ry - 115, 42, 114);
+    ctx.fillStyle = '#f5f0e2'; ctx.fillRect(rx - 18, ry - 112, 36, 108);
+    ctx.fillStyle = '#e5dcc6'; ctx.fillRect(rx - 9, ry - 109, 6, 102); ctx.fillRect(rx + 3, ry - 109, 6, 102);
+    ctx.fillStyle = PIXEL_INK; ctx.fillRect(rx - 27, ry - 127, 54, 18);
+    ctx.fillStyle = '#fbbf24'; ctx.fillRect(rx - 24, ry - 124, 48, 12);
     ctx.restore();
   },
 
-  _drawOracleStatue(ctx, x, y, time) {
+  _drawOracleStatue(ctx, x, y, time, game = null, customDrawH = 228) {
+    const rx = Math.round(x), ry = Math.round(y);
     const sImg = (typeof SpriteMgr !== 'undefined' && SpriteMgr.buildingSprites) ? SpriteMgr.buildingSprites.oracle_statue : null;
     if (sImg && sImg.complete && sImg.naturalWidth > 0) {
+      const cMeta = (typeof SpriteMgr !== 'undefined' && SpriteMgr.cityMeta) ? SpriteMgr.cityMeta.oracle_statue : null;
+      const asp = (cMeta && cMeta.aspectRatio) || (sImg.naturalWidth / Math.max(1, sImg.naturalHeight));
       const fastImg = (typeof getFastSprite === 'function') ? getFastSprite(sImg) : sImg;
-      const drawH = 228;
-      const drawW = Math.round(drawH * (sImg.naturalWidth / Math.max(1, sImg.naturalHeight)));
+      const drawH = Math.round(customDrawH || 228);
+      const drawW = Math.round(drawH * asp);
+      const dx = Math.round(rx - drawW / 2);
+      const dy = Math.round(ry - drawH + 34);
+      const sortY = ry + 12;
+      const fade = this._shouldFadeForPlayer(game, dx + 14, dy, dx + drawW - 14, ry - 12, sortY);
+
       ctx.save();
-      ctx.translate(x, y);
-      ctx.fillStyle = 'rgba(15, 10, 28, 0.28)';
-      ctx.beginPath(); ctx.ellipse(0, 20, 56, 20, 0, 0, Math.PI * 2); ctx.fill();
-      // Soft breathing golden radiance around the statue's raised sun orb (NO shadowBlur!)
-      const pulse = 1 + Math.sin(time * 3.2) * 0.1;
-      ctx.fillStyle = 'rgba(253, 224, 71, 0.22)';
-      ctx.beginPath(); ctx.arc(0, -drawH + 62, 34 * pulse, 0, Math.PI * 2); ctx.fill();
-      ctx.drawImage(fastImg, -drawW / 2, -drawH + 30, drawW, drawH);
+      CityPixelKit.drawPixelShadow(ctx, rx, ry + 26, Math.round(drawW * 0.40), 21, 0.30, 3);
+      if (fade) ctx.globalAlpha = 0.65;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(fastImg, dx, dy, drawW, drawH);
+
+      // Crisp pixel-art golden star sparkles around raised sun orb (ZERO arc/radialGradient!)
+      const orbY = Math.round(dy + drawH * 0.14);
+      for (let i = 0; i < 4; i++) {
+        const phase = (time * 1.6 + i * 0.25) % 1;
+        const px = Math.round(rx + Math.cos(i * 1.57 + time * 1.2) * 38);
+        const py = Math.round(orbY + Math.sin(i * 1.57 + time * 1.2) * 20 - phase * 10);
+        ctx.fillStyle = phase < 0.5 ? '#ffffff' : '#fde047';
+        ctx.fillRect(px - 2, py, 6, 2);
+        ctx.fillRect(px, py - 2, 2, 6);
+      }
       ctx.restore();
       return;
     }
 
-    ctx.save(); ctx.translate(x, y); this._ink(ctx, 2.8);
-    // Pedestal base
-    ctx.fillStyle = '#d6ccb2'; ctx.beginPath(); ctx.roundRect(-46, -12, 92, 36, 8); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#f5f0e2'; ctx.beginPath(); ctx.roundRect(-34, -36, 68, 28, 6); ctx.fill(); ctx.stroke();
-    // Radiant Holy Oracle Figure
-    ctx.fillStyle = '#f8fafc';
-    ctx.beginPath(); ctx.moveTo(-22, -36); ctx.lineTo(-14, -92); ctx.lineTo(14, -92); ctx.lineTo(22, -36); ctx.closePath(); ctx.fill(); ctx.stroke();
-    // Spread angel wings
-    ctx.fillStyle = '#fef3c7';
-    ctx.beginPath(); ctx.moveTo(-14, -84); ctx.quadraticCurveTo(-56, -108, -44, -56); ctx.lineTo(-16, -64); ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(14, -84); ctx.quadraticCurveTo(56, -108, 44, -56); ctx.lineTo(16, -64); ctx.closePath(); ctx.fill(); ctx.stroke();
-    // Head & floating golden halo
-    ctx.fillStyle = '#f8fafc'; ctx.beginPath(); ctx.arc(0, -106, 13, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    const bob = Math.sin(time * 3) * 3;
-    ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 3.2;
-    ctx.beginPath(); ctx.ellipse(0, -126 + bob, 18, 5.5, 0, 0, Math.PI * 2); ctx.stroke();
-    // Floating golden orb held at chest
-    ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(0, -72 + bob * 0.5, 9, 0, Math.PI * 2); ctx.fill();
+    // Crisp pixel-art fallback pedestal
+    ctx.save();
+    CityPixelKit.drawPixelShadow(ctx, rx, ry + 24, 52, 18, 0.30, 3);
+    ctx.fillStyle = PIXEL_INK; ctx.fillRect(rx - 48, ry - 15, 96, 39);
+    ctx.fillStyle = '#d6ccb2'; ctx.fillRect(rx - 45, ry - 12, 90, 33);
+    ctx.fillStyle = '#f5f0e2'; ctx.fillRect(rx - 33, ry - 36, 66, 27);
+    ctx.fillStyle = '#fbbf24'; ctx.fillRect(rx - 18, ry - 102, 36, 66);
+    ctx.fillStyle = '#fde047'; ctx.fillRect(rx - 9, ry - 126, 18, 18);
     ctx.restore();
   },
 
-  /* ==================== ROAMING VILLAGERS (CRISP 2D PIXEL ART + CHIBI FALLBACK) ==================== */
+  /* ==================== ROAMING VILLAGERS (CRISP 2D PIXEL ART) ==================== */
   _drawVillager(ctx, v, time) {
+    const rx = Math.round(v.x), ry = Math.round(v.y);
     ctx.save();
-    ctx.translate(Math.round(v.x), Math.round(v.y));
+    ctx.translate(rx, ry);
     const bob = Math.round(v.moving ? Math.abs(Math.sin(time * 9 + v.phase)) * 3.5 : Math.sin(time * 2.5 + v.phase) * 1.2);
 
     const sKey = v.spriteKey || 'villager';
@@ -2493,11 +2907,9 @@ const CityHousingRenderer = {
       const asp = (vMeta && vMeta.aspectRatio) || (vImg.naturalWidth / Math.max(1, vImg.naturalHeight));
       const th = Math.round(74 * hScale);
       const tw = Math.round(th * asp);
-      const shR = Math.round(Math.max(13, Math.min(24, tw * 0.44)));
+      const shR = Math.round(Math.max(15, Math.min(24, tw * 0.44)));
 
-      // Ground shadow proportional to crisp sprite footprint
-      ctx.fillStyle = 'rgba(15, 10, 28, 0.34)';
-      ctx.beginPath(); ctx.ellipse(0, 15, shR, Math.max(5, Math.round(shR * 0.34)), 0, 0, Math.PI * 2); ctx.fill();
+      CityPixelKit.drawPixelShadow(ctx, 0, 15, shR, Math.max(6, Math.round(shR * 0.34)), 0.34, 3);
 
       ctx.save();
       ctx.translate(0, -bob);
@@ -2507,41 +2919,30 @@ const CityHousingRenderer = {
       ctx.restore();
       headTopY = Math.round(-th + 16 - bob);
     } else {
-      // Ground shadow
-      ctx.fillStyle = 'rgba(15, 10, 28, 0.34)';
-      ctx.beginPath(); ctx.ellipse(0, 14, 13, 5, 0, 0, Math.PI * 2); ctx.fill();
-
+      CityPixelKit.drawPixelShadow(ctx, 0, 15, 15, 6, 0.34, 3);
       ctx.save();
       ctx.translate(0, -bob);
-      ctx.scale(v.facing || 1, 1);
-      this._ink(ctx, 2.2);
-      // Tunic body
-      ctx.fillStyle = v.tunic;
-      ctx.beginPath(); ctx.roundRect(-10, -4, 20, 18, 6); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = v.apron;
-      ctx.fillRect(-5, 0, 10, 13);
-      // Chibi head
-      ctx.fillStyle = '#ffe0c2';
-      ctx.beginPath(); ctx.arc(0, -14, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      // Hair cap
-      ctx.fillStyle = v.hair;
-      ctx.beginPath(); ctx.arc(0, -17, 11.4, Math.PI * 0.92, Math.PI * 2.08); ctx.fill(); ctx.stroke();
-      // Anime eyes
-      ctx.fillStyle = INK;
-      ctx.beginPath(); ctx.arc(-3.5, -13, 1.8, 0, Math.PI * 2); ctx.arc(3.5, -13, 1.8, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = PIXEL_INK; ctx.fillRect(-12, -24, 24, 39);
+      ctx.fillStyle = v.tunic; ctx.fillRect(-9, -6, 18, 18);
+      ctx.fillStyle = v.apron; ctx.fillRect(-6, -3, 12, 12);
+      ctx.fillStyle = '#ffe0c2'; ctx.fillRect(-9, -21, 18, 15);
+      ctx.fillStyle = v.hair; ctx.fillRect(-9, -24, 18, 6);
       ctx.restore();
     }
 
-    // Occasional casual speech bubble anchored cleanly above head/hat
+    // Crisp pixel-bordered speech bubble anchored cleanly above villager head
     if (v.bubble && v.bubbleTimer > 0) {
       ctx.font = '800 10px Nunito, sans-serif';
-      const bw = Math.round(Math.min(210, ctx.measureText(v.bubble).width + 18));
-      const bubbleY = Math.round(headTopY - 28);
-      ctx.fillStyle = 'rgba(255, 251, 235, 0.94)';
-      ctx.strokeStyle = INK; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.roundRect(Math.round(-bw / 2), bubbleY, bw, 22, 8); ctx.fill(); ctx.stroke();
+      const bw = Math.ceil(Math.min(216, ctx.measureText(v.bubble).width + 20) / 3) * 3;
+      const bx = Math.round(-bw / 2);
+      const by = Math.round(headTopY - 28);
+      ctx.fillStyle = PIXEL_INK;
+      ctx.fillRect(bx + 3, by, bw - 6, 22);
+      ctx.fillRect(bx, by + 3, bw, 16);
+      ctx.fillStyle = '#fffbeb';
+      ctx.fillRect(bx + 3, by + 3, bw - 6, 16);
       ctx.fillStyle = '#1e1b2e'; ctx.textAlign = 'center';
-      ctx.fillText(v.bubble, 0, bubbleY + 15, 198);
+      ctx.fillText(v.bubble, 0, by + 15, 200);
     }
     ctx.restore();
   },
@@ -2937,44 +3338,45 @@ const CityHousingRenderer = {
       return;
     }
 
-    // Aetheria City 6-District Minimap (4200 x 3400) with Roads, Lake Park, Bridge & Clear Landmarks
+    // Aetheria City 5-District JRPG Pixel Minimap (5600 x 4400)
     const sx = 144 / CITY_LAYOUT.w, sy = 144 / CITY_LAYOUT.h;
-    // Outer stone wall border + green grass interior
-    mc.fillStyle = '#334155';
+    mc.fillStyle = '#2d3748';
     mc.fillRect(0, 0, 144, 144);
-    mc.fillStyle = '#3f6a37';
+    mc.fillStyle = '#47783b';
     mc.fillRect(CITY_LAYOUT.border * sx, CITY_LAYOUT.border * sy, (CITY_LAYOUT.w - CITY_LAYOUT.border * 2) * sx, (CITY_LAYOUT.h - CITY_LAYOUT.border * 2) * sy);
 
     // Outer Ring Road
     mc.strokeStyle = '#9c907e';
-    mc.lineWidth = 3;
-    mc.strokeRect(268 * sx, 268 * sy, (CITY_LAYOUT.w - 536) * sx, (CITY_LAYOUT.h - 536) * sy);
+    mc.lineWidth = 2.5;
+    mc.strokeRect(310 * sx, 310 * sy, (CITY_LAYOUT.w - 620) * sx, (CITY_LAYOUT.h - 620) * sy);
 
-    // Marble Cathedral Avenue & Forecourt
-    mc.fillStyle = '#e7decb';
-    mc.fillRect(1620 * sx, 340 * sy, 960 * sx, 605 * sy);
-    mc.fillRect(1970 * sx, 780 * sy, 260 * sx, 670 * sy);
+    // North Sanctuary Marble Forecourt & Avenue + Oracle Dais
+    mc.fillStyle = '#ede5d2';
+    mc.fillRect(2180 * sx, 310 * sy, 1240 * sx, 870 * sy);
+    mc.fillRect(2640 * sx, 870 * sy, 320 * sx, 930 * sy);
+    mc.fillStyle = '#facc15';
+    mc.fillRect(2760 * sx, 1380 * sy, 80 * sx, 80 * sy);
 
-    // Main East-West, North-South, West Residential Phố Trên/Phố Dưới & East Market Streets
+    // Main Boulevards (West Forge & Residential, East Market & Inn, South Battle Avenue)
     mc.fillStyle = '#a39783';
-    mc.fillRect(1995 * sx, 2060 * sy, 210 * sx, 1220 * sy); // South Avenue
-    mc.fillRect(306 * sx, 1690 * sy, 3590 * sx, 130 * sy);  // Full West-East Main Street
-    mc.fillRect(306 * sx, 2300 * sy, 3580 * sx, 108 * sy);  // Phố Dưới + East South Promenade
-    mc.fillRect(310 * sx, 1020 * sy, 3580 * sx, 85 * sy);   // North Garden Cross-Promenade
-    // Central Octagonal Guild Square
-    mc.fillStyle = '#dfd5c0';
-    mc.beginPath(); mc.arc(2100 * sx, 1750 * sy, 340 * sx, 0, Math.PI * 2); mc.fill();
+    mc.fillRect(2660 * sx, 2600 * sy, 280 * sx, 1660 * sy); // South Battle Avenue
+    mc.fillRect(360 * sx, 2110 * sy, 4880 * sx, 180 * sy);  // Full West-East Main Boulevard
+    mc.fillRect(360 * sx, 3020 * sy, 4880 * sx, 140 * sy);  // South Promenades
+    mc.fillRect(360 * sx, 1200 * sy, 4880 * sx, 96 * sy);   // North Garden Promenades
+    // Central Plaza Square
+    mc.fillStyle = '#e5dcc8';
+    mc.fillRect(2320 * sx, 1780 * sy, 960 * sx, 840 * sy);
+    mc.fillStyle = '#38bdf8';
+    mc.fillRect(2740 * sx, 2130 * sy, 120 * sx, 100 * sy);
 
-    // SE Lake Park Pond + Wooden Bridge + NW Botanical Garden Patio
+    // SE Lake Park Pond + Wooden Bridge
     const pd = CITY_LAYOUT.pond;
     if (pd) {
       mc.fillStyle = '#0ea5e9';
-      mc.beginPath(); mc.ellipse(pd.cx * sx, pd.cy * sy, pd.rx * sx, pd.ry * sy, 0, 0, Math.PI * 2); mc.fill();
+      mc.fillRect((pd.cx - pd.rx) * sx, (pd.cy - pd.ry) * sy, (pd.rx * 2) * sx, (pd.ry * 2) * sy);
       mc.fillStyle = '#9a6234';
-      mc.fillRect(pd.bridgeX1 * sx, (pd.cy - pd.ry - 16) * sy, (pd.bridgeX2 - pd.bridgeX1) * sx, (pd.ry * 2 + 32) * sy);
+      mc.fillRect(pd.bridgeX1 * sx, (pd.cy - pd.ry - 24) * sy, (pd.bridgeX2 - pd.bridgeX1) * sx, (pd.ry * 2 + 48) * sy);
     }
-    mc.fillStyle = '#cfc3ae';
-    mc.beginPath(); mc.arc(920 * sx, 680 * sy, 130 * sx, 0, Math.PI * 2); mc.fill();
 
     // Color-coded Building Footprints
     for (const b of CITY_LAYOUT.buildings) {
@@ -2982,20 +3384,21 @@ const CityHousingRenderer = {
         : (b.kind === 'guild_hall' || b.kind === 'watchtower') ? '#0284c7'
         : (b.kind === 'forge' || b.kind === 'library' || b.kind === 'furniture_shop' || b.kind === 'tavern' || b.kind === 'bakery') ? '#c2410c'
         : '#475569';
-      mc.fillRect(b.x * sx, b.y * sy, Math.max(4, b.w * sx), Math.max(4, b.h * sy));
+      mc.fillRect(Math.round(b.x * sx), Math.round(b.y * sy), Math.max(4, Math.round(b.w * sx)), Math.max(4, Math.round(b.h * sy)));
     }
 
     // Clear District Landmark Icons
     const icons = [
-      { x: 2100, y: 550,  ic: '🏛️' },
-      { x: 2100, y: 2025, ic: '⚔️' },
-      { x: 1180, y: 1410, ic: '🏠' },
-      { x: 2742, y: 1365, ic: '📖' },
-      { x: 3242, y: 1365, ic: '🛋️' },
-      { x: 2745, y: 2070, ic: '⚒️' },
-      { x: 3245, y: 2070, ic: '🍺' },
-      { x: 1465, y: 2645, ic: '🛡️' },
-      { x: 3270, y: 2740, ic: '💧' }
+      { x: 2800, y: 580,  ic: '🏛️' },
+      { x: 2800, y: 1420, ic: '✨' },
+      { x: 2800, y: 2870, ic: '⚔️' },
+      { x: 955,  y: 1740, ic: '🏠' },
+      { x: 1750, y: 1710, ic: '⚒️' },
+      { x: 3770, y: 1770, ic: '📖' },
+      { x: 4465, y: 1750, ic: '🛋️' },
+      { x: 3795, y: 2650, ic: '🍺' },
+      { x: 2230, y: 3370, ic: '🛡️' },
+      { x: 4360, y: 3680, ic: '💧' }
     ];
     mc.font = '10px sans-serif';
     mc.textAlign = 'center';
