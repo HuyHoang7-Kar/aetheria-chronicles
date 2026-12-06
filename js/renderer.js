@@ -430,7 +430,7 @@ const WallRowCache = {
       this._rows.clear();
       this._prefix = keyPrefix;
     }
-    const rKey = `${row.gy}`;
+    const rKey = `${row.gy}:${wallTex ? 1 : 0}`;
     let entry = this._rows.get(rKey);
     if (!entry && typeof document !== 'undefined') {
       try {
@@ -452,6 +452,7 @@ const WallRowCache = {
             : Object.assign(document.createElement('canvas'), { width: cw, height: ch });
           const g = canvas.getContext('2d');
           if (g) {
+            g.imageSmoothingEnabled = false;
             g.translate(-x0, -y0);
             drawDungeonWallRow25D(g, row, mapId, 0, wallTex);
             entry = { canvas, x0, y0, cw, ch };
@@ -461,7 +462,8 @@ const WallRowCache = {
       } catch (e) { entry = null; }
     }
     if (entry) {
-      ctx.drawImage(entry.canvas, entry.x0, entry.y0, entry.cw, entry.ch);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(entry.canvas, Math.round(entry.x0), Math.round(entry.y0), entry.cw, entry.ch);
     } else {
       drawDungeonWallRow25D(ctx, row, mapId, time, wallTex);
     }
@@ -2805,6 +2807,16 @@ function invalidateWallCache(mapId) {
   if (typeof MapChunkCache !== 'undefined' && MapChunkCache.clear) MapChunkCache.clear();
 }
 
+const WALL_SPLIT_RATIOS = {
+  1: 20 / 64,
+  2: 22 / 64,
+  3: 20 / 64,
+  4: 23 / 64,
+  5: 21 / 64,
+  6: 19 / 64,
+  7: 22 / 64
+};
+
 function getOptionalWallPattern(ctx, mapId) {
   if (_wallPatternCache[mapId] === false) return null;
   if (_wallPatternCache[mapId]) return _wallPatternCache[mapId];
@@ -2812,15 +2824,20 @@ function getOptionalWallPattern(ctx, mapId) {
   if (!img || !img.complete || !img.naturalWidth) return null;
   try {
     const iw = img.naturalWidth, ih = img.naturalHeight;
-    const splitY = Math.round(ih * 0.33); // Top 33% = 2.5D Roof Cap, Bottom 67% = Vertical Brick Front Face!
+    const ratio = WALL_SPLIT_RATIOS[mapId] || 0.33;
+    const splitY = Math.round(ih * ratio); // Crisp Top Cap (roof) vs Vertical Brick Front Face!
     const topC = document.createElement('canvas');
-    topC.width = 64; topC.height = 46;
-    topC.getContext('2d').drawImage(img, 0, 0, iw, splitY, 0, 0, 64, 46);
+    topC.width = 128; topC.height = 40;
+    const tg = topC.getContext('2d');
+    tg.imageSmoothingEnabled = false;
+    tg.drawImage(img, 0, 0, iw, splitY, 0, 0, 128, 40);
     const topPat = ctx.createPattern(topC, 'repeat');
 
     const faceC = document.createElement('canvas');
-    faceC.width = 64; faceC.height = 34;
-    faceC.getContext('2d').drawImage(img, 0, splitY, iw, ih - splitY, 0, 0, 64, 34);
+    faceC.width = 80; faceC.height = 32;
+    const fg = faceC.getContext('2d');
+    fg.imageSmoothingEnabled = false;
+    fg.drawImage(img, 0, splitY, iw, ih - splitY, 0, 0, 80, 32);
 
     if (topPat) {
       const pack = { topPat, faceImg: faceC };
@@ -3076,20 +3093,23 @@ function drawDungeonWallRow25D(ctx, row, mapId, time, wallTex) {
   const FACE_H = 34;
   const CELL_W = 40;
   ctx.save();
+  ctx.imageSmoothingEnabled = false;
 
   // 1. Draw Top Cap spans for this row
   for (const tr of row.topRuns) {
-    const topY = row.y - 6;
+    const topX = Math.round(tr.x);
+    const topY = Math.round(row.y - 6);
+    const topW = Math.round(tr.w);
     const capH = 46;
     ctx.fillStyle = pal.top;
-    ctx.fillRect(tr.x, topY, tr.w, capH);
+    ctx.fillRect(topX, topY, topW, capH);
 
-    // Optional PNG texture overlay on Top Cap (2.5D upper stone/moss/sand cap!)
+    // Crisp 2D Pixel-Art PNG texture on Top Cap (zero alpha tinting so snow roof stays vivid!)
     if (wallTex) {
       ctx.save();
-      ctx.globalAlpha = wallTex.topPat ? 0.94 : 0.28;
+      ctx.globalAlpha = wallTex.topPat ? 1.0 : 0.28;
       ctx.fillStyle = wallTex.topPat || wallTex;
-      ctx.fillRect(tr.x, topY, tr.w, capH);
+      ctx.fillRect(topX, topY, topW, capH);
       ctx.restore();
     } else {
       // Crisp top stone/terrain/ocean grain per 40px tile
@@ -3126,32 +3146,35 @@ function drawDungeonWallRow25D(ctx, row, mapId, time, wallTex) {
 
   // 2. Draw South-Facing 34px Vertical Wall Faces (ONLY where row below is walkable floor!)
   for (const sf of row.southFaces) {
-    const fy = row.baseY - FACE_H;
-    // Top cap overhang rim separating roof from vertical front face
+    const sfX = Math.round(sf.x);
+    const sfW = Math.round(sf.w);
+    const fy = Math.round(row.baseY - FACE_H);
+    // Crisp roof lip rim separating top cap from vertical front face
     ctx.fillStyle = pal.topBevel;
-    ctx.fillRect(sf.x, fy - 5, sf.w, 6);
+    ctx.fillRect(sfX, fy - 3, sfW, 3);
     ctx.fillStyle = INK;
-    ctx.fillRect(sf.x, fy, sf.w, 2.5);
+    ctx.fillRect(sfX, fy, sfW, 2.5);
 
-    // Front Face Body (crisp horizontally tiled 2.5D brick face when PNG loaded!)
+    // Front Face Body (crisp horizontally tiled 2.5D pixel-art brick face when PNG loaded!)
     if (wallTex && wallTex.faceImg) {
-      const fImg = wallTex.faceImg, fw = fImg.width || 64;
+      const fImg = wallTex.faceImg, fw = fImg.width || 80;
       ctx.save();
       ctx.beginPath();
-      ctx.rect(sf.x, fy + 2, sf.w, FACE_H - 2);
+      ctx.rect(sfX, fy + 2, sfW, FACE_H - 2);
       ctx.clip();
-      const startX = Math.floor(sf.x / fw) * fw;
-      for (let dx = startX; dx < sf.x + sf.w; dx += fw) {
-        ctx.drawImage(fImg, dx, fy + 2, fw, FACE_H - 2);
+      ctx.imageSmoothingEnabled = false;
+      const startX = Math.floor(sfX / fw) * fw;
+      for (let dx = startX; dx < sfX + sfW; dx += fw) {
+        ctx.drawImage(fImg, Math.round(dx), fy + 2, fw, FACE_H - 2);
       }
       ctx.restore();
-      continue;
+    } else {
+      ctx.fillStyle = wallTex || pal.face;
+      ctx.fillRect(sfX, fy + 2, sfW, FACE_H - 2);
     }
-    ctx.fillStyle = wallTex || pal.face;
-    ctx.fillRect(sf.x, fy + 2, sf.w, FACE_H - 2);
 
-    // Procedural Biome 3/4 Architecture Detailing per 40px module
-    for (let gx = sf.gx; gx < sf.gx + sf.cells; gx++) {
+    // Procedural Biome 3/4 Architecture Detailing only when PNG texture is not yet loaded
+    if (!(wallTex && wallTex.faceImg)) for (let gx = sf.gx; gx < sf.gx + sf.cells; gx++) {
       const tx = gx * CELL_W;
       const hash = (gx * 73 + row.gy * 137) >>> 0;
 

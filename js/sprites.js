@@ -264,14 +264,15 @@ const SpriteMgr = {
     // Preload 2.5D Wall textures declared in manifest + optional auto-loader for remaining Ch.4..7 walls
     Object.entries(this.ASSET_MANIFEST.walls || {}).forEach(([chStr, src]) => {
       const ch = Number(chStr);
-      this.preloadImage(src, img => {
+      const wallUrl = src.includes('?') ? src : `${src}?v=2`;
+      this.preloadImage(wallUrl, img => {
         this.wallSprites[ch] = img;
         if (typeof invalidateWallCache === 'function') invalidateWallCache(ch);
       });
     });
     for (let ch = 1; ch <= 7; ch++) {
       if (this.ASSET_MANIFEST.walls && this.ASSET_MANIFEST.walls[ch]) continue;
-      this.preloadImage(`assets/walls/wall_ch${ch}.png`, img => {
+      this.preloadImage(`assets/walls/wall_ch${ch}.png?v=2`, img => {
         this.wallSprites[ch] = img;
         if (typeof invalidateWallCache === 'function') invalidateWallCache(ch);
       });
