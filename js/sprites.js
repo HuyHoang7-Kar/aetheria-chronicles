@@ -149,36 +149,46 @@ const SpriteMgr = {
     return Array.isArray(entry) ? entry.includes(key) : Boolean(entry[key]);
   },
 
-  async init(onProgress = null) {
-    this._inFlight = this._inFlight || {};
-    this._chapterReady = this._chapterReady || {};
-    this._lazyQueue = [];
-    this._lazyScheduled = false;
-
-    const reportProg = (done, total) => {
-      if (typeof onProgress === 'function') {
-        try { onProgress(done, total); } catch (e) {}
-      }
-    };
-
-    // Prioritize 4-dir hero metadata + boss/NPC/weapon/mob/building/prop JSON metadata FIRST
+  async init() {
+    // Prioritize 4-dir hero metadata + boss & NPC metadata FIRST so Title/CharSelect/Bosses/NPCs load crisp & fast
     try {
       const [hResp, bResp, nResp, wResp, mResp, cResp, pResp] = await Promise.all([
-        fetch('assets/heroes/characters_sprites.json?v=3'),
-        fetch('assets/bosses/bosses_sprites.json?v=3'),
-        fetch('assets/npcs/npcs_sprites.json?v=4'),
-        fetch('assets/weapons/weapons_sprites.json?v=3'),
-        fetch('assets/mobs/monsters_sprites.json?v=3'),
-        fetch('assets/buildings/city_sprites.json?v=3'),
-        fetch('assets/props/props_sprites.json?v=3')
+        fetch('assets/heroes/characters_sprites.json?v=1'),
+        fetch('assets/bosses/bosses_sprites.json?v=2'),
+        fetch('assets/npcs/npcs_sprites.json?v=3'),
+        fetch('assets/weapons/weapons_sprites.json?v=2'),
+        fetch('assets/mobs/monsters_sprites.json?v=2'),
+        fetch('assets/buildings/city_sprites.json?v=2'),
+        fetch('assets/props/props_sprites.json?v=2')
       ]);
-      if (hResp && hResp.ok) { const meta = await hResp.json(); if (meta && typeof meta === 'object') this.heroMeta = meta; }
-      if (bResp && bResp.ok) { const bMeta = await bResp.json(); if (bMeta && typeof bMeta === 'object') this.bossMeta = bMeta; }
-      if (nResp && nResp.ok) { const nMeta = await nResp.json(); if (nMeta && typeof nMeta === 'object') this.npcMeta = nMeta; }
-      if (wResp && wResp.ok) { const wMeta = await wResp.json(); if (wMeta && typeof wMeta === 'object') this.weaponMeta = wMeta; }
-      if (mResp && mResp.ok) { const mMeta = await mResp.json(); if (mMeta && typeof mMeta === 'object') this.mobMeta = mMeta; }
-      if (cResp && cResp.ok) { const cMeta = await cResp.json(); if (cMeta && typeof cMeta === 'object') this.cityMeta = cMeta; }
-      if (pResp && pResp.ok) { const pMeta = await pResp.json(); if (pMeta && typeof pMeta === 'object') this.propMeta = pMeta; }
+      if (hResp && hResp.ok) {
+        const meta = await hResp.json();
+        if (meta && typeof meta === 'object') this.heroMeta = meta;
+      }
+      if (bResp && bResp.ok) {
+        const bMeta = await bResp.json();
+        if (bMeta && typeof bMeta === 'object') this.bossMeta = bMeta;
+      }
+      if (nResp && nResp.ok) {
+        const nMeta = await nResp.json();
+        if (nMeta && typeof nMeta === 'object') this.npcMeta = nMeta;
+      }
+      if (wResp && wResp.ok) {
+        const wMeta = await wResp.json();
+        if (wMeta && typeof wMeta === 'object') this.weaponMeta = wMeta;
+      }
+      if (mResp && mResp.ok) {
+        const mMeta = await mResp.json();
+        if (mMeta && typeof mMeta === 'object') this.mobMeta = mMeta;
+      }
+      if (cResp && cResp.ok) {
+        const cMeta = await cResp.json();
+        if (cMeta && typeof cMeta === 'object') this.cityMeta = cMeta;
+      }
+      if (pResp && pResp.ok) {
+        const pMeta = await pResp.json();
+        if (pMeta && typeof pMeta === 'object') this.propMeta = pMeta;
+      }
     } catch (e) { /* offline / fallback cleanly */ }
 
     try {
@@ -195,317 +205,136 @@ const SpriteMgr = {
       this.db = null;
     }
 
-    this._villagerAliasMap = {
+    // Load all 12 Heroes (Custom skin from IndexedDB takes priority, else built-in transparent PNG + 4-dir sheet)
+    const loaders = HEROES.map(async h => {
+      await this.loadHeroSheet(h.id);
+      const savedDataUrl = await this.getDB(h.id);
+      if (savedDataUrl) {
+        this.customFlags[h.id] = true;
+        await this.loadIntoMap(h.id, savedDataUrl, false);
+      } else {
+        await this.loadIntoMap(h.id, h.asset, false, true);
+      }
+    });
+    await Promise.all(loaders);
+    UI.renderCharSelect();
+
+    // Preload crisp pixel-art Boss PNGs (img._scaled = null to avoid bilinear softening!)
+    this.ASSET_MANIFEST.bosses.forEach(k => {
+      const bMeta = this.bossMeta && this.bossMeta[k];
+      const url = (bMeta && bMeta.file) ? `${bMeta.file}?v=2` : `assets/bosses/${k}.png?v=2`;
+      this.preloadImage(url, img => { img._scaled = null; this.bossSprites[k] = img; });
+    });
+    this.ASSET_MANIFEST.mobs.forEach(k => {
+      const mMeta = this.mobMeta && this.mobMeta[k];
+      const url = (mMeta && mMeta.file) ? `${mMeta.file}?v=2` : `assets/mobs/${k}.png?v=2`;
+      this.preloadImage(url, img => {
+        img._scaled = null; // Preserve crisp pixel art (draw directly with imageSmoothingEnabled = false)
+        this.mobSprites[k] = img;
+      });
+    });
+    const villagerAliasMap = {
       villager_flower: 'villager_2',
       villager_baker: 'villager_3',
       villager_merchant: 'villager_4',
       villager_elder: 'villager_5',
       villager_market: 'villager_6'
     };
-
-    const activeHeroId = (typeof Account !== 'undefined' && Account.activeHeroId) ? Account.activeHeroId : 'kael';
-
-    // 1) Critical Boot Tasks: ALL 12 Hero portraits & 4-dir sheets + ALL 56 Skill/Boss/Mob VFX + Hub + Ch.1 + weapons/items
-    const bootTasks = [];
-    if (typeof HEROES !== 'undefined' && Array.isArray(HEROES)) {
-      HEROES.forEach(h => {
-        bootTasks.push(async () => {
-          await this.loadHeroSheet(h.id);
-          const savedDataUrl = await this.getDB(h.id);
-          if (savedDataUrl) {
-            this.customFlags[h.id] = true;
-            await this.loadIntoMap(h.id, savedDataUrl, false);
-          } else {
-            await this.loadIntoMap(h.id, h.asset, false, true);
+    this.ASSET_MANIFEST.npcs.forEach(k => {
+      const nMeta = this.npcMeta && this.npcMeta[k];
+      const url = (nMeta && nMeta.file) ? `${nMeta.file}?v=3` : `assets/npcs/${k}.png?v=3`;
+      this.preloadImage(url, img => {
+        img._scaled = null; // Preserve crisp pixel art (draw directly with imageSmoothingEnabled = false)
+        this.npcSprites[k] = img;
+        if (villagerAliasMap[k]) {
+          if (!this.npcSprites[villagerAliasMap[k]]) this.npcSprites[villagerAliasMap[k]] = img;
+          if (this.npcMeta && this.npcMeta[k] && !this.npcMeta[villagerAliasMap[k]]) {
+            this.npcMeta[villagerAliasMap[k]] = this.npcMeta[k];
           }
-        });
+        }
+      });
+    });
+    this.ASSET_MANIFEST.props.forEach(k => {
+      const pMeta = this.propMeta && this.propMeta[k];
+      const url = (pMeta && pMeta.file) ? `${pMeta.file}?v=2` : `assets/props/${k}.png?v=2`;
+      this.preloadImage(url, img => {
+        img._scaled = null; // Preserve crisp pixel art (draw directly with imageSmoothingEnabled = false)
+        this.propSprites[k] = img;
+      });
+    });
+    this.ASSET_MANIFEST.weapons.forEach(k => {
+      const wMeta = this.weaponMeta && this.weaponMeta[k];
+      const url = (wMeta && wMeta.file) ? `${wMeta.file}?v=2` : `assets/weapons/${k}.png?v=2`;
+      this.preloadImage(url, img => {
+        img._scaled = null; // Preserve crisp pixel art (draw directly with imageSmoothingEnabled = false)
+        this.weaponSprites[k] = img;
+      });
+    });
+    this.ASSET_MANIFEST.items.forEach(k => {
+      this.preloadImage(`assets/items/${k}.png?v=2`, img => {
+        img._scaled = null; // Preserve crisp pixel art (draw directly with imageSmoothingEnabled = false)
+        this.itemSprites[k] = img;
+      });
+    });
+    (this.ASSET_MANIFEST.buildings || []).forEach(k => {
+      const cMeta = this.cityMeta && this.cityMeta[k];
+      const url = (cMeta && cMeta.file) ? `${cMeta.file}?v=2` : `assets/buildings/${k}.png?v=2`;
+      this.preloadImage(url, img => {
+        img._scaled = null; // Preserve crisp 2D JRPG pixel art (imageSmoothingEnabled = false)
+        this.buildingSprites[k] = img;
+      });
+    });
+    (this.ASSET_MANIFEST.furniture || []).forEach(k => {
+      this.preloadImage(`assets/furniture/${k}.png`, img => {
+        img._scaled = this.prescaleImage(img, 256);
+        this.furnitureSprites[k] = img;
+        if (k.startsWith('floor_') && typeof CityHousingRenderer !== 'undefined' && CityHousingRenderer.invalidateHouseCache) {
+          CityHousingRenderer.invalidateHouseCache();
+        }
+      });
+    });
+    Object.entries(this.ASSET_MANIFEST.tiles).forEach(([mapIdStr, src]) => {
+      const mapId = Number(mapIdStr);
+      const tileUrl = src.includes('?') ? src : `${src}?v=2`;
+      this.preloadImage(tileUrl, img => {
+        this.tileSprites[mapId] = img;
+        if (typeof applyTilePattern === 'function') applyTilePattern(mapId, img);
+      });
+    });
+
+    // Preload 2.5D Wall textures declared in manifest + optional auto-loader for remaining Ch.4..7 walls
+    Object.entries(this.ASSET_MANIFEST.walls || {}).forEach(([chStr, src]) => {
+      const ch = Number(chStr);
+      const wallUrl = src.includes('?') ? src : `${src}?v=2`;
+      this.preloadImage(wallUrl, img => {
+        this.wallSprites[ch] = img;
+        if (typeof invalidateWallCache === 'function') invalidateWallCache(ch);
+      });
+    });
+    for (let ch = 1; ch <= 7; ch++) {
+      if (this.ASSET_MANIFEST.walls && this.ASSET_MANIFEST.walls[ch]) continue;
+      this.preloadImage(`assets/walls/wall_ch${ch}.png?v=2`, img => {
+        this.wallSprites[ch] = img;
+        if (typeof invalidateWallCache === 'function') invalidateWallCache(ch);
       });
     }
 
-    const coreNpcs = new Set([
-      'borin', 'carpenter', 'eldrin', 'knight', 'seraphina', 'shade',
-      'villager', 'villager_baker', 'villager_elder', 'villager_flower', 'villager_market', 'villager_merchant',
-      'npc_nyx', 'npc_guard_tung', 'npc_acolyte_mac', 'npc_blacksmith_bach', 'npc_innkeeper_sau', 'npc_baker_minh',
-      'npc_grandma_lan', 'npc_herb_girl_may', 'npc_kid_ti', 'npc_woodcutter_ba', 'npc_refugee_hai'
-    ]);
-    const coreProps = new Set([
-      'waypoint_hub', 'portal_locked', 'portal_open', 'quest_board', 'coop_board',
-      'tree', 'treasure_chest', 'campfire', 'ancient_stele', 'boss_ritual_ch1', 'goblin_war_drum', 'rock'
-    ]);
-
-    const addTask = fn => bootTasks.push(fn);
-    addTask(() => this._loadTile(0));
-    addTask(() => this._loadTile(1));
-    addTask(() => this._loadWall(1));
-    (this.ASSET_MANIFEST.buildings || []).forEach(k => addTask(() => this._loadBuilding(k)));
-    (this.ASSET_MANIFEST.weapons || []).forEach(k => addTask(() => this._loadWeapon(k)));
-    (this.ASSET_MANIFEST.items || []).forEach(k => addTask(() => this._loadItem(k)));
-    this._collectChapterLoaders(1).forEach(fn => addTask(fn));
-    const resumeMap = (typeof Account !== 'undefined' && Number(Account.lastMapId) > 1) ? Number(Account.lastMapId) : 0;
-    if (resumeMap) this._collectChapterLoaders(resumeMap).forEach(fn => addTask(fn));
-    coreNpcs.forEach(k => addTask(() => this._loadNpc(k)));
-    coreProps.forEach(k => addTask(() => this._loadProp(k)));
-    // Guarantee ALL 56 combat & skill VFX PNGs are decoded & GPU-cached at load (ZERO missing skill VFX!)
-    [
+    // Preload all 54 Combat VFX sprites (slashes, projectiles, zones, mobs, bosses, status)
+    const vfxSubDirs = [
       ['vfx_slashes', 'slashes'],
       ['vfx_projectiles', 'projectiles'],
       ['vfx_zones', 'zones'],
       ['vfx_mobs', 'mobs'],
       ['vfx_bosses', 'bosses'],
       ['vfx_status', 'status']
-    ].forEach(([group, folder]) => {
-      (this.ASSET_MANIFEST[group] || []).forEach(k => addTask(() => this._loadVfx(folder, k)));
-    });
-
-    let done = 0;
-    const total = Math.max(1, bootTasks.length);
-    reportProg(0, total);
-    await Promise.all(bootTasks.map(fn => Promise.resolve(fn()).finally(() => {
-      done++;
-      reportProg(done, total);
-    })));
-    this._chapterReady[1] = Promise.resolve();
-    if (typeof UI !== 'undefined' && UI.renderCharSelect) UI.renderCharSelect();
-
-    // 2) Enqueue remaining Ch.2..8 maps, props/npcs & furniture in idle frames (on-demand ensured on map switch)
-    for (let ch = 2; ch <= 8; ch++) {
-      this._collectChapterLoaders(ch).forEach(fn => this._lazyQueue.push(fn));
-    }
-    this.ASSET_MANIFEST.npcs.forEach(k => { if (!coreNpcs.has(k)) this._lazyQueue.push(() => this._loadNpc(k)); });
-    this.ASSET_MANIFEST.props.forEach(k => { if (!coreProps.has(k)) this._lazyQueue.push(() => this._loadProp(k)); });
-    (this.ASSET_MANIFEST.furniture || []).forEach(k => this._lazyQueue.push(() => this._loadFurniture(k)));
-    this._scheduleLazyDrain();
-  },
-
-  _collectChapterLoaders(mapId) {
-    const id = Number(mapId);
-    const fns = [];
-    if (this.ASSET_MANIFEST.tiles[id]) fns.push(() => this._loadTile(id));
-    if (id >= 1 && id <= 7) fns.push(() => this._loadWall(id));
-    const chapMap = {
-      1: {
-        bosses: ['slime_king', 'goblin_warlord'],
-        mobs: ['slime', 'slime_grass', 'goblin', 'goblin_club', 'goblin_archer', 'goblin_caravan', 'bat'],
-        props: ['boss_ritual_ch1', 'goblin_war_drum', 'tree', 'rock', 'treasure_chest'],
-        npcs: ['npc_woodcutter_ba', 'npc_refugee_hai', 'knight', 'npc_scout_quan'],
-        vfx: [['bosses', 'boss_proj_slime'], ['bosses', 'boss_telegraph_ring'], ['mobs', 'mob_goblin_arrow']]
-      },
-      2: {
-        bosses: ['treant', 'swamp_hydra', 'swamp_scorpion_boss'],
-        mobs: ['slime_toxic', 'swamp_crab', 'lizardman', 'toxic_flower_turret'],
-        props: ['boss_ritual_ch2', 'hydra_nest', 'scorpion_nest', 'mushroom'],
-        npcs: ['knight'],
-        vfx: [['bosses', 'boss_proj_treant'], ['mobs', 'mob_toxic_puddle'], ['mobs', 'mob_crab_shell']]
-      },
-      3: {
-        bosses: ['sand_sorcerer', 'bone_dragon', 'desert_stalker'],
-        mobs: ['scorpion', 'desert_assassin', 'desert_mage', 'scarab', 'skeleton'],
-        props: ['boss_ritual_ch3', 'bone_dragon_nest', 'stalker_totem', 'cactus'],
-        npcs: ['knight'],
-        vfx: [['bosses', 'boss_proj_sand_spear'], ['bosses', 'boss_proj_bone'], ['bosses', 'boss_bone_spike'], ['mobs', 'mob_sand_vortex'], ['mobs', 'mob_scarab_dash']]
-      },
-      4: {
-        bosses: ['vampire_lord'],
-        mobs: ['lich', 'slime_blood', 'bat'],
-        props: ['boss_ritual_ch4', 'blood_altar', 'sea_brazier'],
-        npcs: ['knight'],
-        vfx: [['bosses', 'boss_proj_vampire'], ['mobs', 'mob_vampire_bolt'], ['zones', 'zone_blood_domain']]
-      },
-      5: {
-        bosses: ['magma'],
-        mobs: ['fire_golem', 'fire_lizard', 'slime_fire'],
-        props: ['boss_ritual_ch5', 'devil_shrine', 'campfire'],
-        npcs: ['knight'],
-        vfx: [['bosses', 'boss_proj_magma'], ['mobs', 'mob_fireball']]
-      },
-      6: {
-        bosses: ['frost_dragon'],
-        mobs: ['slime_ice', 'ice_mage', 'ice_golem', 'ice_troll'],
-        props: ['boss_ritual_ch6', 'arena_ice_crystal', 'pinetree'],
-        npcs: ['knight'],
-        vfx: [['bosses', 'boss_proj_frost'], ['mobs', 'mob_ice_shard'], ['mobs', 'mob_ice_ring']]
-      },
-      7: {
-        bosses: ['void_lord', 'bloodwolf', 'mimic_king'],
-        mobs: ['voidknight', 'skeleton', 'skeleton_ally', 'golem', 'turret'],
-        props: ['boss_ritual_ch7', 'cursed_monolith', 'crystal', 'arena_pillar', 'nova_drone'],
-        npcs: ['knight', 'demon_king'],
-        vfx: [['bosses', 'boss_proj_void'], ['zones', 'zone_blackhole']]
-      },
-      8: {
-        bosses: ['bloodwolf', 'mimic_king'],
-        mobs: ['voidknight', 'skeleton', 'golem', 'turret'],
-        props: ['cursed_monolith', 'arena_pillar', 'treasure_chest'],
-        npcs: [],
-        vfx: [['bosses', 'boss_proj_void'], ['bosses', 'boss_telegraph_ring']]
-      }
-    };
-    const cfg = chapMap[id];
-    if (!cfg) return fns;
-    (cfg.bosses || []).forEach(k => fns.push(() => this._loadBoss(k)));
-    (cfg.mobs || []).forEach(k => fns.push(() => this._loadMob(k)));
-    (cfg.props || []).forEach(k => fns.push(() => this._loadProp(k)));
-    (cfg.npcs || []).forEach(k => fns.push(() => this._loadNpc(k)));
-    (cfg.vfx || []).forEach(([folder, k]) => { if (!this.vfxSprites[k]) fns.push(() => this._loadVfx(folder, k)); });
-    return fns;
-  },
-
-  async ensureChapterAssets(mapId) {
-    const id = Number(mapId);
-    if (!Number.isFinite(id) || id <= 0) return;
-    if (!this._chapterReady) this._chapterReady = {};
-    if (this._chapterReady[id]) return this._chapterReady[id];
-    const loaders = this._collectChapterLoaders(id);
-    this._chapterReady[id] = Promise.all(loaders.map(fn => Promise.resolve(fn())));
-    return this._chapterReady[id];
-  },
-
-  async ensureHeroSheet(heroId) {
-    if (!heroId || (this.heroSheets && this.heroSheets[heroId])) return;
-    await this.loadHeroSheet(heroId);
-  },
-
-  _scheduleLazyDrain() {
-    if (this._lazyScheduled || !this._lazyQueue || this._lazyQueue.length === 0) return;
-    this._lazyScheduled = true;
-    const drain = () => {
-      this._lazyScheduled = false;
-      const batch = this._lazyQueue.splice(0, 6);
-      if (!batch.length) return;
-      Promise.all(batch.map(fn => Promise.resolve(fn()))).finally(() => {
-        if (this._lazyQueue.length > 0) this._scheduleLazyDrain();
+    ];
+    vfxSubDirs.forEach(([manifestKey, folder]) => {
+      (this.ASSET_MANIFEST[manifestKey] || []).forEach(k => {
+        this.preloadImage(`assets/vfx/${folder}/${k}.png`, img => {
+          this.vfxSprites[k] = img;
+        });
       });
-    };
-    if (typeof requestIdleCallback === 'function') {
-      requestIdleCallback(() => drain(), { timeout: 300 });
-    } else {
-      setTimeout(drain, 60);
-    }
-  },
-
-  _loadBoss(k) {
-    if (this.bossSprites[k]) return Promise.resolve();
-    const bMeta = this.bossMeta && this.bossMeta[k];
-    const url = (bMeta && bMeta.file) ? `${bMeta.file}?v=5` : `assets/bosses/${k}.png?v=5`;
-    return this.preloadImageAsync(url, img => { this.bossSprites[k] = img; }, { maxDim: 288, pixelated: true });
-  },
-
-  _loadMob(k) {
-    if (this.mobSprites[k]) return Promise.resolve();
-    const mMeta = this.mobMeta && this.mobMeta[k];
-    const url = (mMeta && mMeta.file) ? `${mMeta.file}?v=5` : `assets/mobs/${k}.png?v=5`;
-    return this.preloadImageAsync(url, img => { this.mobSprites[k] = img; }, { maxDim: 144, pixelated: true });
-  },
-
-  _loadNpc(k) {
-    if (this.npcSprites[k]) return Promise.resolve();
-    const nMeta = this.npcMeta && this.npcMeta[k];
-    const url = (nMeta && nMeta.file) ? `${nMeta.file}?v=5` : `assets/npcs/${k}.png?v=5`;
-    return this.preloadImageAsync(url, img => {
-      this.npcSprites[k] = img;
-      const aliasMap = this._villagerAliasMap || {};
-      if (aliasMap[k]) {
-        if (!this.npcSprites[aliasMap[k]]) this.npcSprites[aliasMap[k]] = img;
-        if (this.npcMeta && this.npcMeta[k] && !this.npcMeta[aliasMap[k]]) {
-          this.npcMeta[aliasMap[k]] = this.npcMeta[k];
-        }
-      }
-    }, { maxDim: 144, pixelated: true });
-  },
-
-  _loadProp(k) {
-    if (this.propSprites[k]) return Promise.resolve();
-    const pMeta = this.propMeta && this.propMeta[k];
-    const url = (pMeta && pMeta.file) ? `${pMeta.file}?v=5` : `assets/props/${k}.png?v=5`;
-    return this.preloadImageAsync(url, img => { this.propSprites[k] = img; }, { maxDim: 160, pixelated: true });
-  },
-
-  _loadWeapon(k) {
-    if (this.weaponSprites[k]) return Promise.resolve();
-    const wMeta = this.weaponMeta && this.weaponMeta[k];
-    const url = (wMeta && wMeta.file) ? `${wMeta.file}?v=5` : `assets/weapons/${k}.png?v=5`;
-    return this.preloadImageAsync(url, img => { this.weaponSprites[k] = img; }, { maxDim: 96, pixelated: true });
-  },
-
-  _loadItem(k) {
-    if (this.itemSprites[k]) return Promise.resolve();
-    return this.preloadImageAsync(`assets/items/${k}.png?v=5`, img => { this.itemSprites[k] = img; }, { maxDim: 64, pixelated: true });
-  },
-
-  _loadBuilding(k) {
-    if (this.buildingSprites[k]) return Promise.resolve();
-    const cMeta = this.cityMeta && this.cityMeta[k];
-    const url = (cMeta && cMeta.file) ? `${cMeta.file}?v=5` : `assets/buildings/${k}.png?v=5`;
-    return this.preloadImageAsync(url, img => { this.buildingSprites[k] = img; }, { maxDim: 300, pixelated: true });
-  },
-
-  _loadFurniture(k) {
-    if (this.furnitureSprites[k]) return Promise.resolve();
-    return this.preloadImageAsync(`assets/furniture/${k}.png?v=5`, img => {
-      this.furnitureSprites[k] = img;
-      if (k.startsWith('floor_') && typeof CityHousingRenderer !== 'undefined' && CityHousingRenderer.invalidateHouseCache) {
-        CityHousingRenderer.invalidateHouseCache();
-      }
-    }, { maxDim: 160, pixelated: true });
-  },
-
-  _loadTile(mapId) {
-    if (this.tileSprites[mapId]) return Promise.resolve();
-    const src = this.ASSET_MANIFEST.tiles[mapId];
-    if (!src) return Promise.resolve();
-    const tileUrl = src.includes('?') ? src : `${src}?v=5`;
-    return this.preloadImageAsync(tileUrl, img => {
-      this.tileSprites[mapId] = img;
-      if (typeof applyTilePattern === 'function') applyTilePattern(mapId, img);
-    }, { pixelated: true });
-  },
-
-  _loadWall(ch) {
-    if (this.wallSprites[ch]) return Promise.resolve();
-    const src = (this.ASSET_MANIFEST.walls && this.ASSET_MANIFEST.walls[ch]) || `assets/walls/wall_ch${ch}.png`;
-    const wallUrl = src.includes('?') ? src : `${src}?v=5`;
-    return this.preloadImageAsync(wallUrl, img => {
-      this.wallSprites[ch] = img;
-      if (typeof invalidateWallCache === 'function') invalidateWallCache(ch);
-    }, { pixelated: true });
-  },
-
-  _loadVfx(folder, k) {
-    if (this.vfxSprites[k]) return Promise.resolve();
-    // Use v=6 to bust cache cleanly & keep full-resolution soft-alpha glow sprites pre-baked as GPU ImageBitmap!
-    return this.preloadImageAsync(`assets/vfx/${folder}/${k}.png?v=6`, img => {
-      this.vfxSprites[k] = img;
-    }, { pixelated: false });
-  },
-
-  async prebakeBitmap(img, maxDim = 0, pixelated = true) {
-    if (!img || !img.naturalWidth || !img.naturalHeight) return null;
-    if (typeof createImageBitmap !== 'function') return null;
-    try {
-      const nw = img.naturalWidth, nh = img.naturalHeight;
-      let bmp = null;
-      if (maxDim > 0 && Math.max(nw, nh) > maxDim && typeof document !== 'undefined') {
-        const ratio = maxDim / Math.max(nw, nh);
-        const sw = Math.max(1, Math.round(nw * ratio));
-        const sh = Math.max(1, Math.round(nh * ratio));
-        const c = (typeof OffscreenCanvas !== 'undefined')
-          ? new OffscreenCanvas(sw, sh)
-          : Object.assign(document.createElement('canvas'), { width: sw, height: sh });
-        const g = c.getContext('2d');
-        if (g) {
-          g.imageSmoothingEnabled = !pixelated;
-          if (!pixelated) g.imageSmoothingQuality = 'high';
-          g.drawImage(img, 0, 0, sw, sh);
-          bmp = await createImageBitmap(c);
-        }
-      }
-      if (!bmp) bmp = await createImageBitmap(img);
-      if (bmp) {
-        img._bitmap = bmp;
-        img._scaled = bmp;
-      }
-      return bmp;
-    } catch (e) { return null; }
+    });
   },
 
   prescaleImage(img, maxDim) {
@@ -528,39 +357,11 @@ const SpriteMgr = {
     } catch (e) { return null; }
   },
 
-  preloadImageAsync(src, onOk, bitmapOpts = null) {
-    this._inFlight = this._inFlight || {};
-    if (this._inFlight[src]) return this._inFlight[src];
-    const p = new Promise(resolve => {
-      if (typeof Image === 'undefined') { resolve(null); return; }
-      const img = new Image();
-      let settled = false;
-      const done = (ok) => {
-        if (settled) return;
-        settled = true;
-        if (ok && typeof onOk === 'function') onOk(img);
-        resolve(ok ? img : null);
-      };
-      img.onload = async () => {
-        try {
-          if (typeof img.decode === 'function') await img.decode().catch(() => {});
-          if (bitmapOpts !== false) {
-            const maxDim = (bitmapOpts && bitmapOpts.maxDim) ? bitmapOpts.maxDim : 0;
-            const pixelated = (bitmapOpts && bitmapOpts.pixelated !== undefined) ? bitmapOpts.pixelated : true;
-            await this.prebakeBitmap(img, maxDim, pixelated);
-          }
-        } catch (e) {}
-        done(true);
-      };
-      img.onerror = () => done(false);
-      img.src = src;
-    });
-    this._inFlight[src] = p;
-    return p;
-  },
-
   preloadImage(src, onOk) {
-    return this.preloadImageAsync(src, onOk);
+    const img = new Image();
+    img.onload = () => onOk(img);
+    img.onerror = () => {};
+    img.src = src;
   },
 
   /** Return loaded VFX HTMLImageElement if ready, else null (enables safe Canvas fallback). */
@@ -578,7 +379,6 @@ const SpriteMgr = {
     const img = this.getVfx(key);
     if (!img) return false;
     if (alpha <= 0.004 || w <= 0 || h <= 0) return true;
-    const drawSrc = img._bitmap || img._scaled || img;
     const c = cam || this._cam;
     const aClamped = alpha >= 1 ? 1 : alpha;
     if (c) {
@@ -586,7 +386,7 @@ const SpriteMgr = {
       if (!angle && scaleY === 1) {
         ctx.setTransform(sx, 0, 0, sy, c.tx, c.ty);
         ctx.globalAlpha = aClamped;
-        ctx.drawImage(drawSrc, wx - w * 0.5, wy - h * 0.5, w, h);
+        ctx.drawImage(img, wx - w * 0.5, wy - h * 0.5, w, h);
       } else {
         const cos = angle ? Math.cos(angle) : 1;
         const sin = angle ? Math.sin(angle) : 0;
@@ -598,14 +398,14 @@ const SpriteMgr = {
           ctx.setTransform(sx * cos, sy * scaleY * sin, -sx * sin, sy * scaleY * cos, e, f);
         }
         ctx.globalAlpha = aClamped;
-        ctx.drawImage(drawSrc, -w * 0.5, -h * 0.5, w, h);
+        ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
       }
       return true;
     }
     if (!angle && scaleY === 1) {
       const prevA = ctx.globalAlpha;
       ctx.globalAlpha = prevA * aClamped;
-      ctx.drawImage(drawSrc, wx - w * 0.5, wy - h * 0.5, w, h);
+      ctx.drawImage(img, wx - w * 0.5, wy - h * 0.5, w, h);
       ctx.globalAlpha = prevA;
       return true;
     }
@@ -615,7 +415,7 @@ const SpriteMgr = {
     if (angle) ctx.rotate(angle);
     if (scaleY < 0) ctx.scale(1, scaleY);
     ctx.globalAlpha *= aClamped;
-    ctx.drawImage(drawSrc, -w * 0.5, -h * 0.5, w, h);
+    ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
     ctx.restore();
     return true;
   },
@@ -628,7 +428,6 @@ const SpriteMgr = {
     const img = this.getVfx(key);
     if (!img) return false;
     if (alpha <= 0.004 || w <= 0 || h <= 0) return true;
-    const drawSrc = img._bitmap || img._scaled || img;
     const aClamped = alpha < 0 ? 0 : alpha > 1 ? 1 : alpha;
     const prevAlpha = ctx.globalAlpha;
     const needCompSwitch = !this._batchComp && additive && ctx.globalCompositeOperation !== 'lighter';
@@ -636,7 +435,7 @@ const SpriteMgr = {
     if (needCompSwitch) ctx.globalCompositeOperation = 'lighter';
     if (!angle && scaleY === 1) {
       ctx.globalAlpha = prevAlpha * aClamped;
-      ctx.drawImage(drawSrc, x - w * 0.5, y - h * 0.5, w, h);
+      ctx.drawImage(img, x - w * 0.5, y - h * 0.5, w, h);
       ctx.globalAlpha = prevAlpha;
     } else {
       ctx.save();
@@ -645,7 +444,7 @@ const SpriteMgr = {
       if (angle) ctx.rotate(angle);
       if (scaleY < 0) ctx.scale(1, scaleY);
       ctx.globalAlpha = prevAlpha * aClamped;
-      ctx.drawImage(drawSrc, -w * 0.5, -h * 0.5, w, h);
+      ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
       ctx.restore();
     }
     if (needCompSwitch) ctx.globalCompositeOperation = prevComp;
@@ -694,11 +493,8 @@ const SpriteMgr = {
       const meta = this.heroMeta && this.heroMeta[heroId];
       const sheetUrl = (meta && meta.sheet) ? meta.sheet : `assets/heroes/${heroId}_sheet.png`;
       const img = new Image();
-      img.onload = async () => {
-        try {
-          if (typeof img.decode === 'function') await img.decode().catch(() => {});
-          await this.prebakeBitmap(img, 0, true);
-        } catch (e) {}
+      img.onload = () => {
+        img._scaled = null; // Preserve native crisp pixel art (draw via imageSmoothingEnabled = false)
         this.heroSheets[heroId] = img;
         res(true);
       };
@@ -706,7 +502,7 @@ const SpriteMgr = {
         this.heroSheets[heroId] = null;
         res(false);
       };
-      img.src = sheetUrl + '?v=5';
+      img.src = sheetUrl + '?v=1';
     });
   },
 
@@ -714,10 +510,8 @@ const SpriteMgr = {
     return new Promise(res => {
       const img = new Image();
       img.onload = async () => {
-        try {
-          if (typeof img.decode === 'function') await img.decode().catch(() => {});
-          await this.prebakeBitmap(img, isPixelArt ? 0 : 144, isPixelArt);
-        } catch (e) {}
+        // Never bilinear-prescale built-in crisp pixel-art hero sprites
+        img._scaled = isPixelArt ? null : this.prescaleImage(img, 114);
         this.sprites[heroId] = img;
         if (saveToDB) {
           this.customFlags[heroId] = true;

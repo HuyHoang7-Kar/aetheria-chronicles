@@ -14,34 +14,12 @@ const Game = {
   autoAim: true, autoAtk: false,
   lastTime: 0, time: 0, hitstop: 0, shake: 0, saveTimer: 0, eventTimer: 32,
   camX: 900, camY: 900, camZoom: 1.0, targetCamZoom: 1.0, transitioning: false,
-  dpr: 1, fps: 60, jsFrameMs: 0, _loopRunning: false, _fpsFrames: 0, _fpsWinStart: 0, _fpsCapLastMs: 0,
+  dpr: 1, fps: 60, _fpsFrames: 0, _fpsWinStart: 0, _fpsCapLastMs: 0,
   lowPerfThrottle: false, _autoPerfFrames: 0, _autoPerfWinStart: 0, _lowFpsStreakSec: 0, _highFpsStreakSec: 0, perfFps1s: 60,
-  _frameTick: 0, _eProjSeq: 0, MAX_EPROJS: 140, _projSeq: 0, MAX_PROJS: 140, _zoneSeq: 0, MAX_ZONES: 36, _prebakeSeq: 0, _inTeleportPrebake: false,
-  _activeActors: [], _coopHeroList: [], _renderList: [], _renderPool: [], _renderPoolIdx: 0,
+  _frameTick: 0, _eProjSeq: 0, MAX_EPROJS: 80, _projSeq: 0, MAX_PROJS: 65, _zoneSeq: 0, MAX_ZONES: 18,
+  _activeActors: [], _coopHeroList: [], _renderList: [],
   _drawEnemies: [], _drawSummons: [], _drawProjs: [], _drawEProjs: [],
   _drawTeammates: [], _downedTeammates: [], _lockMobs: [],
-
-  _pushRender(y, kind, a = null, b = null, c = null, d = null, e = null, f = null) {
-    const idx = this._renderPoolIdx++;
-    let n = this._renderPool[idx];
-    if (!n) {
-      n = { y: 0, kind: 0, fn: null, a: null, b: null, c: null, d: null, e: null, f: null };
-      this._renderPool[idx] = n;
-    }
-    n.y = y; n.kind = kind; n.fn = null;
-    n.a = a; n.b = b; n.c = c; n.d = d; n.e = e; n.f = f;
-    this._renderList.push(n);
-  },
-
-  startLoop() {
-    if (this._loopRunning) return;
-    this._loopRunning = true;
-    this.lastTime = performance.now();
-    this._fpsWinStart = this.lastTime;
-    this._autoPerfWinStart = this.lastTime;
-    this._fpsCapLastMs = this.lastTime;
-    requestAnimationFrame(t => this.masterLoop(t));
-  },
 
   getActiveActors(out) {
     const arr = out || this._activeActors;
@@ -72,7 +50,7 @@ const Game = {
   addEProj(ep) {
     if (!ep) return;
     ep._seq = ++this._eProjSeq;
-    const cap = this.MAX_EPROJS || 140;
+    const cap = this.MAX_EPROJS || 80;
     if (this.eProjs.length >= cap) {
       const p = this.p;
       const px = p ? p.x : 0, py = p ? p.y : 0;
@@ -101,23 +79,32 @@ const Game = {
     this.eProjs.push(ep);
   },
 
-  /** VFX preservation: keep perf telemetry updated, never disable or degrade particles/glows/floats/weather */
+  /** Toggle auto low-performance throttle mode & rescale Pool limits cleanly */
   setLowPerfThrottle(active) {
-    this.lowPerfThrottle = false;
+    const next = !!active;
+    if (this.lowPerfThrottle === next) return;
+    this.lowPerfThrottle = next;
     if (typeof Pools !== 'undefined' && Pools.applyQuality && typeof Account !== 'undefined' && Account.getQualityCaps) {
-      Pools.applyQuality(Account.getQualityCaps(), false);
+      Pools.applyQuality(Account.getQualityCaps(), next);
     }
     if (typeof UI !== 'undefined' && UI.updateNetDiagBadge) UI.updateNetDiagBadge();
   },
 
   /**
-   * 1.0s rolling FPS telemetry monitor (never strips skill VFX or particles).
+   * Auto-FPS Scaler (1.0s rolling window):
+   * - FPS < 38 continuous >= 2.0s while PLAYING -> enable lowPerfThrottle
+   * - FPS > 52 continuous >= 4.0s -> restore normal quality
    */
   updateAutoPerfScaler(now, isSampleFrame = true) {
-    if (this.lowPerfThrottle) this.setLowPerfThrottle(false);
-    if (this.state !== 'PLAYING') {
+    const enabled = (typeof Account !== 'undefined' && Account.isAutoLowPerfEnabled)
+      ? Account.isAutoLowPerfEnabled()
+      : true;
+    if (!enabled || this.state !== 'PLAYING') {
       this._autoPerfFrames = 0;
       this._autoPerfWinStart = now;
+      this._lowFpsStreakSec = 0;
+      this._highFpsStreakSec = 0;
+      if (!enabled && this.lowPerfThrottle) this.setLowPerfThrottle(false);
       return;
     }
     if (!this._autoPerfWinStart) {
@@ -128,14 +115,40 @@ const Game = {
     const winMs = now - this._autoPerfWinStart;
     if (winMs < 1000) return;
     if (winMs > 2500) {
+      // Ignore background-tab pause spikes so switching tabs doesn't trigger throttle
       this._autoPerfFrames = 0;
       this._autoPerfWinStart = now;
       return;
     }
+    const winSec = winMs / 1000;
     const avgFps = (this._autoPerfFrames * 1000) / Math.max(1, winMs);
     this.perfFps1s = Math.min(360, Math.max(1, Math.round(avgFps)));
     this._autoPerfFrames = 0;
     this._autoPerfWinStart = now;
+
+    if (!this.lowPerfThrottle) {
+      if (avgFps < 38) {
+        this._lowFpsStreakSec += winSec;
+        if (this._lowFpsStreakSec >= 2.0) {
+          this._lowFpsStreakSec = 0;
+          this._highFpsStreakSec = 0;
+          this.setLowPerfThrottle(true);
+        }
+      } else {
+        this._lowFpsStreakSec = 0;
+      }
+    } else {
+      if (avgFps > 52) {
+        this._highFpsStreakSec += winSec;
+        if (this._highFpsStreakSec >= 4.0) {
+          this._highFpsStreakSec = 0;
+          this._lowFpsStreakSec = 0;
+          this.setLowPerfThrottle(false);
+        }
+      } else {
+        this._highFpsStreakSec = 0;
+      }
+    }
   },
 
   isInDomainPortalSafeZone(x, y, safeR = 220) {
@@ -184,11 +197,11 @@ const Game = {
     return null;
   },
 
-  /** Hard-cap player/summon projectiles at MAX_PROJS (140): evict oldest secondary bullet first */
+  /** Hard-cap player/summon projectiles at MAX_PROJS (65): evict oldest secondary bullet first */
   addProj(pr) {
     if (!pr) return null;
     pr._seq = ++this._projSeq;
-    const cap = this.MAX_PROJS || 140;
+    const cap = this.MAX_PROJS || 65;
     if (this.projs.length >= cap) {
       let secIdx = -1, secSeq = Infinity;
       let oldIdx = 0, oldSeq = Infinity;
@@ -208,11 +221,11 @@ const Game = {
     return pr;
   },
 
-  /** Hard-cap AoE zones at MAX_ZONES (36): evict oldest minor trail/puddle zone first */
+  /** Hard-cap AoE zones at MAX_ZONES (18): evict oldest minor trail/puddle zone first */
   addZone(z) {
     if (!z) return null;
     z._seq = ++this._zoneSeq;
-    const cap = this.MAX_ZONES || 36;
+    const cap = this.MAX_ZONES || 18;
     if (this.zones.length >= cap) {
       let minorIdx = -1, minorSeq = Infinity;
       let nonCritIdx = -1, nonCritSeq = Infinity;
@@ -391,9 +404,9 @@ const Game = {
 
   async init() {
     this.canvas = document.getElementById('gameCanvas');
-    this.ctx = this.canvas.getContext('2d', { alpha: false }) || this.canvas.getContext('2d');
+    this.ctx = this.canvas.getContext('2d');
     this.mini = document.getElementById('minimap');
-    this.mCtx = this.mini.getContext('2d', { alpha: false }) || this.mini.getContext('2d');
+    this.mCtx = this.mini.getContext('2d');
     this.port = document.getElementById('hudPortrait');
     this.pCtx = this.port.getContext('2d');
 
@@ -412,37 +425,7 @@ const Game = {
     }
     UI.renderTitleScreen();
     UI.renderCharSelect();
-    const loadOverlay = document.getElementById('pixelLoadingOverlay');
-    const loadBar = document.getElementById('loadingProgressBar');
-    const loadTxt = document.getElementById('loadingProgressText');
-    const setLoadProg = (pct, msg) => {
-      const clamped = Math.min(100, Math.max(0, Math.round(pct)));
-      if (loadBar) loadBar.style.width = `${clamped}%`;
-      if (loadTxt) loadTxt.textContent = msg || `Đang tải thế giới Aetheria... ${clamped}%`;
-    };
-    await SpriteMgr.init((done, total) => {
-      const pct = Math.round((done / Math.max(1, total)) * 70);
-      setLoadProg(pct, `Đang tải Sprite & Hiệu ứng chiêu... ${pct}%`);
-    });
-    setLoadProg(72, 'Đang dựng GPU Cache hào quang kỹ năng... 72%');
-    try {
-      if (typeof GlowCache !== 'undefined' && GlowCache.prewarmAll) await GlowCache.prewarmAll();
-      if (typeof GradientSpriteCache !== 'undefined' && GradientSpriteCache.prewarmAll) GradientSpriteCache.prewarmAll();
-    } catch (e) {}
-    setLoadProg(78, 'Đang kết xuất bản đồ Thành phố Aetheria... 78%');
-    try {
-      if (typeof CityHousingRenderer !== 'undefined' && CityHousingRenderer.prebakeCityChunks) {
-        await CityHousingRenderer.prebakeCityChunks((done, total) => {
-          const pct = 78 + Math.round((done / Math.max(1, total)) * 22);
-          setLoadProg(pct, `Đang kết xuất bản đồ Thành phố... ${pct}%`);
-        });
-      }
-    } catch (e) {}
-    setLoadProg(100, 'Sẵn sàng! 100%');
-    if (loadOverlay) {
-      loadOverlay.classList.add('opacity-0', 'pointer-events-none');
-      setTimeout(() => loadOverlay.classList.add('hidden'), 260);
-    }
+    await SpriteMgr.init();
     UI.renderTitleScreen();
 
     // Auto-detect ?room=AETH-XXXX Co-op invite link -> 1-click Quick-Join Popup!
@@ -451,17 +434,26 @@ const Game = {
       setTimeout(() => UI.openInviteQuickJoin(urlRoom), 220);
     }
 
-    this.startLoop();
+    this.lastTime = performance.now();
+    this._fpsWinStart = this.lastTime;
+    this._autoPerfWinStart = this.lastTime;
+    this._fpsCapLastMs = this.lastTime;
+    requestAnimationFrame(t => this.masterLoop(t));
   },
 
   resize() {
     if (!this.canvas || !this.ctx) return;
-    // Lock internal DPR = 1 for razor-sharp pixel art & 2x-4x lower GPU fill-rate
-    const dpr = 1;
+    const isMobile = (typeof isMobileDevice === 'function')
+      ? isMobileDevice()
+      : ((typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) || window.innerWidth <= 900);
+    const caps = (typeof Account !== 'undefined' && Account.getQualityCaps) ? Account.getQualityCaps() : null;
+    const defaultCap = isMobile ? 1.35 : 1.75;
+    const maxDpr = caps ? caps.maxDpr : defaultCap;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.dpr = dpr;
-    this.canvas.width = Math.max(1, Math.floor(window.innerWidth));
-    this.canvas.height = Math.max(1, Math.floor(window.innerHeight));
-    if (this.ctx.setTransform) this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    this.canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
+    this.canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+    if (this.ctx.setTransform) this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   },
 
   bindInputs() {
@@ -623,49 +615,12 @@ const Game = {
     SFX.play('portal');
     const fade = document.getElementById('mapFadeOverlay');
     fade.style.opacity = '1';
-    setTimeout(async () => {
-      this._inTeleportPrebake = true;
-      try {
-        if (typeof SpriteMgr !== 'undefined' && SpriteMgr.ensureChapterAssets) {
-          await SpriteMgr.ensureChapterAssets(id);
-        }
-        this.loadMapInstance(id, true, nextSeed);
-        await this.prebakeCurrentMapChunks();
-      } catch (e) {
-        if (!this.currentMap || this.currentMap.id !== id) this.loadMapInstance(id, true, nextSeed);
-      } finally {
-        this._inTeleportPrebake = false;
-      }
+    setTimeout(() => {
+      this.loadMapInstance(id, true, nextSeed);
       fade.style.opacity = '0';
       setTimeout(() => { this.transitioning = false; }, 400);
-    }, 320);
+    }, 400);
     return true;
-  },
-
-  /** Pre-bake 512x512 map ground chunks & 2.5D dungeon wall rows to GPU ImageBitmaps during transition/load */
-  async prebakeCurrentMapChunks(onProgress = null) {
-    const m = this.currentMap;
-    if (!m) return 0;
-    const seq = ++this._prebakeSeq;
-    const targetMapId = m.id;
-    const targetSeed = this.mapSeed;
-    const stale = () => this._prebakeSeq !== seq || !this.currentMap || this.currentMap.id !== targetMapId || this.mapSeed !== targetSeed;
-    if (m.isHub) {
-      if (typeof CityHousingRenderer !== 'undefined' && CityHousingRenderer.prebakeCityChunks) {
-        return await CityHousingRenderer.prebakeCityChunks(onProgress);
-      }
-      return 0;
-    }
-    let total = 0;
-    if (typeof MapChunkCache !== 'undefined' && MapChunkCache.prebakeAll) {
-      total += await MapChunkCache.prebakeAll(this, m, onProgress);
-    }
-    if (stale()) return total;
-    if (this.dungeon && typeof WallRowCache !== 'undefined' && WallRowCache.prebakeAll) {
-      const wallTex = (typeof getOptionalWallPattern === 'function' && this.ctx) ? getOptionalWallPattern(this.ctx, this.dungeon.mapId) : null;
-      await WallRowCache.prebakeAll(this.dungeon, wallTex);
-    }
-    return total;
   },
 
   loadMapInstance(mapId, showBanner = true, forcedSeed = null) {
@@ -747,20 +702,12 @@ const Game = {
     this.bossForeshadow = null;
     this.bossCutscene = null;
     this.bossUlt = null;
-    const initZoom = m.isHub ? this.getDesiredHubZoom('city') : this.getDesiredBattleZoom();
+    const initZoom = m.isHub ? this.getDesiredHubZoom('city') : 1.0;
     this.camZoom = initZoom;
     this.targetCamZoom = initZoom;
     this._minimapLastTime = -1;
     if (typeof MapChunkCache !== 'undefined') MapChunkCache.clear();
     if (typeof WallRowCache !== 'undefined') WallRowCache.clear();
-    if (!m.isHub && !this._inTeleportPrebake && typeof window !== 'undefined' && typeof setTimeout === 'function') {
-      const expectedMap = m.id, expectedSeed = this.mapSeed;
-      setTimeout(() => {
-        if (!this._inTeleportPrebake && this.currentMap && this.currentMap.id === expectedMap && this.mapSeed === expectedSeed) {
-          this.prebakeCurrentMapChunks().catch(() => {});
-        }
-      }, 0);
-    }
     if (typeof SpatialGrid !== 'undefined') SpatialGrid.rebuild(null);
     if (typeof UI !== 'undefined' && UI.resetHudCache) UI.resetHudCache();
     this.setLetterbox(false);
@@ -1108,8 +1055,7 @@ const Game = {
       if (typeof SpatialGrid !== 'undefined') SpatialGrid.rebuild(this.enemies);
       if (typeof UI !== 'undefined' && UI.resetHudCache) UI.resetHudCache();
       if (typeof UI !== 'undefined' && UI.updateDomainActionBar) UI.updateDomainActionBar();
-      const coopZoom = (this.currentMap && this.currentMap.isHub) ? this.getDesiredHubZoom() : this.getDesiredBattleZoom();
-      this.camZoom = coopZoom; this.targetCamZoom = coopZoom;
+      this.camZoom = 1.0; this.targetCamZoom = 1.0;
       this._minimapLastTime = -1;
       this.setLetterbox(false);
       SFX.setTrack(this.currentMap.id);
@@ -1189,19 +1135,10 @@ const Game = {
     this.stalkerDarknessActive = false;
     this.roomPacks = [];
     this.bossForeshadow = null; this.bossCutscene = null; this.bossUlt = null;
-    const resetZoom = (this.currentMap && this.currentMap.isHub) ? this.getDesiredHubZoom() : this.getDesiredBattleZoom();
-    this.camZoom = resetZoom; this.targetCamZoom = resetZoom;
+    this.camZoom = 1.0; this.targetCamZoom = 1.0;
     this._minimapLastTime = -1;
     if (typeof MapChunkCache !== 'undefined') MapChunkCache.clear();
     if (typeof WallRowCache !== 'undefined') WallRowCache.clear();
-    if (!m.isHub && !this._inTeleportPrebake && typeof window !== 'undefined' && typeof setTimeout === 'function') {
-      const expectedMap = m.id, expectedSeed = this.mapSeed;
-      setTimeout(() => {
-        if (!this._inTeleportPrebake && this.currentMap && this.currentMap.id === expectedMap && this.mapSeed === expectedSeed) {
-          this.prebakeCurrentMapChunks().catch(() => {});
-        }
-      }, 0);
-    }
     if (typeof SpatialGrid !== 'undefined') SpatialGrid.rebuild(null);
     if (typeof UI !== 'undefined' && UI.resetHudCache) UI.resetHudCache();
     this.setLetterbox(false);
@@ -1660,22 +1597,12 @@ const Game = {
 
   getDesiredHubZoom(zoneOverride = null) {
     const zone = zoneOverride || this.hubSubZone || 'city';
-    if (typeof window === 'undefined') return zone !== 'city' ? 1.0 : 0.90;
+    if (zone !== 'city') return 1.0;
+    if (typeof window === 'undefined') return 0.90;
     const isLandscape = window.innerWidth > window.innerHeight;
-    const isMobActive = (typeof MobileControls !== 'undefined' && MobileControls.isActive && MobileControls.isActive());
-    const isShortMobile = window.innerHeight < 500 || (isMobActive && window.innerHeight <= 560);
-    if (zone !== 'city') return (isLandscape && isShortMobile) ? 0.84 : 1.0;
     const isCompact = (typeof MobileControls !== 'undefined' && MobileControls.isCompactScreen && MobileControls.isCompactScreen())
       || window.innerWidth <= 960 || window.innerHeight <= 540;
-    return (isLandscape && isCompact) ? 0.80 : 0.90;
-  },
-
-  getDesiredBattleZoom() {
-    if (typeof window === 'undefined') return 1.0;
-    const isLandscape = window.innerWidth > window.innerHeight;
-    const isMobActive = (typeof MobileControls !== 'undefined' && MobileControls.isActive && MobileControls.isActive());
-    const isShortMobile = window.innerHeight < 500 || (isMobActive && window.innerHeight <= 560);
-    return (isLandscape && isShortMobile) ? 0.84 : 1.0;
+    return (isLandscape && isCompact) ? 0.82 : 0.90;
   },
 
   enterHubSubZone(targetZone, opts = {}) {
@@ -1910,7 +1837,6 @@ const Game = {
       return;
     }
     SFX.init();
-    if (typeof SpriteMgr !== 'undefined' && SpriteMgr.ensureHeroSheet) SpriteMgr.ensureHeroSheet(heroId);
     if (this.p && this.p.id !== heroId) this.syncBackToAccount();
     Account.activeHeroId = heroId;
     const hd = Account.heroes[heroId];
@@ -8264,9 +8190,9 @@ const Game = {
     const ab = document.getElementById('bossAwakenBanner');
     if (ab) {
       const bImgHtml = (m.bossSprite && typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('bosses', m.bossSprite))
-        ? `<img src="assets/bosses/${m.bossSprite}.png?v=5" alt="${m.bossName}" class="w-16 h-16 object-contain mx-auto mb-1 pixel-art boss-pixel-art">`
+        ? `<img src="assets/bosses/${m.bossSprite}.png?v=2" alt="${m.bossName}" class="w-16 h-16 object-contain mx-auto mb-1 pixel-art boss-pixel-art">`
         : '';
-      ab.innerHTML = `${bImgHtml}<div class="text-xs uppercase tracking-[0.25em] text-amber-300 font-extrabold">☠️ NGHI THỨC TRIỆU HỒI ☠️</div><div class="text-2xl sm:text-3xl font-black text-rose-300 mt-1">${m.bossName}</div>`;
+      ab.innerHTML = `${bImgHtml}<div class="text-xs uppercase tracking-[0.25em] text-amber-300 font-extrabold">☠️ NGHI THỨC TRIỆU HỒI ☠️</div><div class="text-2xl sm:text-3xl font-black text-rose-300 drop-shadow mt-1">${m.bossName}</div>`;
       ab.classList.remove('hidden');
     }
   },
@@ -8285,9 +8211,9 @@ const Game = {
       if (ab) {
         const rm = (typeof MAPS !== 'undefined' && MAPS[d.m]) ? MAPS[d.m] : null;
         const bImgHtml = (rm && rm.bossSprite && typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('bosses', rm.bossSprite))
-          ? `<img src="assets/bosses/${rm.bossSprite}.png?v=5" alt="${d.nm}" class="w-16 h-16 object-contain mx-auto mb-1 pixel-art boss-pixel-art">`
+          ? `<img src="assets/bosses/${rm.bossSprite}.png?v=2" alt="${d.nm}" class="w-16 h-16 object-contain mx-auto mb-1 pixel-art boss-pixel-art">`
           : '';
-        ab.innerHTML = `${bImgHtml}<div class="text-xs uppercase tracking-[0.25em] text-amber-300 font-extrabold">☠️ NGHI THỨC TRIỆU HỒI ☠️</div><div class="text-2xl sm:text-3xl font-black text-rose-300 mt-1">${d.nm}</div>`;
+        ab.innerHTML = `${bImgHtml}<div class="text-xs uppercase tracking-[0.25em] text-amber-300 font-extrabold">☠️ NGHI THỨC TRIỆU HỒI ☠️</div><div class="text-2xl sm:text-3xl font-black text-rose-300 drop-shadow mt-1">${d.nm}</div>`;
         ab.classList.remove('hidden');
       }
     } else if (d.ph === 'end') {
@@ -8781,17 +8707,11 @@ const Game = {
     const boss = (this.activeBoss && !this.activeBoss.isEventBoss && this.activeBoss.mType !== 'mimic' && this.activeBoss.mType !== 'bloodwolf')
       ? this.activeBoss
       : (this.enemies ? this.enemies.find(e => e && e.isBoss && e.hp > 0 && !e.isMiniBoss && !e.isEventBoss && e.mType !== 'mimic' && e.mType !== 'bloodwolf') : null);
-    const setWarnHidden = (hide) => {
-      if (this._bossWarnHidden === hide) return;
-      const el = this._bossWarnEl || (this._bossWarnEl = document.getElementById('bossArenaWarning'));
-      if (!el) return;
-      this._bossWarnHidden = hide;
-      el.classList.toggle('hidden', hide);
-    };
+    const warnEl = document.getElementById('bossArenaWarning');
     // Tắt Tuyệt Kỹ bossUlt (4 Cột Đá), khiên pha lê & vùng đấu trường đối với Boss sự kiện (isEventBoss)!
     if (!boss || boss.hp <= 0 || boss.isEventBoss || boss.mType === 'mimic' || boss.mType === 'bloodwolf' || !this.dungeon || !this.dungeonState) {
       this.bossUlt = null;
-      setWarnHidden(true);
+      if (warnEl) warnEl.classList.add('hidden');
       return;
     }
     const ds = this.dungeonState, dg = this.dungeon, m = this.currentMap;
@@ -8836,11 +8756,9 @@ const Game = {
       this.bossUlt.t += dt;
       this.bossUlt.bx = boss.x; this.bossUlt.by = boss.y;
       const rem = Math.max(0, this.bossUlt.chargeDur - this.bossUlt.t);
-      const el = this._bossWarnEl || (this._bossWarnEl = document.getElementById('bossArenaWarning'));
-      if (el) {
-        const wTxt = `⚠️ NẤP SAU CỘT ĐÁ! (${rem.toFixed(1)}s)`;
-        if (this._bossWarnTxt !== wTxt) { this._bossWarnTxt = wTxt; el.textContent = wTxt; }
-        setWarnHidden(false);
+      if (warnEl) {
+        warnEl.textContent = `⚠️ NẤP SAU CỘT ĐÁ! (${rem.toFixed(1)}s)`;
+        warnEl.classList.remove('hidden');
       }
       if (this.bossUlt.t >= this.bossUlt.chargeDur) {
         const hitPillars = new Set();
@@ -8882,10 +8800,10 @@ const Game = {
         this.slashArcs.push({ x: boss.x, y: boss.y, angle: 0, r: 560, life: 0.48, maxLife: 0.48, color: '#ef4444', full: true, vfxKey: 'boss_ult_shockwave' });
         this.shake = Math.max(this.shake, 14);
         this.bossUlt = null;
-        setWarnHidden(true);
+        if (warnEl) warnEl.classList.add('hidden');
       }
-    } else {
-      setWarnHidden(true);
+    } else if (warnEl) {
+      warnEl.classList.add('hidden');
     }
   },
 
@@ -9024,12 +8942,9 @@ const Game = {
       else this.renderTitleBackdrop(this.time, dt);
       UI.animateModalCanvases(this.time);
     } else if (this.state === 'PLAYING') {
-      const jsT0 = performance.now();
       if (this.hitstop > 0) this.hitstop = Math.max(0, this.hitstop - dt);
       else this.updateCombat(dt);
       this.renderWorld();
-      const jsMs = performance.now() - jsT0;
-      this.jsFrameMs = this.jsFrameMs ? (this.jsFrameMs * 0.85 + jsMs * 0.15) : jsMs;
     } else if (this.state === 'DEAD') {
       this.renderWorld();
     }
@@ -9042,7 +8957,7 @@ const Game = {
     const p = this.p, hd = Account.heroes[p.id], st = hd.stats, m = this.currentMap;
     this.saveTimer += dt;
     if (this.saveTimer >= 15) { this.saveTimer = 0; this.syncBackToAccount(); }
-    if (m) this.targetCamZoom = m.isHub ? this.getDesiredHubZoom() : this.getDesiredBattleZoom();
+    if (m && m.isHub) this.targetCamZoom = this.getDesiredHubZoom();
     this.camZoom = lerp(this.camZoom || 1, this.targetCamZoom || 1, 1 - Math.exp(-6 * dt));
 
     if (this.bossForeshadow) {
@@ -11517,8 +11432,7 @@ const Game = {
         const mSpr = (typeof SpriteMgr !== 'undefined' && SpriteMgr.itemSprites) ? SpriteMgr.itemSprites[l.matId] : null;
         if (mSpr && mSpr.complete && mSpr.naturalWidth > 0) {
           const sz = isSpec ? 34 : 30;
-          const fastMat = (typeof getFastSprite === 'function') ? getFastSprite(mSpr) : mSpr;
-          ctx.drawImage(fastMat, Math.round(lx - sz * 0.5), Math.round(bobY - sz * 0.5), sz, sz);
+          ctx.drawImage(mSpr, Math.round(lx - sz * 0.5), Math.round(bobY - sz * 0.5), sz, sz);
         } else if (isMbMat && typeof drawMiniBossMaterialIconOnCtx === 'function') {
           ctx.save(); ctx.translate(lx - 16, bobY - 16);
           drawMiniBossMaterialIconOnCtx(ctx, l.matId, 32);
@@ -11558,17 +11472,15 @@ const Game = {
       }
       if (eqSpr && eqSpr.complete && eqSpr.naturalWidth > 0) {
         const sz = (l.item.redPassive || l.item.uniqueEffect) ? 32 : 28;
-        const lHalo = (typeof GlowCache !== 'undefined' && GlowCache.get) ? GlowCache.get(col) : null;
-        if (lHalo) {
-          ctx.globalAlpha = 0.36;
-          ctx.drawImage(lHalo, lx - sz, ly + 2 - sz, sz * 2, sz * 2);
-          ctx.globalAlpha = 1;
-        }
+        ctx.save();
+        ctx.globalAlpha = 0.34;
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.arc(lx, ly + 2, sz * 0.44, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
         const aspect = eqSpr.naturalWidth / Math.max(1, eqSpr.naturalHeight);
         const dw = aspect >= 1 ? sz : Math.max(12, Math.round(sz * aspect));
         const dh = aspect >= 1 ? Math.max(12, Math.round(sz / aspect)) : sz;
-        const fastEq = (typeof getFastSprite === 'function') ? getFastSprite(eqSpr) : eqSpr;
-        ctx.drawImage(fastEq, Math.round(lx - dw * 0.5), Math.round(ly - dh * 0.5), dw, dh);
+        ctx.drawImage(eqSpr, Math.round(lx - dw * 0.5), Math.round(ly - dh * 0.5), dw, dh);
       } else {
         ctx.fillStyle = col; ctx.strokeStyle = INK; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.arc(lx, ly, (l.item.redPassive || l.item.uniqueEffect) ? 12 : 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -11579,8 +11491,6 @@ const Game = {
     const hd = Account.heroes[p.id], wep = hd.equip.weapon;
     const renderList = this._renderList;
     renderList.length = 0;
-    this._renderPoolIdx = 0;
-    if (!renderList._pushNode) renderList._pushNode = (y, kind, a, b, c, d, e, f) => this._pushRender(y, kind, a, b, c, d, e, f);
     const downedTeammates = this._downedTeammates;
     downedTeammates.length = 0;
 
@@ -11609,15 +11519,14 @@ const Game = {
         pr.inRange = !!(this.nearbyInteract && this.nearbyInteract.kind === 'lore_prop' && this.nearbyInteract.prop === pr);
         pr.found = !!(Account.storyProgress && Account.storyProgress.foundProps && Account.storyProgress.foundProps[pr.propId]);
       }
-      this._pushRender(pr.y, 1, pr);
+      renderList.push({ y: pr.y, fn: () => drawProp(ctx, pr, this.time) });
     }
     const ch1StepRender = (Account.getCh1Step) ? Account.getCh1Step() : 0;
     const ch1SqRender = (Account.storyProgress && Account.storyProgress.sideQuests) || {};
     const ch1FoundRender = (Account.storyProgress && Account.storyProgress.foundProps) || {};
     const ch1CluesRender = (Account.storyProgress && Account.storyProgress.clues) || {};
     const ch1PzRender = (Account.storyProgress && Account.storyProgress.puzzles) || {};
-    let ch1ClueCntRender = 0;
-    for (const ck in ch1CluesRender) if (ch1CluesRender[ck]) ch1ClueCntRender++;
+    const ch1ClueCntRender = Object.keys(ch1CluesRender).filter(k => ch1CluesRender[k]).length;
     for (let ni = 0; ni < this.mapNpcs.length; ni++) {
       const npc = this.mapNpcs[ni];
       if (!isOnScreen(npc.x, npc.y, 160)) continue;
@@ -11638,15 +11547,21 @@ const Game = {
       }
       const inRange = !!(this.nearbyInteract && this.nearbyInteract.kind === 'npc' && this.nearbyInteract.npc === npc);
       const barkTxt = (npc.isStoryNpc && npc.bubbleTimer > 0 && npc.bubble) ? npc.bubble : null;
-      this._pushRender(npc.y, 2, npc, marker, inRange, barkTxt);
+      renderList.push({
+        y: npc.y, fn: () => {
+          drawNPCVisual(ctx, npc.id, npc.x, npc.y, this.time, 1, marker, inRange, barkTxt);
+          ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
+          ctx.strokeText(npc.name, npc.x, npc.y + 36); ctx.fillStyle = inRange ? '#fef08a' : npc.color; ctx.fillText(npc.name, npc.x, npc.y + 36);
+        }
+      });
     }
     for (let si = 0; si < summonsToDraw.length; si++) {
       const sm = summonsToDraw[si];
-      if (isOnScreen(sm.x, sm.y, 160)) this._pushRender(sm.y, 3, sm);
+      if (isOnScreen(sm.x, sm.y, 160)) renderList.push({ y: sm.y, fn: () => drawMonster(ctx, sm, this.time) });
     }
     for (let ei = 0; ei < enemiesToDraw.length; ei++) {
       const e = enemiesToDraw[ei];
-      if (isOnScreen(e.x, e.y, e.isBoss ? 220 : 160)) this._pushRender(e.y, 3, e);
+      if (isOnScreen(e.x, e.y, e.isBoss ? 220 : 160)) renderList.push({ y: e.y, fn: () => drawMonster(ctx, e, this.time) });
     }
 
     const teammates = this._drawTeammates;
@@ -11665,95 +11580,10 @@ const Game = {
       const tm = teammates[ti];
       if (tm.downed) downedTeammates.push(tm);
       if (!isOnScreen(tm.x, tm.y, 160)) continue;
-      this._pushRender(tm.y, 5, tm, remoteAvatars.get(tm.id), chatBubbles.get(tm.id));
-    }
-
-    const myBubble = chatBubbles.get(NetMgr.getLocalId());
-    this._pushRender(p.y, 4, p, hd, wep, caps, myBubble);
-    if (m.isHub && hubInCity && m.waystone && isOnScreen(m.waystone.x, m.waystone.y, 160)) {
-      this._pushRender(m.waystone.y + 18, 7, m.waystone.x, m.waystone.y);
-    }
-    if (m.returnPortal && isOnScreen(m.returnPortal.x, m.returnPortal.y, 160)) {
-      const rpLabel = m.isDomain ? '🚪 Bước Ra Cổng (Về Mê Cung) [F]' : '🏛️ Cổng Về Thành Phố';
-      this._pushRender(m.returnPortal.y + 12, 6, m.returnPortal.x, m.returnPortal.y, rpLabel, true, '#38bdf8');
-    }
-    if (m.nextPortal && hubInCity && isOnScreen(m.nextPortal.x, m.nextPortal.y, 160)) {
-      const bossDead = m.isHub || !!(Account.defeatedBossMaps && Account.defeatedBossMaps[m.id]) || !!(this.dungeonState && this.dungeonState.bossRitualState === 'defeated');
-      const unl = bossDead && Account.isMapUnlocked(m.nextPortal.targetMapId);
-      const lockMsg = unl ? '' : `Hạ gục ${m.bossName} để mở khóa`;
-      this._pushRender(m.nextPortal.y + 12, 6, m.nextPortal.x, m.nextPortal.y, m.nextPortal.label, unl, '#fbbf24', lockMsg);
-    }
-    const riftOpen = (this.riftState && this.riftState.nextPortalOpen) || (cRiftView && cRiftView.nextPortalOpen);
-    if (riftOpen && isOnScreen(1200, 1200, 160)) {
-      const flNum = (this.riftState && this.riftState.floor) || (cRiftView ? cRiftView.floor : 1);
-      this._pushRender(1200 + 12, 6, 1200, 1200, `🌀 Sang Tầng ${flNum + 1} [F]`, true, '#38bdf8');
-    }
-    if (typeof collectSpecialEventRenderables === 'function') {
-      collectSpecialEventRenderables(ctx, this, renderList, this.time);
-      if (cEvGameObj) collectSpecialEventRenderables(ctx, cEvGameObj, renderList, this.time);
-    }
-
-    if (m.isHub && typeof CityHousingRenderer !== 'undefined') {
-      CityHousingRenderer.collectRenderables(ctx, this, renderList, viewRect, this.time);
-    }
-    if (this.dungeon && typeof collectDungeonRenderables === 'function') {
-      collectDungeonRenderables(ctx, this, renderList, viewRect, this.time);
-    }
-    renderList.sort((a, b) => a.y - b.y);
-    const tNow = this.time;
-    const nearSq = 360 * 360;
-    for (let ri = 0; ri < renderList.length; ri++) {
-      const rn = renderList[ri];
-      switch (rn.kind) {
-        case 1: drawProp(ctx, rn.a, tNow); break;
-        case 2: {
-          const npc = rn.a, marker = rn.b, inRange = rn.c, barkTxt = rn.d;
-          drawNPCVisual(ctx, npc.id, npc.x, npc.y, tNow, 1, marker, inRange, barkTxt);
-          if (inRange || marker || distSq(p.x, p.y, npc.x, npc.y) <= nearSq) {
-            if (typeof drawCachedWorldNameplate === 'function') {
-              drawCachedWorldNameplate(ctx, npc.name, npc.x, npc.y + 32, inRange ? '#fef08a' : npc.color, '800 11px Nunito');
-            } else {
-              ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
-              ctx.strokeText(npc.name, npc.x, npc.y + 36); ctx.fillStyle = inRange ? '#fef08a' : npc.color; ctx.fillText(npc.name, npc.x, npc.y + 36);
-            }
-          }
-          break;
-        }
-        case 3: drawMonster(ctx, rn.a, tNow); break;
-        case 4: {
-          const pl = rn.a, plHd = rn.b, plWep = rn.c, qCaps = rn.d, bubble = rn.e;
-          const pVisScale = (typeof PLAYER_VISUAL_SCALE !== 'undefined') ? PLAYER_VISUAL_SCALE : 1;
-          if (qCaps.ghosts && pl.ghosts.length > 0) {
-            for (let gi = 0; gi < pl.ghosts.length; gi++) {
-              const g = pl.ghosts[gi];
-              ctx.save(); ctx.globalAlpha = clamp(g.life * 2.1, 0, 0.45);
-              drawHeroVisual(ctx, pl.id, { x: g.x, y: g.y, time: tNow, moving: true, facing: g.facing, dir: g.dir, visualScale: pVisScale, showWeapon: false });
-              ctx.restore();
-            }
-          }
-          drawHeroVisual(ctx, pl.id, {
-            x: pl.x, y: pl.y, time: tNow, moving: pl.moving, facing: pl.facing, dir: pl.dir,
-            visualScale: pVisScale,
-            swingProgress: pl.swing > 0 ? 1 - pl.swing : 0,
-            weaponType: plHd.stats.weaponType, weaponRarity: plWep ? plWep.rarity : 0,
-            weaponSprite: plWep ? plWep.customSprite : null,
-            iFrame: pl.downed ? 0.2 : pl.iFrame, hitFlash: pl.hitFlash, showWeapon: !pl.downed,
-            fever: pl.combo >= 25, mist: pl.buffs.mist > 0,
-            ragnarShield: pl.buffs.ragnarShield > 0 && pl.shield > 0,
-            holyShield: (pl.shield || 0) > 0 && !(pl.buffs.ragnarShield > 0),
-            bloodThirst: pl.buffs.bloodThirst > 0,
-            dragonSoul: pl.buffs.dragonSoul > 0,
-            necroEmpowered: pl.buffs.necroEmpowered > 0,
-            rooted: (pl.rooted || 0) > 0,
-            slowed: (pl.slowed || 0) > 0
-          });
-          if (pl.downed || bubble) {
-            drawCoopHeroOverlay(ctx, pl.x, pl.y, NetMgr.getLocalName() || getHeroDef(pl.id).name, pl.hp, plHd.stats.maxHp, pl.downed, pl.downedTimer, pl.reviveProg, bubble, tNow, pVisScale);
-          }
-          break;
-        }
-        case 5: {
-          const tm = rn.a, customAv = rn.b, bubble = rn.c;
+      const customAv = remoteAvatars.get(tm.id);
+      const bubble = chatBubbles.get(tm.id);
+      renderList.push({
+        y: tm.y, fn: () => {
           const pVisScale = (typeof PLAYER_VISUAL_SCALE !== 'undefined') ? PLAYER_VISUAL_SCALE : 1;
           if (customAv && customAv.complete) {
             const footY = (typeof HERO_FOOT_Y !== 'undefined') ? HERO_FOOT_Y : 22;
@@ -11768,12 +11598,11 @@ const Game = {
             ctx.scale(tm.facing, 1);
             if (tm.downed) ctx.globalAlpha = 0.55;
             ctx.imageSmoothingEnabled = false;
-            const fastAv = (typeof getFastSprite === 'function') ? getFastSprite(customAv) : customAv;
-            ctx.drawImage(fastAv, Math.round(-avW / 2), Math.round(footY - avH), avW, avH);
+            ctx.drawImage(customAv, Math.round(-avW / 2), Math.round(footY - avH), avW, avH);
             ctx.restore();
           } else {
             drawHeroVisual(ctx, tm.heroId, {
-              x: tm.x, y: tm.y, time: tNow, moving: tm.moving, facing: tm.facing, dir: tm.dir,
+              x: tm.x, y: tm.y, time: this.time, moving: tm.moving, facing: tm.facing, dir: tm.dir,
               visualScale: pVisScale,
               swingProgress: tm.swing > 0 ? 1 - tm.swing : 0,
               weaponType: tm.weaponType, weaponRarity: tm.weaponRarity, weaponSprite: tm.weaponSprite,
@@ -11782,24 +11611,75 @@ const Game = {
               holyShield: (tm.shield || 0) > 0 && tm.heroId !== 'ragnar'
             });
           }
-          drawCoopHeroOverlay(ctx, tm.x, tm.y, tm.name, tm.hp, tm.maxHp, tm.downed, tm.downedTimer, tm.reviveProg, bubble, tNow, pVisScale);
-          break;
+          drawCoopHeroOverlay(ctx, tm.x, tm.y, tm.name, tm.hp, tm.maxHp, tm.downed, tm.downedTimer, tm.reviveProg, bubble, this.time, pVisScale);
         }
-        case 6: drawPortal(ctx, rn.a, rn.b, rn.c, rn.d, rn.e, tNow, rn.f); break;
-        case 7: drawWaystone(ctx, rn.a, rn.b, tNow); break;
-        case 8: WallRowCache.drawRow(ctx, rn.a, rn.b, rn.c, tNow, rn.d, rn.e); break;
-        case 10: CityHousingRenderer._drawBuilding(ctx, rn.a, tNow, rn.b); break;
-        case 11: CityHousingRenderer._drawCityTree(ctx, rn.a.x, rn.a.y, rn.a.s, tNow, rn.b); break;
-        case 12: CityHousingRenderer._drawStreetLamp(ctx, rn.a.x, rn.a.y, tNow); break;
-        case 13: CityHousingRenderer._drawStoneBench(ctx, rn.a.x, rn.a.y, rn.a.vert); break;
-        case 14: CityHousingRenderer._drawSignpost(ctx, rn.a.x, rn.a.y, rn.a.lines); break;
-        case 15: CityHousingRenderer._drawLowStoneFence(ctx, rn.a.x, rn.a.y, rn.a.w); break;
-        case 16: CityHousingRenderer._drawCeremonialBanner(ctx, rn.a.x, rn.a.y, rn.a.col, rn.a.trim, tNow); break;
-        case 17: CityHousingRenderer._drawOutdoorTavernTable(ctx, rn.a.x, rn.a.y); break;
-        case 18: CityHousingRenderer._drawVillager(ctx, rn.a, tNow); break;
-        default: if (rn.fn) rn.fn(); break;
-      }
+      });
     }
+
+    const myBubble = chatBubbles.get(NetMgr.getLocalId());
+    renderList.push({
+      y: p.y, fn: () => {
+        const pVisScale = (typeof PLAYER_VISUAL_SCALE !== 'undefined') ? PLAYER_VISUAL_SCALE : 1;
+        if (caps.ghosts && p.ghosts.length > 0) {
+          for (let gi = 0; gi < p.ghosts.length; gi++) {
+            const g = p.ghosts[gi];
+            ctx.save(); ctx.globalAlpha = clamp(g.life * 2.1, 0, 0.45);
+            drawHeroVisual(ctx, p.id, { x: g.x, y: g.y, time: this.time, moving: true, facing: g.facing, dir: g.dir, visualScale: pVisScale, showWeapon: false });
+            ctx.restore();
+          }
+        }
+        drawHeroVisual(ctx, p.id, {
+          x: p.x, y: p.y, time: this.time, moving: p.moving, facing: p.facing, dir: p.dir,
+          visualScale: pVisScale,
+          swingProgress: p.swing > 0 ? 1 - p.swing : 0,
+          weaponType: hd.stats.weaponType, weaponRarity: wep ? wep.rarity : 0,
+          weaponSprite: wep ? wep.customSprite : null,
+          iFrame: p.downed ? 0.2 : p.iFrame, hitFlash: p.hitFlash, showWeapon: !p.downed,
+          fever: p.combo >= 25, mist: p.buffs.mist > 0,
+          ragnarShield: p.buffs.ragnarShield > 0 && p.shield > 0,
+          holyShield: (p.shield || 0) > 0 && !(p.buffs.ragnarShield > 0),
+          bloodThirst: p.buffs.bloodThirst > 0,
+          dragonSoul: p.buffs.dragonSoul > 0,
+          necroEmpowered: p.buffs.necroEmpowered > 0,
+          rooted: (p.rooted || 0) > 0,
+          slowed: (p.slowed || 0) > 0
+        });
+        if (p.downed || myBubble) {
+          drawCoopHeroOverlay(ctx, p.x, p.y, NetMgr.getLocalName() || getHeroDef(p.id).name, p.hp, hd.stats.maxHp, p.downed, p.downedTimer, p.reviveProg, myBubble, this.time, pVisScale);
+        }
+      }
+    });
+    if (m.isHub && hubInCity && m.waystone && isOnScreen(m.waystone.x, m.waystone.y, 160)) {
+      renderList.push({ y: m.waystone.y + 18, fn: () => drawWaystone(ctx, m.waystone.x, m.waystone.y, this.time) });
+    }
+    if (m.returnPortal && isOnScreen(m.returnPortal.x, m.returnPortal.y, 160)) {
+      const rpLabel = m.isDomain ? '🚪 Bước Ra Cổng (Về Mê Cung) [F]' : '🏛️ Cổng Về Thành Phố';
+      renderList.push({ y: m.returnPortal.y + 12, fn: () => drawPortal(ctx, m.returnPortal.x, m.returnPortal.y, rpLabel, true, '#38bdf8', this.time) });
+    }
+    if (m.nextPortal && hubInCity && isOnScreen(m.nextPortal.x, m.nextPortal.y, 160)) {
+      const bossDead = m.isHub || !!(Account.defeatedBossMaps && Account.defeatedBossMaps[m.id]) || !!(this.dungeonState && this.dungeonState.bossRitualState === 'defeated');
+      const unl = bossDead && Account.isMapUnlocked(m.nextPortal.targetMapId);
+      const lockMsg = unl ? '' : `Hạ gục ${m.bossName} để mở khóa`;
+      renderList.push({ y: m.nextPortal.y + 12, fn: () => drawPortal(ctx, m.nextPortal.x, m.nextPortal.y, m.nextPortal.label, unl, '#fbbf24', this.time, lockMsg) });
+    }
+    const riftOpen = (this.riftState && this.riftState.nextPortalOpen) || (cRiftView && cRiftView.nextPortalOpen);
+    if (riftOpen && isOnScreen(1200, 1200, 160)) {
+      const flNum = (this.riftState && this.riftState.floor) || (cRiftView ? cRiftView.floor : 1);
+      renderList.push({ y: 1200 + 12, fn: () => drawPortal(ctx, 1200, 1200, `🌀 Sang Tầng ${flNum + 1} [F]`, true, '#38bdf8', this.time) });
+    }
+    if (typeof collectSpecialEventRenderables === 'function') {
+      collectSpecialEventRenderables(ctx, this, renderList, this.time);
+      if (cEvGameObj) collectSpecialEventRenderables(ctx, cEvGameObj, renderList, this.time);
+    }
+
+    if (m.isHub && typeof CityHousingRenderer !== 'undefined') {
+      CityHousingRenderer.collectRenderables(ctx, this, renderList, viewRect, this.time);
+    }
+    if (this.dungeon && typeof collectDungeonRenderables === 'function') {
+      collectDungeonRenderables(ctx, this, renderList, viewRect, this.time);
+    }
+    renderList.sort((a, b) => a.y - b.y);
+    for (let ri = 0; ri < renderList.length; ri++) renderList[ri].fn();
 
     if (m.isHub && typeof CityHousingRenderer !== 'undefined') {
       CityHousingRenderer.drawOverlay(ctx, this, viewRect, this.time);
@@ -11808,8 +11688,21 @@ const Game = {
       drawDungeonForeground(ctx, this, this.time);
     }
 
-    if (typeof drawStoryWayfinding === 'function') {
-      drawStoryWayfinding(ctx, this, this.time);
+    if (!m.isHub && m.bossPos && distSq(p.x, p.y, m.bossPos.x, m.bossPos.y) > 260 * 260) {
+      const ba = Math.atan2(m.bossPos.y - p.y, m.bossPos.x - p.x);
+      if (m.id === 2 && this.ch2GuideTimer > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 4; ctx.setLineDash([12, 10]);
+        ctx.globalAlpha = 0.72 + Math.sin(this.time * 8) * 0.22;
+        ctx.beginPath(); ctx.moveTo(p.x + Math.cos(ba) * 44, p.y + Math.sin(ba) * 44);
+        ctx.lineTo(p.x + Math.cos(ba) * 260, p.y + Math.sin(ba) * 260); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+      ctx.save(); ctx.translate(p.x + Math.cos(ba) * 66, p.y + Math.sin(ba) * 66); ctx.rotate(ba);
+      ctx.fillStyle = (m.id === 2 && this.ch2GuideTimer > 0) ? '#4ade80' : '#ef4444'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-6, -6); ctx.lineTo(-3, 0); ctx.lineTo(-6, 6); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.restore();
     }
 
     // Artifact Domain Reward Ancient Tree / Chest (20 Resin) — ZERO shadowBlur!
@@ -11863,46 +11756,26 @@ const Game = {
     drawAdditiveBatchPass(ctx, zonesToDraw, this.beams, this.slashArcs, projsToDraw, eProjsToDraw, Pools.hitVfxList, this.time, cam);
     AdditiveBatch.end();
 
-    // Glowing Skill & Combat Particles (batched in single 'lighter' pass using pre-baked 32x32 GPU spark sprites!)
-    if (Pools.particles.length > 0) {
-      const hasSparkSprite = (typeof GlowCache !== 'undefined' && GlowCache.getParticle);
-      let inLighter = false;
-      let lastPtCol = null;
-      for (let i = 0; i < Pools.particles.length; i++) {
-        const pt = Pools.particles[i];
-        if (!isOnScreen(pt.x, pt.y, 160)) continue;
-        const a = pt.life / pt.maxLife;
-        ctx.globalAlpha = a < 0 ? 0 : a > 1 ? 1 : a;
-        const pSpr = hasSparkSprite ? GlowCache.getParticle(pt.color) : null;
-        if (pSpr) {
-          if (!inLighter) { ctx.globalCompositeOperation = 'lighter'; inLighter = true; }
-          const gsz = Math.max(6, Math.round(pt.size * 4.4));
-          const hs = gsz >> 1;
-          ctx.drawImage(pSpr, Math.round(pt.x - hs), Math.round(pt.y - hs), gsz, gsz);
-        } else {
-          if (inLighter) { ctx.globalCompositeOperation = 'source-over'; inLighter = false; }
-          if (pt.color !== lastPtCol) { ctx.fillStyle = pt.color; lastPtCol = pt.color; }
-          const psz = pt.size <= 1.5 ? 2 : Math.round(pt.size * 2);
-          const phs = psz >> 1;
-          ctx.fillRect(Math.round(pt.x - phs), Math.round(pt.y - phs), psz, psz);
-        }
-      }
-      if (inLighter) ctx.globalCompositeOperation = 'source-over';
+    // Particles (frustum culled at 160px, zero save/restore, skips redundant fillStyle sets!)
+    let lastPtCol = null;
+    for (let i = 0; i < Pools.particles.length; i++) {
+      const pt = Pools.particles[i];
+      if (!isOnScreen(pt.x, pt.y, 160)) continue;
+      const a = pt.life / pt.maxLife;
+      ctx.globalAlpha = a < 0 ? 0 : a > 1 ? 1 : a;
+      if (pt.color !== lastPtCol) { ctx.fillStyle = pt.color; lastPtCol = pt.color; }
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill();
     }
 
-    // Floating Damage Numbers (full outline + crisp scale preserved)
+    // Floating Damage Numbers (batched: max 2 ctx.font sets/frame, zero strokeText on Low/Medium or lowPerfThrottle)
     if (Pools.floats.length > 0 && typeof drawFloatingDamageNumbers === 'function') {
-      drawFloatingDamageNumbers(ctx, Pools.floats, caps, false);
+      drawFloatingDamageNumbers(ctx, Pools.floats, caps, !!this.lowPerfThrottle);
     }
     ctx.globalAlpha = 1;
 
     // Restore screen-space DPR transform
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     _camView.active = false;
-
-    if (typeof drawStoryScreenEdgePill === 'function') {
-      drawStoryScreenEdgePill(ctx, this, w, h, camX, camY, zm, this.time);
-    }
 
     if (downedTeammates.length > 0) drawOffscreenDownedArrows(ctx, camX, camY, w, h, downedTeammates, this.time);
     if (this.dungeon && this.dungeonState && typeof drawOffscreenLockdownArrows === 'function') {
@@ -11926,7 +11799,7 @@ const Game = {
       }
       if (lockMobs.length > 0) drawOffscreenLockdownArrows(ctx, this.camX, this.camY, w, h, zm, lockMobs, this.time);
     }
-    if (!(m.isHub && this.hubSubZone === 'house') && (!caps || caps.weatherScale > 0)) {
+    if (!(m.isHub && this.hubSubZone === 'house') && !this.lowPerfThrottle && (!caps || caps.weatherScale > 0)) {
       drawWeatherScreen(ctx, m, this.weatherPts, w, h);
     }
 
@@ -11970,31 +11843,9 @@ const Game = {
       return;
     }
     const sx = 144 / m.w, sy = 144 / m.h;
-    const staticKey = `${m.id}_${m.w}_${m.h}_${m.border}_${m.ground}`;
-    if (this._owMinimapKey !== staticKey || !this._owMinimapStatic) {
-      let sc = null;
-      if (typeof OffscreenCanvas !== 'undefined') {
-        sc = new OffscreenCanvas(144, 144);
-      } else if (typeof document !== 'undefined') {
-        sc = document.createElement('canvas');
-        sc.width = 144; sc.height = 144;
-      }
-      if (sc) {
-        const sg = sc.getContext('2d');
-        sg.fillStyle = '#0d0a17'; sg.fillRect(0, 0, 144, 144);
-        sg.fillStyle = m.ground; sg.fillRect(m.border * sx, m.border * sy, (m.w - m.border * 2) * sx, (m.h - m.border * 2) * sy);
-        if (m.returnPortal) { sg.fillStyle = '#38bdf8'; sg.fillRect(m.returnPortal.x * sx - 3, m.returnPortal.y * sy - 3, 6, 6); }
-        this._owMinimapStatic = sc;
-        this._owMinimapKey = staticKey;
-      }
-    }
-    if (this._owMinimapStatic) {
-      mc.drawImage(this._owMinimapStatic, 0, 0);
-    } else {
-      mc.fillStyle = '#0d0a17'; mc.fillRect(0, 0, 144, 144);
-      mc.fillStyle = m.ground; mc.fillRect(m.border * sx, m.border * sy, (m.w - m.border * 2) * sx, (m.h - m.border * 2) * sy);
-      if (m.returnPortal) { mc.fillStyle = '#38bdf8'; mc.fillRect(m.returnPortal.x * sx - 3, m.returnPortal.y * sy - 3, 6, 6); }
-    }
+    mc.fillStyle = '#0d0a17'; mc.fillRect(0, 0, 144, 144);
+    mc.fillStyle = m.ground; mc.fillRect(m.border * sx, m.border * sy, (m.w - m.border * 2) * sx, (m.h - m.border * 2) * sy);
+    if (m.returnPortal) { mc.fillStyle = '#38bdf8'; mc.fillRect(m.returnPortal.x * sx - 3, m.returnPortal.y * sy - 3, 6, 6); }
     if (m.nextPortal) { mc.fillStyle = Account.isMapUnlocked(m.nextPortal.targetMapId) ? '#fbbf24' : '#ef4444'; mc.fillRect(m.nextPortal.x * sx - 3.5, m.nextPortal.y * sy - 3.5, 7, 7); }
     if (m.bossPos) { mc.fillStyle = '#ef4444'; mc.beginPath(); mc.arc(m.bossPos.x * sx, m.bossPos.y * sy, 4, 0, Math.PI * 2); mc.fill(); }
     if (this.monolith && !this.monolith.done) { mc.fillStyle = '#c084fc'; mc.fillRect(this.monolith.x * sx - 2.5, this.monolith.y * sy - 2.5, 5, 5); }
@@ -12023,9 +11874,6 @@ const Game = {
         mc.fillStyle = tm.downed ? '#f43f5e' : '#22d3ee';
         mc.beginPath(); mc.arc(tm.x * sx, tm.y * sy, 3.5, 0, Math.PI * 2); mc.fill();
       }
-    }
-    if (typeof drawMinimapObjectiveDot === 'function') {
-      drawMinimapObjectiveDot(mc, this, sx, sy, this.time);
     }
     mc.fillStyle = '#fde047'; mc.beginPath(); mc.arc(this.p.x * sx, this.p.y * sy, 3.5, 0, Math.PI * 2); mc.fill();
   },
