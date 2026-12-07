@@ -188,14 +188,16 @@ const COZY_TIERS = [
 ];
 
 /* ==================== AETHERIA CITY (5600 x 4400 — 5 SPACIOUS JRPG PIXEL-ART DISTRICTS), SANCTUARY (1280 x 960), HOUSE (1024 x 720) ==================== */
-// Standardized building descriptor: solid collision strictly on bottom 40% base; upper 60% roof/spire supports Y-Sorting & anti-occlusion fade!
+// Standardized building descriptor: solid collision strictly on bottom base; upper roof/spire supports Y-Sorting & anti-occlusion fade!
 function _cityBld(id, kind, x, y, w, h, extra = {}) {
-  const colH = Math.round(h * 0.40);
-  const inset = kind === 'cathedral' ? 18 : 12;
+  const isCath = kind === 'cathedral';
+  const colH = isCath ? 148 : Math.round(h * 0.40);
+  const inset = isCath ? 58 : 12;
+  const colBottom = isCath ? (y + h - 12) : (y + h);
   return {
     id, kind, x, y, w, h,
     bottomY: y + h,
-    col: { x: x + inset, y: y + h - colH, w: w - inset * 2, h: colH },
+    col: { x: x + inset, y: colBottom - colH, w: w - inset * 2, h: colH },
     sortY: y + h - 14,
     ...extra
   };
@@ -2226,25 +2228,52 @@ const CityHousingRenderer = {
     if (bImg && bImg.complete && bImg.naturalWidth > 0) {
       const cMeta = (typeof SpriteMgr !== 'undefined' && SpriteMgr.cityMeta) ? SpriteMgr.cityMeta[bKey] : null;
       const aspect = (cMeta && cMeta.aspectRatio) || (bImg.naturalWidth / Math.max(1, bImg.naturalHeight));
-      const drawW = b.kind === 'cathedral' ? Math.round(w * 0.86) : Math.round(w * 1.02);
+      const isCath = b.kind === 'cathedral';
+      const drawW = isCath ? Math.round(w * 0.86) : Math.round(w * 1.02);
       const drawH = Math.round(drawW / aspect);
+      const groundY = isCath ? baseY + 4 : baseY;
       const dx = Math.round(cx - drawW / 2);
-      const dy = Math.round(baseY - drawH);
+      const dy = Math.round(groundY - drawH);
       const fastImg = (typeof getFastSprite === 'function') ? getFastSprite(bImg) : bImg;
-      const fade = this._shouldFadeForPlayer(game, dx + 10, dy, dx + drawW - 10, baseY - 12, b.sortY);
+      const fade = this._shouldFadeForPlayer(game, dx + 10, dy, dx + drawW - 10, groundY - 12, b.sortY);
 
       ctx.save();
-      // Crisp stepped pixel-art ground shadow beneath building base
-      CityPixelKit.drawPixelShadow(ctx, cx, baseY - 2, Math.round(drawW * 0.45), b.kind === 'cathedral' ? 24 : 18, 0.30, 3);
+      if (!isCath) {
+        // Crisp stepped pixel-art ground shadow beneath non-cathedral buildings
+        CityPixelKit.drawPixelShadow(ctx, cx, baseY - 2, Math.round(drawW * 0.45), 18, 0.30, 3);
+      }
 
       if (fade) ctx.globalAlpha = 0.65;
       ctx.imageSmoothingEnabled = false;
+
+      if (isCath) {
+        // Solid stone foundation plinths flush under left & right cathedral wings (no floating dark oval shadow!)
+        const wingY = Math.round(groundY - drawH * 0.062);
+        const wingW = Math.round(drawW * 0.335);
+        const stepH = Math.max(8, groundY - 4 - wingY);
+        const rxWall = dx + drawW - wingW - 4;
+        for (const wx of [dx + 4, rxWall]) {
+          ctx.fillStyle = '#d8ceba';
+          ctx.fillRect(wx, wingY, wingW, stepH);
+          ctx.fillStyle = '#bfb39b';
+          ctx.fillRect(wx + 2, wingY + Math.floor(stepH * 0.5), wingW - 4, Math.ceil(stepH * 0.5));
+          ctx.fillStyle = PIXEL_INK;
+          ctx.fillRect(wx, groundY - 6, wingW, 3);
+        }
+      }
+
       ctx.drawImage(fastImg, dx, dy, drawW, drawH);
 
       // Subtle living pixel-art accents & crisp pixel-bordered landmark signs (ZERO arc/ellipse/shadowBlur!)
-      if (b.kind === 'cathedral') {
-        const pulse = Math.floor(time * 3) % 2 === 0 ? 0.24 : 0.16;
-        CityPixelKit.fillPixelOval(ctx, cx, baseY - 30, 42, 18, `rgba(254, 240, 138, ${pulse})`, 3);
+      if (isCath) {
+        // Flush stone threshold seam meeting the top of North Sanctuary Avenue red carpet cleanly
+        const stairW = Math.round(drawW * 0.32);
+        ctx.fillStyle = '#bfb39b';
+        ctx.fillRect(Math.round(cx - stairW * 0.5), groundY - 2, stairW, 3);
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(cx - 48, groundY, 96, 3);
+        ctx.fillStyle = '#991b1b';
+        ctx.fillRect(cx - 40, groundY, 80, 3);
       } else if (b.kind === 'forge') {
         // Crisp 4x4 rising pixel forge embers!
         for (let e = 0; e < 5; e++) {
@@ -2902,14 +2931,15 @@ const CityHousingRenderer = {
       : null;
 
     let headTopY = -36 - bob;
+    const npcVisScale = (typeof NPC_VISUAL_SCALE === 'number') ? NPC_VISUAL_SCALE : 1.4;
     if (vImg && vImg.complete && vImg.naturalWidth > 0) {
       const hScale = (vMeta && vMeta.heightScale) ? vMeta.heightScale : 0.96;
       const asp = (vMeta && vMeta.aspectRatio) || (vImg.naturalWidth / Math.max(1, vImg.naturalHeight));
-      const th = Math.round(74 * hScale);
+      const th = Math.round(74 * hScale * npcVisScale);
       const tw = Math.round(th * asp);
-      const shR = Math.round(Math.max(15, Math.min(24, tw * 0.44)));
+      const shR = Math.round(clamp(tw * 0.42, 16, 36));
 
-      CityPixelKit.drawPixelShadow(ctx, 0, 15, shR, Math.max(6, Math.round(shR * 0.34)), 0.34, 3);
+      CityPixelKit.drawPixelShadow(ctx, 0, 15, shR, Math.max(7, Math.round(shR * 0.34)), 0.34, 3);
 
       ctx.save();
       ctx.translate(0, -bob);
@@ -2919,15 +2949,18 @@ const CityHousingRenderer = {
       ctx.restore();
       headTopY = Math.round(-th + 16 - bob);
     } else {
-      CityPixelKit.drawPixelShadow(ctx, 0, 15, 15, 6, 0.34, 3);
+      CityPixelKit.drawPixelShadow(ctx, 0, 15, Math.round(15 * npcVisScale), Math.round(6 * npcVisScale), 0.34, 3);
       ctx.save();
-      ctx.translate(0, -bob);
+      ctx.translate(0, 15 - bob);
+      ctx.scale(npcVisScale, npcVisScale);
+      ctx.translate(0, -15);
       ctx.fillStyle = PIXEL_INK; ctx.fillRect(-12, -24, 24, 39);
       ctx.fillStyle = v.tunic; ctx.fillRect(-9, -6, 18, 18);
       ctx.fillStyle = v.apron; ctx.fillRect(-6, -3, 12, 12);
       ctx.fillStyle = '#ffe0c2'; ctx.fillRect(-9, -21, 18, 15);
       ctx.fillStyle = v.hair; ctx.fillRect(-9, -24, 18, 6);
       ctx.restore();
+      headTopY = Math.round(15 - 41 * npcVisScale - bob);
     }
 
     // Crisp pixel-bordered speech bubble anchored cleanly above villager head
