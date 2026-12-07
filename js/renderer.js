@@ -4918,6 +4918,7 @@ function drawDungeonMinimap(mc, game) {
       mc.beginPath(); mc.arc(tm.x * sx, tm.y * sy, 3, 0, Math.PI * 2); mc.fill();
     }
   }
+  if (typeof drawMinimapStoryDot === 'function') drawMinimapStoryDot(mc, game, sx, sy);
   mc.fillStyle = '#fde047'; mc.beginPath(); mc.arc(game.p.x * sx, game.p.y * sy, 3.5, 0, Math.PI * 2); mc.fill();
 
   // Ch.III Desert Stalker Ambush: che kín Minimap (phủ màn cát tối + ? đỏ "MẤT TÍN HIỆU")
@@ -4934,6 +4935,152 @@ function drawDungeonMinimap(mc, game) {
     mc.fillStyle = '#fca5a5';
     mc.fillText('MẤT TÍN HIỆU', 72, 98);
   }
+}
+
+/* ==================== ULTRA-LIGHT PIXEL STORY WAYFINDING (24x24 CACHED, ZERO shadowBlur) ==================== */
+const WayfindingArrowCache = {
+  _orbit: null,
+  _down: null,
+
+  _make24() {
+    if (typeof document === 'undefined') return null;
+    return (typeof OffscreenCanvas !== 'undefined')
+      ? new OffscreenCanvas(24, 24)
+      : Object.assign(document.createElement('canvas'), { width: 24, height: 24 });
+  },
+
+  /** 24x24 crisp pixel-art bright yellow arrow pointing +X with dark outline (baked once) */
+  getOrbitArrow() {
+    if (this._orbit) return this._orbit;
+    const c = this._make24();
+    if (!c) return null;
+    const g = c.getContext('2d');
+    if (!g) return null;
+    g.imageSmoothingEnabled = false;
+    // Stepped pixel silhouette pointing right (2px pixel blocks inside 24x24)
+    g.fillStyle = '#14101f';
+    g.fillRect(2, 8, 10, 8);
+    g.fillRect(10, 4, 4, 16);
+    g.fillRect(14, 6, 4, 12);
+    g.fillRect(18, 8, 4, 8);
+    g.fillRect(20, 10, 2, 4);
+    // Main bright yellow fill
+    g.fillStyle = '#fde047';
+    g.fillRect(4, 10, 8, 4);
+    g.fillRect(12, 6, 2, 12);
+    g.fillRect(14, 8, 4, 8);
+    g.fillRect(18, 10, 2, 4);
+    // Crisp top highlight & amber lower bevel
+    g.fillStyle = '#fef9c3';
+    g.fillRect(4, 10, 8, 2);
+    g.fillRect(12, 6, 2, 4);
+    g.fillRect(14, 8, 2, 2);
+    g.fillStyle = '#f59e0b';
+    g.fillRect(12, 14, 2, 4);
+    g.fillRect(14, 14, 2, 2);
+    this._orbit = c;
+    return c;
+  },
+
+  /** 24x24 crisp pixel-art downward arrow pointing +Y above nearby story target (baked once) */
+  getDownArrow() {
+    if (this._down) return this._down;
+    const c = this._make24();
+    if (!c) return null;
+    const g = c.getContext('2d');
+    if (!g) return null;
+    g.imageSmoothingEnabled = false;
+    g.fillStyle = '#14101f';
+    g.fillRect(8, 2, 8, 10);
+    g.fillRect(4, 10, 16, 4);
+    g.fillRect(6, 14, 12, 4);
+    g.fillRect(8, 18, 8, 4);
+    g.fillRect(10, 20, 4, 2);
+    g.fillStyle = '#fde047';
+    g.fillRect(10, 4, 4, 8);
+    g.fillRect(6, 12, 12, 2);
+    g.fillRect(8, 14, 8, 4);
+    g.fillRect(10, 18, 4, 2);
+    g.fillStyle = '#fef9c3';
+    g.fillRect(10, 4, 2, 8);
+    g.fillRect(6, 12, 4, 2);
+    g.fillStyle = '#f59e0b';
+    g.fillRect(14, 12, 4, 2);
+    g.fillRect(12, 16, 4, 2);
+    this._down = c;
+    return c;
+  }
+};
+
+function drawStoryWayfinding(ctx, game, time) {
+  if (!game || !game.p || typeof getActiveStoryTarget !== 'function') return null;
+  const target = getActiveStoryTarget(game);
+  if (!target || !isFinite(target.x) || !isFinite(target.y)) return null;
+  const p = game.p;
+  const dx = target.x - p.x;
+  const dy = target.y - p.y;
+  const dSq = dx * dx + dy * dy;
+  const CLOSE_DIST = 110;
+
+  if (dSq > CLOSE_DIST * CLOSE_DIST) {
+    // Crisp bright yellow pixel arrow orbiting player feet at radius 52px pointing straight to target
+    const ang = Math.atan2(dy, dx);
+    const orbitR = 52;
+    const ax = Math.round(p.x + Math.cos(ang) * orbitR);
+    const ay = Math.round(p.y + 14 + Math.sin(ang) * orbitR);
+    const spr = WayfindingArrowCache.getOrbitArrow();
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(ang);
+    ctx.imageSmoothingEnabled = false;
+    if (spr) {
+      ctx.drawImage(spr, -12, -12, 24, 24);
+    } else {
+      ctx.fillStyle = '#14101f'; ctx.fillRect(-9, -6, 18, 12);
+      ctx.fillStyle = '#fde047'; ctx.fillRect(-7, -4, 14, 8);
+    }
+    ctx.restore();
+  } else {
+    // Player is within 110px: hide foot arrow & gently bob downward pixel arrow above target head
+    const bob = Math.round(Math.sin(time * 6.5) * 4);
+    const overhead = target.type === 'npc' ? 116
+      : (target.type === 'combat' ? 108 : (target.type === 'portal' || target.type === 'waystone' ? 84 : 74));
+    const tx = Math.round(target.x);
+    const ty = Math.round(target.y - overhead + bob);
+    const spr = WayfindingArrowCache.getDownArrow();
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.globalAlpha = 0.80 + Math.sin(time * 7.5) * 0.20;
+    if (spr) {
+      ctx.drawImage(spr, tx - 12, ty - 12, 24, 24);
+    } else {
+      ctx.fillStyle = '#14101f'; ctx.fillRect(tx - 6, ty - 9, 12, 18);
+      ctx.fillStyle = '#fde047'; ctx.fillRect(tx - 4, ty - 7, 8, 14);
+    }
+    ctx.restore();
+  }
+  return target;
+}
+
+function drawMinimapStoryDot(mc, game, sx, sy) {
+  if (!mc || !game || typeof getActiveStoryTarget !== 'function') return;
+  const target = getActiveStoryTarget(game);
+  if (!target || !isFinite(target.x) || !isFinite(target.y)) return;
+  const tx = Math.round(target.x * sx);
+  const ty = Math.round(target.y * sy);
+  const pulse = 0.5 + 0.5 * Math.sin((game.time || 0) * 6.5);
+  // Subtle pulsing outer ring + bright yellow pixel core (ZERO shadowBlur)
+  mc.strokeStyle = '#fde047';
+  mc.lineWidth = 1.4;
+  mc.globalAlpha = 0.45 + pulse * 0.50;
+  mc.beginPath();
+  mc.arc(tx, ty, 4.0 + pulse * 2.4, 0, Math.PI * 2);
+  mc.stroke();
+  mc.globalAlpha = 1;
+  mc.fillStyle = '#14101f';
+  mc.fillRect(tx - 3, ty - 3, 6, 6);
+  mc.fillStyle = '#fde047';
+  mc.fillRect(tx - 2, ty - 2, 4, 4);
 }
 
 /* ==================== 60 FPS COMBAT VFX & SKILL RENDERERS (54 CUSTOM SPRITES, ZERO shadowBlur) ==================== */

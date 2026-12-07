@@ -233,6 +233,7 @@ const MobileControls = {
       }
       knob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
       if (d > this.JOY_DEADZONE) {
+        if (typeof Game !== 'undefined' && Game.isAutoWalking) Game.cancelAutoWalk();
         Input.joyX = dx / this.JOY_MAX_R;
         Input.joyY = dy / this.JOY_MAX_R;
       } else {
@@ -252,6 +253,7 @@ const MobileControls = {
     zone.addEventListener('touchstart', e => {
       if (!this.isActive() || (typeof Game !== 'undefined' && Game.state !== 'PLAYING')) return;
       e.preventDefault();
+      if (typeof Game !== 'undefined' && Game.isAutoWalking) Game.cancelAutoWalk();
       if (this.leftTouchId !== null || !e.changedTouches.length) return;
       const t = e.changedTouches[0];
       this.leftTouchId = t.identifier;

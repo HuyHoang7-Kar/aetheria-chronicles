@@ -568,6 +568,23 @@ const UI = {
     el.classList.toggle('hidden', b);
   },
 
+  syncAutoWalkHUD() {
+    const active = !!(typeof Game !== 'undefined' && Game.isAutoWalking);
+    const label = active ? '🧭 ■ Đang tự đi... (Nhấn để dừng)' : '🧭 ▶ Nhấn để dẫn đường';
+    this._setText('hudQuestAutoLabel', label);
+    this._setClass(
+      'hudQuestAutoLabel',
+      active
+        ? 'mt-1 text-[10px] font-extrabold text-emerald-300 leading-tight truncate'
+        : 'mt-1 text-[10px] font-extrabold text-amber-300 leading-tight truncate'
+    );
+    if (this._domCache['aw:active'] !== active) {
+      this._domCache['aw:active'] = active;
+      const card = document.getElementById('hudQuestMini');
+      if (card) card.classList.toggle('autowalk-active', active);
+    }
+  },
+
   updateHUD() {
     const p = Game.p; if (!p) return;
     const def = getHeroDef(p.id), hd = Account.heroes[p.id], st = hd.stats, m = Game.currentMap;
@@ -779,12 +796,14 @@ const UI = {
       this._setText('hudQuestTitle', stDef.title);
       this._setText('hudQuestProg', `🔍${clueCnt}/3 • 🧩${pzCnt}/2`);
       this._setText('hudQuestDesc', stDef.hint);
+      this.syncAutoWalkHUD();
     } else if (sq) {
       this._setHidden('hudQuestMini', false);
       const done = Account.isStoryQuestComplete(sq);
       this._setText('hudQuestTitle', `📜 ${sq.title}`);
       this._setText('hudQuestProg', done ? '✓ Gặp Eldrin!' : `Ch.${sq.chapter}`);
       this._setText('hudQuestDesc', done ? 'Quay về Thánh Địa gặp Học Giả Eldrin nhận thưởng!' : sq.desc);
+      this.syncAutoWalkHUD();
     } else {
       this._setHidden('hudQuestMini', true);
     }

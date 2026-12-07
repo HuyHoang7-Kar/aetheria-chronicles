@@ -3443,6 +3443,9 @@ const CityHousingRenderer = {
   },
 
   _drawMinimapPlayers(mc, game, sx, sy) {
+    if (typeof drawMinimapStoryDot === 'function') {
+      drawMinimapStoryDot(mc, game, sx, sy);
+    }
     if (typeof NetMgr !== 'undefined' && NetMgr.isCoop && NetMgr.isCoop()) {
       const mates = NetMgr.isHost()
         ? [...game.coopPlayers.values()]

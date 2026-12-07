@@ -20,6 +20,9 @@ const Game = {
   _activeActors: [], _coopHeroList: [], _renderList: [],
   _drawEnemies: [], _drawSummons: [], _drawProjs: [], _drawEProjs: [],
   _drawTeammates: [], _downedTeammates: [], _lockMobs: [],
+  isAutoWalking: false, autoWalkPath: [], _autoWalkIdx: 0, _autoWalkTarget: null,
+  _autoWalkStuckT: 0, _autoWalkCheckX: 0, _autoWalkCheckY: 0, _autoWalkRetries: 0,
+  _cityWalkGrid: null, _pfBuf: null, _storyTargetBuf: { x: 0, y: 0, label: '', entity: null, type: '', npcId: null, interactR: 84 },
 
   getActiveActors(out) {
     const arr = out || this._activeActors;
@@ -466,6 +469,9 @@ const Game = {
       }
       const k = e.key.toLowerCase();
       Input.keys[k] = true;
+      if (this.isAutoWalking && (k === 'w' || k === 'a' || k === 's' || k === 'd' || k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright' || k === ' ' || k === 'shift' || k === 'j' || k === 'q' || k === 'e' || k === 'r')) {
+        this.cancelAutoWalk();
+      }
       if (k === 'escape') {
         const pw = document.getElementById('pingWheel');
         if (pw && !pw.classList.contains('hidden')) { pw.classList.add('hidden'); return; }
@@ -562,6 +568,7 @@ const Game = {
   },
 
   onManualAttackPress() {
+    if (this.isAutoWalking) this.cancelAutoWalk();
     if (this.state !== 'PLAYING' || !this.p || this.p.downed) return;
     if (this.bossCutscene) return;
     const aim = this.getAim();
@@ -592,6 +599,7 @@ const Game = {
 
   teleportToMap(mapId, fromHostSync = false, forcedSeed = null) {
     if (this.transitioning) return false;
+    if (this.isAutoWalking) this.cancelAutoWalk();
     const id = Number(mapId);
     if (!fromHostSync && !Account.isMapUnlocked(id)) {
       const mDef = getMapDef(id);
@@ -624,6 +632,7 @@ const Game = {
   },
 
   loadMapInstance(mapId, showBanner = true, forcedSeed = null) {
+    if (this.isAutoWalking) this.cancelAutoWalk();
     const baseMap = getMapDef(mapId);
     this.mapSeed = forcedSeed || this.pendingMapSeed || (((Date.now() & 0xfffff) ^ (baseMap.id * 7919)) >>> 0) || 1;
     this.pendingMapSeed = null;
@@ -1001,6 +1010,7 @@ const Game = {
     }
 
     const doRestore = () => {
+      if (this.isAutoWalking) this.cancelAutoWalk();
       this.clearDomainTransientEntities();
       this.domainState = null;
       this.mapSeed = sms.mapSeed;
@@ -1097,6 +1107,7 @@ const Game = {
   },
 
   loadDomainInstance(domainId, forcedSeed = null) {
+    if (this.isAutoWalking) this.cancelAutoWalk();
     const dom = getDomainDef(domainId);
     const baseMap = getMapDef(dom.chapter);
     this.mapSeed = forcedSeed || (((Date.now() & 0xfffff) ^ (dom.chapter * 7919)) >>> 0) || 1;
@@ -1613,6 +1624,7 @@ const Game = {
     if (this.transitioning && !opts.fromNetSync) return false;
 
     const applyZoneSwap = () => {
+      if (this.isAutoWalking) this.cancelAutoWalk();
       this.hubSubZone = nextZone;
       if (nextZone !== 'house') {
         this.decorateMode = false;
@@ -2206,6 +2218,7 @@ const Game = {
   },
 
   tryDash() {
+    if (this.isAutoWalking) this.cancelAutoWalk();
     if (!this.p || this.p.downed || this.bossCutscene) return;
     let dx = Input.joyX, dy = Input.joyY;
     if (Input.keys['w'] || Input.keys['arrowup']) dy -= 1;
@@ -2571,6 +2584,660 @@ const Game = {
       Pools.spawnFloat(actor.x, this.playerFloatY(actor, 36), `+${fmt(actualHeal)} HP`, '#4ade80', 15, 0.78, false);
     }
     return actualHeal;
+  },
+
+  /* ==================== STORY TARGET RESOLVER & ZERO-LAG A* CLICK-TO-AUTO-WALK ==================== */
+  getActiveStoryTarget(outBuf = null) {
+    const m = this.currentMap, p = this.p;
+    if (!m || !p || typeof Account === 'undefined') return null;
+    const out = outBuf || this._storyTargetBuf;
+    const zone = m.isHub ? (this.hubSubZone || 'city') : null;
+    const ch1Step = (typeof Account.getCh1Step === 'function') ? Account.getCh1Step() : 7;
+    const hasCh1 = (typeof STORY_CH1 !== 'undefined') && ch1Step < 7;
+    const sq = (typeof Account.getCurrentStoryQuest === 'function') ? Account.getCurrentStoryQuest() : null;
+    const sqDone = !!(sq && Account.isStoryQuestComplete && Account.isStoryQuestComplete(sq));
+    const earlyLore = hasCh1 || !sq || sq.chapter < 7;
+
+    const setT = (x, y, label, entity, type, npcId = null, interactR = 84) => {
+      if (!isFinite(x) || !isFinite(y)) return null;
+      let cleanLbl = String(label || 'Mục Tiêu Cốt Truyện');
+      if (earlyLore) cleanLbl = cleanLbl.replace(/hư không/gi, 'Ma Vương');
+      out.x = x; out.y = y; out.label = cleanLbl;
+      out.entity = entity || null; out.type = type || 'point';
+      out.npcId = npcId; out.interactR = interactR;
+      return out;
+    };
+
+    const findNpc = (id) => {
+      if (!this.mapNpcs) return null;
+      for (let i = 0; i < this.mapNpcs.length; i++) {
+        if (this.mapNpcs[i] && this.mapNpcs[i].id === id) return this.mapNpcs[i];
+      }
+      return null;
+    };
+
+    const hubExit = () => {
+      if (!m.isHub) return null;
+      if (zone === 'house' && typeof HOUSE_LAYOUT !== 'undefined' && HOUSE_LAYOUT.exitDoor) {
+        const ex = HOUSE_LAYOUT.exitDoor;
+        return setT(ex.x, ex.y, 'Ra Khỏi Phòng Riêng', ex, 'door', null, 72);
+      }
+      if (zone === 'sanctuary' && typeof SANCTUARY_LAYOUT !== 'undefined' && SANCTUARY_LAYOUT.exitDoor) {
+        const ex = SANCTUARY_LAYOUT.exitDoor;
+        return setT(ex.x, ex.y, 'Ra Quảng Trường Thành Phố', ex, 'door', null, 82);
+      }
+      return null;
+    };
+
+    const portalToHub = () => {
+      if (m.isDomain && m.returnPortal) {
+        return setT(m.returnPortal.x, m.returnPortal.y, 'Bước Ra Cổng (Về Mê Cung)', m.returnPortal, 'portal', null, 76);
+      }
+      if (m.returnPortal) {
+        return setT(m.returnPortal.x, m.returnPortal.y, 'Cổng Về Thành Phố Aetheria', m.returnPortal, 'portal', null, 76);
+      }
+      return null;
+    };
+
+    const portalToChapter = (targetCh, customLbl = '') => {
+      if (m.isHub) {
+        const ex = hubExit();
+        if (ex) return ex;
+        if (targetCh === 1 && m.nextPortal) {
+          return setT(m.nextPortal.x, m.nextPortal.y, customLbl || 'Cổng Nam → Rừng Biên Giới Ch.I', m.nextPortal, 'portal', null, 80);
+        }
+        if (m.waystone) {
+          return setT(m.waystone.x, m.waystone.y, customLbl || `Bàn Đá Dịch Chuyển → Chương ${targetCh}`, m.waystone, 'waystone', null, 86);
+        }
+        if (m.nextPortal) {
+          return setT(m.nextPortal.x, m.nextPortal.y, customLbl || m.nextPortal.label, m.nextPortal, 'portal', null, 80);
+        }
+        return null;
+      }
+      if (m.isDomain && m.returnPortal) {
+        return setT(m.returnPortal.x, m.returnPortal.y, 'Bước Ra Cổng (Về Mê Cung)', m.returnPortal, 'portal', null, 76);
+      }
+      const bossDead = !!(Account.defeatedBossMaps && Account.defeatedBossMaps[m.id]) || !!(this.dungeonState && this.dungeonState.bossRitualState === 'defeated');
+      if (m.nextPortal && m.nextPortal.targetMapId === targetCh && bossDead && Account.isMapUnlocked(targetCh)) {
+        return setT(m.nextPortal.x, m.nextPortal.y, customLbl || m.nextPortal.label, m.nextPortal, 'portal', null, 80);
+      }
+      return portalToHub();
+    };
+
+    const findNearestUnbrokenSeal = () => {
+      const dg = this.dungeon, ds = this.dungeonState;
+      if (!dg || !dg.sealPillars || !dg.sealPillars.length) return null;
+      let best = null, bestD2 = Infinity;
+      for (let i = 0; i < dg.sealPillars.length; i++) {
+        const sp = dg.sealPillars[i];
+        if (!sp || sp.broken || (ds && ds.brokenSeals && ds.brokenSeals[sp.index])) continue;
+        const d2 = distSq(p.x, p.y, sp.x, sp.y);
+        if (d2 < bestD2) { bestD2 = d2; best = sp; }
+      }
+      return best;
+    };
+
+    const findLiveEnemy = (pred) => {
+      const iter = (typeof NetMgr !== 'undefined' && NetMgr.isClient && NetMgr.isClient() && typeof NetInterpolator !== 'undefined')
+        ? NetInterpolator.getRemoteEnemies().values()
+        : (this.enemies || []);
+      for (const en of iter) {
+        if (en && en.hp > 0 && pred(en)) return en;
+      }
+      return null;
+    };
+
+    // 1) Detailed Chapter I Narrative Steps (Step 0..6, focused on Ma Vương & minions)
+    if (hasCh1) {
+      if (ch1Step === 0) {
+        if (!m.isHub) return portalToHub();
+        const ex = hubExit(); if (ex) return ex;
+        const npc = findNpc('npc_nyx') || findNpc('eldrin');
+        if (npc) return setT(npc.x, npc.y, `Gặp ${npc.name} tại Quảng Trường`, npc, 'npc', npc.id, 84);
+        return setT(2800, 1200, 'Đến Quảng Trường gặp Nyx', null, 'point', null, 84);
+      }
+      if (ch1Step === 1) {
+        if (!m.isHub) return portalToHub();
+        const ex = hubExit(); if (ex) return ex;
+        const npc = findNpc('npc_blacksmith_bach') || findNpc('borin');
+        if (npc) return setT(npc.x, npc.y, `Gặp ${npc.name} tại Lò Rèn`, npc, 'npc', npc.id, 84);
+        return setT(1750, 1960, 'Đến Lò Rèn Lão Bách', null, 'point', null, 84);
+      }
+      if (ch1Step === 2) {
+        if (m.id !== 1 || m.isDomain) return portalToChapter(1, 'Cổng Nam → Rừng Biên Giới Ch.I');
+        const npc = findNpc('npc_woodcutter_ba');
+        if (npc) return setT(npc.x, npc.y, `Gặp ${npc.name}`, npc, 'npc', npc.id, 84);
+        if (this.dungeon && this.dungeon.entRoom) return setT(this.dungeon.entRoom.cx, this.dungeon.entRoom.cy, 'Gặp Bác Ba Tiều Phu', null, 'point', null, 84);
+      }
+      if (ch1Step === 3) {
+        if (m.id !== 1 || m.isDomain) return portalToChapter(1, 'Cổng Nam → Rừng Biên Giới Ch.I');
+        const npc = findNpc('npc_refugee_hai');
+        if (npc) return setT(npc.x, npc.y, `Giải cứu ${npc.name}`, npc, 'npc', npc.id, 84);
+      }
+      if (ch1Step === 4) {
+        if (m.id !== 1 || m.isDomain) return portalToChapter(1, 'Cổng Nam → Doanh Trại Goblin Ch.I');
+        const bossGob = findLiveEnemy(e => e.mType === 'goblin_warlord' || e.bossSprite === 'goblin_warlord');
+        if (bossGob) return setT(bossGob.x, bossGob.y, 'Hạ Thủ Lĩnh Goblin', bossGob, 'combat', null, 128);
+        if (this.dungeon && this.dungeon.goblinCamp && this.dungeon.goblinCamp.drumPos) {
+          const dp = this.dungeon.goblinCamp.drumPos;
+          return setT(dp.x, dp.y, 'Đột kích Doanh Trại Goblin', this.dungeon.goblinCamp, 'object', null, 98);
+        }
+      }
+      if (ch1Step === 5) {
+        if (m.id !== 1 || m.isDomain) return portalToChapter(1, 'Cổng Nam → Đánh Bại Vua Slime');
+        const seal = findNearestUnbrokenSeal();
+        if (seal) return setT(seal.x, seal.y, 'Phá Trụ Phong Ấn Mở Bàn Thờ Rừng', seal, 'seal', null, 88);
+        const bossLive = findLiveEnemy(e => e.isBoss);
+        if (bossLive) return setT(bossLive.x, bossLive.y, 'Đánh bại Vua Slime Hoàng Kim', bossLive, 'combat', null, 138);
+        const bp = (this.dungeon && this.dungeon.bossPos) || m.bossPos;
+        if (bp) return setT(bp.x, bp.y, 'Bàn Thờ Rừng — Triệu Hồi Vua Slime', bp, 'ritual', null, 102);
+      }
+      if (ch1Step === 6) {
+        if (!m.isHub) return portalToHub();
+        const ex = hubExit(); if (ex) return ex;
+        const ch1Sq = (Account.storyProgress && Account.storyProgress.sideQuests) || {};
+        if (!ch1Sq.tungBountyClaimed) {
+          const tung = findNpc('npc_guard_tung');
+          if (tung) return setT(tung.x, tung.y, `Báo cáo ${tung.name}`, tung, 'npc', tung.id, 84);
+        }
+        if (!ch1Sq.mayBasketReturned) {
+          const may = findNpc('npc_herb_girl_may');
+          if (may) return setT(may.x, may.y, `Trao tin bình an cho ${may.name}`, may, 'npc', may.id, 84);
+        }
+        const eldrin = findNpc('eldrin');
+        if (eldrin) return setT(eldrin.x, eldrin.y, 'Báo cáo Học Giả Eldrin', eldrin, 'npc', eldrin.id, 84);
+      }
+    }
+
+    // 2) Main 7-Chapter Story Quests (Eldrin)
+    if (sq) {
+      if (sqDone) {
+        if (!m.isHub) return portalToHub();
+        const ex = hubExit(); if (ex) return ex;
+        const eldrin = findNpc('eldrin');
+        if (eldrin) return setT(eldrin.x, eldrin.y, 'Gặp Học Giả Eldrin nhận thưởng', eldrin, 'npc', eldrin.id, 84);
+        return null;
+      }
+      const targetCh = sq.chapter || 1;
+      if (m.id !== targetCh || m.isDomain || m.isRift) {
+        return portalToChapter(targetCh, targetCh === 1 ? 'Cổng Nam → Thảo Nguyên Ch.I' : `Bàn Đá Dịch Chuyển → Chương ${targetCh}`);
+      }
+      const dg = this.dungeon, ds = this.dungeonState;
+      // Ch.II prerequisite Mini-Boss seals (Hydra & Scorpion)
+      if (targetCh === 2 && dg && Account.isCh2TreantUnlocked && !Account.isCh2TreantUnlocked()) {
+        const hDone = !!(Account.ch2SealsBroken && Account.ch2SealsBroken.hydra);
+        const sDone = !!(Account.ch2SealsBroken && Account.ch2SealsBroken.scorpion);
+        if (!hDone && dg.hydraDen && dg.hydraDen.nestPos) {
+          return setT(dg.hydraDen.nestPos.x, dg.hydraDen.nestPos.y, 'Hạ Mãng Xà 5 Đầu (Phá Phong Ấn 1/2)', dg.hydraDen, 'object', null, 100);
+        }
+        if (!sDone && dg.scorpionDen && dg.scorpionDen.nestPos) {
+          return setT(dg.scorpionDen.nestPos.x, dg.scorpionDen.nestPos.y, 'Hạ Bọ Cạp Chúa (Phá Phong Ấn 2/2)', dg.scorpionDen, 'object', null, 100);
+        }
+      }
+      const seal = findNearestUnbrokenSeal();
+      if (seal) return setT(seal.x, seal.y, 'Phá Trụ Phong Ấn Mở Điện Boss', seal, 'seal', null, 88);
+      const bossLive = findLiveEnemy(e => e.isBoss);
+      if (bossLive) return setT(bossLive.x, bossLive.y, `Đánh bại ${m.bossName || 'Boss Chương'}`, bossLive, 'combat', null, 138);
+      const bp = (dg && dg.bossPos) || m.bossPos;
+      if (bp) return setT(bp.x, bp.y, `Bệ Nghi Thức ${m.bossName || 'Boss'}`, bp, 'ritual', null, 102);
+    }
+    return null;
+  },
+
+  _ensurePfBuf(size) {
+    if (this._pfBuf && this._pfBuf.size >= size) return this._pfBuf;
+    const cap = Math.max(size, 16384);
+    this._pfBuf = {
+      size: cap,
+      stamp: 1,
+      gScore: new Int32Array(cap),
+      parent: new Int32Array(cap),
+      seenStamp: new Int32Array(cap),
+      closedStamp: new Int32Array(cap),
+      heapIdx: new Int32Array(cap),
+      heapF: new Int32Array(cap),
+      grid: new Uint8Array(cap)
+    };
+    return this._pfBuf;
+  },
+
+  _getCityWalkGrid() {
+    if (this._cityWalkGrid) return this._cityWalkGrid;
+    if (typeof CITY_LAYOUT === 'undefined' || typeof getHubSubZoneColliders !== 'function') return null;
+    const cs = 40;
+    const cols = Math.ceil(CITY_LAYOUT.w / cs);
+    const rows = Math.ceil(CITY_LAYOUT.h / cs);
+    const grid = new Uint8Array(cols * rows);
+    const hc = getHubSubZoneColliders('city');
+    const bnd = hc.bounds, rects = hc.rects || [];
+    const pad = 22; // player radius 18 + 4px safety margin
+    for (let gy = 0; gy < rows; gy++) {
+      const cy = gy * cs + cs * 0.5;
+      if (cy < bnd.minY + pad || cy > bnd.maxY - pad) continue;
+      for (let gx = 0; gx < cols; gx++) {
+        const cx = gx * cs + cs * 0.5;
+        if (cx < bnd.minX + pad || cx > bnd.maxX - pad) continue;
+        let blocked = false;
+        for (let i = 0; i < rects.length; i++) {
+          const r = rects[i];
+          if (cx >= r.x - pad && cx <= r.x + r.w + pad && cy >= r.y - pad && cy <= r.y + r.h + pad) {
+            blocked = true;
+            break;
+          }
+        }
+        if (!blocked) grid[gy * cols + gx] = 1;
+      }
+    }
+    // Mark wall-adjacent cells as 2 (walkable with mild soft cost so hero prefers road centers)
+    for (let gy = 1; gy < rows - 1; gy++) {
+      for (let gx = 1; gx < cols - 1; gx++) {
+        const idx = gy * cols + gx;
+        if (grid[idx] !== 1) continue;
+        if (grid[idx - 1] === 0 || grid[idx + 1] === 0 || grid[idx - cols] === 0 || grid[idx + cols] === 0) {
+          grid[idx] = 2;
+        }
+      }
+    }
+    this._cityWalkGrid = { grid, cols, rows, cs };
+    return this._cityWalkGrid;
+  },
+
+  _buildCurrentWalkGrid() {
+    const m = this.currentMap;
+    if (!m) return null;
+    if (m.isHub) {
+      const zone = this.hubSubZone || 'city';
+      if (zone === 'city') return this._getCityWalkGrid();
+      if (typeof getHubSubZoneColliders !== 'function') return null;
+      const hc = getHubSubZoneColliders(zone);
+      const cs = 40;
+      const w = (zone === 'house' && typeof HOUSE_LAYOUT !== 'undefined') ? HOUSE_LAYOUT.w : ((typeof SANCTUARY_LAYOUT !== 'undefined') ? SANCTUARY_LAYOUT.w : 1280);
+      const h = (zone === 'house' && typeof HOUSE_LAYOUT !== 'undefined') ? HOUSE_LAYOUT.h : ((typeof SANCTUARY_LAYOUT !== 'undefined') ? SANCTUARY_LAYOUT.h : 960);
+      const cols = Math.ceil(w / cs), rows = Math.ceil(h / cs);
+      const buf = this._ensurePfBuf(cols * rows);
+      const grid = buf.grid;
+      const bnd = hc.bounds, rects = hc.rects || [], pad = 20;
+      for (let gy = 0; gy < rows; gy++) {
+        const cy = gy * cs + cs * 0.5;
+        for (let gx = 0; gx < cols; gx++) {
+          const cx = gx * cs + cs * 0.5;
+          let ok = cx >= bnd.minX + pad && cx <= bnd.maxX - pad && cy >= bnd.minY + pad && cy <= bnd.maxY - pad;
+          if (ok) {
+            for (let i = 0; i < rects.length; i++) {
+              const r = rects[i];
+              if (cx >= r.x - pad && cx <= r.x + r.w + pad && cy >= r.y - pad && cy <= r.y + r.h + pad) { ok = false; break; }
+            }
+          }
+          grid[gy * cols + gx] = ok ? 1 : 0;
+        }
+      }
+      return { grid, cols, rows, cs };
+    }
+    if (this.dungeon && this.dungeon.grid) {
+      const dg = this.dungeon, ds = this.dungeonState;
+      const cols = dg.gridN, rows = dg.gridN, cs = dg.cellSize || 40;
+      const total = cols * rows;
+      const buf = this._ensurePfBuf(total);
+      const grid = buf.grid;
+      const src = dg.grid;
+      for (let i = 0; i < total; i++) grid[i] = src[i] !== 0 ? 1 : 0;
+
+      // Block active closed barriers (locked doors / lockdown gates / unopened shortcut / secret walls)
+      const blockRect = (b) => {
+        if (!b) return;
+        const pad = 14;
+        const x0 = Math.max(0, Math.floor((b.x - pad) / cs));
+        const x1 = Math.min(cols - 1, Math.floor((b.x + b.w + pad) / cs));
+        const y0 = Math.max(0, Math.floor((b.y - pad) / cs));
+        const y1 = Math.min(rows - 1, Math.floor((b.y + b.h + pad) / cs));
+        for (let gy = y0; gy <= y1; gy++) {
+          for (let gx = x0; gx <= x1; gx++) grid[gy * cols + gx] = 0;
+        }
+      };
+      if (dg.bossDoor) {
+        const brokenCount = ds && ds.brokenSeals ? ds.brokenSeals.filter(Boolean).length : 0;
+        const lockedBySeals = brokenCount < 3;
+        const lockedByFight = ds && (ds.bossRitualState === 'cutscene' || ds.bossRitualState === 'active');
+        if (lockedBySeals || lockedByFight) blockRect(dg.bossDoor);
+      }
+      if (dg.shortcutGate && ds && !ds.shortcutOpened) blockRect(dg.shortcutGate);
+      if (dg.secretWalls) {
+        for (const sw of dg.secretWalls) {
+          if (!sw.opened && !(ds && ds.openedSecretWalls && ds.openedSecretWalls[sw.id])) blockRect(sw);
+        }
+      }
+      if (dg.lockdownGates && ds && ds.lockedRooms) {
+        for (const g of dg.lockdownGates) if (ds.lockedRooms[g.roomId]) blockRect(g);
+      }
+      if (dg.goblinCamp && ds && ds.goblinCampState === 'active' && dg.goblinCamp.gates) {
+        for (const g of dg.goblinCamp.gates) blockRect(g);
+      }
+      if (dg.hydraDen && ds && ds.hydraDenState === 'active' && dg.hydraDen.gates) {
+        for (const g of dg.hydraDen.gates) blockRect(g);
+      }
+      if (dg.scorpionDen && ds && ds.scorpionDenState === 'active' && dg.scorpionDen.gates) {
+        for (const g of dg.scorpionDen.gates) blockRect(g);
+      }
+      if (dg.boneGraveyard && ds && ds.boneGraveyardState === 'active' && dg.boneGraveyard.gates) {
+        for (const g of dg.boneGraveyard.gates) blockRect(g);
+      }
+      // Mark wall-hugging cells with mild soft cost (2) to keep hero centered in corridors
+      for (let gy = 1; gy < rows - 1; gy++) {
+        for (let gx = 1; gx < cols - 1; gx++) {
+          const idx = gy * cols + gx;
+          if (grid[idx] !== 1) continue;
+          if (grid[idx - 1] === 0 || grid[idx + 1] === 0 || grid[idx - cols] === 0 || grid[idx + cols] === 0) {
+            grid[idx] = 2;
+          }
+        }
+      }
+      return { grid, cols, rows, cs };
+    }
+    return null;
+  },
+
+  _hasGridLineOfSight(grid, cols, rows, cs, x0, y0, x1, y1, allowEdge = false) {
+    const dx = x1 - x0, dy = y1 - y0;
+    const len = Math.hypot(dx, dy);
+    if (len < 16) return true;
+    const steps = Math.ceil(len / 18);
+    const minVal = allowEdge ? 1 : 1;
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      const sx = x0 + dx * t, sy = y0 + dy * t;
+      const gx = Math.floor(sx / cs), gy = Math.floor(sy / cs);
+      if (gx < 0 || gy < 0 || gx >= cols || gy >= rows) return false;
+      const v = grid[gy * cols + gx];
+      if (v === 0) return false;
+      if (!allowEdge && v !== 1) return false;
+    }
+    return true;
+  },
+
+  /** Bounded Zero-GC Grid A* + String-Pulling — called ONLY ONCE on click (or rare stuck retry) */
+  computeAutoWalkPath(startX, startY, goalX, goalY) {
+    const wg = this._buildCurrentWalkGrid();
+    if (!wg) return [{ x: goalX, y: goalY }];
+    const { grid, cols, rows, cs } = wg;
+    const total = cols * rows;
+    const clampG = (v, max) => (v < 0 ? 0 : v >= max ? max - 1 : v);
+
+    // Direct clear straight line shortcut (O(dist/18), instant!)
+    if (this._hasGridLineOfSight(grid, cols, rows, cs, startX, startY, goalX, goalY, false)) {
+      return [{ x: goalX, y: goalY }];
+    }
+
+    const snapWalkable = (gx, gy) => {
+      gx = clampG(gx, cols); gy = clampG(gy, rows);
+      if (grid[gy * cols + gx] > 0) return gy * cols + gx;
+      for (let rad = 1; rad <= 5; rad++) {
+        for (let dy = -rad; dy <= rad; dy++) {
+          for (let dx = -rad; dx <= rad; dx++) {
+            if (Math.abs(dx) !== rad && Math.abs(dy) !== rad) continue;
+            const nx = gx + dx, ny = gy + dy;
+            if (nx >= 0 && ny >= 0 && nx < cols && ny < rows && grid[ny * cols + nx] > 0) {
+              return ny * cols + nx;
+            }
+          }
+        }
+      }
+      return -1;
+    };
+
+    const startIdx = snapWalkable(Math.floor(startX / cs), Math.floor(startY / cs));
+    const goalIdx = snapWalkable(Math.floor(goalX / cs), Math.floor(goalY / cs));
+    if (startIdx < 0 || goalIdx < 0) return [{ x: goalX, y: goalY }];
+    if (startIdx === goalIdx) return [{ x: goalX, y: goalY }];
+
+    const goalXCell = goalIdx % cols, goalYCell = Math.floor(goalIdx / cols);
+    const buf = this._ensurePfBuf(total);
+    let stamp = ++buf.stamp;
+    if (stamp > 1000000000) {
+      buf.seenStamp.fill(0);
+      buf.closedStamp.fill(0);
+      stamp = buf.stamp = 1;
+    }
+    const { gScore, parent, seenStamp, closedStamp, heapIdx, heapF } = buf;
+
+    const octile = (cx, cy) => {
+      const dx = Math.abs(cx - goalXCell), dy = Math.abs(cy - goalYCell);
+      return (dx > dy ? (14 * dy + 10 * (dx - dy)) : (14 * dx + 10 * (dy - dx)));
+    };
+
+    let heapLen = 0;
+    const heapPush = (node, f) => {
+      let i = heapLen++;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (heapF[p] <= f) break;
+        heapIdx[i] = heapIdx[p];
+        heapF[i] = heapF[p];
+        i = p;
+      }
+      heapIdx[i] = node;
+      heapF[i] = f;
+    };
+    const heapPop = () => {
+      const top = heapIdx[0];
+      heapLen--;
+      if (heapLen > 0) {
+        const lastN = heapIdx[heapLen], lastF = heapF[heapLen];
+        let i = 0;
+        while (true) {
+          const l = (i << 1) + 1;
+          if (l >= heapLen) break;
+          const r = l + 1;
+          const best = (r < heapLen && heapF[r] < heapF[l]) ? r : l;
+          if (heapF[best] >= lastF) break;
+          heapIdx[i] = heapIdx[best];
+          heapF[i] = heapF[best];
+          i = best;
+        }
+        heapIdx[i] = lastN;
+        heapF[i] = lastF;
+      }
+      return top;
+    };
+
+    seenStamp[startIdx] = stamp;
+    gScore[startIdx] = 0;
+    parent[startIdx] = -1;
+    const startH = octile(startIdx % cols, Math.floor(startIdx / cols));
+    heapPush(startIdx, startH);
+
+    const DIRS_X = [1, -1, 0, 0, 1, -1, 1, -1];
+    const DIRS_Y = [0, 0, 1, -1, 1, 1, -1, -1];
+    const DIRS_C = [10, 10, 10, 10, 14, 14, 14, 14];
+    const MAX_EXPAND = 3600;
+    let expanded = 0;
+    let bestNode = startIdx, bestH = startH;
+    let found = false;
+
+    while (heapLen > 0 && expanded < MAX_EXPAND) {
+      const cur = heapPop();
+      if (closedStamp[cur] === stamp) continue;
+      closedStamp[cur] = stamp;
+      if (cur === goalIdx) { found = true; bestNode = cur; break; }
+      expanded++;
+
+      const cx = cur % cols, cy = Math.floor(cur / cols);
+      const curH = octile(cx, cy);
+      if (curH < bestH) { bestH = curH; bestNode = cur; }
+      const curG = gScore[cur];
+
+      for (let d = 0; d < 8; d++) {
+        const dx = DIRS_X[d], dy = DIRS_Y[d];
+        const nx = cx + dx, ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+        const nIdx = ny * cols + nx;
+        const cellVal = grid[nIdx];
+        if (cellVal === 0 || closedStamp[nIdx] === stamp) continue;
+        // Strict corner-cutting prevention on diagonals
+        if (d >= 4 && (grid[cy * cols + nx] === 0 || grid[ny * cols + cx] === 0)) continue;
+        const ng = curG + DIRS_C[d] + (cellVal === 2 ? 4 : 0);
+        if (seenStamp[nIdx] !== stamp || ng < gScore[nIdx]) {
+          seenStamp[nIdx] = stamp;
+          gScore[nIdx] = ng;
+          parent[nIdx] = cur;
+          heapPush(nIdx, ng + octile(nx, ny));
+        }
+      }
+    }
+
+    // Reconstruct raw grid path
+    const raw = [];
+    let trace = found ? goalIdx : bestNode;
+    let guard = 0;
+    while (trace >= 0 && trace !== startIdx && guard++ < 1200) {
+      raw.push({ x: (trace % cols) * cs + cs * 0.5, y: Math.floor(trace / cols) * cs + cs * 0.5 });
+      trace = parent[trace];
+    }
+    raw.reverse();
+    if (found) raw.push({ x: goalX, y: goalY });
+    if (raw.length <= 1) return raw.length ? raw : [{ x: goalX, y: goalY }];
+
+    // Smooth string-pulling to remove grid zigzags while maintaining full wall clearance
+    const smooth = [];
+    let anchorX = startX, anchorY = startY;
+    let idx = 0;
+    while (idx < raw.length) {
+      let far = idx;
+      const limit = Math.min(raw.length - 1, idx + 28);
+      for (let j = limit; j > idx; j--) {
+        if (this._hasGridLineOfSight(grid, cols, rows, cs, anchorX, anchorY, raw[j].x, raw[j].y, false)) {
+          far = j;
+          break;
+        }
+      }
+      const pt = raw[far];
+      smooth.push(pt);
+      anchorX = pt.x; anchorY = pt.y;
+      idx = far + 1;
+    }
+    return smooth;
+  },
+
+  toggleAutoWalkToStory(ev = null) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    if (this.state !== 'PLAYING' || !this.p || this.p.downed || this.bossCutscene) return false;
+    if (this.isAutoWalking) {
+      this.cancelAutoWalk(false);
+      return false;
+    }
+    return this.startAutoWalkToStory();
+  },
+
+  startAutoWalkToStory() {
+    if (this.state !== 'PLAYING' || !this.p || this.p.downed || this.bossCutscene) return false;
+    const t = this.getActiveStoryTarget({ x: 0, y: 0, label: '', entity: null, type: '', npcId: null, interactR: 84 });
+    if (!t) {
+      if (typeof UI !== 'undefined' && UI.toast) UI.toast('📜 Hiện không có mục tiêu cốt truyện cần dẫn đường.', 'text-slate-300');
+      return false;
+    }
+    const stopR = Math.max(48, (t.interactR || 84) - 14);
+    if (dist(this.p.x, this.p.y, t.x, t.y) <= stopR) {
+      this.cancelAutoWalk(true);
+      this.detectInteractable();
+      if (t.type === 'npc' && this.nearbyInteract && this.nearbyInteract.kind === 'npc' && (!t.npcId || this.nearbyInteract.npc.id === t.npcId)) {
+        this.triggerInteract();
+      } else if (typeof UI !== 'undefined' && UI.toast) {
+        UI.toast(`📍 Bạn đã ở ngay cạnh mục tiêu: ${t.label} — Bấm [F]!`, 'text-amber-300');
+      }
+      return false;
+    }
+    this.autoWalkPath = this.computeAutoWalkPath(this.p.x, this.p.y, t.x, t.y);
+    this._autoWalkIdx = 0;
+    this._autoWalkTarget = t;
+    this._autoWalkStuckT = 0;
+    this._autoWalkCheckX = this.p.x;
+    this._autoWalkCheckY = this.p.y;
+    this._autoWalkRetries = 0;
+    this.isAutoWalking = this.autoWalkPath.length > 0;
+    if (typeof UI !== 'undefined' && UI.syncAutoWalkHUD) UI.syncAutoWalkHUD();
+    return this.isAutoWalking;
+  },
+
+  cancelAutoWalk(arrived = false) {
+    if (!this.isAutoWalking && this.autoWalkPath.length === 0) return;
+    this.isAutoWalking = false;
+    this.autoWalkPath.length = 0;
+    this._autoWalkIdx = 0;
+    this._autoWalkTarget = null;
+    this._autoWalkStuckT = 0;
+    this._autoWalkRetries = 0;
+    if (typeof UI !== 'undefined' && UI.syncAutoWalkHUD) UI.syncAutoWalkHUD();
+  },
+
+  stepAutoWalk(dt) {
+    if (!this.isAutoWalking || !this.p || this.p.downed || this.state !== 'PLAYING' || this.bossCutscene || this.transitioning) {
+      this.cancelAutoWalk();
+      return null;
+    }
+    const p = this.p;
+    const t = this._autoWalkTarget;
+    if (!t) { this.cancelAutoWalk(); return null; }
+
+    // Track moving live combat entity gently without spamming A*
+    if (t.entity && typeof t.entity.x === 'number' && typeof t.entity.y === 'number') {
+      if (t.type === 'combat' && t.entity.hp <= 0) {
+        this.cancelAutoWalk();
+        return null;
+      }
+      t.x = t.entity.x;
+      t.y = t.entity.y;
+    }
+
+    const stopR = Math.max(48, (t.interactR || 84) - 14);
+    const dToGoal = dist(p.x, p.y, t.x, t.y);
+    if (dToGoal <= stopR) {
+      const targetType = t.type;
+      const targetNpcId = t.npcId;
+      this.cancelAutoWalk(true);
+      this.detectInteractable();
+      if (targetType === 'npc' && this.nearbyInteract && this.nearbyInteract.kind === 'npc' && (!targetNpcId || this.nearbyInteract.npc.id === targetNpcId)) {
+        this.triggerInteract();
+      }
+      return null;
+    }
+
+    // Advance reached waypoints
+    while (this._autoWalkIdx < this.autoWalkPath.length) {
+      const wp = this.autoWalkPath[this._autoWalkIdx];
+      if (dist(p.x, p.y, wp.x, wp.y) <= 22) {
+        this._autoWalkIdx++;
+      } else {
+        break;
+      }
+    }
+    const wp = (this._autoWalkIdx < this.autoWalkPath.length) ? this.autoWalkPath[this._autoWalkIdx] : t;
+
+    // Stuck check every 0.6s (only recompute A* if actually stuck; capped at 2 retries)
+    if (!((p.rooted || 0) > 0 || (p.stunned || 0) > 0)) {
+      this._autoWalkStuckT += dt;
+      if (this._autoWalkStuckT >= 0.6) {
+        const moved = dist(p.x, p.y, this._autoWalkCheckX, this._autoWalkCheckY);
+        this._autoWalkCheckX = p.x;
+        this._autoWalkCheckY = p.y;
+        this._autoWalkStuckT = 0;
+        if (moved < 8) {
+          this._autoWalkRetries++;
+          if (this._autoWalkRetries <= 2) {
+            this.autoWalkPath = this.computeAutoWalkPath(p.x, p.y, t.x, t.y);
+            this._autoWalkIdx = 0;
+          } else {
+            this.cancelAutoWalk();
+            return null;
+          }
+        } else {
+          this._autoWalkRetries = 0;
+        }
+      }
+    }
+
+    const dx = wp.x - p.x, dy = wp.y - p.y;
+    const d = Math.hypot(dx, dy);
+    if (d < 1) return null;
+    return { mx: dx / d, my: dy / d };
   },
 
   /* ==================== PROXIMITY INTERACTION ([F]) ==================== */
@@ -3596,6 +4263,7 @@ const Game = {
   },
 
   castSkill(k, actor = this.p, forcedAim = null, targetX = null, targetY = null) {
+    if (actor === this.p && this.isAutoWalking) this.cancelAutoWalk();
     if (!actor || actor.downed) return false;
     const heroId = this.getActorHeroId(actor);
     const def = getHeroDef(heroId);
@@ -8554,6 +9222,7 @@ const Game = {
             }
           }
           ds.lockedRooms[rm.id] = true;
+          if (this.isAutoWalking) this.cancelAutoWalk();
           ds.lockdownWave = ds.lockdownWave || {};
           ds.lockedRoomMobs = ds.lockedRoomMobs || {};
           ds.lockdownWave[rm.id] = 1;
@@ -8999,6 +9668,12 @@ const Game = {
         if (Input.keys['s'] || Input.keys['arrowdown']) my += 1;
         if (Input.keys['a'] || Input.keys['arrowleft']) mx -= 1;
         if (Input.keys['d'] || Input.keys['arrowright']) mx += 1;
+        const manualMove = Math.abs(mx) > 0.05 || Math.abs(my) > 0.05 || Input.atk || Input.keys['j'];
+        if (manualMove && this.isAutoWalking) this.cancelAutoWalk();
+        else if (!manualMove && this.isAutoWalking) {
+          const aw = this.stepAutoWalk(dt);
+          if (aw) { mx = aw.mx; my = aw.my; }
+        }
         p.moving = !((p.rooted || 0) > 0 || (p.stunned || 0) > 0) && (Math.abs(mx) > 0.05 || Math.abs(my) > 0.05);
         if (p.moving) {
           const l = Math.hypot(mx, my); if (l > 1) { mx /= l; my /= l; }
@@ -9372,6 +10047,12 @@ const Game = {
     if (Input.keys['s'] || Input.keys['arrowdown']) my += 1;
     if (Input.keys['a'] || Input.keys['arrowleft']) mx -= 1;
     if (Input.keys['d'] || Input.keys['arrowright']) mx += 1;
+    const manualMove = Math.abs(mx) > 0.05 || Math.abs(my) > 0.05 || Input.atk || Input.keys['j'];
+    if (manualMove && this.isAutoWalking) this.cancelAutoWalk();
+    else if (!manualMove && this.isAutoWalking) {
+      const aw = this.stepAutoWalk(dt);
+      if (aw) { mx = aw.mx; my = aw.my; }
+    }
     p.moving = !((p.rooted || 0) > 0 || (p.stunned || 0) > 0) && (Math.abs(mx) > 0.05 || Math.abs(my) > 0.05);
     const prevPx = p.x, prevPy = p.y;
     const feverSpd = p.combo >= 25 ? 1.1 : 1;
@@ -11688,7 +12369,9 @@ const Game = {
       drawDungeonForeground(ctx, this, this.time);
     }
 
-    if (!m.isHub && m.bossPos && distSq(p.x, p.y, m.bossPos.x, m.bossPos.y) > 260 * 260) {
+    const activeStoryTgt = (typeof drawStoryWayfinding === 'function') ? drawStoryWayfinding(ctx, this, this.time) : null;
+
+    if (!m.isHub && m.bossPos && !(activeStoryTgt && (activeStoryTgt.type === 'ritual' || activeStoryTgt.type === 'combat')) && distSq(p.x, p.y, m.bossPos.x, m.bossPos.y) > 260 * 260) {
       const ba = Math.atan2(m.bossPos.y - p.y, m.bossPos.x - p.x);
       if (m.id === 2 && this.ch2GuideTimer > 0) {
         ctx.save();
@@ -11875,6 +12558,7 @@ const Game = {
         mc.beginPath(); mc.arc(tm.x * sx, tm.y * sy, 3.5, 0, Math.PI * 2); mc.fill();
       }
     }
+    if (typeof drawMinimapStoryDot === 'function') drawMinimapStoryDot(mc, this, sx, sy);
     mc.fillStyle = '#fde047'; mc.beginPath(); mc.arc(this.p.x * sx, this.p.y * sy, 3.5, 0, Math.PI * 2); mc.fill();
   },
 
@@ -13282,4 +13966,9 @@ const Game = {
 /** Global reusable helper exported cleanly for upcoming Mini-Boss encounters */
 function dropMiniBossMaterial(tier, x, y, life = 120) {
   return Game.dropMiniBossMaterial(tier, x, y, life);
+}
+
+/** Global Story Objective Target Resolver (reuses internal buffer when outBuf omitted) */
+function getActiveStoryTarget(game = Game, outBuf = null) {
+  return (game && game.getActiveStoryTarget) ? game.getActiveStoryTarget(outBuf) : null;
 }
