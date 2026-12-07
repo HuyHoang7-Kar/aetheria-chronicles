@@ -938,6 +938,12 @@ const PIXEL_INK = '#2b1e2e';
 
 const CityPixelKit = {
   _cache: null,
+  _shadowCache: new Map(),
+  _ringCache: new Map(),
+  _signCache: new Map(),
+  _fenceCache: new Map(),
+  _pillarSprite: null,
+  _signMeasureCtx: null,
 
   /** Rasterize a stepped pixel-art filled oval onto an integer PX grid using fillRect strips */
   fillPixelOval(c, cx, cy, rx, ry, color, px = 3) {
@@ -952,9 +958,8 @@ const CityPixelKit = {
     }
   },
 
-  /** Rasterize a stepped pixel-art oval border ring (with optional translucent fill) using fillRect */
-  drawPixelRing(c, cx, cy, rx, ry, strokeCol, fillCol = null, px = 3) {
-    const x0 = Math.round(cx), y0 = Math.round(cy);
+  /** Rasterize a stepped pixel-art oval border ring directly (helper for offscreen bake) */
+  _paintPixelRingRaw(c, x0, y0, rx, ry, strokeCol, fillCol = null, px = 3) {
     const steps = Math.max(1, Math.round(ry / px));
     if (fillCol) this.fillPixelOval(c, x0, y0, rx - px, ry - px, fillCol, px);
     c.fillStyle = strokeCol;
@@ -975,9 +980,65 @@ const CityPixelKit = {
     }
   },
 
-  /** Stepped pixel-art ground shadow (dark purple-slate flat alpha, crisp rectangular steps) */
+  /** Cached stepped pixel-art oval border ring (1 drawImage per frame instead of fillRect strip loop) */
+  drawPixelRing(c, cx, cy, rx, ry, strokeCol, fillCol = null, px = 3) {
+    const irx = Math.max(px * 2, Math.round(rx / px) * px);
+    const iry = Math.max(px * 2, Math.round(ry / px) * px);
+    // Huge plaza/sanctuary floor rings baked once into chunks draw directly to keep cache bounded
+    if (irx > 140 || iry > 100 || (typeof OffscreenCanvas === 'undefined' && typeof document === 'undefined')) {
+      this._paintPixelRingRaw(c, Math.round(cx), Math.round(cy), rx, ry, strokeCol, fillCol, px);
+      return;
+    }
+    const key = `${irx}_${iry}_${strokeCol}_${fillCol || ''}_${px}`;
+    let entry = this._ringCache.get(key);
+    if (!entry) {
+      const pad = px * 2;
+      const cw = irx * 2 + pad * 2, ch = iry * 2 + pad * 2;
+      const spr = this._makeSprite(cw, ch, (g) => {
+        this._paintPixelRingRaw(g, irx + pad, iry + pad, irx, iry, strokeCol, fillCol, px);
+      });
+      if (!spr) {
+        this._paintPixelRingRaw(c, Math.round(cx), Math.round(cy), rx, ry, strokeCol, fillCol, px);
+        return;
+      }
+      if (this._ringCache.size >= 160) {
+        const oldest = this._ringCache.keys().next().value;
+        this._ringCache.delete(oldest);
+      }
+      entry = { canvas: spr, ox: irx + pad, oy: iry + pad };
+      this._ringCache.set(key, entry);
+    }
+    c.drawImage(entry.canvas, Math.round(cx - entry.ox), Math.round(cy - entry.oy));
+  },
+
+  /** Cached stepped pixel-art ground shadow (1 drawImage per shadow, crisp purple-slate pixel oval) */
   drawPixelShadow(c, cx, cy, rx, ry, alpha = 0.30, px = 3) {
-    this.fillPixelOval(c, cx, cy, rx, ry, `rgba(24, 16, 36, ${alpha})`, px);
+    const irx = Math.max(px, Math.round(rx));
+    const iry = Math.max(px, Math.round(ry));
+    if (typeof OffscreenCanvas === 'undefined' && typeof document === 'undefined') {
+      this.fillPixelOval(c, cx, cy, irx, iry, `rgba(24, 16, 36, ${alpha})`, px);
+      return;
+    }
+    const key = `${irx}_${iry}_${alpha}_${px}`;
+    let entry = this._shadowCache.get(key);
+    if (!entry) {
+      const pad = px + 2;
+      const cw = irx * 2 + pad * 2, ch = iry * 2 + pad * 2;
+      const spr = this._makeSprite(cw, ch, (g) => {
+        this.fillPixelOval(g, irx + pad, iry + pad, irx, iry, `rgba(24, 16, 36, ${alpha})`, px);
+      });
+      if (!spr) {
+        this.fillPixelOval(c, cx, cy, irx, iry, `rgba(24, 16, 36, ${alpha})`, px);
+        return;
+      }
+      if (this._shadowCache.size >= 160) {
+        const oldest = this._shadowCache.keys().next().value;
+        this._shadowCache.delete(oldest);
+      }
+      entry = { canvas: spr, ox: irx + pad, oy: iry + pad };
+      this._shadowCache.set(key, entry);
+    }
+    c.drawImage(entry.canvas, Math.round(cx - entry.ox), Math.round(cy - entry.oy));
   },
 
   /** Rasterize a stepped pixel-art chamfered octagon (for Central Plaza & Oracle Dais!) */
@@ -997,31 +1058,104 @@ const CityPixelKit = {
     paint(rx, ry, cut, fillCol);
   },
 
-  /** Pixel-bordered wooden/slate landmark sign plate (NO roundRect!) */
+  /** Cached pixel-bordered wooden/slate landmark sign plate (NO per-frame measureText/fillRect!) */
   drawPixelSign(c, cx, cy, text, col = '#fde047') {
-    c.save();
-    c.imageSmoothingEnabled = false;
-    c.font = '900 12px "Baloo 2", sans-serif';
-    const tw = Math.ceil(Math.max(122, c.measureText(text).width + 26) / 3) * 3;
-    const x = Math.round(cx - tw / 2);
-    const y = Math.round(cy - 12);
-    // Stepped pixel outer dark frame
-    c.fillStyle = PIXEL_INK;
-    c.fillRect(x + 3, y, tw - 6, 24);
-    c.fillRect(x, y + 3, tw, 18);
-    // Inner dark slate wood fill
-    c.fillStyle = '#241c33';
-    c.fillRect(x + 3, y + 3, tw - 6, 18);
-    // Crisp 1-pixel-unit gold/accent inner trim
-    c.fillStyle = col;
-    c.fillRect(x + 6, y + 3, tw - 12, 2);
-    c.fillRect(x + 6, y + 19, tw - 12, 2);
-    c.fillRect(x + 3, y + 6, 2, 12);
-    c.fillRect(x + tw - 5, y + 6, 2, 12);
-    c.fillStyle = col;
-    c.textAlign = 'center';
-    c.fillText(text, Math.round(cx), y + 16);
-    c.restore();
+    const key = `${text}|${col}`;
+    let entry = this._signCache.get(key);
+    if (!entry) {
+      if (!this._signMeasureCtx) {
+        const mcv = _makeOffscreen(8, 8);
+        this._signMeasureCtx = mcv ? mcv.getContext('2d') : null;
+      }
+      const mc = this._signMeasureCtx || c;
+      mc.font = '900 12px "Baloo 2", sans-serif';
+      const tw = Math.ceil(Math.max(122, mc.measureText(text).width + 26) / 3) * 3;
+      const spr = this._makeSprite(tw, 24, (g) => {
+        g.font = '900 12px "Baloo 2", sans-serif';
+        g.fillStyle = PIXEL_INK;
+        g.fillRect(3, 0, tw - 6, 24);
+        g.fillRect(0, 3, tw, 18);
+        g.fillStyle = '#241c33';
+        g.fillRect(3, 3, tw - 6, 18);
+        g.fillStyle = col;
+        g.fillRect(6, 3, tw - 12, 2);
+        g.fillRect(6, 19, tw - 12, 2);
+        g.fillRect(3, 6, 2, 12);
+        g.fillRect(tw - 5, 6, 2, 12);
+        g.textAlign = 'center';
+        g.fillText(text, Math.round(tw / 2), 16);
+      });
+      if (!spr) {
+        c.save();
+        c.imageSmoothingEnabled = false;
+        c.font = '900 12px "Baloo 2", sans-serif';
+        const x = Math.round(cx - tw / 2), y = Math.round(cy - 12);
+        c.fillStyle = PIXEL_INK; c.fillRect(x + 3, y, tw - 6, 24); c.fillRect(x, y + 3, tw, 18);
+        c.fillStyle = '#241c33'; c.fillRect(x + 3, y + 3, tw - 6, 18);
+        c.fillStyle = col;
+        c.fillRect(x + 6, y + 3, tw - 12, 2); c.fillRect(x + 6, y + 19, tw - 12, 2);
+        c.fillRect(x + 3, y + 6, 2, 12); c.fillRect(x + tw - 5, y + 6, 2, 12);
+        c.textAlign = 'center'; c.fillText(text, Math.round(cx), y + 16);
+        c.restore();
+        return;
+      }
+      if (this._signCache.size >= 64) {
+        const oldest = this._signCache.keys().next().value;
+        this._signCache.delete(oldest);
+      }
+      entry = { canvas: spr, w: tw };
+      this._signCache.set(key, entry);
+    }
+    c.drawImage(entry.canvas, Math.round(cx - entry.w / 2), Math.round(cy - 12));
+  },
+
+  /** Pre-rendered cached low stone fence segment sprite per width */
+  getLowFence(w) {
+    const rw = Math.max(24, Math.round(w));
+    let entry = this._fenceCache.get(rw);
+    if (entry) return entry;
+    const ox = 8, oy = 8;
+    const cw = rw + 16, ch = 40;
+    const spr = this._makeSprite(cw, ch, (g) => {
+      this.drawPixelShadow(g, ox + rw / 2, oy + 18, Math.round(rw * 0.50), 6, 0.25, 3);
+      g.fillStyle = PIXEL_INK; g.fillRect(ox, oy, rw, 18);
+      g.fillStyle = '#94a3b8'; g.fillRect(ox + 3, oy + 3, rw - 6, 12);
+      g.fillStyle = '#cbd5e1'; g.fillRect(ox + 3, oy + 3, rw - 6, 3);
+      g.fillStyle = '#64748b';
+      for (let bx = ox + 21; bx < ox + rw - 12; bx += 21) g.fillRect(bx, oy + 3, 3, 12);
+      for (const px of [ox - 3, ox + rw - 12]) {
+        g.fillStyle = PIXEL_INK; g.fillRect(px, oy - 6, 15, 27);
+        g.fillStyle = '#cbd5e1'; g.fillRect(px + 3, oy - 3, 9, 21);
+        g.fillStyle = '#f1f5f9'; g.fillRect(px + 3, oy - 3, 9, 3);
+      }
+    });
+    if (!spr) return null;
+    if (this._fenceCache.size >= 48) {
+      const oldest = this._fenceCache.keys().next().value;
+      this._fenceCache.delete(oldest);
+    }
+    entry = { canvas: spr, ox, oy };
+    this._fenceCache.set(rw, entry);
+    return entry;
+  },
+
+  /** Pre-rendered cached North Sanctuary Marble Pillar sprite */
+  getMarblePillar() {
+    if (this._pillarSprite) return this._pillarSprite;
+    const ox = 36, oy = 132;
+    const spr = this._makeSprite(72, 166, (g) => {
+      this.drawPixelShadow(g, ox, oy + 14, 30, 12, 0.25, 3);
+      g.fillStyle = PIXEL_INK; g.fillRect(ox - 27, oy - 6, 54, 24);
+      g.fillStyle = '#d6ccb2'; g.fillRect(ox - 24, oy - 3, 48, 18);
+      g.fillStyle = PIXEL_INK; g.fillRect(ox - 21, oy - 115, 42, 114);
+      g.fillStyle = '#f5f0e2'; g.fillRect(ox - 18, oy - 112, 36, 108);
+      g.fillStyle = '#e5dcc6'; g.fillRect(ox - 9, oy - 109, 6, 102); g.fillRect(ox + 3, oy - 109, 6, 102);
+      g.fillStyle = PIXEL_INK; g.fillRect(ox - 27, oy - 127, 54, 18);
+      g.fillStyle = '#fbbf24'; g.fillRect(ox - 24, oy - 124, 48, 12);
+    });
+    if (!spr) return null;
+    this._pillarSprite = { canvas: spr, ox, oy };
+    return this._pillarSprite;
   },
 
   /** Pre-render all repeating pixel-art city props ONCE onto offscreen canvases for 60 FPS blitting */
@@ -1259,12 +1393,38 @@ const CityHousingRenderer = {
     return pR > objLeft && pL < objRight && pB > objTop && pT < objBottom;
   },
 
-  /* ---------- 1. STATIC CACHED 3x2 TILED PIXEL-ART AETHERIA CITY GROUND (5600 x 4400, <= 2200px PER TILE!) ---------- */
+  /* ---------- 1. LAZY 512x512 CHUNKED PIXEL-ART AETHERIA CITY GROUND (ZERO >2048px GPU TEXTURE / UNCLIPPED BLITS!) ---------- */
+  _cityChunks: null,
+
+  _getCityChunk(gx, gy) {
+    const W = CITY_LAYOUT.w, H = CITY_LAYOUT.h;
+    const CS = 512;
+    const ox = gx * CS, oy = gy * CS;
+    if (ox >= W || oy >= H || ox < 0 || oy < 0) return null;
+    if (!this._cityChunks) this._cityChunks = new Map();
+    const key = `${gx}_${gy}`;
+    let entry = this._cityChunks.get(key);
+    if (entry) return entry;
+    const cw = Math.min(CS, W - ox), ch = Math.min(CS, H - oy);
+    const cv = _makeOffscreen(cw, ch);
+    if (!cv) return null;
+    const c = cv.getContext('2d');
+    c.imageSmoothingEnabled = false;
+    c.save();
+    c.translate(-ox, -oy);
+    const clip = { x0: ox - 64, y0: oy - 64, x1: ox + cw + 64, y1: oy + ch + 64 };
+    this._paintCityGround(c, W, H, clip);
+    c.restore();
+    entry = { canvas: cv, x: ox, y: oy, w: cw, h: ch };
+    this._cityChunks.set(key, entry);
+    return entry;
+  },
+
   _getCityBg() {
     if (this._cityBg) return this._cityBg;
     const W = CITY_LAYOUT.w, H = CITY_LAYOUT.h;
     const cols = 3, rows = 2;
-    const tw = Math.ceil(W / cols), th = Math.ceil(H / rows); // 1867 x 2200 per tile (safe under 4096px GPU cap!)
+    const tw = Math.ceil(W / cols), th = Math.ceil(H / rows);
     const tiles = [];
     for (let ry = 0; ry < rows; ry++) {
       for (let rx = 0; rx < cols; rx++) {
@@ -1275,7 +1435,7 @@ const CityHousingRenderer = {
         c.imageSmoothingEnabled = false;
         c.save();
         c.translate(-ox, -oy);
-        this._paintCityGround(c, W, H);
+        this._paintCityGround(c, W, H, { x0: ox - 64, y0: oy - 64, x1: ox + tw + 64, y1: oy + th + 64 });
         c.restore();
         tiles.push({ canvas: cv, x: ox, y: oy, w: tw, h: th });
       }
@@ -1284,13 +1444,20 @@ const CityHousingRenderer = {
     return tiles;
   },
 
-  _paintCityGround(c, W, H) {
+  _paintCityGround(c, W, H, clip = null) {
     const P = 4; // Crisp 4px ground pixel grid matching chunky JRPG buildings & heroes
     c.imageSmoothingEnabled = false;
+    const inClip = (rx, ry, rw, rh) => !clip || !(rx + rw < clip.x0 || rx > clip.x1 || ry + rh < clip.y0 || ry > clip.y1);
 
     // 1. Lush JRPG Pixel Meadow Grass Base + Stepped-Pixel Grass Patches, Blades & Wildflowers (ZERO ellipse/arc!)
     c.fillStyle = '#4f8442';
-    c.fillRect(0, 0, W, H);
+    if (clip) {
+      const fx0 = Math.max(0, clip.x0), fy0 = Math.max(0, clip.y0);
+      const fx1 = Math.min(W, clip.x1), fy1 = Math.min(H, clip.y1);
+      if (fx1 > fx0 && fy1 > fy0) c.fillRect(fx0, fy0, fx1 - fx0, fy1 - fy0);
+    } else {
+      c.fillRect(0, 0, W, H);
+    }
 
     // Deterministic stepped-pixel grass variation patches
     for (let i = 0; i < 420; i++) {
@@ -1298,6 +1465,7 @@ const CityHousingRenderer = {
       const gy = (Math.floor(((i * 991 + 139) % (H - 360)) / P) * P) + 180;
       const pw = (10 + (i % 9) * 3) * P;
       const ph = (6 + (i % 5) * 2) * P;
+      if (clip && (gx + pw < clip.x0 || gx > clip.x1 || gy + ph < clip.y0 || gy > clip.y1)) continue;
       c.fillStyle = i % 3 === 0 ? '#5c944b' : i % 3 === 1 ? '#447539' : '#659e52';
       c.fillRect(gx + P, gy, pw - P * 2, ph);
       c.fillRect(gx, gy + P, pw, ph - P * 2);
@@ -1307,6 +1475,7 @@ const CityHousingRenderer = {
     for (let i = 0; i < 520; i++) {
       const tx = (Math.floor(((i * 619 + 211) % (W - 320)) / P) * P) + 160;
       const ty = (Math.floor(((i * 853 + 157) % (H - 320)) / P) * P) + 160;
+      if (clip && (tx + P * 3 < clip.x0 || tx > clip.x1 || ty + P * 2 < clip.y0 || ty - P > clip.y1)) continue;
       c.fillStyle = '#38632f';
       c.fillRect(tx, ty, P, P * 2);
       c.fillRect(tx + P * 2, ty + P, P, P);
@@ -1321,6 +1490,7 @@ const CityHousingRenderer = {
     // Helper: Crisp Pixel-Art Cobblestone Road with Stepped Stone Curbs & Brick Flagstones
     const drawPixelCobbleRoad = (rx, ry, rw, rh, curbCol = '#c8bba4', baseCol = '#8e806d', brickCol = '#a69883', darkCol = '#6e6253') => {
       rx = Math.round(rx); ry = Math.round(ry); rw = Math.round(rw); rh = Math.round(rh);
+      if (!inClip(rx - 4, ry - 4, rw + 8, rh + 8)) return;
       // Dark pixel outline border
       c.fillStyle = PIXEL_INK;
       c.fillRect(rx - 4, ry - 4, rw + 8, rh + 8);
@@ -1333,7 +1503,9 @@ const CityHousingRenderer = {
         c.fillRect(rx, ry, rw, 12);
         c.fillRect(rx, ry + rh - 12, rw, 12);
         c.fillStyle = darkCol;
-        for (let cx = rx; cx < rx + rw; cx += 36) {
+        const cx0 = clip ? rx + Math.max(0, Math.floor((clip.x0 - 36 - rx) / 36)) * 36 : rx;
+        const cx1 = clip ? Math.min(rx + rw, clip.x1 + 36) : rx + rw;
+        for (let cx = cx0; cx < cx1; cx += 36) {
           c.fillRect(cx, ry, 4, 12);
           c.fillRect(cx, ry + rh - 12, 4, 12);
         }
@@ -1341,7 +1513,9 @@ const CityHousingRenderer = {
         c.fillRect(rx, ry, 12, rh);
         c.fillRect(rx + rw - 12, ry, 12, rh);
         c.fillStyle = darkCol;
-        for (let cy = ry; cy < ry + rh; cy += 36) {
+        const cy0 = clip ? ry + Math.max(0, Math.floor((clip.y0 - 36 - ry) / 36)) * 36 : ry;
+        const cy1 = clip ? Math.min(ry + rh, clip.y1 + 36) : ry + rh;
+        for (let cy = cy0; cy < cy1; cy += 36) {
           c.fillRect(rx, cy, 12, 4);
           c.fillRect(rx + rw - 12, cy, 12, 4);
         }
@@ -1351,9 +1525,13 @@ const CityHousingRenderer = {
       const xEnd = rw >= rh ? rx + rw - 28 : rx + rw - 36;
       const yStart = rw >= rh ? ry + 16 : ry + 8;
       const yEnd = rw >= rh ? ry + rh - 28 : ry + rh - 20;
-      for (let py = yStart, row = 0; py < yEnd; py += 24, row++) {
-        const off = (row % 2) * 18;
-        for (let px = xStart + off; px < xEnd; px += 36) {
+      const rowStart = clip ? Math.max(0, Math.floor((clip.y0 - 24 - yStart) / 24)) : 0;
+      const pyLimit = clip ? Math.min(yEnd, clip.y1 + 24) : yEnd;
+      for (let row = rowStart, py = yStart + rowStart * 24; py < pyLimit; py += 24, row++) {
+        const pxBase = xStart + (row % 2) * 18;
+        const colStart = clip ? Math.max(0, Math.floor((clip.x0 - 36 - pxBase) / 36)) : 0;
+        const pxLimit = clip ? Math.min(xEnd, clip.x1 + 36) : xEnd;
+        for (let px = pxBase + colStart * 36; px < pxLimit; px += 36) {
           const shade = ((px * 7 + py * 13) % 5 === 0) ? darkCol : brickCol;
           c.fillStyle = shade;
           c.fillRect(px, py, 28, 16);
@@ -1366,6 +1544,7 @@ const CityHousingRenderer = {
     // Helper: Pixel-Art Flagstone Courtyard / Sidewalk Apron (stepped corners, ZERO roundRect!)
     const drawPixelPlaza = (rx, ry, rw, rh, base = '#cfc2ab', hi = '#dfd4be', seam = '#8c7e6a') => {
       rx = Math.round(rx); ry = Math.round(ry); rw = Math.round(rw); rh = Math.round(rh);
+      if (!inClip(rx - 4, ry - 4, rw + 8, rh + 8)) return;
       c.fillStyle = PIXEL_INK;
       c.fillRect(rx + 4, ry - 4, rw - 8, rh + 8);
       c.fillRect(rx - 4, ry + 4, rw + 8, rh - 8);
@@ -1375,12 +1554,20 @@ const CityHousingRenderer = {
       c.fillRect(rx + 4, ry + 4, rw - 8, 8);
       // Pixel flagstone grid
       c.fillStyle = seam;
-      for (let x = rx + 40; x < rx + rw - 8; x += 40) c.fillRect(x, ry + 4, 3, rh - 8);
-      for (let y = ry + 40; y < ry + rh - 8; y += 40) c.fillRect(rx + 4, y, rw - 8, 3);
+      const gx0 = clip ? rx + 40 + Math.max(0, Math.floor((clip.x0 - (rx + 40)) / 40)) * 40 : rx + 40;
+      const gx1 = clip ? Math.min(rx + rw - 8, clip.x1 + 40) : rx + rw - 8;
+      const gy0 = clip ? ry + 40 + Math.max(0, Math.floor((clip.y0 - (ry + 40)) / 40)) * 40 : ry + 40;
+      const gy1 = clip ? Math.min(ry + rh - 8, clip.y1 + 40) : ry + rh - 8;
+      for (let x = gx0; x < gx1; x += 40) c.fillRect(x, ry + 4, 3, rh - 8);
+      for (let y = gy0; y < gy1; y += 40) c.fillRect(rx + 4, y, rw - 8, 3);
       // Subtle pixel brick highlights
       c.fillStyle = hi;
-      for (let y = ry + 8; y < ry + rh - 36; y += 40) {
-        for (let x = rx + 8; x < rx + rw - 36; x += 40) {
+      const hx0 = clip ? rx + 8 + Math.max(0, Math.floor((clip.x0 - 32 - (rx + 8)) / 40)) * 40 : rx + 8;
+      const hx1 = clip ? Math.min(rx + rw - 36, clip.x1 + 40) : rx + rw - 36;
+      const hy0 = clip ? ry + 8 + Math.max(0, Math.floor((clip.y0 - 32 - (ry + 8)) / 40)) * 40 : ry + 8;
+      const hy1 = clip ? Math.min(ry + rh - 36, clip.y1 + 40) : ry + rh - 36;
+      for (let y = hy0; y < hy1; y += 40) {
+        for (let x = hx0; x < hx1; x += 40) {
           if (((x + y) / 40) % 2 === 0) c.fillRect(x, y, 28, 4);
         }
       }
@@ -1391,11 +1578,14 @@ const CityHousingRenderer = {
       const top = Math.round(Math.min(y1, y2));
       const h = Math.round(Math.abs(y2 - y1));
       const left = Math.round(cx - pw / 2);
+      if (!inClip(left - 4, top, pw + 8, h)) return;
       c.fillStyle = PIXEL_INK;
       c.fillRect(left - 4, top, pw + 8, h);
       c.fillStyle = '#b9ac96';
       c.fillRect(left, top, pw, h);
-      for (let py = top + 8; py < top + h - 12; py += 24) {
+      const py0 = clip ? top + 8 + Math.max(0, Math.floor((clip.y0 - 24 - (top + 8)) / 24)) * 24 : top + 8;
+      const py1 = clip ? Math.min(top + h - 12, clip.y1 + 24) : top + h - 12;
+      for (let py = py0; py < py1; py += 24) {
         c.fillStyle = '#d6cab4';
         c.fillRect(left + 8, py, pw - 16, 14);
         c.fillStyle = '#e7dec9';
@@ -1407,6 +1597,7 @@ const CityHousingRenderer = {
     const fCols = ['#f472b6', '#fde047', '#c084fc', '#fb7185', '#fef08a', '#38bdf8'];
     const drawPixelFlowerBed = (x, y, w, h) => {
       x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h);
+      if (!inClip(x - 3, y - 3, w + 6, h + 6)) return;
       c.fillStyle = PIXEL_INK;
       c.fillRect(x - 3, y - 3, w + 6, h + 6);
       c.fillStyle = '#94a3b8';
@@ -1439,12 +1630,16 @@ const CityHousingRenderer = {
     drawPixelCobbleRoad(4350, 360, 100, 880, '#d1c5ae', '#9c8f7a', '#b0a38e'); // NE North-South Cross
 
     // NW Botanical Garden Pixel Octagonal Gazebo Patio
-    CityPixelKit.fillPixelOctagon(c, 1220, 780, 168, 152, 54, '#d9ceb8', PIXEL_INK, 4, 6);
-    CityPixelKit.fillPixelOctagon(c, 1220, 780, 118, 106, 38, '#ece3d0', '#8c7e6a', 3, 6);
-    CityPixelKit.drawPixelRing(c, 1220, 780, 136, 122, '#22c55e', null, 6);
+    if (inClip(1220 - 180, 780 - 160, 360, 320)) {
+      CityPixelKit.fillPixelOctagon(c, 1220, 780, 168, 152, 54, '#d9ceb8', PIXEL_INK, 4, 6);
+      CityPixelKit.fillPixelOctagon(c, 1220, 780, 118, 106, 38, '#ece3d0', '#8c7e6a', 3, 6);
+      CityPixelKit.drawPixelRing(c, 1220, 780, 136, 122, '#22c55e', null, 6);
+    }
     // NE Orchard Pixel Octagonal Patio
-    CityPixelKit.fillPixelOctagon(c, 4400, 780, 144, 130, 46, '#d9ceb8', PIXEL_INK, 4, 6);
-    CityPixelKit.fillPixelOctagon(c, 4400, 780, 96, 86, 30, '#ece3d0', '#8c7e6a', 3, 6);
+    if (inClip(4400 - 160, 780 - 150, 320, 300)) {
+      CityPixelKit.fillPixelOctagon(c, 4400, 780, 144, 130, 46, '#d9ceb8', PIXEL_INK, 4, 6);
+      CityPixelKit.fillPixelOctagon(c, 4400, 780, 96, 86, 30, '#ece3d0', '#8c7e6a', 3, 6);
+    }
 
     // 4. DISTRICT 3 (WEST — FORGE PLAZA, PLAYER ESTATE & RESIDENTIAL QUARTER)
     drawPixelCobbleRoad(360, 2110, 2000, 180);  // Wide 180px West Main Boulevard (Forge + Player House)
@@ -1491,94 +1686,108 @@ const CityHousingRenderer = {
 
     // 7. DISTRICT 2 (NORTH — GRAND WHITE-GOLD MARBLE AVENUE, ORACLE STATUE DAIS & CATHEDRAL FORECOURT)
     // Wide 320px White-Gold Pixel Marble Avenue (x: 2640..2960, y: 870..1800)
-    c.fillStyle = PIXEL_INK; c.fillRect(2636, 866, 328, 938);
-    c.fillStyle = '#ca8a04'; c.fillRect(2640, 870, 320, 930);
-    c.fillStyle = '#efe9dc'; c.fillRect(2648, 870, 304, 930);
+    if (inClip(2636, 866, 328, 938)) {
+      c.fillStyle = PIXEL_INK; c.fillRect(2636, 866, 328, 938);
+      c.fillStyle = '#ca8a04'; c.fillRect(2640, 870, 320, 930);
+      c.fillStyle = '#efe9dc'; c.fillRect(2648, 870, 304, 930);
+    }
     // Grand Cathedral Forecourt Marble Plaza (x: 2180..3420, y: 310..1180)
     drawPixelPlaza(2180, 310, 1240, 870, '#efe9dc', '#f8f4ea', '#cfc4ac');
     // Marble tile lines down avenue
-    c.fillStyle = '#d3c8b0';
-    for (let y = 1180; y < 1800; y += 44) c.fillRect(2648, y, 304, 3);
-    for (let x = 2704; x <= 2896; x += 64) c.fillRect(x, 1180, 3, 620);
+    if (inClip(2648, 1180, 304, 620)) {
+      c.fillStyle = '#d3c8b0';
+      for (let y = 1180; y < 1800; y += 44) c.fillRect(2648, y, 304, 3);
+      for (let x = 2704; x <= 2896; x += 64) c.fillRect(x, 1180, 3, 620);
+    }
     // Royal Gold-Crimson Pixel Runner Carpet down North Sanctuary Avenue
-    c.fillStyle = '#f59e0b'; c.fillRect(2752, 870, 96, 920);
-    c.fillStyle = '#991b1b'; c.fillRect(2760, 870, 80, 920);
-    c.fillStyle = '#fde68a'; c.fillRect(2768, 870, 4, 920); c.fillRect(2828, 870, 4, 920);
+    if (inClip(2752, 870, 96, 920)) {
+      c.fillStyle = '#f59e0b'; c.fillRect(2752, 870, 96, 920);
+      c.fillStyle = '#991b1b'; c.fillRect(2760, 870, 80, 920);
+      c.fillStyle = '#fde68a'; c.fillRect(2768, 870, 4, 920); c.fillRect(2828, 870, 4, 920);
+    }
     // Stepped-Pixel 4-Tier White Marble Steps up to Cathedral Forecourt
-    for (let s = 0; s < 4; s++) {
-      const sw = 420 + s * 24, sx = 2800 - sw / 2, sy = 1152 + s * 14;
-      c.fillStyle = PIXEL_INK; c.fillRect(sx - 3, sy - 2, sw + 6, 16);
-      c.fillStyle = s % 2 === 0 ? '#f8f4ea' : '#e2d9c5';
-      c.fillRect(sx, sy, sw, 12);
+    if (inClip(2500, 1140, 600, 80)) {
+      for (let s = 0; s < 4; s++) {
+        const sw = 420 + s * 24, sx = 2800 - sw / 2, sy = 1152 + s * 14;
+        c.fillStyle = PIXEL_INK; c.fillRect(sx - 3, sy - 2, sw + 6, 16);
+        c.fillStyle = s % 2 === 0 ? '#f8f4ea' : '#e2d9c5';
+        c.fillRect(sx, sy, sw, 12);
+      }
     }
     // Ornate Octagonal Pixel Marble Dais beneath Outdoor Oracle Statue (cx: 2800, cy: 1420)
-    CityPixelKit.fillPixelOctagon(c, 2800, 1420, 224, 152, 58, '#e8dec9', PIXEL_INK, 4, 6);
-    CityPixelKit.fillPixelOctagon(c, 2800, 1420, 188, 124, 46, '#f7f2e6', '#ca8a04', 4, 6);
-    CityPixelKit.drawPixelRing(c, 2800, 1420, 134, 86, '#d97706', null, 4);
+    if (inClip(2560, 1250, 480, 340)) {
+      CityPixelKit.fillPixelOctagon(c, 2800, 1420, 224, 152, 58, '#e8dec9', PIXEL_INK, 4, 6);
+      CityPixelKit.fillPixelOctagon(c, 2800, 1420, 188, 124, 46, '#f7f2e6', '#ca8a04', 4, 6);
+      CityPixelKit.drawPixelRing(c, 2800, 1420, 134, 86, '#d97706', null, 4);
+    }
 
     // 8. DISTRICT 1 (CENTRAL PLAZA — MASSIVE 960x840 PIXEL OCTAGONAL SQUARE, cx: 2800, cy: 2200)
-    CityPixelKit.fillPixelOctagon(c, 2800, 2200, 480, 420, 132, '#cfc2ab', PIXEL_INK, 6, 6);
-    CityPixelKit.fillPixelOctagon(c, 2800, 2200, 432, 376, 118, '#e5dcc8', '#a68d68', 4, 6);
-    // Crisp stepped pixel compass rings & cardinal stone rays around Central Fountain
-    CityPixelKit.drawPixelRing(c, 2800, 2180, 288, 246, '#b4975a', null, 4);
-    CityPixelKit.drawPixelRing(c, 2800, 2180, 180, 150, '#ca8a04', '#efe7d6', 4);
-    c.fillStyle = '#c2ad86';
-    c.fillRect(2794, 1860, 12, 160); c.fillRect(2794, 2340, 12, 160);
-    c.fillRect(2400, 2174, 210, 12); c.fillRect(2990, 2174, 210, 12);
+    if (inClip(2300, 1760, 1000, 880)) {
+      CityPixelKit.fillPixelOctagon(c, 2800, 2200, 480, 420, 132, '#cfc2ab', PIXEL_INK, 6, 6);
+      CityPixelKit.fillPixelOctagon(c, 2800, 2200, 432, 376, 118, '#e5dcc8', '#a68d68', 4, 6);
+      // Crisp stepped pixel compass rings & cardinal stone rays around Central Fountain
+      CityPixelKit.drawPixelRing(c, 2800, 2180, 288, 246, '#b4975a', null, 4);
+      CityPixelKit.drawPixelRing(c, 2800, 2180, 180, 150, '#ca8a04', '#efe7d6', 4);
+      c.fillStyle = '#c2ad86';
+      c.fillRect(2794, 1860, 12, 160); c.fillRect(2794, 2340, 12, 160);
+      c.fillRect(2400, 2174, 210, 12); c.fillRect(2990, 2174, 210, 12);
+    }
 
     // 9. SOUTHEAST LAKE PARK — PIXEL-ART POND + PIXEL WOODEN FOOTBRIDGE (ZERO arc/ellipse!)
     const pd = CITY_LAYOUT.pond;
-    // Pixel cobblestone lakeside walk & park connectors
-    CityPixelKit.fillPixelOval(c, pd.cx, pd.cy, pd.rx + 84, pd.ry + 76, PIXEL_INK, 6);
-    CityPixelKit.fillPixelOval(c, pd.cx, pd.cy, pd.rx + 78, pd.ry + 70, '#bfb39d', 6);
     drawPixelDoorPath(pd.cx, 3155, pd.cy - pd.ry - 56, 144);
     drawPixelDoorPath(pd.cx, pd.cy + pd.ry + 56, H - 365, 144);
-    // Inner green lawn collar + stepped pixel stone bank + layered pixel water
-    CityPixelKit.fillPixelOval(c, pd.cx, pd.cy, pd.rx + 42, pd.ry + 36, '#5c944b', 6);
-    CityPixelKit.fillPixelOval(c, pd.cx, pd.cy, pd.rx + 18, pd.ry + 18, PIXEL_INK, 6);
-    CityPixelKit.fillPixelOval(c, pd.cx, pd.cy, pd.rx + 12, pd.ry + 12, '#94a3b8', 6);
-    CityPixelKit.fillPixelOval(c, pd.cx, pd.cy, pd.rx, pd.ry, '#0284c7', 6);
-    CityPixelKit.fillPixelOval(c, pd.cx, pd.cy - 6, pd.rx - 24, pd.ry - 18, '#38bdf8', 6);
-    CityPixelKit.fillPixelOval(c, pd.cx - 54, pd.cy - 18, Math.round(pd.rx * 0.46), Math.round(pd.ry * 0.38), '#7dd3fc', 6);
-    // Pixel lily pads & square-pixel pink lotus blossoms
-    const lilies = [
-      { x: pd.cx - 240, y: pd.cy - 36, fl: true },  { x: pd.cx - 190, y: pd.cy + 62, fl: false },
-      { x: pd.cx - 275, y: pd.cy + 28, fl: false }, { x: pd.cx + 210, y: pd.cy - 48, fl: true },
-      { x: pd.cx + 255, y: pd.cy + 36, fl: false }, { x: pd.cx + 180, y: pd.cy + 76, fl: true }
-    ];
-    for (const lp of lilies) {
-      CityPixelKit.fillPixelOval(c, lp.x, lp.y, 18, 12, PIXEL_INK, 3);
-      CityPixelKit.fillPixelOval(c, lp.x, lp.y, 15, 9, '#16a34a', 3);
-      c.fillStyle = '#4ade80'; c.fillRect(lp.x - 6, lp.y - 3, 6, 3);
-      if (lp.fl) {
-        c.fillStyle = '#f472b6'; c.fillRect(lp.x - 3, lp.y - 6, 9, 6);
-        c.fillStyle = '#fef08a'; c.fillRect(lp.x, lp.y - 3, 3, 3);
+    if (inClip(pd.cx - pd.rx - 100, pd.cy - pd.ry - 100, pd.rx * 2 + 200, pd.ry * 2 + 200)) {
+      // Pixel cobblestone lakeside walk & park connectors
+      CityPixelKit.fillPixelOval(c, pd.cx, pd.cy, pd.rx + 84, pd.ry + 76, PIXEL_INK, 6);
+      CityPixelKit.fillPixelOval(c, pd.cx, pd.cy, pd.rx + 78, pd.ry + 70, '#bfb39d', 6);
+      // Inner green lawn collar + stepped pixel stone bank + layered pixel water
+      CityPixelKit.fillPixelOval(c, pd.cx, pd.cy, pd.rx + 42, pd.ry + 36, '#5c944b', 6);
+      CityPixelKit.fillPixelOval(c, pd.cx, pd.cy, pd.rx + 18, pd.ry + 18, PIXEL_INK, 6);
+      CityPixelKit.fillPixelOval(c, pd.cx, pd.cy, pd.rx + 12, pd.ry + 12, '#94a3b8', 6);
+      CityPixelKit.fillPixelOval(c, pd.cx, pd.cy, pd.rx, pd.ry, '#0284c7', 6);
+      CityPixelKit.fillPixelOval(c, pd.cx, pd.cy - 6, pd.rx - 24, pd.ry - 18, '#38bdf8', 6);
+      CityPixelKit.fillPixelOval(c, pd.cx - 54, pd.cy - 18, Math.round(pd.rx * 0.46), Math.round(pd.ry * 0.38), '#7dd3fc', 6);
+      // Pixel lily pads & square-pixel pink lotus blossoms
+      const lilies = [
+        { x: pd.cx - 240, y: pd.cy - 36, fl: true },  { x: pd.cx - 190, y: pd.cy + 62, fl: false },
+        { x: pd.cx - 275, y: pd.cy + 28, fl: false }, { x: pd.cx + 210, y: pd.cy - 48, fl: true },
+        { x: pd.cx + 255, y: pd.cy + 36, fl: false }, { x: pd.cx + 180, y: pd.cy + 76, fl: true }
+      ];
+      for (const lp of lilies) {
+        CityPixelKit.fillPixelOval(c, lp.x, lp.y, 18, 12, PIXEL_INK, 3);
+        CityPixelKit.fillPixelOval(c, lp.x, lp.y, 15, 9, '#16a34a', 3);
+        c.fillStyle = '#4ade80'; c.fillRect(lp.x - 6, lp.y - 3, 6, 3);
+        if (lp.fl) {
+          c.fillStyle = '#f472b6'; c.fillRect(lp.x - 3, lp.y - 6, 9, 6);
+          c.fillStyle = '#fef08a'; c.fillRect(lp.x, lp.y - 3, 3, 3);
+        }
       }
-    }
-    // Pixel-Art Wooden Footbridge spanning across pond center (x: 4270..4450)
-    const bx = pd.bridgeX1, bw = pd.bridgeX2 - pd.bridgeX1, by = pd.cy - pd.ry - 24, bh = (pd.ry + 24) * 2;
-    c.fillStyle = 'rgba(20, 14, 34, 0.30)';
-    c.fillRect(bx + 12, by + 12, bw, bh - 12);
-    c.fillStyle = PIXEL_INK; c.fillRect(bx - 4, by - 4, bw + 8, bh + 8);
-    c.fillStyle = '#9a6234'; c.fillRect(bx, by, bw, bh);
-    for (let py = by + 8; py < by + bh - 8; py += 16) {
-      c.fillStyle = ((py / 16) % 2 === 0) ? '#b57842' : '#8d582e';
-      c.fillRect(bx + 12, py, bw - 24, 12);
-      c.fillStyle = '#4a2b14';
-      c.fillRect(bx + 12, py + 12, bw - 24, 4);
-    }
-    // Bridge handrails & pixel timber posts
-    c.fillStyle = PIXEL_INK;
-    c.fillRect(bx, by, 14, bh); c.fillRect(bx + bw - 14, by, 14, bh);
-    c.fillStyle = '#6b3f20';
-    c.fillRect(bx + 3, by + 3, 8, bh - 6); c.fillRect(bx + bw - 11, by + 3, 8, bh - 6);
-    for (let py = by; py <= by + bh - 18; py += 72) {
+      // Pixel-Art Wooden Footbridge spanning across pond center (x: 4270..4450)
+      const bx = pd.bridgeX1, bw = pd.bridgeX2 - pd.bridgeX1, by = pd.cy - pd.ry - 24, bh = (pd.ry + 24) * 2;
+      c.fillStyle = 'rgba(20, 14, 34, 0.30)';
+      c.fillRect(bx + 12, by + 12, bw, bh - 12);
+      c.fillStyle = PIXEL_INK; c.fillRect(bx - 4, by - 4, bw + 8, bh + 8);
+      c.fillStyle = '#9a6234'; c.fillRect(bx, by, bw, bh);
+      for (let py = by + 8; py < by + bh - 8; py += 16) {
+        c.fillStyle = ((py / 16) % 2 === 0) ? '#b57842' : '#8d582e';
+        c.fillRect(bx + 12, py, bw - 24, 12);
+        c.fillStyle = '#4a2b14';
+        c.fillRect(bx + 12, py + 12, bw - 24, 4);
+      }
+      // Bridge handrails & pixel timber posts
       c.fillStyle = PIXEL_INK;
-      c.fillRect(bx - 4, py, 20, 18); c.fillRect(bx + bw - 16, py, 20, 18);
-      c.fillStyle = '#8d582e';
-      c.fillRect(bx - 1, py + 3, 14, 12); c.fillRect(bx + bw - 13, py + 3, 14, 12);
-      c.fillStyle = '#b57842';
-      c.fillRect(bx - 1, py + 3, 14, 4); c.fillRect(bx + bw - 13, py + 3, 14, 4);
+      c.fillRect(bx, by, 14, bh); c.fillRect(bx + bw - 14, by, 14, bh);
+      c.fillStyle = '#6b3f20';
+      c.fillRect(bx + 3, by + 3, 8, bh - 6); c.fillRect(bx + bw - 11, by + 3, 8, bh - 6);
+      for (let py = by; py <= by + bh - 18; py += 72) {
+        c.fillStyle = PIXEL_INK;
+        c.fillRect(bx - 4, py, 20, 18); c.fillRect(bx + bw - 16, py, 20, 18);
+        c.fillStyle = '#8d582e';
+        c.fillRect(bx - 1, py + 3, 14, 12); c.fillRect(bx + bw - 13, py + 3, 14, 12);
+        c.fillStyle = '#b57842';
+        c.fillRect(bx - 1, py + 3, 14, 4); c.fillRect(bx + bw - 13, py + 3, 14, 4);
+      }
     }
 
     // 10. PIXEL FLOWERBEDS FRAMING PLAZAS, AVENUES & COURTYARDS
@@ -1957,17 +2166,41 @@ const CityHousingRenderer = {
       return;
     }
 
-    // Default: Aetheria City (3x2 frustum-culled pixel-art OffscreenCanvas tiles for locked 60 FPS!)
+    // Default: Aetheria City (512x512 lazy frustum-culled + viewport-clipped OffscreenCanvas chunks!)
     ctx.save();
     ctx.imageSmoothingEnabled = false;
-    const tiles = this._getCityBg();
-    if (Array.isArray(tiles)) {
-      for (const tl of tiles) {
-        if (viewRect && (tl.x + tl.w < viewRect.left - 32 || tl.x > viewRect.right + 32 || tl.y + tl.h < viewRect.top - 32 || tl.y > viewRect.bottom + 32)) continue;
-        ctx.drawImage(tl.canvas, Math.round(tl.x), Math.round(tl.y));
+    const CS = 512;
+    const maxGx = Math.ceil(CITY_LAYOUT.w / CS) - 1;
+    const maxGy = Math.ceil(CITY_LAYOUT.h / CS) - 1;
+    const vL = viewRect ? Math.max(0, Math.floor(viewRect.left - 4)) : 0;
+    const vT = viewRect ? Math.max(0, Math.floor(viewRect.top - 4)) : 0;
+    const vR = viewRect ? Math.min(CITY_LAYOUT.w, Math.ceil(viewRect.right + 4)) : CITY_LAYOUT.w;
+    const vB = viewRect ? Math.min(CITY_LAYOUT.h, Math.ceil(viewRect.bottom + 4)) : CITY_LAYOUT.h;
+    const gx0 = Math.max(0, Math.floor(vL / CS)), gx1 = Math.min(maxGx, Math.floor(vR / CS));
+    const gy0 = Math.max(0, Math.floor(vT / CS)), gy1 = Math.min(maxGy, Math.floor(vB / CS));
+    let chunkOk = false;
+    for (let gy = gy0; gy <= gy1; gy++) {
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const ch = this._getCityChunk(gx, gy);
+        if (!ch) continue;
+        chunkOk = true;
+        const sx = Math.max(0, vL - ch.x);
+        const sy = Math.max(0, vT - ch.y);
+        const sw = Math.min(ch.w, vR - ch.x) - sx;
+        const sh = Math.min(ch.h, vB - ch.y) - sy;
+        if (sw > 0 && sh > 0) ctx.drawImage(ch.canvas, sx, sy, sw, sh, ch.x + sx, ch.y + sy, sw, sh);
       }
-    } else if (tiles) {
-      ctx.drawImage(tiles, 0, 0);
+    }
+    if (!chunkOk) {
+      const tiles = this._getCityBg();
+      if (Array.isArray(tiles)) {
+        for (const tl of tiles) {
+          if (viewRect && (tl.x + tl.w < viewRect.left - 32 || tl.x > viewRect.right + 32 || tl.y + tl.h < viewRect.top - 32 || tl.y > viewRect.bottom + 32)) continue;
+          ctx.drawImage(tl.canvas, Math.round(tl.x), Math.round(tl.y));
+        }
+      } else if (tiles) {
+        ctx.drawImage(tiles, 0, 0);
+      }
     }
 
     // Crisp Pixel-Art Water Shimmer Bars & Stepped Ripples on SE Lake Park Pond (ZERO arc/ellipse!)
@@ -1984,8 +2217,9 @@ const CityHousingRenderer = {
       ctx.globalAlpha = 1;
     }
 
-    // Pixel-Art Door Threshold Highlight Rings on Ground for House & Sanctuary Gates
+    // Pixel-Art Door Threshold Highlight Rings on Ground for House & Sanctuary Gates (viewport-culled!)
     for (const d of CITY_LAYOUT.doors) {
+      if (viewRect && (d.x + 52 < viewRect.left || d.x - 52 > viewRect.right || d.y + 32 < viewRect.top || d.y - 32 > viewRect.bottom)) continue;
       const near = game.nearbyInteract && game.nearbyInteract.doorId === d.id;
       const pulse = Math.round(Math.sin(time * 4.5) * 3);
       CityPixelKit.drawPixelRing(
@@ -2718,6 +2952,11 @@ const CityHousingRenderer = {
 
   _drawLowStoneFence(ctx, x, y, w) {
     const rx = Math.round(x), ry = Math.round(y), rw = Math.round(w);
+    const spr = CityPixelKit.getLowFence(rw);
+    if (spr) {
+      ctx.drawImage(spr.canvas, rx - spr.ox, ry - spr.oy);
+      return;
+    }
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     CityPixelKit.drawPixelShadow(ctx, rx + rw / 2, ry + 18, Math.round(rw * 0.50), 6, 0.25, 3);
@@ -2824,23 +3063,31 @@ const CityHousingRenderer = {
   _drawSignpost(ctx, x, y, lines) {
     const rx = Math.round(x), ry = Math.round(y);
     const kit = CityPixelKit.get();
-    ctx.save();
-    ctx.imageSmoothingEnabled = false;
     if (kit && kit.signpost) {
       ctx.drawImage(kit.signpost, Math.round(rx - kit.signpost.width / 2), Math.round(ry - kit.signpost.height + 9));
     }
     if (lines && lines[0]) {
-      ctx.font = '800 10px Nunito'; ctx.textAlign = 'center';
-      ctx.strokeStyle = PIXEL_INK; ctx.lineWidth = 3;
-      ctx.strokeText(lines[0], rx, ry - 66);
-      ctx.fillStyle = '#fef3c7';
-      ctx.fillText(lines[0], rx, ry - 66);
+      if (typeof drawCachedWorldNameplate === 'function') {
+        drawCachedWorldNameplate(ctx, lines[0], rx, ry - 70, '#fef3c7', '800 10px Nunito');
+      } else {
+        ctx.save();
+        ctx.font = '800 10px Nunito'; ctx.textAlign = 'center';
+        ctx.strokeStyle = PIXEL_INK; ctx.lineWidth = 3;
+        ctx.strokeText(lines[0], rx, ry - 66);
+        ctx.fillStyle = '#fef3c7';
+        ctx.fillText(lines[0], rx, ry - 66);
+        ctx.restore();
+      }
     }
-    ctx.restore();
   },
 
   _drawMarblePillar(ctx, x, y) {
     const rx = Math.round(x), ry = Math.round(y);
+    const spr = CityPixelKit.getMarblePillar();
+    if (spr) {
+      ctx.drawImage(spr.canvas, rx - spr.ox, ry - spr.oy);
+      return;
+    }
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     CityPixelKit.drawPixelShadow(ctx, rx, ry + 14, 30, 12, 0.25, 3);
@@ -3355,73 +3602,89 @@ const CityHousingRenderer = {
       return;
     }
 
-    // Aetheria City 5-District JRPG Pixel Minimap (5600 x 4400)
+    // Aetheria City 5-District JRPG Pixel Minimap (5600 x 4400) — pre-rendered static base cached once!
     const sx = 144 / CITY_LAYOUT.w, sy = 144 / CITY_LAYOUT.h;
-    mc.fillStyle = '#2d3748';
-    mc.fillRect(0, 0, 144, 144);
-    mc.fillStyle = '#47783b';
-    mc.fillRect(CITY_LAYOUT.border * sx, CITY_LAYOUT.border * sy, (CITY_LAYOUT.w - CITY_LAYOUT.border * 2) * sx, (CITY_LAYOUT.h - CITY_LAYOUT.border * 2) * sy);
+    if (!this._hubMinimapStatic) {
+      const paintStatic = (sc) => {
+        sc.fillStyle = '#2d3748';
+        sc.fillRect(0, 0, 144, 144);
+        sc.fillStyle = '#47783b';
+        sc.fillRect(CITY_LAYOUT.border * sx, CITY_LAYOUT.border * sy, (CITY_LAYOUT.w - CITY_LAYOUT.border * 2) * sx, (CITY_LAYOUT.h - CITY_LAYOUT.border * 2) * sy);
 
-    // Outer Ring Road
-    mc.strokeStyle = '#9c907e';
-    mc.lineWidth = 2.5;
-    mc.strokeRect(310 * sx, 310 * sy, (CITY_LAYOUT.w - 620) * sx, (CITY_LAYOUT.h - 620) * sy);
+        // Outer Ring Road
+        sc.strokeStyle = '#9c907e';
+        sc.lineWidth = 2.5;
+        sc.strokeRect(310 * sx, 310 * sy, (CITY_LAYOUT.w - 620) * sx, (CITY_LAYOUT.h - 620) * sy);
 
-    // North Sanctuary Marble Forecourt & Avenue + Oracle Dais
-    mc.fillStyle = '#ede5d2';
-    mc.fillRect(2180 * sx, 310 * sy, 1240 * sx, 870 * sy);
-    mc.fillRect(2640 * sx, 870 * sy, 320 * sx, 930 * sy);
-    mc.fillStyle = '#facc15';
-    mc.fillRect(2760 * sx, 1380 * sy, 80 * sx, 80 * sy);
+        // North Sanctuary Marble Forecourt & Avenue + Oracle Dais
+        sc.fillStyle = '#ede5d2';
+        sc.fillRect(2180 * sx, 310 * sy, 1240 * sx, 870 * sy);
+        sc.fillRect(2640 * sx, 870 * sy, 320 * sx, 930 * sy);
+        sc.fillStyle = '#facc15';
+        sc.fillRect(2760 * sx, 1380 * sy, 80 * sx, 80 * sy);
 
-    // Main Boulevards (West Forge & Residential, East Market & Inn, South Battle Avenue)
-    mc.fillStyle = '#a39783';
-    mc.fillRect(2660 * sx, 2600 * sy, 280 * sx, 1660 * sy); // South Battle Avenue
-    mc.fillRect(360 * sx, 2110 * sy, 4880 * sx, 180 * sy);  // Full West-East Main Boulevard
-    mc.fillRect(360 * sx, 3020 * sy, 4880 * sx, 140 * sy);  // South Promenades
-    mc.fillRect(360 * sx, 1200 * sy, 4880 * sx, 96 * sy);   // North Garden Promenades
-    // Central Plaza Square
-    mc.fillStyle = '#e5dcc8';
-    mc.fillRect(2320 * sx, 1780 * sy, 960 * sx, 840 * sy);
-    mc.fillStyle = '#38bdf8';
-    mc.fillRect(2740 * sx, 2130 * sy, 120 * sx, 100 * sy);
+        // Main Boulevards (West Forge & Residential, East Market & Inn, South Battle Avenue)
+        sc.fillStyle = '#a39783';
+        sc.fillRect(2660 * sx, 2600 * sy, 280 * sx, 1660 * sy); // South Battle Avenue
+        sc.fillRect(360 * sx, 2110 * sy, 4880 * sx, 180 * sy);  // Full West-East Main Boulevard
+        sc.fillRect(360 * sx, 3020 * sy, 4880 * sx, 140 * sy);  // South Promenades
+        sc.fillRect(360 * sx, 1200 * sy, 4880 * sx, 96 * sy);   // North Garden Promenades
+        // Central Plaza Square
+        sc.fillStyle = '#e5dcc8';
+        sc.fillRect(2320 * sx, 1780 * sy, 960 * sx, 840 * sy);
+        sc.fillStyle = '#38bdf8';
+        sc.fillRect(2740 * sx, 2130 * sy, 120 * sx, 100 * sy);
 
-    // SE Lake Park Pond + Wooden Bridge
-    const pd = CITY_LAYOUT.pond;
-    if (pd) {
-      mc.fillStyle = '#0ea5e9';
-      mc.fillRect((pd.cx - pd.rx) * sx, (pd.cy - pd.ry) * sy, (pd.rx * 2) * sx, (pd.ry * 2) * sy);
-      mc.fillStyle = '#9a6234';
-      mc.fillRect(pd.bridgeX1 * sx, (pd.cy - pd.ry - 24) * sy, (pd.bridgeX2 - pd.bridgeX1) * sx, (pd.ry * 2 + 48) * sy);
+        // SE Lake Park Pond + Wooden Bridge
+        const pd = CITY_LAYOUT.pond;
+        if (pd) {
+          sc.fillStyle = '#0ea5e9';
+          sc.fillRect((pd.cx - pd.rx) * sx, (pd.cy - pd.ry) * sy, (pd.rx * 2) * sx, (pd.ry * 2) * sy);
+          sc.fillStyle = '#9a6234';
+          sc.fillRect(pd.bridgeX1 * sx, (pd.cy - pd.ry - 24) * sy, (pd.bridgeX2 - pd.bridgeX1) * sx, (pd.ry * 2 + 48) * sy);
+        }
+
+        // Color-coded Building Footprints
+        for (const b of CITY_LAYOUT.buildings) {
+          sc.fillStyle = (b.kind === 'cathedral' || b.kind === 'player_house') ? '#f59e0b'
+            : (b.kind === 'guild_hall' || b.kind === 'watchtower') ? '#0284c7'
+            : (b.kind === 'forge' || b.kind === 'library' || b.kind === 'furniture_shop' || b.kind === 'tavern' || b.kind === 'bakery') ? '#c2410c'
+            : '#475569';
+          sc.fillRect(Math.round(b.x * sx), Math.round(b.y * sy), Math.max(4, Math.round(b.w * sx)), Math.max(4, Math.round(b.h * sy)));
+        }
+
+        // Clear District Landmark Icons
+        const icons = [
+          { x: 2800, y: 580,  ic: '🏛️' },
+          { x: 2800, y: 1420, ic: '✨' },
+          { x: 2800, y: 2870, ic: '⚔️' },
+          { x: 955,  y: 1740, ic: '🏠' },
+          { x: 1750, y: 1710, ic: '⚒️' },
+          { x: 3770, y: 1770, ic: '📖' },
+          { x: 4465, y: 1750, ic: '🛋️' },
+          { x: 3795, y: 2650, ic: '🍺' },
+          { x: 2230, y: 3370, ic: '🛡️' },
+          { x: 4360, y: 3680, ic: '💧' }
+        ];
+        sc.font = '10px sans-serif';
+        sc.textAlign = 'center';
+        for (const lm of icons) {
+          sc.fillText(lm.ic, lm.x * sx, lm.y * sy + 3.5);
+        }
+      };
+      const cv = _makeOffscreen(144, 144);
+      if (cv) {
+        const sc = cv.getContext('2d');
+        sc.imageSmoothingEnabled = false;
+        paintStatic(sc);
+        this._hubMinimapStatic = cv;
+      } else {
+        paintStatic(mc);
+        this._drawMinimapPlayers(mc, game, sx, sy);
+        return;
+      }
     }
-
-    // Color-coded Building Footprints
-    for (const b of CITY_LAYOUT.buildings) {
-      mc.fillStyle = (b.kind === 'cathedral' || b.kind === 'player_house') ? '#f59e0b'
-        : (b.kind === 'guild_hall' || b.kind === 'watchtower') ? '#0284c7'
-        : (b.kind === 'forge' || b.kind === 'library' || b.kind === 'furniture_shop' || b.kind === 'tavern' || b.kind === 'bakery') ? '#c2410c'
-        : '#475569';
-      mc.fillRect(Math.round(b.x * sx), Math.round(b.y * sy), Math.max(4, Math.round(b.w * sx)), Math.max(4, Math.round(b.h * sy)));
-    }
-
-    // Clear District Landmark Icons
-    const icons = [
-      { x: 2800, y: 580,  ic: '🏛️' },
-      { x: 2800, y: 1420, ic: '✨' },
-      { x: 2800, y: 2870, ic: '⚔️' },
-      { x: 955,  y: 1740, ic: '🏠' },
-      { x: 1750, y: 1710, ic: '⚒️' },
-      { x: 3770, y: 1770, ic: '📖' },
-      { x: 4465, y: 1750, ic: '🛋️' },
-      { x: 3795, y: 2650, ic: '🍺' },
-      { x: 2230, y: 3370, ic: '🛡️' },
-      { x: 4360, y: 3680, ic: '💧' }
-    ];
-    mc.font = '10px sans-serif';
-    mc.textAlign = 'center';
-    for (const lm of icons) {
-      mc.fillText(lm.ic, lm.x * sx, lm.y * sy + 3.5);
-    }
+    mc.drawImage(this._hubMinimapStatic, 0, 0);
 
     this._drawMinimapPlayers(mc, game, sx, sy);
   },

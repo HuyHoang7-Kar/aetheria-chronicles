@@ -567,10 +567,25 @@ const UI = {
     this._domCache['hd:' + id] = b;
     el.classList.toggle('hidden', b);
   },
+  _setClsToggle(id, cls, force) {
+    const b = !!force;
+    const k = 't:' + cls + ':' + id;
+    if (this._domCache[k] === b) return;
+    const el = document.getElementById(id);
+    if (!el) return;
+    this._domCache[k] = b;
+    el.classList.toggle(cls, b);
+  },
 
   updateHUD() {
     const p = Game.p; if (!p) return;
     const def = getHeroDef(p.id), hd = Account.heroes[p.id], st = hd.stats, m = Game.currentMap;
+    const ch1StepCur = (Account.getCh1Step) ? Account.getCh1Step() : 7;
+    const slowTick = this._hudSlowTick || 0;
+    const doSlow = (slowTick === 0) || this._lastHudMapId !== m.id || this._lastHudCh1Step !== ch1StepCur;
+    this._hudSlowTick = (slowTick + 1) % 6;
+    this._lastHudMapId = m.id;
+    this._lastHudCh1Step = ch1StepCur;
     this._setWidth('hudHpBar', clamp(p.hp / st.maxHp * 100, 0, 100).toFixed(1) + '%');
     this._setWidth('hudShieldBar', clamp(p.shield / st.maxHp * 100, 0, 100).toFixed(1) + '%');
     this._setText('hudHpText', `${fmt(p.hp)} / ${fmt(st.maxHp)}`);
@@ -583,12 +598,12 @@ const UI = {
     this._setText('hudWT', `WT ${Account.worldTier}`);
     this._setText('hudGold', fmt(Account.gold));
     this._setText('hudResin', `${Account.resin}/${RESIN_MAX}`);
-    this._setText('hudResinTimer', Account.resin < RESIN_MAX ? `(Hồi +1 sau ${Account.formatResinCountdown()})` : '');
+    if (doSlow) this._setText('hudResinTimer', Account.resin < RESIN_MAX ? `(Hồi +1 sau ${Account.formatResinCountdown()})` : '');
     this._setText('hudEss', fmt(Account.essence));
     this._setText('hudKeys', Account.goldenKeys);
     const hpPotCnt = Account.getPotionCount ? Account.getPotionCount('potion_hp') : Account.potions;
     this._setText('hudPot', hpPotCnt);
-    // 5-Slot Quick Potion Bar (PC keys 1–5)
+    // 5-Slot Quick Potion Bar (PC keys 1–5) — dirty-checked via _domCache
     if (typeof ALCHEMY_POTION_LIST !== 'undefined') {
       const abHud = Account.alchemyBuffs || {};
       const pCds = p.potCds || {};
@@ -601,38 +616,30 @@ const UI = {
         this._setHeight(`cdPot_${i + 1}`, clamp((cdRem / maxCd) * 100, 0, 100).toFixed(1) + '%');
         this._setStyle(`btnPot_${i + 1}`, 'opacity', cnt <= 0 ? '0.45' : '1');
         const activeRem = pd.buffKey ? (abHud[pd.buffKey] || 0) : 0;
-        const badgeEl = document.getElementById(`hudPotBuff_${i + 1}`);
-        if (badgeEl) {
-          if (activeRem > 0) {
-            badgeEl.textContent = activeRem >= 60 ? `${Math.ceil(activeRem / 60)}p` : `${Math.ceil(activeRem)}s`;
-            badgeEl.classList.remove('hidden');
-          } else {
-            badgeEl.classList.add('hidden');
-          }
+        const buffId = `hudPotBuff_${i + 1}`;
+        if (activeRem > 0) {
+          this._setText(buffId, activeRem >= 60 ? `${Math.ceil(activeRem / 60)}p` : `${Math.ceil(activeRem)}s`);
+          this._setHidden(buffId, false);
+        } else {
+          this._setHidden(buffId, true);
         }
       }
     }
-    // Slot 6: Bình Cam Lộ Ốc Đảo (Giải Mù & Đốt Bão Cát Ch.III)
+    // Slot 6: Bình Cam Lộ Ốc Đảo (Giải Mù & Đốt Bão Cát Ch.III) — dirty-checked via _domCache
     const oasisCnt = (Account.getMaterialCount ? Account.getMaterialCount('oasis_elixir') : 0);
     const inSandstorm = ((p.sandstormBlind || 0) > 0 || (p.sandstormBurn || 0) > 0);
-    const oasisBtn = document.getElementById('btnPot_6');
     this._setText('hudPotCnt_6', oasisCnt);
     this._setHidden('hudOasisWarn', !(inSandstorm && oasisCnt <= 0));
-    if (oasisBtn) {
-      oasisBtn.style.opacity = (oasisCnt <= 0 && !inSandstorm) ? '0.50' : '1';
-      oasisBtn.classList.toggle('animate-pulse', inSandstorm);
-      oasisBtn.classList.toggle('ring-2', inSandstorm);
-      oasisBtn.classList.toggle('ring-amber-300', inSandstorm);
-    }
-    const oasisBadge = document.getElementById('hudPotBuff_6');
-    if (oasisBadge) {
-      const imm = p.sandstormImmune || 0;
-      if (imm > 0) {
-        oasisBadge.textContent = `${Math.ceil(imm)}s`;
-        oasisBadge.classList.remove('hidden');
-      } else {
-        oasisBadge.classList.add('hidden');
-      }
+    this._setStyle('btnPot_6', 'opacity', (oasisCnt <= 0 && !inSandstorm) ? '0.50' : '1');
+    this._setClsToggle('btnPot_6', 'animate-pulse', inSandstorm);
+    this._setClsToggle('btnPot_6', 'ring-2', inSandstorm);
+    this._setClsToggle('btnPot_6', 'ring-amber-300', inSandstorm);
+    const imm = p.sandstormImmune || 0;
+    if (imm > 0) {
+      this._setText('hudPotBuff_6', `${Math.ceil(imm)}s`);
+      this._setHidden('hudPotBuff_6', false);
+    } else {
+      this._setHidden('hudPotBuff_6', true);
     }
     const curSp = hd.skillPoints || 0;
     this._setText('hudPtsDot', `+${curSp} SP!`);
@@ -764,41 +771,43 @@ const UI = {
       this._setHidden('hudCombo', true);
     }
 
-    // Story Quest Mini-Tracker (ưu tiên hiển thị tiến độ Chương I Step 0..6 trước khi sang Ch.II..VII)
-    const ch1Step = (Account.getCh1Step) ? Account.getCh1Step() : 7;
-    const hasCh1Hud = typeof STORY_CH1 !== 'undefined' && ch1Step < 7 && (m.isHub || m.id === 1);
-    const sq = Account.getCurrentStoryQuest();
-    const ch1Sq = (Account.storyProgress && Account.storyProgress.sideQuests) || {};
-    const questDotOn = !Account.hasClaimableStory() && !(ch1Step === 6 && (!ch1Sq.tungBountyClaimed || !ch1Sq.mayBasketReturned) && m.isHub);
-    this._setHidden('hudQuestDot', questDotOn);
-    this._setHidden('mHudQuestDot', questDotOn);
-    const guideObj = (typeof StoryGuide !== 'undefined' && StoryGuide.getActiveObjective && typeof Game !== 'undefined')
-      ? StoryGuide.getActiveObjective(Game) : null;
-    if (guideObj) {
-      this._setHidden('hudQuestMini', false);
-      const progTxt = hasCh1Hud
-        ? `${guideObj.progressText} • 🔍${Account.getClueCount ? Account.getClueCount() : 0}/3`
-        : guideObj.progressText;
-      this._setText('hudQuestTitle', guideObj.title);
-      this._setText('hudQuestProg', progTxt);
-      this._setText('hudQuestDesc', guideObj.desc);
-    } else if (hasCh1Hud) {
-      const stDef = STORY_CH1.getStepDef(ch1Step);
-      const clueCnt = Account.getClueCount ? Account.getClueCount() : 0;
-      const pz = (Account.storyProgress && Account.storyProgress.puzzles) || {};
-      const pzCnt = (pz.townInterrogationSolved ? 1 : 0) + (pz.forestRunesSolved ? 1 : 0);
-      this._setHidden('hudQuestMini', false);
-      this._setText('hudQuestTitle', stDef.title);
-      this._setText('hudQuestProg', `🔍${clueCnt}/3 • 🧩${pzCnt}/2`);
-      this._setText('hudQuestDesc', stDef.hint);
-    } else if (sq) {
-      this._setHidden('hudQuestMini', false);
-      const done = Account.isStoryQuestComplete(sq);
-      this._setText('hudQuestTitle', `📜 ${sq.title}`);
-      this._setText('hudQuestProg', done ? '✓ Gặp Eldrin!' : `Ch.${sq.chapter}`);
-      this._setText('hudQuestDesc', done ? 'Quay về Thánh Địa gặp Học Giả Eldrin nhận thưởng!' : sq.desc);
-    } else {
-      this._setHidden('hudQuestMini', true);
+    // Story Quest Mini-Tracker (ưu tiên hiển thị tiến độ Chương I Step 0..6 trước khi sang Ch.II..VII; throttled ~10Hz)
+    if (doSlow) {
+      const ch1Step = ch1StepCur;
+      const hasCh1Hud = typeof STORY_CH1 !== 'undefined' && ch1Step < 7 && (m.isHub || m.id === 1);
+      const sq = Account.getCurrentStoryQuest();
+      const ch1Sq = (Account.storyProgress && Account.storyProgress.sideQuests) || {};
+      const questDotOn = !Account.hasClaimableStory() && !(ch1Step === 6 && (!ch1Sq.tungBountyClaimed || !ch1Sq.mayBasketReturned) && m.isHub);
+      this._setHidden('hudQuestDot', questDotOn);
+      this._setHidden('mHudQuestDot', questDotOn);
+      const guideObj = (typeof StoryGuide !== 'undefined' && StoryGuide.getActiveObjective && typeof Game !== 'undefined')
+        ? StoryGuide.getActiveObjective(Game) : null;
+      if (guideObj) {
+        this._setHidden('hudQuestMini', false);
+        const progTxt = hasCh1Hud
+          ? `${guideObj.progressText} • 🔍${Account.getClueCount ? Account.getClueCount() : 0}/3`
+          : guideObj.progressText;
+        this._setText('hudQuestTitle', guideObj.title);
+        this._setText('hudQuestProg', progTxt);
+        this._setText('hudQuestDesc', guideObj.desc);
+      } else if (hasCh1Hud) {
+        const stDef = STORY_CH1.getStepDef(ch1Step);
+        const clueCnt = Account.getClueCount ? Account.getClueCount() : 0;
+        const pz = (Account.storyProgress && Account.storyProgress.puzzles) || {};
+        const pzCnt = (pz.townInterrogationSolved ? 1 : 0) + (pz.forestRunesSolved ? 1 : 0);
+        this._setHidden('hudQuestMini', false);
+        this._setText('hudQuestTitle', stDef.title);
+        this._setText('hudQuestProg', `🔍${clueCnt}/3 • 🧩${pzCnt}/2`);
+        this._setText('hudQuestDesc', stDef.hint);
+      } else if (sq) {
+        this._setHidden('hudQuestMini', false);
+        const done = Account.isStoryQuestComplete(sq);
+        this._setText('hudQuestTitle', `📜 ${sq.title}`);
+        this._setText('hudQuestProg', done ? '✓ Gặp Eldrin!' : `Ch.${sq.chapter}`);
+        this._setText('hudQuestDesc', done ? 'Quay về Thánh Địa gặp Học Giả Eldrin nhận thưởng!' : sq.desc);
+      } else {
+        this._setHidden('hudQuestMini', true);
+      }
     }
 
     // Active Buffs, Seraphina Blessings & Devil Pacts Strip
@@ -957,19 +966,18 @@ const UI = {
     if (bossEntity) {
       this._setHidden('hudBoss', false);
       const bKey = bossEntity.bossSprite || (bossEntity.mType === 'mimic' ? 'mimic_king' : bossEntity.mType);
-      const bIcon = document.getElementById('hudBossIcon');
-      if (bIcon) {
-        if (bKey && typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('bosses', bKey)) {
-          const wantSrc = `assets/bosses/${bKey}.png?v=2`;
-          if (this._domCache['bIconSrc'] !== wantSrc) {
+      const hasBossImg = !!(bKey && typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('bosses', bKey));
+      if (hasBossImg) {
+        const wantSrc = `assets/bosses/${bKey}.png?v=2`;
+        if (this._domCache['bIconSrc'] !== wantSrc) {
+          const bIcon = document.getElementById('hudBossIcon');
+          if (bIcon) {
             this._domCache['bIconSrc'] = wantSrc;
             bIcon.src = wantSrc;
           }
-          bIcon.classList.remove('hidden');
-        } else {
-          bIcon.classList.add('hidden');
         }
       }
+      this._setHidden('hudBossIcon', !hasBossImg);
       this._setText('hudBossName', `☠️ ${bossEntity.name || m.bossName} (Lv.${bossEntity.level || 1})`);
       let phaseText = `Giai đoạn ${bossEntity.phase || 1}/3${bossEntity.phase === 3 ? ' 🔥 CUỒNG NỘ' : ''}`;
       if (bossEntity.mType === 'bloodwolf') {
@@ -4086,15 +4094,13 @@ const UI = {
   },
 
   updateDomainActionBar() {
-    const bar = document.getElementById('domainActionBar');
-    if (!bar) return;
     const show = !!(
       typeof Game !== 'undefined' &&
       Game.state === 'PLAYING' &&
       Game.currentMap && Game.currentMap.isDomain &&
       Game.domainState && Game.domainState.claimed
     );
-    bar.classList.toggle('hidden', !show);
+    this._setHidden('domainActionBar', !show);
   },
 
   waystoneGo(mapId) {

@@ -674,12 +674,22 @@ const MobileControls = {
     this._cache[k] = val;
     el.style[prop] = val;
   },
+  _setClsToggle(id, cls, force) {
+    const b = !!force;
+    const k = 't:' + cls + ':' + id;
+    if (this._cache[k] === b) return;
+    const el = document.getElementById(id);
+    if (!el) return;
+    this._cache[k] = b;
+    el.classList.toggle(cls, b);
+  },
 
   syncHUD() {
     if (typeof document === 'undefined' || typeof Game === 'undefined') return;
     const active = this.isActive();
     const inPlay = Game.state === 'PLAYING' && !!Game.p;
     this._setHidden('mobileCombatLayer', !(active && inPlay));
+    if (!active) return;
 
     const isCoop = (typeof NetMgr !== 'undefined' && NetMgr.isCoop && NetMgr.isCoop());
     this._setHidden('mHudChatBtn', !isCoop);
@@ -771,13 +781,10 @@ const MobileControls = {
     const inSandstorm = ((p.sandstormBlind || 0) > 0 || (p.sandstormBurn || 0) > 0);
     this._setTxt('mOasisCnt', oasisCnt);
     this._setHidden('mOasisWarn', !(inSandstorm && oasisCnt <= 0));
-    const mOasisBtn = document.getElementById('mBtnOasis');
-    if (mOasisBtn) {
-      mOasisBtn.style.opacity = (oasisCnt <= 0 && !inSandstorm) ? '0.45' : '1';
-      mOasisBtn.classList.toggle('animate-pulse', inSandstorm);
-      mOasisBtn.classList.toggle('ring-2', inSandstorm);
-      mOasisBtn.classList.toggle('ring-cyan-300', inSandstorm);
-    }
+    this._setStyle('mBtnOasis', 'opacity', (oasisCnt <= 0 && !inSandstorm) ? '0.45' : '1');
+    this._setClsToggle('mBtnOasis', 'animate-pulse', inSandstorm);
+    this._setClsToggle('mBtnOasis', 'ring-2', inSandstorm);
+    this._setClsToggle('mBtnOasis', 'ring-cyan-300', inSandstorm);
     const imm = p.sandstormImmune || 0;
     this._setHidden('mOasisImmune', imm <= 0);
     if (imm > 0) this._setTxt('mOasisImmune', Math.ceil(imm) + 's');

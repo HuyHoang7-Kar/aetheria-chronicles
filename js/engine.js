@@ -458,8 +458,9 @@ const Game = {
       ? isMobileDevice()
       : ((typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) || window.innerWidth <= 900);
     const caps = (typeof Account !== 'undefined' && Account.getQualityCaps) ? Account.getQualityCaps() : null;
-    const defaultCap = isMobile ? 1.35 : 1.75;
-    const maxDpr = caps ? caps.maxDpr : defaultCap;
+    const defaultCap = isMobile ? 1.25 : 1.5;
+    const rawMax = caps ? caps.maxDpr : defaultCap;
+    const maxDpr = isMobile ? Math.min(rawMax, 1.25) : Math.min(rawMax, 1.5);
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.dpr = dpr;
     this.canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
@@ -8736,11 +8737,17 @@ const Game = {
     const boss = (this.activeBoss && !this.activeBoss.isEventBoss && this.activeBoss.mType !== 'mimic' && this.activeBoss.mType !== 'bloodwolf')
       ? this.activeBoss
       : (this.enemies ? this.enemies.find(e => e && e.isBoss && e.hp > 0 && !e.isMiniBoss && !e.isEventBoss && e.mType !== 'mimic' && e.mType !== 'bloodwolf') : null);
-    const warnEl = document.getElementById('bossArenaWarning');
+    const setWarnHidden = (hide) => {
+      if (this._bossWarnHidden === hide) return;
+      const el = this._bossWarnEl || (this._bossWarnEl = document.getElementById('bossArenaWarning'));
+      if (!el) return;
+      this._bossWarnHidden = hide;
+      el.classList.toggle('hidden', hide);
+    };
     // Tắt Tuyệt Kỹ bossUlt (4 Cột Đá), khiên pha lê & vùng đấu trường đối với Boss sự kiện (isEventBoss)!
     if (!boss || boss.hp <= 0 || boss.isEventBoss || boss.mType === 'mimic' || boss.mType === 'bloodwolf' || !this.dungeon || !this.dungeonState) {
       this.bossUlt = null;
-      if (warnEl) warnEl.classList.add('hidden');
+      setWarnHidden(true);
       return;
     }
     const ds = this.dungeonState, dg = this.dungeon, m = this.currentMap;
@@ -8785,9 +8792,11 @@ const Game = {
       this.bossUlt.t += dt;
       this.bossUlt.bx = boss.x; this.bossUlt.by = boss.y;
       const rem = Math.max(0, this.bossUlt.chargeDur - this.bossUlt.t);
-      if (warnEl) {
-        warnEl.textContent = `⚠️ NẤP SAU CỘT ĐÁ! (${rem.toFixed(1)}s)`;
-        warnEl.classList.remove('hidden');
+      const el = this._bossWarnEl || (this._bossWarnEl = document.getElementById('bossArenaWarning'));
+      if (el) {
+        const wTxt = `⚠️ NẤP SAU CỘT ĐÁ! (${rem.toFixed(1)}s)`;
+        if (this._bossWarnTxt !== wTxt) { this._bossWarnTxt = wTxt; el.textContent = wTxt; }
+        setWarnHidden(false);
       }
       if (this.bossUlt.t >= this.bossUlt.chargeDur) {
         const hitPillars = new Set();
@@ -8829,10 +8838,10 @@ const Game = {
         this.slashArcs.push({ x: boss.x, y: boss.y, angle: 0, r: 560, life: 0.48, maxLife: 0.48, color: '#ef4444', full: true, vfxKey: 'boss_ult_shockwave' });
         this.shake = Math.max(this.shake, 14);
         this.bossUlt = null;
-        if (warnEl) warnEl.classList.add('hidden');
+        setWarnHidden(true);
       }
-    } else if (warnEl) {
-      warnEl.classList.add('hidden');
+    } else {
+      setWarnHidden(true);
     }
   },
 
@@ -11579,8 +11588,12 @@ const Game = {
       renderList.push({
         y: npc.y, fn: () => {
           drawNPCVisual(ctx, npc.id, npc.x, npc.y, this.time, 1, marker, inRange, barkTxt);
-          ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
-          ctx.strokeText(npc.name, npc.x, npc.y + 36); ctx.fillStyle = inRange ? '#fef08a' : npc.color; ctx.fillText(npc.name, npc.x, npc.y + 36);
+          if (typeof drawCachedWorldNameplate === 'function') {
+            drawCachedWorldNameplate(ctx, npc.name, npc.x, npc.y + 32, inRange ? '#fef08a' : npc.color, '800 11px Nunito');
+          } else {
+            ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
+            ctx.strokeText(npc.name, npc.x, npc.y + 36); ctx.fillStyle = inRange ? '#fef08a' : npc.color; ctx.fillText(npc.name, npc.x, npc.y + 36);
+          }
         }
       });
     }
@@ -11863,9 +11876,31 @@ const Game = {
       return;
     }
     const sx = 144 / m.w, sy = 144 / m.h;
-    mc.fillStyle = '#0d0a17'; mc.fillRect(0, 0, 144, 144);
-    mc.fillStyle = m.ground; mc.fillRect(m.border * sx, m.border * sy, (m.w - m.border * 2) * sx, (m.h - m.border * 2) * sy);
-    if (m.returnPortal) { mc.fillStyle = '#38bdf8'; mc.fillRect(m.returnPortal.x * sx - 3, m.returnPortal.y * sy - 3, 6, 6); }
+    const staticKey = `${m.id}_${m.w}_${m.h}_${m.border}_${m.ground}`;
+    if (this._owMinimapKey !== staticKey || !this._owMinimapStatic) {
+      let sc = null;
+      if (typeof OffscreenCanvas !== 'undefined') {
+        sc = new OffscreenCanvas(144, 144);
+      } else if (typeof document !== 'undefined') {
+        sc = document.createElement('canvas');
+        sc.width = 144; sc.height = 144;
+      }
+      if (sc) {
+        const sg = sc.getContext('2d');
+        sg.fillStyle = '#0d0a17'; sg.fillRect(0, 0, 144, 144);
+        sg.fillStyle = m.ground; sg.fillRect(m.border * sx, m.border * sy, (m.w - m.border * 2) * sx, (m.h - m.border * 2) * sy);
+        if (m.returnPortal) { sg.fillStyle = '#38bdf8'; sg.fillRect(m.returnPortal.x * sx - 3, m.returnPortal.y * sy - 3, 6, 6); }
+        this._owMinimapStatic = sc;
+        this._owMinimapKey = staticKey;
+      }
+    }
+    if (this._owMinimapStatic) {
+      mc.drawImage(this._owMinimapStatic, 0, 0);
+    } else {
+      mc.fillStyle = '#0d0a17'; mc.fillRect(0, 0, 144, 144);
+      mc.fillStyle = m.ground; mc.fillRect(m.border * sx, m.border * sy, (m.w - m.border * 2) * sx, (m.h - m.border * 2) * sy);
+      if (m.returnPortal) { mc.fillStyle = '#38bdf8'; mc.fillRect(m.returnPortal.x * sx - 3, m.returnPortal.y * sy - 3, 6, 6); }
+    }
     if (m.nextPortal) { mc.fillStyle = Account.isMapUnlocked(m.nextPortal.targetMapId) ? '#fbbf24' : '#ef4444'; mc.fillRect(m.nextPortal.x * sx - 3.5, m.nextPortal.y * sy - 3.5, 7, 7); }
     if (m.bossPos) { mc.fillStyle = '#ef4444'; mc.beginPath(); mc.arc(m.bossPos.x * sx, m.bossPos.y * sy, 4, 0, Math.PI * 2); mc.fill(); }
     if (this.monolith && !this.monolith.done) { mc.fillStyle = '#c084fc'; mc.fillRect(this.monolith.x * sx - 2.5, this.monolith.y * sy - 2.5, 5, 5); }

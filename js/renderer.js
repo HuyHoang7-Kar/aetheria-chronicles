@@ -42,7 +42,11 @@ function applyTilePattern(mapId, img) {
     g.drawImage(img, 0, 0, 256, 256);
     MapPatterns[mapId] = _mapPatternCtx.createPattern(_mapPatternScratch, 'repeat');
   }
-  if (typeof MapChunkCache !== 'undefined') MapChunkCache.clear();
+  if (typeof MapChunkCache !== 'undefined') {
+    if (typeof Game === 'undefined' || !Game.currentMap || Game.currentMap.id === mapId) {
+      MapChunkCache.clear();
+    }
+  }
 }
 
 /* ==================== CAMERA FRUSTUM CULLING & ZERO-GC VIEW STATE ==================== */
@@ -101,6 +105,149 @@ const GlowCache = {
       this._map.set(col, c);
       return c;
     } catch (e) { return null; }
+  }
+};
+
+/* ==================== ZERO-PATH GROUND SHADOW, NAMEPLATE & WAYFINDING SPRITE CACHES ==================== */
+const ShadowCache = {
+  _unit: null,
+  _getUnit() {
+    if (this._unit || typeof document === 'undefined') return this._unit;
+    try {
+      const w = 64, h = 32;
+      const c = (typeof OffscreenCanvas !== 'undefined')
+        ? new OffscreenCanvas(w, h)
+        : Object.assign(document.createElement('canvas'), { width: w, height: h });
+      const g = c.getContext('2d');
+      if (!g) return null;
+      g.fillStyle = '#0a0714';
+      g.beginPath();
+      g.ellipse(32, 16, 30, 14, 0, 0, Math.PI * 2);
+      g.fill();
+      this._unit = c;
+      return c;
+    } catch (e) { return null; }
+  }
+};
+
+function drawFastShadow(ctx, cx, cy, rx, ry, alpha = 0.36) {
+  const sh = ShadowCache._getUnit();
+  if (sh) {
+    const prevA = ctx.globalAlpha;
+    if (alpha !== 1) ctx.globalAlpha = prevA * alpha;
+    ctx.drawImage(sh, Math.round(cx - rx), Math.round(cy - ry), Math.max(4, Math.round(rx * 2)), Math.max(2, Math.round(ry * 2)));
+    if (alpha !== 1) ctx.globalAlpha = prevA;
+  } else {
+    ctx.fillStyle = `rgba(10, 7, 20, ${alpha})`;
+    ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+const NameplateCache = {
+  _map: new Map(),
+  get(text, fillCol, font = '800 11px Nunito, sans-serif') {
+    if (!text || typeof document === 'undefined') return null;
+    const key = `${text}|${fillCol}|${font}`;
+    let entry = this._map.get(key);
+    if (entry) return entry;
+    try {
+      const c = (typeof OffscreenCanvas !== 'undefined')
+        ? new OffscreenCanvas(256, 28)
+        : Object.assign(document.createElement('canvas'), { width: 256, height: 28 });
+      const g = c.getContext('2d');
+      if (!g) return null;
+      g.font = font;
+      const tw = Math.min(240, Math.ceil(g.measureText(text).width) + 12);
+      const cw = Math.max(24, tw);
+      const ch = 24;
+      if (cw !== 256 || ch !== 28) { c.width = cw; c.height = ch; }
+      const g2 = c.getContext('2d');
+      g2.font = font;
+      g2.textAlign = 'center';
+      g2.textBaseline = 'middle';
+      g2.lineJoin = 'round';
+      g2.strokeStyle = INK;
+      g2.lineWidth = 3.5;
+      g2.strokeText(text, cw * 0.5, 13, cw - 6);
+      g2.fillStyle = fillCol;
+      g2.fillText(text, cw * 0.5, 13, cw - 6);
+      if (this._map.size > 128) this._map.clear();
+      entry = { canvas: c, w: cw, h: ch };
+      this._map.set(key, entry);
+      return entry;
+    } catch (e) { return null; }
+  }
+};
+
+function drawCachedWorldNameplate(ctx, text, x, y, fillCol = '#fef08a', font = '800 11px Nunito, sans-serif') {
+  const np = NameplateCache.get(text, fillCol, font);
+  if (np) {
+    ctx.drawImage(np.canvas, Math.round(x - np.w * 0.5), Math.round(y - 13));
+  } else {
+    ctx.textAlign = 'center'; ctx.font = font; ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
+    ctx.strokeText(text, x, y); ctx.fillStyle = fillCol; ctx.fillText(text, x, y);
+  }
+}
+
+const WayfindingSpriteCache = {
+  _arrows: new Map(),
+  _motes: new Map(),
+  _pills: new Map(),
+  _make(w, h) {
+    if (typeof document === 'undefined') return null;
+    return (typeof OffscreenCanvas !== 'undefined')
+      ? new OffscreenCanvas(w, h)
+      : Object.assign(document.createElement('canvas'), { width: w, height: h });
+  },
+  getArrow(col) {
+    let c = this._arrows.get(col);
+    if (c) return c;
+    c = this._make(32, 32);
+    if (!c) return null;
+    const g = c.getContext('2d');
+    g.translate(16, 16);
+    g.fillStyle = col; g.strokeStyle = INK; g.lineWidth = 2.6; g.lineJoin = 'round';
+    g.beginPath(); g.moveTo(12, 0); g.lineTo(-7, -7); g.lineTo(-3, 0); g.lineTo(-7, 7); g.closePath();
+    g.fill(); g.stroke();
+    this._arrows.set(col, c);
+    return c;
+  },
+  getMote(col) {
+    let c = this._motes.get(col);
+    if (c) return c;
+    c = this._make(8, 8);
+    if (!c) return null;
+    const g = c.getContext('2d');
+    g.fillStyle = INK; g.fillRect(1, 1, 6, 6);
+    g.fillStyle = col; g.fillRect(2, 2, 4, 4);
+    this._motes.set(col, c);
+    return c;
+  },
+  getPill(txt, col) {
+    const key = `${txt}|${col}`;
+    let entry = this._pills.get(key);
+    if (entry) return entry;
+    const c = this._make(200, 26);
+    if (!c) return null;
+    const g = c.getContext('2d');
+    g.font = '800 10.5px Nunito, sans-serif';
+    const tw = Math.ceil(g.measureText(txt).width);
+    const pw = Math.min(184, tw + 30);
+    const ph = 22;
+    c.width = pw + 4; c.height = ph + 4;
+    const g2 = c.getContext('2d');
+    g2.font = '800 10.5px Nunito, sans-serif';
+    g2.fillStyle = 'rgba(15, 23, 42, 0.90)';
+    g2.strokeStyle = col;
+    g2.lineWidth = 2;
+    g2.beginPath(); g2.roundRect(2, 2, pw, ph, 9); g2.fill(); g2.stroke();
+    g2.fillStyle = '#f8fafc';
+    g2.textAlign = 'left';
+    g2.fillText(txt, 24, 17, pw - 28);
+    if (this._pills.size > 48) this._pills.clear();
+    entry = { canvas: c, pw, ph };
+    this._pills.set(key, entry);
+    return entry;
   }
 };
 
@@ -415,8 +562,16 @@ const MapChunkCache = {
           if (c) this._chunks.set(key, c);
         }
         if (c) {
-          ctx.drawImage(c, cx * s, cy * s, s, s);
-          drew = true;
+          const wx0 = cx * s, wy0 = cy * s;
+          const dl = Math.max(wx0, Math.floor(viewRect.left));
+          const dt = Math.max(wy0, Math.floor(viewRect.top));
+          const dr = Math.min(wx0 + s, Math.ceil(viewRect.right));
+          const db = Math.min(wy0 + s, Math.ceil(viewRect.bottom));
+          if (dr > dl && db > dt) {
+            const sw = dr - dl, sh = db - dt;
+            ctx.drawImage(c, dl - wx0, dt - wy0, sw, sh, dl, dt, sw, sh);
+            drew = true;
+          }
         }
       }
     }
@@ -451,51 +606,115 @@ const MapChunkCache = {
 };
 
 const WallRowCache = {
+  SEG_W: 512,
   _rows: new Map(),
   _prefix: '',
   clear() { this._rows.clear(); },
-  drawRow(ctx, row, mapId, seed, time, wallTex) {
+
+  _buildSegmentRow(row, sx0, sx1) {
+    const padX = 48;
+    const minS = sx0 - padX, maxS = sx1 + padX;
+    const filterSpan = arr => {
+      if (!arr || !arr.length) return [];
+      const out = [];
+      for (let i = 0; i < arr.length; i++) {
+        const item = arr[i];
+        const iw = item.w !== undefined ? item.w : 8;
+        if (item.x + iw >= minS && item.x <= maxS) out.push(item);
+      }
+      return out;
+    };
+    return {
+      gy: row.gy,
+      y: row.y,
+      baseY: row.baseY,
+      topRuns: filterSpan(row.topRuns),
+      southFaces: filterSpan(row.southFaces),
+      northEdges: filterSpan(row.northEdges),
+      leftEdges: filterSpan(row.leftEdges),
+      rightEdges: filterSpan(row.rightEdges)
+    };
+  },
+
+  drawRow(ctx, row, mapId, seed, time, wallTex, viewRect = null) {
     const keyPrefix = `${mapId}:${seed}`;
     if (this._prefix !== keyPrefix) {
       this._rows.clear();
       this._prefix = keyPrefix;
     }
+    if (typeof document === 'undefined') {
+      drawDungeonWallRow25D(ctx, row, mapId, time, wallTex);
+      return;
+    }
     const rKey = `${row.gy}:${wallTex ? 1 : 0}`;
-    let entry = this._rows.get(rKey);
-    if (!entry && typeof document !== 'undefined') {
-      try {
-        let minX = Infinity, maxX = -Infinity;
-        for (const tr of row.topRuns) {
-          if (tr.x < minX) minX = tr.x;
-          if (tr.x + tr.w > maxX) maxX = tr.x + tr.w;
-        }
-        for (const sf of row.southFaces) {
-          if (sf.x < minX) minX = sf.x;
-          if (sf.x + sf.w > maxX) maxX = sf.x + sf.w;
-        }
-        if (isFinite(minX) && maxX > minX) {
-          const pad = 4;
-          const x0 = Math.floor(minX - pad), y0 = Math.floor(row.y - 10);
-          const cw = Math.ceil(maxX - minX + pad * 2), ch = Math.ceil((row.baseY - row.y) + 22);
+    let meta = this._rows.get(rKey);
+    if (!meta) {
+      let minX = Infinity, maxX = -Infinity;
+      for (const tr of row.topRuns) {
+        if (tr.x < minX) minX = tr.x;
+        if (tr.x + tr.w > maxX) maxX = tr.x + tr.w;
+      }
+      for (const sf of row.southFaces) {
+        if (sf.x < minX) minX = sf.x;
+        if (sf.x + sf.w > maxX) maxX = sf.x + sf.w;
+      }
+      if (!isFinite(minX) || maxX <= minX) return;
+      meta = {
+        minX: Math.floor(minX - 4),
+        maxX: Math.ceil(maxX + 4),
+        y0: Math.floor(row.y - 10),
+        ch: Math.ceil((row.baseY - row.y) + 22),
+        segs: new Map()
+      };
+      this._rows.set(rKey, meta);
+    }
+
+    const vL = viewRect ? Math.floor(viewRect.left) : meta.minX;
+    const vR = viewRect ? Math.ceil(viewRect.right) : meta.maxX;
+    if (meta.maxX <= vL || meta.minX >= vR) return;
+
+    const segW = this.SEG_W;
+    const sStart = Math.max(Math.floor(meta.minX / segW), Math.floor(vL / segW));
+    const sEnd = Math.min(Math.floor((meta.maxX - 1) / segW), Math.floor((vR - 1) / segW));
+
+    ctx.imageSmoothingEnabled = false;
+    for (let sIdx = sStart; sIdx <= sEnd; sIdx++) {
+      const segL = Math.max(meta.minX, sIdx * segW);
+      const segR = Math.min(meta.maxX, (sIdx + 1) * segW);
+      const cw = segR - segL;
+      if (cw <= 0) continue;
+
+      let segCanvas = meta.segs.get(sIdx);
+      if (segCanvas === undefined) {
+        try {
           const canvas = (typeof OffscreenCanvas !== 'undefined')
-            ? new OffscreenCanvas(cw, ch)
-            : Object.assign(document.createElement('canvas'), { width: cw, height: ch });
+            ? new OffscreenCanvas(cw, meta.ch)
+            : Object.assign(document.createElement('canvas'), { width: cw, height: meta.ch });
           const g = canvas.getContext('2d');
           if (g) {
             g.imageSmoothingEnabled = false;
-            g.translate(-x0, -y0);
-            drawDungeonWallRow25D(g, row, mapId, 0, wallTex);
-            entry = { canvas, x0, y0, cw, ch };
-            this._rows.set(rKey, entry);
+            g.translate(-segL, -meta.y0);
+            const subRow = this._buildSegmentRow(row, segL, segR);
+            drawDungeonWallRow25D(g, subRow, mapId, 0, wallTex);
+            segCanvas = canvas;
+          } else {
+            segCanvas = null;
           }
+        } catch (e) {
+          segCanvas = null;
         }
-      } catch (e) { entry = null; }
-    }
-    if (entry) {
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(entry.canvas, Math.round(entry.x0), Math.round(entry.y0), entry.cw, entry.ch);
-    } else {
-      drawDungeonWallRow25D(ctx, row, mapId, time, wallTex);
+        meta.segs.set(sIdx, segCanvas);
+      }
+
+      if (segCanvas) {
+        const dl = Math.max(segL, vL);
+        const dr = Math.min(segR, vR);
+        if (dr > dl) {
+          ctx.drawImage(segCanvas, dl - segL, 0, dr - dl, meta.ch, dl, meta.y0, dr - dl, meta.ch);
+        }
+      } else {
+        drawDungeonWallRow25D(ctx, this._buildSegmentRow(row, segL, segR), mapId, time, wallTex);
+      }
     }
   }
 };
@@ -913,6 +1132,7 @@ function drawNPCVisual(ctx, npcId, x, y, time, scale = 1, marker = null, inRange
 
     const shRx = Math.round(clamp(targetW * 0.36, 15, 34));
     const shRy = Math.round(clamp(shRx * 0.34, 6, 11));
+    ctx.imageSmoothingEnabled = false;
     if (typeof CityPixelKit !== 'undefined') {
       CityPixelKit.drawPixelShadow(ctx, 0, 22, shRx, shRy, 0.42, 3);
     } else {
@@ -979,8 +1199,7 @@ function drawNPCVisual(ctx, npcId, x, y, time, scale = 1, marker = null, inRange
   ctx.scale(npcFallbackScale, npcFallbackScale);
 
   // Ground shadow
-  ctx.fillStyle = 'rgba(10,7,20,0.38)';
-  ctx.beginPath(); ctx.ellipse(0, 22, 18, 6.5, 0, 0, Math.PI * 2); ctx.fill();
+  drawFastShadow(ctx, 0, 22, 18, 6.5, 0.38);
 
   const bob = Math.sin(time * 3 + x * 0.01) * 2;
   ctx.translate(0, -bob);
@@ -1412,8 +1631,7 @@ function drawHeroVisual(ctx, heroId, opts) {
   if (!hasBakedShadow) {
     const shRx = Math.round(Math.max(17 * vs, drawW * 0.46));
     const shRy = Math.round(Math.max(6, shRx * 0.34));
-    ctx.fillStyle = 'rgba(10, 7, 20, 0.42)';
-    ctx.beginPath(); ctx.ellipse(0, footY, shRx, shRy, 0, 0, Math.PI * 2); ctx.fill();
+    drawFastShadow(ctx, 0, footY, shRx, shRy, 0.42);
   }
 
   if (mist) {
@@ -2154,8 +2372,7 @@ function drawMonster(ctx, e, time) {
     // Soft elliptical ground shadow anchored at bottom-center feet (hitbox unchanged)
     const shRx = Math.round(Math.max(16 * s, targetW * 0.36));
     const shRy = Math.round(Math.max(6 * s, 7 * s * MONSTER_VISUAL_SCALE * 0.85));
-    ctx.fillStyle = 'rgba(10, 7, 20, 0.42)';
-    ctx.beginPath(); ctx.ellipse(0, footY, shRx, shRy, 0, 0, Math.PI * 2); ctx.fill();
+    drawFastShadow(ctx, 0, footY, shRx, shRy, 0.42);
 
     if (e.mapId === 7 && !e.isBoss && !e.isAlly) {
       // Ch.VII Vực Hư Không: Purple Void-Infused Aura on Voidknight / Skeleton / Golem!
@@ -2438,8 +2655,7 @@ function drawStatusOverlays(ctx, e, time, s, customTopY = null) {
 function drawProp(ctx, pr, time) {
   ctx.save(); ctx.translate(Math.round(pr.x), Math.round(pr.y));
   ctx.lineWidth = 2.6; ctx.strokeStyle = INK; ctx.lineJoin = 'round';
-  ctx.fillStyle = 'rgba(10,7,20,0.34)';
-  ctx.beginPath(); ctx.ellipse(0, 6, pr.type === 'fountain' ? 40 : 24, pr.type === 'fountain' ? 14 : 9, 0, 0, Math.PI * 2); ctx.fill();
+  drawFastShadow(ctx, 0, 6, pr.type === 'fountain' ? 40 : 24, pr.type === 'fountain' ? 14 : 9, 0.34);
 
   if (pr.type === 'fountain') {
     ArtCache.draw(ctx, 'prop_fountain_base', 96, 68, 48, 48, g => {
@@ -2868,6 +3084,43 @@ function drawSpecialEventObjects(ctx, game, time) {
   for (let i = 0; i < rl.length; i++) rl[i].fn();
 }
 
+const WeatherSpriteCache = {
+  _leaves: new Map(),
+  _dots: new Map(),
+  getLeaf(col) {
+    let spr = this._leaves.get(col);
+    if (spr || typeof document === 'undefined') return spr;
+    try {
+      const c = (typeof OffscreenCanvas !== 'undefined')
+        ? new OffscreenCanvas(18, 10)
+        : Object.assign(document.createElement('canvas'), { width: 18, height: 10 });
+      const g = c.getContext('2d');
+      if (!g) return null;
+      g.fillStyle = col;
+      g.beginPath(); g.ellipse(9, 5, 8, 4, 0, 0, Math.PI * 2); g.fill();
+      if (this._leaves.size > 32) this._leaves.clear();
+      this._leaves.set(col, c);
+      return c;
+    } catch (e) { return null; }
+  },
+  getDot(col) {
+    let spr = this._dots.get(col);
+    if (spr || typeof document === 'undefined') return spr;
+    try {
+      const c = (typeof OffscreenCanvas !== 'undefined')
+        ? new OffscreenCanvas(12, 12)
+        : Object.assign(document.createElement('canvas'), { width: 12, height: 12 });
+      const g = c.getContext('2d');
+      if (!g) return null;
+      g.fillStyle = col;
+      g.beginPath(); g.arc(6, 6, 5, 0, Math.PI * 2); g.fill();
+      if (this._dots.size > 32) this._dots.clear();
+      this._dots.set(col, c);
+      return c;
+    } catch (e) { return null; }
+  }
+};
+
 function drawWeatherScreen(ctx, mapDef, particles, w, h) {
   const caps = (typeof Account !== 'undefined' && Account.getQualityCaps) ? Account.getQualityCaps() : null;
   if ((caps && caps.weatherScale <= 0) || (typeof Game !== 'undefined' && Game.lowPerfThrottle)) return;
@@ -2879,15 +3132,21 @@ function drawWeatherScreen(ctx, mapDef, particles, w, h) {
   if (!particles || particles.length === 0) return;
   const limit = caps && caps.weatherScale < 1 ? Math.ceil(particles.length * caps.weatherScale) : particles.length;
   const dpr = _camView.dpr || 1;
-  // Ambient biome particles in screen-space (zero save/restore per particle!)
+  // Ambient biome particles in screen-space (pre-rendered sprites, zero per-particle arc/ellipse!)
   if (mapDef.weather === 'leaves') {
     for (let i = 0; i < limit; i++) {
       const pt = particles[i];
       const cos = Math.cos(pt.rot), sin = Math.sin(pt.rot);
       ctx.setTransform(dpr * cos, dpr * sin, -dpr * sin, dpr * cos, dpr * pt.x, dpr * pt.y);
       ctx.globalAlpha = pt.alpha;
-      ctx.fillStyle = pt.color;
-      ctx.beginPath(); ctx.ellipse(0, 0, pt.size * 1.4, pt.size * 0.7, 0, 0, Math.PI * 2); ctx.fill();
+      const leafSpr = WeatherSpriteCache.getLeaf(pt.color);
+      if (leafSpr) {
+        const lw = pt.size * 2.8, lh = pt.size * 1.4;
+        ctx.drawImage(leafSpr, -lw * 0.5, -lh * 0.5, lw, lh);
+      } else {
+        ctx.fillStyle = pt.color;
+        ctx.beginPath(); ctx.ellipse(0, 0, pt.size * 1.4, pt.size * 0.7, 0, 0, Math.PI * 2); ctx.fill();
+      }
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   } else if (mapDef.weather === 'sand') {
@@ -2901,8 +3160,15 @@ function drawWeatherScreen(ctx, mapDef, particles, w, h) {
     for (let i = 0; i < limit; i++) {
       const pt = particles[i];
       ctx.globalAlpha = pt.alpha;
-      ctx.fillStyle = pt.color;
-      ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill();
+      const dotSpr = WeatherSpriteCache.getDot(pt.color);
+      if (dotSpr) {
+        const r = pt.size;
+        const d = Math.max(2, Math.round(r * 2));
+        ctx.drawImage(dotSpr, Math.round(pt.x - r), Math.round(pt.y - r), d, d);
+      } else {
+        ctx.fillStyle = pt.color;
+        ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill();
+      }
     }
   }
   ctx.globalAlpha = 1;
@@ -2998,8 +3264,11 @@ const _wallPatternCache = {};
 function invalidateWallCache(mapId) {
   if (mapId !== undefined) delete _wallPatternCache[mapId];
   else for (const k of Object.keys(_wallPatternCache)) delete _wallPatternCache[k];
-  if (typeof WallRowCache !== 'undefined' && WallRowCache.clear) WallRowCache.clear();
-  if (typeof MapChunkCache !== 'undefined' && MapChunkCache.clear) MapChunkCache.clear();
+  const needWorldClear = mapId === undefined || typeof Game === 'undefined' || !Game.currentMap || Game.currentMap.id === mapId;
+  if (needWorldClear) {
+    if (typeof WallRowCache !== 'undefined' && WallRowCache.clear) WallRowCache.clear();
+    if (typeof MapChunkCache !== 'undefined' && MapChunkCache.clear) MapChunkCache.clear();
+  }
 }
 
 const WALL_SPLIT_RATIOS = {
@@ -3503,13 +3772,13 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
   const pal = DUNGEON_BIOME_PALETTES[dg.mapId] || DUNGEON_BIOME_PALETTES[1];
   const wallTex = getOptionalWallPattern(ctx, dg.mapId);
 
-  // 1. 2.5D Wall Rows (offscreen row-cached + viewport-culled for 60 FPS on 4480x4480 maps)
+  // 1. 2.5D Wall Rows (offscreen 512px horizontal segment-cached + viewport-culled for 120 FPS)
   if (dg.wallRows) {
     for (const row of dg.wallRows) {
       if (viewRect && (row.baseY + 20 < viewRect.top || row.y - 16 > viewRect.bottom)) continue;
       renderList.push({
         y: row.baseY - 1,
-        fn: () => WallRowCache.drawRow(ctx, row, dg.mapId, dg.seed || 0, time, wallTex)
+        fn: () => WallRowCache.drawRow(ctx, row, dg.mapId, dg.seed || 0, time, wallTex, viewRect)
       });
     }
   } else if (dg.wallBlocks) {
@@ -3987,7 +4256,7 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
             const prevSmooth = ctx.imageSmoothingEnabled;
             if (pState === 'ruined') {
               // Sập: draw only bottom 35% pedestal base + scattered broken stone rubble
-              ctx.fillStyle = 'rgba(10,7,20,0.32)'; ctx.beginPath(); ctx.ellipse(0, 10, pl.r + 10, 12, 0, 0, Math.PI * 2); ctx.fill();
+              drawFastShadow(ctx, 0, 10, pl.r + 10, 12, 0.32);
               const srcY = Math.floor(natH * 0.65);
               const srcH = Math.max(1, natH - srcY);
               const baseH = Math.max(1, Math.round(targetH * 0.35));
@@ -4001,7 +4270,7 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
                 ctx.fillStyle = pal.topBevel; ctx.beginPath(); ctx.arc(rx - 1.5, ry - 1.5, rr * 0.5, 0, Math.PI * 2); ctx.fill();
               }
             } else {
-              ctx.fillStyle = 'rgba(10,7,20,0.40)'; ctx.beginPath(); ctx.ellipse(0, 18, pl.r + 9, 12, 0, 0, Math.PI * 2); ctx.fill();
+              drawFastShadow(ctx, 0, 18, pl.r + 9, 12, 0.40);
               ctx.save();
               if (pState === 'cracked') ctx.rotate(i % 2 === 0 ? 0.055 : -0.055);
               ctx.imageSmoothingEnabled = false;
@@ -4745,40 +5014,63 @@ function drawOffscreenLockdownArrows(ctx, camXCenter, camYCenter, w, h, zm, mobL
   }
 }
 
+let _dgMinimapStatic = null;
+let _dgMinimapKey = '';
+
 function drawDungeonMinimap(mc, game) {
   const dg = game.dungeon, ds = game.dungeonState, m = game.currentMap;
   if (!dg || !ds) return;
   const sx = 144 / m.w, sy = 144 / m.h;
-  mc.fillStyle = '#07050f'; mc.fillRect(0, 0, 144, 144);
 
-  if (dg.corridors) {
-    for (const cor of dg.corridors) {
-      const aDisc = ds.discoveredRooms[cor.roomA], bDisc = ds.discoveredRooms[cor.roomB];
-      if (!aDisc && !bDisc) continue;
-      if (cor.kind === 'secret') {
-        const sw = dg.secretWalls && dg.secretWalls.find(w => w.roomId === cor.roomA || w.roomId === cor.roomB);
-        if (sw && !sw.opened && !(ds.openedSecretWalls && ds.openedSecretWalls[sw.id])) continue;
+  // Cache static dungeon minimap rooms & corridors onto 144x144 offscreen canvas!
+  let discBits = 0, secBits = 0;
+  for (let i = 0; i < dg.rooms.length; i++) if (ds.discoveredRooms[dg.rooms[i].id]) discBits |= (1 << (i % 30));
+  if (ds.openedSecretWalls) for (const k in ds.openedSecretWalls) if (ds.openedSecretWalls[k]) secBits++;
+  const cacheKey = `${m.id}_${dg.seed}_${discBits}_${secBits}`;
+  if (_dgMinimapKey !== cacheKey && typeof document !== 'undefined') {
+    if (!_dgMinimapStatic) {
+      _dgMinimapStatic = (typeof OffscreenCanvas !== 'undefined')
+        ? new OffscreenCanvas(144, 144)
+        : Object.assign(document.createElement('canvas'), { width: 144, height: 144 });
+    }
+    const bg = _dgMinimapStatic.getContext('2d');
+    if (bg) {
+      bg.fillStyle = '#07050f'; bg.fillRect(0, 0, 144, 144);
+      if (dg.corridors) {
+        for (const cor of dg.corridors) {
+          const aDisc = ds.discoveredRooms[cor.roomA], bDisc = ds.discoveredRooms[cor.roomB];
+          if (!aDisc && !bDisc) continue;
+          if (cor.kind === 'secret') {
+            const sw = dg.secretWalls && dg.secretWalls.find(w => w.roomId === cor.roomA || w.roomId === cor.roomB);
+            if (sw && !sw.opened && !(ds.openedSecretWalls && ds.openedSecretWalls[sw.id])) continue;
+          }
+          bg.fillStyle = '#334155';
+          bg.fillRect(cor.x * sx, cor.y * sy, Math.max(2, cor.w * sx), Math.max(2, cor.h * sy));
+        }
       }
-      mc.fillStyle = '#334155';
-      mc.fillRect(cor.x * sx, cor.y * sy, Math.max(2, cor.w * sx), Math.max(2, cor.h * sy));
+      for (const rm of dg.rooms) {
+        const disc = !!ds.discoveredRooms[rm.id];
+        if (rm.secret && !disc) continue;
+        bg.fillStyle = disc ? (m.ground || '#1e293b') : '#141122';
+        bg.strokeStyle = disc ? '#64748b' : '#1e1b2e';
+        bg.lineWidth = 1;
+        bg.fillRect(rm.x * sx, rm.y * sy, Math.max(3, rm.w * sx), Math.max(3, rm.h * sy));
+        if (disc) {
+          bg.strokeRect(rm.x * sx, rm.y * sy, Math.max(3, rm.w * sx), Math.max(3, rm.h * sy));
+          const meta = (typeof DungeonGen !== 'undefined' && DungeonGen.ROOM_TYPE_META[rm.type]) || null;
+          if (meta && meta.icon) {
+            bg.font = '9px sans-serif'; bg.textAlign = 'center'; bg.fillStyle = meta.color || '#fff';
+            bg.fillText(meta.icon, rm.cx * sx, rm.cy * sy + 3);
+          }
+        }
+      }
+      _dgMinimapKey = cacheKey;
     }
   }
-
-  for (const rm of dg.rooms) {
-    const disc = !!ds.discoveredRooms[rm.id];
-    if (rm.secret && !disc) continue;
-    mc.fillStyle = disc ? (m.ground || '#1e293b') : '#141122';
-    mc.strokeStyle = disc ? '#64748b' : '#1e1b2e';
-    mc.lineWidth = 1;
-    mc.fillRect(rm.x * sx, rm.y * sy, Math.max(3, rm.w * sx), Math.max(3, rm.h * sy));
-    if (disc) {
-      mc.strokeRect(rm.x * sx, rm.y * sy, Math.max(3, rm.w * sx), Math.max(3, rm.h * sy));
-      const meta = (typeof DungeonGen !== 'undefined' && DungeonGen.ROOM_TYPE_META[rm.type]) || null;
-      if (meta && meta.icon) {
-        mc.font = '9px sans-serif'; mc.textAlign = 'center'; mc.fillStyle = meta.color || '#fff';
-        mc.fillText(meta.icon, rm.cx * sx, rm.cy * sy + 3);
-      }
-    }
+  if (_dgMinimapStatic && _dgMinimapKey === cacheKey) {
+    mc.drawImage(_dgMinimapStatic, 0, 0);
+  } else {
+    mc.fillStyle = '#07050f'; mc.fillRect(0, 0, 144, 144);
   }
 
   if (dg.sealPillars) {
@@ -4988,42 +5280,52 @@ function drawStoryWayfinding(ctx, game, time = 0) {
     ctx.restore();
   }
 
-  // Subtle pixel wind/light motes streaming out toward objective
+  // Cached pixel wind/light motes streaming out toward objective
   const cos = Math.cos(ang), sin = Math.sin(ang);
   const perpX = -sin, perpY = cos;
+  const mCol = WayfindingSpriteCache.getMote(col);
+  const mHi = WayfindingSpriteCache.getMote('#fef9c3');
+  const prevA = ctx.globalAlpha;
   for (let i = 0; i < 4; i++) {
     const phase = ((time * 0.85 + i * 0.25) % 1);
     const travel = 76 + phase * 58;
     const wave = Math.sin(time * 5 + i * 1.9) * 4;
     const mx = Math.round(p.x + cos * travel + perpX * wave);
     const my = Math.round(p.y + sin * travel + perpY * wave);
-    ctx.save();
     ctx.globalAlpha = (1 - phase) * 0.82;
-    ctx.fillStyle = INK;
-    ctx.fillRect(mx - 3, my - 3, 6, 6);
-    ctx.fillStyle = i % 2 === 0 ? col : '#fef9c3';
-    ctx.fillRect(mx - 2, my - 2, 4, 4);
-    ctx.restore();
+    const ms = (i % 2 === 0) ? mCol : mHi;
+    if (ms) {
+      ctx.drawImage(ms, mx - 4, my - 4);
+    } else {
+      ctx.fillStyle = INK; ctx.fillRect(mx - 3, my - 3, 6, 6);
+      ctx.fillStyle = i % 2 === 0 ? col : '#fef9c3'; ctx.fillRect(mx - 2, my - 2, 4, 4);
+    }
   }
+  ctx.globalAlpha = prevA;
 
-  // Crisp pixel compass chevron orbiting player feet
+  // Crisp pixel compass chevron orbiting player feet (pre-baked offscreen sprite!)
   const orbitR = 56 + Math.sin(time * 5) * 3;
   const ax = Math.round(p.x + cos * orbitR);
   const ay = Math.round(p.y + sin * orbitR);
+  const arrowSpr = WayfindingSpriteCache.getArrow(col);
   ctx.save();
   ctx.translate(ax, ay);
   ctx.rotate(ang);
-  ctx.fillStyle = col;
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 2.6;
-  ctx.beginPath();
-  ctx.moveTo(12, 0);
-  ctx.lineTo(-7, -7);
-  ctx.lineTo(-3, 0);
-  ctx.lineTo(-7, 7);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
+  if (arrowSpr) {
+    ctx.drawImage(arrowSpr, -16, -16);
+  } else {
+    ctx.fillStyle = col;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(12, 0);
+    ctx.lineTo(-7, -7);
+    ctx.lineTo(-3, 0);
+    ctx.lineTo(-7, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
   ctx.restore();
 
   return obj;
@@ -5065,6 +5367,20 @@ function drawStoryScreenEdgePill(ctx, game, viewW, viewH, camX, camY, zoom, time
   const label = obj.target.label ? (obj.target.label.length > 16 ? obj.target.label.slice(0, 15) + '…' : obj.target.label) : 'Mục tiêu';
   const txt = `${meters}m • ${label}`;
   const col = obj.color || '#fbbf24';
+
+  const pillSpr = WayfindingSpriteCache.getPill(txt, col);
+  if (pillSpr) {
+    const bx = clamp(px - Math.round(pillSpr.pw * 0.5), 10, viewW - pillSpr.pw - 10);
+    const by = clamp(py - 11, padTop - 22, viewH - pillSpr.ph - 12);
+    ctx.drawImage(pillSpr.canvas, bx - 2, by - 2);
+    ctx.save();
+    ctx.translate(bx + 12, by + 11);
+    ctx.rotate(ang);
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(-4, -4.5); ctx.lineTo(-2, 0); ctx.lineTo(-4, 4.5); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    return;
+  }
 
   ctx.save();
   ctx.font = '800 10.5px Nunito, sans-serif';
