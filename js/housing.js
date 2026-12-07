@@ -2119,7 +2119,7 @@ const CityHousingRenderer = {
     // 7. 6 Roaming Villagers (Zero collision, crisp pixel art & casual speech bubbles!)
     for (const v of (game.villagers || [])) {
       if (!inView(v.x, v.y, 90)) continue;
-      renderList.push({ y: v.y, fn: () => this._drawVillager(ctx, v, time) });
+      renderList.push({ y: v.y, fn: () => this._drawVillager(ctx, v, time, viewRect) });
     }
   },
 
@@ -2916,7 +2916,7 @@ const CityHousingRenderer = {
   },
 
   /* ==================== ROAMING VILLAGERS (CRISP 2D PIXEL ART) ==================== */
-  _drawVillager(ctx, v, time) {
+  _drawVillager(ctx, v, time, viewRect = null) {
     const rx = Math.round(v.x), ry = Math.round(v.y);
     ctx.save();
     ctx.translate(rx, ry);
@@ -2963,8 +2963,8 @@ const CityHousingRenderer = {
       headTopY = Math.round(15 - 41 * npcVisScale - bob);
     }
 
-    // Crisp pixel-bordered speech bubble anchored cleanly above villager head
-    if (v.bubble && v.bubbleTimer > 0) {
+    // Crisp pixel-bordered speech bubble anchored cleanly above villager head (skip near screen edges so text never clips on mobile!)
+    if (v.bubble && v.bubbleTimer > 0 && (!viewRect || (rx >= viewRect.left + 115 && rx <= viewRect.right - 115 && ry >= viewRect.top + 85))) {
       ctx.font = '800 10px Nunito, sans-serif';
       const bw = Math.ceil(Math.min(216, ctx.measureText(v.bubble).width + 20) / 3) * 3;
       const bx = Math.round(-bw / 2);

@@ -658,12 +658,15 @@ const UI = {
     this._setHidden('hudSkillDot', curSp <= 0);
     this._setText('hudCoords', `${Math.round(p.x / 4) * 4}, ${Math.round(p.y / 4) * 4}`);
 
-    let biomeTxt = `${m.icon} ${m.chapter}: ${m.name} (Lv ${m.lvMin}–${m.lvMax})`;
+    const isMobHud = typeof document !== 'undefined' && document.body && document.body.classList.contains('mobile-hud');
+    let biomeTxt = isMobHud
+      ? `${m.icon} ${m.name}`
+      : `${m.icon} ${m.chapter}: ${m.name} (Lv ${m.lvMin}–${m.lvMax})`;
     if (m.isHub) {
       const hz = Game.hubSubZone || 'city';
-      if (hz === 'sanctuary') biomeTxt = '🏛️ Thánh Địa Aetheria (Nội Điện)';
-      else if (hz === 'house') biomeTxt = NetMgr.isClient() ? '🏠 Phòng Riêng (Nhà Chủ Phòng)' : '🏠 Phòng Riêng Của Bạn';
-      else biomeTxt = '🏙️ Thành Phố Aetheria (An Toàn • +25% Tốc Chạy)';
+      if (hz === 'sanctuary') biomeTxt = isMobHud ? '🏛️ Thánh Địa Aetheria' : '🏛️ Thánh Địa Aetheria (Nội Điện)';
+      else if (hz === 'house') biomeTxt = isMobHud ? '🏠 Phòng Riêng' : (NetMgr.isClient() ? '🏠 Phòng Riêng (Nhà Chủ Phòng)' : '🏠 Phòng Riêng Của Bạn');
+      else biomeTxt = isMobHud ? '🏙️ Thành Phố Aetheria' : '🏙️ Thành Phố Aetheria (An Toàn • +25% Tốc Chạy)';
     }
     this._setText('hudBiome', biomeTxt);
 
@@ -808,15 +811,28 @@ const UI = {
       this._setHidden('hudQuestMini', true);
     }
 
-    // Active Buffs, Seraphina Blessings & Devil Pacts Strip
+    // Active Buffs, Seraphina Blessings & Devil Pacts Strip (Desktop: full pill • Mobile: 18x18 icon + compact timer)
     const buffs = [];
+    const pushBuff = (icHtml, fullTxt, shortSec = '') => {
+      buffs.push(
+        `<span class="hud-buff-chip">` +
+        `<span class="hud-buff-ic">${icHtml}</span>` +
+        `<span class="hud-buff-txt">${fullTxt}</span>` +
+        (shortSec ? `<span class="hud-buff-sec">${shortSec}</span>` : '') +
+        `</span>`
+      );
+    };
+    const fmtShortSec = sec => {
+      const s = Math.max(0, Math.ceil(sec));
+      return s >= 60 ? `${Math.ceil(s / 60)}p` : `${s}s`;
+    };
     if (Account.blessing && Account.blessing.rem > 0) {
       const bl = BLESSINGS.find(b => b.id === Account.blessing.id);
-      if (bl) buffs.push(`${bl.icon} ${bl.name} (${Math.ceil(Account.blessing.rem / 60)}p)`);
+      if (bl) pushBuff(bl.icon, `${bl.name} (${Math.ceil(Account.blessing.rem / 60)}p)`, fmtShortSec(Account.blessing.rem));
     }
     if (Account.devilPact && Account.devilPact.rem > 0) {
       const dp = DEVIL_PACTS.find(d => d.id === Account.devilPact.id);
-      if (dp) buffs.push(`😈 ${dp.name} (${Math.ceil(Account.devilPact.rem)}s)`);
+      if (dp) pushBuff('😈', `${dp.name} (${Math.ceil(Account.devilPact.rem)}s)`, fmtShortSec(Account.devilPact.rem));
     }
     const cSnap = NetMgr.isClient() ? NetInterpolator.getLastSnapshot() : null;
     const bossCd = !m.isHub && !m.isRift
@@ -825,7 +841,7 @@ const UI = {
     if (bossCd > 0) {
       const mm = String(Math.floor(bossCd / 60)).padStart(2, '0');
       const ss = String(bossCd % 60).padStart(2, '0');
-      buffs.push(`⏳ Boss hồi sinh: ${mm}:${ss}`);
+      pushBuff('⏳', `Boss hồi sinh: ${mm}:${ss}`, fmtShortSec(bossCd));
       this._setHidden('hudBossRespawn', false);
       this._setText('hudBossRespawnText', `⏳ ${m.bossName} đang hồi sinh — Còn ${mm}:${ss} (Chu kỳ 20 phút/lần)`);
     } else {
@@ -837,62 +853,65 @@ const UI = {
     if (mbCd > 0) {
       const mm = String(Math.floor(mbCd / 60)).padStart(2, '0');
       const ss = String(mbCd % 60).padStart(2, '0');
-      buffs.push(`🥁 Goblin Warlord: ${mm}:${ss}`);
+      pushBuff('🥁', `Goblin Warlord: ${mm}:${ss}`, fmtShortSec(mbCd));
     }
     if (m.id === 2 && !m.isDomain) {
       const hyCd = NetMgr.isClient() ? (cSnap && cSnap.hc ? cSnap.hc : 0) : (Game.getMiniBossCooldownSec ? Math.ceil(Game.getMiniBossCooldownSec('swamp_hydra')) : 0);
       const scCd = NetMgr.isClient() ? (cSnap && cSnap.sc ? cSnap.sc : 0) : (Game.getMiniBossCooldownSec ? Math.ceil(Game.getMiniBossCooldownSec('swamp_scorpion_boss')) : 0);
-      if (hyCd > 0) buffs.push(`🐍 Mãng Xà: ${String(Math.floor(hyCd / 60)).padStart(2, '0')}:${String(hyCd % 60).padStart(2, '0')}`);
-      if (scCd > 0) buffs.push(`🦂 Bọ Cạp: ${String(Math.floor(scCd / 60)).padStart(2, '0')}:${String(scCd % 60).padStart(2, '0')}`);
+      if (hyCd > 0) pushBuff('🐍', `Mãng Xà: ${String(Math.floor(hyCd / 60)).padStart(2, '0')}:${String(hyCd % 60).padStart(2, '0')}`, fmtShortSec(hyCd));
+      if (scCd > 0) pushBuff('🦂', `Bọ Cạp: ${String(Math.floor(scCd / 60)).padStart(2, '0')}:${String(scCd % 60).padStart(2, '0')}`, fmtShortSec(scCd));
     }
     if (Account.alchemyBuffs) {
       const fmtDur = sec => {
         const s = Math.ceil(sec);
         return s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `${s}s`;
       };
-      const mkBuff = (itemId, fallbackIc, txt) => {
+      const mkBuff = (itemId, fallbackIc, txt, secVal) => {
         const ic = (typeof getAlchemyVisualHTML === 'function' && typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('items', itemId))
           ? getAlchemyVisualHTML(itemId, 16)
           : fallbackIc;
-        return `${ic} <span>${txt}</span>`;
+        pushBuff(ic, txt, fmtShortSec(secVal));
       };
-      if (Account.alchemyBuffs.patk > 0) buffs.push(mkBuff('potion_patk', '⚔️', `+20% Công VL (${fmtDur(Account.alchemyBuffs.patk)})`));
-      if (Account.alchemyBuffs.matk > 0) buffs.push(mkBuff('potion_matk', '🔮', `+20% ST Kỹ Năng (${fmtDur(Account.alchemyBuffs.matk)})`));
-      if (Account.alchemyBuffs.aspd > 0) buffs.push(mkBuff('potion_aspd', '⚡', `+20% Tốc Đánh (${fmtDur(Account.alchemyBuffs.aspd)})`));
-      if (Account.alchemyBuffs.greed > 0) buffs.push(mkBuff('goblin_greed_charm', '🪙', `Tham Lam +40%🪙/+25%Rơi (${fmtDur(Account.alchemyBuffs.greed)})`));
-      if (Account.alchemyBuffs.hydraVenom > 0) buffs.push(mkBuff('hydra_venom_sac', '🐍', `Túi Nọc Mãng Xà (${fmtDur(Account.alchemyBuffs.hydraVenom)})`));
-      if (Account.alchemyBuffs.scorpionCarapace > 0) buffs.push(mkBuff('scorpion_carapace_charm', '🛡️', `Giáp Bọ Cạp +25% Thủ (${fmtDur(Account.alchemyBuffs.scorpionCarapace)})`));
-      if (Account.alchemyBuffs.mirageCloak > 0) buffs.push(mkBuff('mirage_cloak_charm', '🌀', `Áo Ảo Ảnh +20% TChạy/+15% Né (${fmtDur(Account.alchemyBuffs.mirageCloak)})`));
+      if (Account.alchemyBuffs.patk > 0) mkBuff('potion_patk', '⚔️', `+20% Công VL (${fmtDur(Account.alchemyBuffs.patk)})`, Account.alchemyBuffs.patk);
+      if (Account.alchemyBuffs.matk > 0) mkBuff('potion_matk', '🔮', `+20% ST Kỹ Năng (${fmtDur(Account.alchemyBuffs.matk)})`, Account.alchemyBuffs.matk);
+      if (Account.alchemyBuffs.aspd > 0) mkBuff('potion_aspd', '⚡', `+20% Tốc Đánh (${fmtDur(Account.alchemyBuffs.aspd)})`, Account.alchemyBuffs.aspd);
+      if (Account.alchemyBuffs.greed > 0) mkBuff('goblin_greed_charm', '🪙', `Tham Lam +40%🪙/+25%Rơi (${fmtDur(Account.alchemyBuffs.greed)})`, Account.alchemyBuffs.greed);
+      if (Account.alchemyBuffs.hydraVenom > 0) mkBuff('hydra_venom_sac', '🐍', `Túi Nọc Mãng Xà (${fmtDur(Account.alchemyBuffs.hydraVenom)})`, Account.alchemyBuffs.hydraVenom);
+      if (Account.alchemyBuffs.scorpionCarapace > 0) mkBuff('scorpion_carapace_charm', '🛡️', `Giáp Bọ Cạp +25% Thủ (${fmtDur(Account.alchemyBuffs.scorpionCarapace)})`, Account.alchemyBuffs.scorpionCarapace);
+      if (Account.alchemyBuffs.mirageCloak > 0) mkBuff('mirage_cloak_charm', '🌀', `Áo Ảo Ảnh +20% TChạy/+15% Né (${fmtDur(Account.alchemyBuffs.mirageCloak)})`, Account.alchemyBuffs.mirageCloak);
     }
-    if ((p.sandstormBlind || 0) > 0 || (p.sandstormBurn || 0) > 0) buffs.push(`🌪️ Bão Cát Mù/Đốt (${Math.ceil(Math.max(p.sandstormBlind || 0, p.sandstormBurn || 0))}s) — Dùng [6] Cam Lộ!`);
+    if ((p.sandstormBlind || 0) > 0 || (p.sandstormBurn || 0) > 0) {
+      const rem = Math.max(p.sandstormBlind || 0, p.sandstormBurn || 0);
+      pushBuff('🌪️', `Bão Cát Mù/Đốt (${Math.ceil(rem)}s) — Dùng [6] Cam Lộ!`, fmtShortSec(rem));
+    }
     if ((p.sandstormImmune || 0) > 0) {
       const oIc = (typeof getAlchemyVisualHTML === 'function' && typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('items', 'oasis_elixir'))
         ? getAlchemyVisualHTML('oasis_elixir', 16)
         : '💧';
-      buffs.push(`${oIc} <span>Miễn Bão Cát (${Math.ceil(p.sandstormImmune)}s)</span>`);
+      pushBuff(oIc, `Miễn Bão Cát (${Math.ceil(p.sandstormImmune)}s)`, fmtShortSec(p.sandstormImmune));
     }
     if (m.id === 3) {
       const bdCd = NetMgr.isClient() ? (cSnap && cSnap.bdc ? cSnap.bdc : 0) : (Game.getMiniBossCooldownSec ? Math.ceil(Game.getMiniBossCooldownSec('bone_dragon')) : 0);
       const dsCd = NetMgr.isClient() ? (cSnap && cSnap.dsc ? cSnap.dsc : 0) : (Game.getMiniBossCooldownSec ? Math.ceil(Game.getMiniBossCooldownSec('desert_stalker')) : 0);
-      if (bdCd > 0) buffs.push(`🐉 Rồng Xương: ${String(Math.floor(bdCd / 60)).padStart(2, '0')}:${String(bdCd % 60).padStart(2, '0')}`);
-      if (dsCd > 0) buffs.push(`👁️ Sát Thủ: ${String(Math.floor(dsCd / 60)).padStart(2, '0')}:${String(dsCd % 60).padStart(2, '0')}`);
+      if (bdCd > 0) pushBuff('🐉', `Rồng Xương: ${String(Math.floor(bdCd / 60)).padStart(2, '0')}:${String(bdCd % 60).padStart(2, '0')}`, fmtShortSec(bdCd));
+      if (dsCd > 0) pushBuff('👁️', `Sát Thủ: ${String(Math.floor(dsCd / 60)).padStart(2, '0')}:${String(dsCd % 60).padStart(2, '0')}`, fmtShortSec(dsCd));
     }
-    if (p.combo >= 25) buffs.push('🔥 FEVER');
-    if (p.id === 'ryujin' && p.qiStacks > 0) buffs.push(`🐉 Long Khí x${p.qiStacks}`);
-    if (p.buffs.skelFrenzy > 0) buffs.push('🦴 Đệ Xương Cuồng Nộ!');
-    if (p.buffs.necroEmpowered > 0) buffs.push(`💚 Huyết Ấn Tử Linh (${Math.ceil(p.buffs.necroEmpowered)}s)`);
-    if (p.buffs.ragnarShield > 0 && p.shield > 0) buffs.push(`🛡️ Giáp Chiến Hống (${Math.ceil(p.shieldTimer || p.buffs.ragnarShield)}s)`);
-    else if ((p.shield || 0) > 0) buffs.push(`🛡️ Giáp Ảo (${Math.ceil(p.shieldTimer || 0)}s)`);
-    if (p.buffs.bloodThirst > 0) buffs.push(`🩸 Khát Máu +${(p.buffs.bloodThirstLs || 8).toFixed(1)}% HM (${Math.ceil(p.buffs.bloodThirst)}s)`);
-    if (p.buffs.dragonSoul > 0) buffs.push(`🔥 Long Hồn +${Math.round(((p.buffs.dragonSoulMult || 1.35) - 1) * 100)}% ST (${Math.ceil(p.buffs.dragonSoul)}s)`);
-    if (p.buffs.sylvanFieldSpd > 0) buffs.push('🌸 Rừng Rậm (+35% TChạy)');
-    if ((p.rooted || 0) > 0) buffs.push(`🌿 Trói Chân (${p.rooted.toFixed(1)}s)`);
-    if ((p.slowed || 0) > 0) buffs.push(`❄️ Chậm (${p.slowed.toFixed(1)}s)`);
-    if ((p.fireSlow || 0) > 0) buffs.push(`🔥 Đất Cháy -25% TChạy`);
-    if ((p.slimeSlow || 0) > 0) buffs.push(`🟡 Nhớt Hoàng Kim -40% TChạy`);
-    if ((p.acidSlow || 0) > 0) buffs.push(`🧪 Bùn Độc -${Math.round((p.acidSlowAmt || 0.30) * 100)}% TChạy`);
-    if ((p.poisoned || 0) > 0) buffs.push(`☠️ Trúng Độc x${p.poisonStacks || 1}/5 (${p.poisoned.toFixed(1)}s)`);
-    this._setHtml('hudBuffs', buffs.map(t => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-900/90 border border-amber-400/50 text-[10px] font-extrabold text-amber-200">${t}</span>`).join(''));
+    if (p.combo >= 25) pushBuff('🔥', 'FEVER', '25x');
+    if (p.id === 'ryujin' && p.qiStacks > 0) pushBuff('🐉', `Long Khí x${p.qiStacks}`, `x${p.qiStacks}`);
+    if (p.buffs.skelFrenzy > 0) pushBuff('🦴', 'Đệ Xương Cuồng Nộ!', fmtShortSec(p.buffs.skelFrenzy));
+    if (p.buffs.necroEmpowered > 0) pushBuff('💚', `Huyết Ấn Tử Linh (${Math.ceil(p.buffs.necroEmpowered)}s)`, fmtShortSec(p.buffs.necroEmpowered));
+    if (p.buffs.ragnarShield > 0 && p.shield > 0) pushBuff('🛡️', `Giáp Chiến Hống (${Math.ceil(p.shieldTimer || p.buffs.ragnarShield)}s)`, fmtShortSec(p.shieldTimer || p.buffs.ragnarShield));
+    else if ((p.shield || 0) > 0) pushBuff('🛡️', `Giáp Ảo (${Math.ceil(p.shieldTimer || 0)}s)`, fmtShortSec(p.shieldTimer || 0));
+    if (p.buffs.bloodThirst > 0) pushBuff('🩸', `Khát Máu +${(p.buffs.bloodThirstLs || 8).toFixed(1)}% HM (${Math.ceil(p.buffs.bloodThirst)}s)`, fmtShortSec(p.buffs.bloodThirst));
+    if (p.buffs.dragonSoul > 0) pushBuff('🔥', `Long Hồn +${Math.round(((p.buffs.dragonSoulMult || 1.35) - 1) * 100)}% ST (${Math.ceil(p.buffs.dragonSoul)}s)`, fmtShortSec(p.buffs.dragonSoul));
+    if (p.buffs.sylvanFieldSpd > 0) pushBuff('🌸', 'Rừng Rậm (+35% TChạy)', fmtShortSec(p.buffs.sylvanFieldSpd));
+    if ((p.rooted || 0) > 0) pushBuff('🌿', `Trói Chân (${p.rooted.toFixed(1)}s)`, `${p.rooted.toFixed(0)}s`);
+    if ((p.slowed || 0) > 0) pushBuff('❄️', `Chậm (${p.slowed.toFixed(1)}s)`, `${p.slowed.toFixed(0)}s`);
+    if ((p.fireSlow || 0) > 0) pushBuff('🔥', 'Đất Cháy -25% TChạy', '');
+    if ((p.slimeSlow || 0) > 0) pushBuff('🟡', 'Nhớt Hoàng Kim -40% TChạy', '');
+    if ((p.acidSlow || 0) > 0) pushBuff('🧪', `Bùn Độc -${Math.round((p.acidSlowAmt || 0.30) * 100)}% TChạy`, '');
+    if ((p.poisoned || 0) > 0) pushBuff('☠️', `Trúng Độc x${p.poisonStacks || 1}/5 (${p.poisoned.toFixed(1)}s)`, `x${p.poisonStacks || 1}`);
+    this._setHtml('hudBuffs', buffs.join(''));
 
     // Event Banner (Portal Ready Vote / Endless Rift Full-Clear + Surprise / Monolith / Random Event)
     const pVote = NetMgr.isClient() ? (NetInterpolator.getPortalVoteView ? NetInterpolator.getPortalVoteView() : null) : Game.portalVote;
@@ -1011,6 +1030,7 @@ const UI = {
     const partCnt = Pools.particles.length;
     const qShort = (caps.id === 'low' ? 'T' : caps.id === 'medium' ? 'TB' : 'C') + (Game.lowPerfThrottle ? '⚡' : '');
 
+    const isMobHud = typeof document !== 'undefined' && document.body && document.body.classList.contains('mobile-hud');
     if (NetMgr.isCoop()) {
       const diag = NetMgr.getDiagnostics();
       const dotCls = diag.tier === 'green' ? 'bg-emerald-400' : diag.tier === 'yellow' ? 'bg-amber-400' : 'bg-rose-500 animate-pulse';
@@ -1019,13 +1039,15 @@ const UI = {
       const kbps = ((diag.txBps + diag.rxBps) / 1024).toFixed(1);
       const pingPart = NetMgr.isHost() ? 'HOST' : `${diag.pingMs}ms`;
       this._setClass('netDiagText', txtCol);
-      this._setText('netDiagText', showFps
-        ? `${pingPart} • ${Game.fps} FPS • ${kbps} KB/s • Q:${mobCnt} Đ:${projCnt} H:${partCnt} [${qShort}]`
-        : `${pingPart} • ${kbps} KB/s`);
+      this._setText('netDiagText', isMobHud
+        ? (showFps ? `${pingPart} • ${Game.fps} FPS` : pingPart)
+        : (showFps
+          ? `${pingPart} • ${Game.fps} FPS • ${kbps} KB/s • Q:${mobCnt} Đ:${projCnt} H:${partCnt} [${qShort}]`
+          : `${pingPart} • ${kbps} KB/s`));
     } else {
       this._setClass('netDiagDot', `w-2.5 h-2.5 rounded-full inline-block ${Game.fps >= 50 ? 'bg-emerald-400' : Game.fps >= 30 ? 'bg-amber-400' : 'bg-rose-500'}`);
       this._setClass('netDiagText', 'text-slate-200');
-      this._setText('netDiagText', `${Game.fps} FPS • Q:${mobCnt} Đ:${projCnt} H:${partCnt} [${qShort}]`);
+      this._setText('netDiagText', isMobHud ? `${Game.fps} FPS` : `${Game.fps} FPS • Q:${mobCnt} Đ:${projCnt} H:${partCnt} [${qShort}]`);
     }
   },
 

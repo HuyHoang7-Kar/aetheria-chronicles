@@ -7,7 +7,7 @@
   <title>AETHERIA CHRONICLES: BIÊN NIÊN SỬ 7 CHƯƠNG (v9.0)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=9.53">
+  <link rel="stylesheet" href="css/style.css?v=9.54">
 </head>
 <body>
 
@@ -231,68 +231,73 @@
 
 <!-- ==================== COMBAT HUD ==================== -->
 <div id="combatHUD" class="hidden fixed inset-0 pointer-events-none z-20">
-  <!-- Top-Left: Hero Portrait, HP, XP, Resources & Story Tracker -->
-  <div id="hudTopLeft" class="hud-top-left absolute top-3 left-3 z-30 pointer-events-none flex flex-col gap-1.5">
-    <div id="hudHeroCard" class="pointer-events-auto rpg-panel p-2.5 flex items-center gap-3 min-w-[260px] md:min-w-[315px]">
-      <div class="relative shrink-0">
-        <canvas id="hudPortrait" width="58" height="58" class="rounded-xl bg-slate-900 border-2 border-amber-400/75"></canvas>
-        <span id="hudLvBadge" class="absolute -bottom-1 -right-1 px-1.5 py-0.2 rounded-md bg-amber-400 text-slate-950 text-[10px] font-black border border-[#14101f]">Lv.1</span>
-      </div>
-      <div class="flex-1 min-w-0">
-        <div class="flex items-center justify-between gap-1">
-          <span id="hudName" class="font-cartoon font-extrabold text-base text-amber-300 truncate">Kael</span>
-          <div class="flex items-center gap-1">
-            <span id="hudCP" class="text-[10px] px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-400/40 font-extrabold">⚔️0</span>
-            <span id="hudWT" class="text-[10px] px-1.5 py-0.5 rounded-md bg-purple-600 border border-[#14101f] font-extrabold">WT 1</span>
+  <!-- Top-Left: Hero Portrait, HP, XP, Resources & Story Tracker (Mobile: Minimap Left + Slim Hero/Quest Right) -->
+  <div id="hudTopLeft" class="hud-top-left absolute top-3 left-3 z-30 pointer-events-none flex items-start gap-1.5">
+    <!-- Mobile Landscape Minimap Mount (populated via MobileControls when body.mobile-hud is active) -->
+    <div id="hudMobileMinimapMount" class="hidden pointer-events-auto shrink-0"></div>
+
+    <div id="hudHeroCol" class="flex flex-col gap-1.5 min-w-0">
+      <div id="hudHeroCard" class="pointer-events-auto rpg-panel p-2.5 flex items-center gap-3 min-w-[260px] md:min-w-[315px]">
+        <div class="relative shrink-0">
+          <canvas id="hudPortrait" width="58" height="58" class="rounded-xl bg-slate-900 border-2 border-amber-400/75"></canvas>
+          <span id="hudLvBadge" class="absolute -bottom-1 -right-1 px-1.5 py-0.2 rounded-md bg-amber-400 text-slate-950 text-[10px] font-black border border-[#14101f]">Lv.1</span>
+        </div>
+        <div class="flex-1 min-w-0">
+          <div id="hudHeroHeaderRow" class="flex items-center justify-between gap-1">
+            <span id="hudName" class="font-cartoon font-extrabold text-base text-amber-300 truncate">Kael</span>
+            <div class="flex items-center gap-1">
+              <span id="hudCP" class="text-[10px] px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-400/40 font-extrabold">⚔️0</span>
+              <span id="hudWT" class="text-[10px] px-1.5 py-0.5 rounded-md bg-purple-600 border border-[#14101f] font-extrabold">WT 1</span>
+            </div>
+          </div>
+          <div id="hudHpWrap" class="relative w-full h-4 bg-slate-950 rounded-full overflow-hidden border-2 border-[#14101f] mt-1">
+            <div id="hudHpBar" class="h-full bg-gradient-to-r from-red-600 to-rose-400 transition-all duration-75" style="width:100%"></div>
+            <div id="hudShieldBar" class="absolute top-0 left-0 h-full bg-sky-400/65" style="width:0%"></div>
+            <span id="hudHpText" class="hud-bar-text absolute inset-0 text-[10px] font-extrabold flex items-center justify-center text-white">100/100</span>
+          </div>
+          <div id="hudMpWrap" class="relative w-full h-3.5 bg-slate-950 rounded-full overflow-hidden border-2 border-[#14101f] mt-1">
+            <div id="hudMpBar" class="h-full bg-gradient-to-r from-blue-700 via-sky-500 to-cyan-300 transition-all duration-75" style="width:100%"></div>
+            <span id="hudMpText" class="hud-bar-text absolute inset-0 text-[9px] font-extrabold flex items-center justify-center text-white">120/120 MP</span>
+          </div>
+          <div id="hudExpWrap" class="relative w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-[#14101f] mt-1">
+            <div id="hudExpBar" class="h-full bg-gradient-to-r from-amber-400 to-yellow-200 transition-all duration-100" style="width:0%"></div>
+          </div>
+          <div id="hudResRow" class="flex flex-wrap items-center justify-between text-[11px] font-extrabold mt-1 gap-1">
+            <span class="flex flex-wrap items-center gap-2">
+              <span class="text-amber-400">🪙<span id="hudGold">0</span></span>
+              <span class="hud-res-secondary text-sky-300" title="Nhựa Nguyên Chất (Hồi +1 mỗi 6 phút • Mở Rương Bí Cảnh trong Mê Cung tốn 20 Nhựa)">🌙<span id="hudResin">160/160</span><span id="hudResinTimer" class="text-[9px] text-cyan-200/90 ml-1"></span></span>
+              <span class="hud-res-secondary text-cyan-300">✨<span id="hudEss">0</span></span>
+              <span class="hud-res-secondary text-yellow-300" title="Chìa Khóa Rương Vàng">🗝️<span id="hudKeys">0</span></span>
+            </span>
+            <span id="hudPtsDot" class="hidden text-amber-300 animate-pulse cursor-pointer font-black" onclick="UI.openSkillTreeModal(Account.activeHeroId)">+SP!</span>
           </div>
         </div>
-        <div class="relative w-full h-4 bg-slate-950 rounded-full overflow-hidden border-2 border-[#14101f] mt-1">
-          <div id="hudHpBar" class="h-full bg-gradient-to-r from-red-600 to-rose-400 transition-all duration-75" style="width:100%"></div>
-          <div id="hudShieldBar" class="absolute top-0 left-0 h-full bg-sky-400/65" style="width:0%"></div>
-          <span id="hudHpText" class="absolute inset-0 text-[10px] font-extrabold flex items-center justify-center text-white drop-shadow-[0_1px_1px_#000]">100/100</span>
-        </div>
-        <div class="relative w-full h-3.5 bg-slate-950 rounded-full overflow-hidden border-2 border-[#14101f] mt-1">
-          <div id="hudMpBar" class="h-full bg-gradient-to-r from-blue-700 via-sky-500 to-cyan-300 transition-all duration-75" style="width:100%"></div>
-          <span id="hudMpText" class="absolute inset-0 text-[9px] font-extrabold flex items-center justify-center text-white drop-shadow-[0_1px_1px_#000]">120/120 MP</span>
-        </div>
-        <div class="relative w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-[#14101f] mt-1">
-          <div id="hudExpBar" class="h-full bg-gradient-to-r from-amber-400 to-yellow-200 transition-all duration-100" style="width:0%"></div>
-        </div>
-        <div class="flex flex-wrap items-center justify-between text-[11px] font-extrabold mt-1 gap-1">
-          <span class="flex flex-wrap items-center gap-2">
-            <span class="text-amber-400">🪙<span id="hudGold">0</span></span>
-            <span class="text-sky-300" title="Nhựa Nguyên Chất (Hồi +1 mỗi 6 phút • Mở Rương Bí Cảnh trong Mê Cung tốn 20 Nhựa)">🌙<span id="hudResin">160/160</span><span id="hudResinTimer" class="text-[9px] text-cyan-200/90 ml-1"></span></span>
-            <span class="text-cyan-300">✨<span id="hudEss">0</span></span>
-            <span class="text-yellow-300" title="Chìa Khóa Rương Vàng">🗝️<span id="hudKeys">0</span></span>
-          </span>
-          <span id="hudPtsDot" class="hidden text-amber-300 animate-pulse cursor-pointer font-black" onclick="UI.openSkillTreeModal(Account.activeHeroId)">+SP!</span>
-        </div>
       </div>
-    </div>
 
-    <!-- Live Network Diagnostics (Ping/FPS/Status Dot — anchored Top-Left under Hero HP/MP card, clear of right skill pad!) -->
-    <div id="netDiagBadge" class="hidden self-start rpg-card px-2 py-0.5 text-[10px] font-extrabold flex items-center gap-1.5 border-slate-700/80">
-      <span id="netDiagDot" class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span>
-      <span id="netDiagText" class="text-slate-100">60 FPS</span>
-    </div>
-
-    <!-- Active Buffs, Blessings & Devil Pacts Strip -->
-    <div id="hudBuffs" class="flex flex-wrap gap-1 max-w-[315px]"></div>
-
-    <!-- Co-op Party HUD (Teammates + HP + Status + Live Ping ms) -->
-    <div id="partyHUD" class="hidden flex flex-col gap-1.5 max-w-[270px]"></div>
-
-    <!-- Compact Main Story / Quest Tracker (Click / Tap to Auto-Walk) -->
-    <div id="hudQuestMini" role="button" tabindex="0" onclick="Game.toggleAutoWalkToStory(event)" class="hidden pointer-events-auto quest-wayfinder-btn px-2.5 py-1.5 max-w-[290px] cursor-pointer select-none">
-      <div class="flex items-center justify-between gap-1.5 text-[10px] font-extrabold text-sky-300">
-        <span id="hudQuestTitle" class="truncate">📜 Cốt Truyện</span>
-        <div class="flex items-center gap-1 shrink-0">
-          <span id="hudQuestProg" class="text-amber-300">0/1</span>
-          <button id="hudQuestLogBtn" type="button" onclick="event.stopPropagation(); UI.openQuestModal()" title="Mở Sổ Nhiệm Vụ" class="quest-log-mini-btn">📖</button>
-        </div>
+      <!-- Live Network Diagnostics (Ping/FPS/Status Dot — anchored Top-Left under Hero HP/MP card, clear of right skill pad!) -->
+      <div id="netDiagBadge" class="hidden self-start rpg-card px-2 py-0.5 text-[10px] font-extrabold flex items-center gap-1.5 border-slate-700/80">
+        <span id="netDiagDot" class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span>
+        <span id="netDiagText" class="text-slate-100">60 FPS</span>
       </div>
-      <div id="hudQuestDesc" class="text-[10px] text-slate-200 truncate mt-0.5"></div>
-      <div id="hudQuestAutoLabel" class="mt-1 text-[10px] font-extrabold text-amber-300 leading-tight truncate">🧭 ▶ Nhấn để dẫn đường</div>
+
+      <!-- Active Buffs, Blessings & Devil Pacts Strip -->
+      <div id="hudBuffs" class="flex flex-wrap gap-1 max-w-[315px]"></div>
+
+      <!-- Co-op Party HUD (Teammates + HP + Status + Live Ping ms) -->
+      <div id="partyHUD" class="hidden flex flex-col gap-1.5 max-w-[270px]"></div>
+
+      <!-- Compact Main Story / Quest Tracker (Click / Tap to Auto-Walk) -->
+      <div id="hudQuestMini" role="button" tabindex="0" onclick="Game.toggleAutoWalkToStory(event)" class="hidden pointer-events-auto quest-wayfinder-btn px-2.5 py-1.5 max-w-[290px] cursor-pointer select-none">
+        <div class="flex items-center justify-between gap-1.5 text-[10px] font-extrabold text-sky-300">
+          <span id="hudQuestTitle" class="truncate">📜 Cốt Truyện</span>
+          <div class="flex items-center gap-1 shrink-0">
+            <span id="hudQuestProg" class="text-amber-300">0/1</span>
+            <button id="hudQuestLogBtn" type="button" onclick="event.stopPropagation(); UI.openQuestModal()" title="Mở Sổ Nhiệm Vụ" class="quest-log-mini-btn">📖</button>
+          </div>
+        </div>
+        <div id="hudQuestDesc" class="text-[10px] text-slate-200 truncate mt-0.5"></div>
+        <div id="hudQuestAutoLabel" class="mt-1 text-[10px] font-extrabold text-amber-300 leading-tight truncate">🧭 ▶ Nhấn để dẫn đường</div>
+      </div>
     </div>
   </div>
 
@@ -314,13 +319,13 @@
       <div id="hudBiome" class="rpg-panel px-3 py-1 text-xs font-extrabold text-amber-200">
         🏛️ Thánh Địa Aetheria (Khu An Toàn)
       </div>
-      <button id="btnReturnHub" onclick="Game.teleportToMap(0)" class="hidden rpg-btn px-2.5 py-1 rounded-xl bg-gradient-to-b from-sky-300 to-blue-500 text-slate-950 text-xs font-extrabold">
+      <button id="btnReturnHub" onclick="Game.teleportToMap(0)" class="hidden hud-desktop-quickbtn rpg-btn px-2.5 py-1 rounded-xl bg-gradient-to-b from-sky-300 to-blue-500 text-slate-950 text-xs font-extrabold">
         🏛️ Về Thánh Địa
       </button>
-      <button id="btnHubCoop" onclick="UI.openCoopModal()" class="rpg-btn px-2.5 py-1 rounded-xl bg-gradient-to-b from-cyan-300 to-blue-500 text-slate-950 text-xs font-extrabold">
+      <button id="btnHubCoop" onclick="UI.openCoopModal()" class="hud-desktop-quickbtn rpg-btn px-2.5 py-1 rounded-xl bg-gradient-to-b from-cyan-300 to-blue-500 text-slate-950 text-xs font-extrabold">
         🌐 Co-op
       </button>
-      <button onclick="Game.returnToSelect()" class="rpg-btn px-2.5 py-1 rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 text-xs font-extrabold">
+      <button onclick="Game.returnToSelect()" class="hud-desktop-quickbtn rpg-btn px-2.5 py-1 rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 text-xs font-extrabold">
         👥 Đổi Tướng
       </button>
       <button onclick="UI.openInventory(Account.activeHeroId)" class="hud-desktop-quickbtn rpg-btn px-2.5 py-1 rounded-xl bg-gradient-to-b from-purple-400 to-purple-600 text-white text-xs font-extrabold">
@@ -375,29 +380,40 @@
           </div>
           <div class="relative w-full h-4 bg-slate-950 rounded-full overflow-hidden border-2 border-[#14101f]">
             <div id="hudBossBar" class="h-full bg-gradient-to-r from-red-700 via-orange-500 to-amber-400 transition-all duration-75" style="width:100%"></div>
-            <span id="hudBossHp" class="absolute inset-0 text-[10px] font-extrabold flex items-center justify-center text-white drop-shadow"></span>
+            <span id="hudBossHp" class="hud-bar-text absolute inset-0 text-[10px] font-extrabold flex items-center justify-center text-white"></span>
           </div>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Top-Right: Per-Map Minimap, Utility Buttons & Combo Meter -->
-  <div id="hudTopRight" class="hud-top-right absolute top-3 right-3 pointer-events-auto flex flex-col items-end gap-1.5">
-    <div id="hudMinimapCard" class="rpg-panel p-1.5 hud-minimap-box">
-      <canvas id="minimap" width="144" height="144" class="rounded-lg block cursor-pointer border-2 border-[#14101f]" title="Click mở Bản Đồ 7 Chương + Hầm Vô Tận (M)"></canvas>
-      <div id="hudCoords" class="text-[10px] text-center font-bold text-slate-300 mt-0.5">900, 900</div>
+  <!-- Top-Right: Per-Map Minimap (Desktop), Compact 1-Row System Bar (Mobile) & Combo Meter -->
+  <div id="hudTopRight" class="hud-top-right absolute top-3 right-3 z-30 pointer-events-auto flex flex-col items-end gap-1.5">
+    <div id="hudDesktopMinimapMount">
+      <div id="hudMinimapCard" class="rpg-panel p-1.5 hud-minimap-box">
+        <canvas id="minimap" width="144" height="144" class="rounded-lg block cursor-pointer border-2 border-[#14101f]" title="Click mở Bản Đồ 7 Chương + Hầm Vô Tận (M)"></canvas>
+        <div id="hudCoords" class="text-[10px] text-center font-bold text-slate-300 mt-0.5">900, 900</div>
+      </div>
     </div>
-    <!-- Mobile Quick Touch Icon Bar (>=40x40px targets) -->
-    <div id="mobileHudQuickBtns" class="hidden flex items-center justify-end gap-1.5">
-      <button id="mHudBagBtn" onclick="UI.openInventory(Account.activeHeroId)" class="rpg-btn mobile-hud-icon bg-purple-600 text-white" title="Kho Đồ">🎒</button>
-      <button id="mHudSkillBtn" onclick="UI.openSkillTreeModal(Account.activeHeroId)" class="rpg-btn relative mobile-hud-icon bg-amber-400 text-slate-950" title="Cây Kỹ Năng">
-        ✨<span id="mHudSkillDot" class="hidden absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center border border-[#14101f]">!</span>
+    <!-- Mobile Single-Row Top-Right System Icons (Max 4 Icons, Height <= 34px + Dropdown Menu ☰) -->
+    <div id="mobileHudQuickBtns" class="hidden relative flex items-center justify-end gap-1">
+      <button id="mHudBagBtn" type="button" onclick="MobileControls.closeTopMenu(); UI.openInventory(Account.activeHeroId)" class="rpg-btn mobile-hud-icon bg-purple-700 text-white" title="Kho Đồ">🎒</button>
+      <button id="mHudSkillBtn" type="button" onclick="MobileControls.closeTopMenu(); UI.openSkillTreeModal(Account.activeHeroId)" class="rpg-btn relative mobile-hud-icon bg-amber-400 text-slate-950" title="Cây Kỹ Năng">
+        ✨<span id="mHudSkillDot" class="hidden absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[8px] font-black flex items-center justify-center border border-[#14101f]">!</span>
       </button>
-      <button id="mHudChatBtn" onclick="UI.toggleChatBar()" class="hidden rpg-btn mobile-hud-icon bg-cyan-500 text-slate-950" title="Chat Co-op">💬</button>
-      <button id="mHudCoopBtn" onclick="UI.openCoopModal()" class="rpg-btn mobile-hud-icon bg-sky-500 text-slate-950" title="Co-op">🌐</button>
-      <button id="mHudFsBtn" onclick="MobileControls.toggleFullscreen()" class="rpg-btn mobile-hud-icon bg-slate-700 text-white" title="Toàn màn hình">⛶</button>
-      <button id="mHudPauseBtn" onclick="UI.openPause()" class="rpg-btn mobile-hud-icon bg-slate-800 text-white" title="Tạm dừng">⏸️</button>
+      <button id="mHudFsBtn" type="button" onclick="MobileControls.closeTopMenu(); MobileControls.toggleFullscreen()" class="rpg-btn mobile-hud-icon bg-slate-700 text-white" title="Toàn màn hình">⛶</button>
+      <button id="mHudMenuBtn" type="button" onclick="MobileControls.toggleTopMenu(event)" class="rpg-btn mobile-hud-icon bg-slate-800 text-amber-200" title="Menu Hệ Thống">☰</button>
+      <!-- Dropdown Menu containing secondary actions (Co-op, Đổi Tướng, Sổ, NV, Bản Đồ, Về Thánh Địa, Tạm Dừng) -->
+      <div id="mobileTopMenuDrop" class="hidden mobile-top-menu-drop">
+        <button type="button" onclick="MobileControls.closeTopMenu(); UI.openCoopModal()" class="mobile-menu-item">🌐 Co-op</button>
+        <button type="button" onclick="MobileControls.closeTopMenu(); Game.returnToSelect()" class="mobile-menu-item">👥 Đổi Tướng</button>
+        <button type="button" onclick="MobileControls.closeTopMenu(); UI.openBestiaryModal()" class="mobile-menu-item">📖 Sổ Quái Vật</button>
+        <button type="button" onclick="MobileControls.closeTopMenu(); UI.openQuestModal()" class="mobile-menu-item">📜 Nhiệm Vụ</button>
+        <button type="button" onclick="MobileControls.closeTopMenu(); UI.openMapModal()" class="mobile-menu-item">🗺️ Bản Đồ</button>
+        <button id="mHudChatBtn" type="button" onclick="MobileControls.closeTopMenu(); UI.toggleChatBar()" class="hidden mobile-menu-item">💬 Chat Co-op</button>
+        <button id="mHudReturnBtn" type="button" onclick="MobileControls.closeTopMenu(); Game.teleportToMap(0)" class="hidden mobile-menu-item">🏛️ Về Thánh Địa</button>
+        <button type="button" onclick="MobileControls.closeTopMenu(); UI.openPause()" class="mobile-menu-item">⏸️ Tạm Dừng</button>
+      </div>
     </div>
     <div id="hudDesktopUtilBtns" class="flex flex-wrap justify-end gap-1.5 max-w-[164px]">
       <button onclick="UI.openMapModal()" class="rpg-btn px-2 py-1 rounded-xl bg-sky-500 text-slate-950 text-xs font-extrabold" title="Bản Đồ 7 Chương (M)">🗺️<span class="kbd-hint"> M</span></button>
@@ -625,10 +641,10 @@
         <div id="mCdPot" class="mobile-cd-fan hidden"></div>
       </button>
 
-      <!-- Primary Attack Button (Bottom-right, 76x76, Hold Auto-Fire + Drag Aim) -->
+      <!-- Primary Attack Button (Bottom-right, Hold Auto-Fire + Drag Aim) -->
       <button id="mBtnAtk" type="button" class="mobile-atk-btn m-pos-atk pointer-events-auto" style="touch-action: none;">
         <span id="mAtkAimDot" class="mobile-atk-aim hidden"></span>
-        <span class="text-3xl leading-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">⚔️</span>
+        <span class="mobile-atk-icon text-3xl leading-none">⚔️</span>
       </button>
     </div>
 
@@ -789,7 +805,7 @@
 <script src="js/pool.js?v=9.38"></script>
 <script src="js/sprites.js?v=9.47"></script>
 <script src="js/mobSprites.js?v=9.3"></script>
-<script src="js/housing.js?v=9.53"></script>
+<script src="js/housing.js?v=9.54"></script>
 <script src="js/state.js?v=9.37"></script>
 <script src="net/syncProtocol.js?v=9.38"></script>
 <script src="net/interpolator.js?v=9.38"></script>
@@ -797,7 +813,7 @@
 <script src="js/renderer.js?v=9.53"></script>
 <script src="js/storyCh1.js?v=9.37"></script>
 <script src="js/engine.js?v=9.53"></script>
-<script src="js/mobileControls.js?v=9.53"></script>
-<script src="js/ui.js?v=9.53"></script>
+<script src="js/mobileControls.js?v=9.54"></script>
+<script src="js/ui.js?v=9.54"></script>
 </body>
 </html>

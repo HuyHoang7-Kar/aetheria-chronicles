@@ -13,6 +13,8 @@ const MobileControls = {
   _inited: false,
   _touchSeen: false,
   _lastTouchActionMs: 0,
+  _minimapMountedMobile: null,
+  _topMenuOpen: false,
   portraitDismissed: false,
   minimapExpanded: false,
 
@@ -52,10 +54,39 @@ const MobileControls = {
       screen.orientation.addEventListener('change', () => setTimeout(() => this.applyModeClass(), 80));
     }
     window.addEventListener('blur', () => this.resetInputs());
+    document.addEventListener('click', e => {
+      if (!this._topMenuOpen) return;
+      const bar = document.getElementById('mobileHudQuickBtns');
+      if (bar && e.target && bar.contains && bar.contains(e.target)) return;
+      this.closeTopMenu();
+    });
 
     this._bindJoystickZone();
     this._bindCombatButtons();
     this.applyModeClass();
+  },
+
+  isMobileHudActive() {
+    if (typeof window === 'undefined') return false;
+    const vh = Math.min(window.innerHeight || 9999, (window.visualViewport && window.visualViewport.height) || 9999);
+    const hasTouch = ('ontouchstart' in window)
+      || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0)
+      || this._touchSeen;
+    return vh > 0 && vh <= 540 && (hasTouch || this.getControlMode() === 'always');
+  },
+
+  toggleTopMenu(ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    this._topMenuOpen = !this._topMenuOpen;
+    const drop = document.getElementById('mobileTopMenuDrop');
+    if (drop) drop.classList.toggle('hidden', !this._topMenuOpen);
+  },
+
+  closeTopMenu() {
+    if (!this._topMenuOpen) return;
+    this._topMenuOpen = false;
+    const drop = document.getElementById('mobileTopMenuDrop');
+    if (drop) drop.classList.add('hidden');
   },
 
   getControlMode() {
@@ -90,8 +121,30 @@ const MobileControls = {
   applyModeClass() {
     if (typeof document === 'undefined') return;
     const active = this.isActive();
+    const isMobHud = this.isMobileHudActive();
+    const prevMobHud = this._minimapMountedMobile;
     if (document.body) {
       document.body.classList.toggle('mobile-touch-active', active);
+      document.body.classList.toggle('mobile-hud', isMobHud);
+    }
+    if (this._minimapMountedMobile !== isMobHud) {
+      this._minimapMountedMobile = isMobHud;
+      const card = document.getElementById('hudMinimapCard');
+      const mobMount = document.getElementById('hudMobileMinimapMount');
+      const deskMount = document.getElementById('hudDesktopMinimapMount');
+      if (mobMount) mobMount.classList.toggle('hidden', !isMobHud);
+      if (deskMount) deskMount.classList.toggle('hidden', isMobHud);
+      if (card) {
+        if (isMobHud && mobMount && card.parentElement !== mobMount) {
+          mobMount.appendChild(card);
+        } else if (!isMobHud && deskMount && card.parentElement !== deskMount) {
+          deskMount.appendChild(card);
+        }
+      }
+      this.closeTopMenu();
+      if (prevMobHud !== null && typeof UI !== 'undefined' && UI.updateHUD && typeof Game !== 'undefined' && Game.p) {
+        UI.updateHUD();
+      }
     }
     const layer = document.getElementById('mobileCombatLayer');
     if (layer) {
@@ -174,6 +227,10 @@ const MobileControls = {
   },
 
   toggleMinimapExpand() {
+    if (this.isMobileHudActive() && typeof UI !== 'undefined' && UI.openMapModal) {
+      UI.openMapModal();
+      return;
+    }
     this.minimapExpanded = !this.minimapExpanded;
     const mini = document.getElementById('minimap');
     if (!mini) return;
@@ -259,8 +316,12 @@ const MobileControls = {
       this.leftTouchId = t.identifier;
       const vw = window.innerWidth || 800;
       const vh = window.innerHeight || 450;
-      this.joyOriginX = Math.max(66, Math.min(vw * 0.45, t.clientX));
-      this.joyOriginY = Math.max(100, Math.min(vh - 66, t.clientY));
+      const isMobHud = this.isMobileHudActive();
+      const maxX = isMobHud ? Math.max(70, vw * 0.34) : vw * 0.45;
+      const minY = isMobHud ? Math.max(116, vh * 0.44) : 100;
+      const padB = isMobHud ? 52 : 66;
+      this.joyOriginX = Math.max(54, Math.min(maxX, t.clientX));
+      this.joyOriginY = Math.max(minY, Math.min(vh - padB, t.clientY));
       base.style.left = this.joyOriginX + 'px';
       base.style.top = this.joyOriginY + 'px';
       base.classList.remove('hidden');
@@ -654,6 +715,8 @@ const MobileControls = {
 
     const isCoop = (typeof NetMgr !== 'undefined' && NetMgr.isCoop && NetMgr.isCoop());
     this._setHidden('mHudChatBtn', !isCoop);
+    const inHub = !!(Game.currentMap && Game.currentMap.isHub);
+    this._setHidden('mHudReturnBtn', inHub);
 
     const p = Game.p;
     if (!p) return;
@@ -742,12 +805,15 @@ const MobileControls = {
     const inSandstorm = ((p.sandstormBlind || 0) > 0 || (p.sandstormBurn || 0) > 0);
     this._setTxt('mOasisCnt', oasisCnt);
     this._setHidden('mOasisWarn', !(inSandstorm && oasisCnt <= 0));
-    const mOasisBtn = document.getElementById('mBtnOasis');
-    if (mOasisBtn) {
-      mOasisBtn.style.opacity = (oasisCnt <= 0 && !inSandstorm) ? '0.45' : '1';
-      mOasisBtn.classList.toggle('animate-pulse', inSandstorm);
-      mOasisBtn.classList.toggle('ring-2', inSandstorm);
-      mOasisBtn.classList.toggle('ring-cyan-300', inSandstorm);
+    this._setStyle('mBtnOasis', 'opacity', (oasisCnt <= 0 && !inSandstorm) ? '0.45' : '1');
+    if (this._cache['oasis:storm'] !== inSandstorm) {
+      this._cache['oasis:storm'] = inSandstorm;
+      const mOasisBtn = document.getElementById('mBtnOasis');
+      if (mOasisBtn) {
+        mOasisBtn.classList.toggle('animate-pulse', inSandstorm);
+        mOasisBtn.classList.toggle('ring-2', inSandstorm);
+        mOasisBtn.classList.toggle('ring-cyan-300', inSandstorm);
+      }
     }
     const imm = p.sandstormImmune || 0;
     this._setHidden('mOasisImmune', imm <= 0);

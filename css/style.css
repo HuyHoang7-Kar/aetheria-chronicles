@@ -134,6 +134,68 @@ img[src*="assets/mobs/"] {
   border-color: #fbbf24;
 }
 
+.hud-bar-text {
+  text-shadow: 0 1px 0 #000;
+}
+
+/* Structured Buff Chip (Desktop: full pill • Mobile: compact 18-20px icon + short timer) */
+.hud-buff-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.90);
+  border: 1px solid rgba(251, 191, 36, 0.50);
+  font-size: 10px;
+  font-weight: 800;
+  color: #fde68a;
+  line-height: 1.2;
+}
+.hud-buff-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.hud-buff-sec {
+  display: none;
+}
+
+/* Mobile Top-Right Dropdown Menu (Flat rgba + 1.5px border, zero backdrop-filter) */
+.mobile-top-menu-drop {
+  position: absolute;
+  top: 34px;
+  right: 0;
+  min-width: 146px;
+  padding: 4px;
+  border-radius: 8px;
+  background: rgba(14, 12, 26, 0.96);
+  border: 1.5px solid #4c3e75;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  z-index: 50;
+}
+.mobile-top-menu-drop.hidden {
+  display: none !important;
+}
+.mobile-menu-item {
+  width: 100%;
+  text-align: left;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(30, 24, 52, 0.92);
+  border: 1px solid rgba(99, 83, 148, 0.55);
+  color: #f1f5f9;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.mobile-menu-item:active {
+  background: rgba(56, 45, 94, 0.96);
+}
+
 .rpg-btn {
   border: 2px solid var(--ink);
   box-shadow: 0 3px 0 var(--ink);
@@ -873,4 +935,513 @@ body.mobile-touch-active #mobileHudQuickBtns {
     overflow-y: auto;
     font-size: 12px !important;
   }
+}
+
+/* ==================== MOBILE LANDSCAPE HUD — LIEN QUAN LAYOUT (ZERO OVERLAP, ZERO BLUR/DROP-SHADOW) ==================== */
+/* Triggered BOTH via JS body.mobile-hud (height<=540 && touch) AND pure CSS @media (max-height: 540px) and (pointer: coarse) */
+body.mobile-hud #combatHUD {
+  overflow: hidden;
+}
+body.mobile-hud #combatHUD,
+body.mobile-hud #combatHUD * {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  filter: none !important;
+}
+
+/* 1. TOP-LEFT: Minimap (left) + Ultra-Slim Hero/Quest/Buffs/FPS (right) — Bottom-Left 100% Free for Joystick */
+body.mobile-hud #hudTopLeft {
+  top: 6px !important;
+  left: max(8px, env(safe-area-inset-left)) !important;
+  flex-direction: row !important;
+  align-items: flex-start !important;
+  gap: 6px !important;
+}
+body.mobile-hud #hudMobileMinimapMount:not(:empty) {
+  display: block !important;
+}
+body.mobile-hud #hudDesktopMinimapMount:empty {
+  display: none !important;
+}
+body.mobile-hud #hudDesktopMinimapMount #hudMinimapCard {
+  position: fixed !important;
+  top: 6px !important;
+  left: max(8px, env(safe-area-inset-left)) !important;
+  z-index: 32;
+}
+body.mobile-hud #hudMobileMinimapMount:empty + #hudHeroCol {
+  margin-left: calc(clamp(68px, 20vh, 88px) + 6px);
+  margin-left: calc(clamp(68px, 20dvh, 88px) + 6px);
+}
+body.mobile-hud #hudMinimapCard {
+  width: clamp(68px, 20vh, 88px) !important;
+  width: clamp(68px, 20dvh, 88px) !important;
+  height: clamp(68px, 20vh, 88px) !important;
+  height: clamp(68px, 20dvh, 88px) !important;
+  padding: 2px !important;
+  border-radius: 6px !important;
+  background: rgba(14, 12, 26, 0.90) !important;
+  border: 1.5px solid #4c3e75 !important;
+  box-shadow: none !important;
+}
+body.mobile-hud #minimap,
+body.mobile-hud #minimap:not(.minimap-expanded) {
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 4px !important;
+  border: none !important;
+}
+body.mobile-hud #hudCoords {
+  display: none !important;
+}
+
+body.mobile-hud #hudHeroCol {
+  gap: 3px !important;
+  max-width: 185px !important;
+}
+body.mobile-hud #hudHeroCard {
+  order: 1;
+  min-width: 0 !important;
+  width: 178px !important;
+  max-width: 185px !important;
+  max-height: 46px !important;
+  padding: 3px 5px !important;
+  gap: 5px !important;
+  border-radius: 6px !important;
+  background: rgba(14, 12, 26, 0.90) !important;
+  border: 1.5px solid #4c3e75 !important;
+  box-shadow: none !important;
+}
+body.mobile-hud #hudPortrait {
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: 6px !important;
+  border-width: 1.5px !important;
+}
+body.mobile-hud #hudLvBadge {
+  font-size: 7.5px !important;
+  line-height: 1 !important;
+  padding: 1px 3px !important;
+  bottom: -2px !important;
+  right: -2px !important;
+  border-width: 1px !important;
+}
+body.mobile-hud #hudHeroHeaderRow {
+  display: none !important;
+}
+body.mobile-hud #hudHpWrap,
+body.mobile-hud #hudMpWrap {
+  height: 8px !important;
+  margin-top: 2px !important;
+  border-width: 1px !important;
+  border-radius: 4px !important;
+}
+body.mobile-hud #hudHpWrap {
+  margin-top: 0 !important;
+}
+body.mobile-hud #hudHpText,
+body.mobile-hud #hudMpText {
+  font-size: 8.5px !important;
+  line-height: 8px !important;
+}
+body.mobile-hud #hudExpWrap {
+  height: 2px !important;
+  margin-top: 2px !important;
+  border: none !important;
+}
+body.mobile-hud #hudResRow {
+  margin-top: 2px !important;
+  font-size: 9px !important;
+  line-height: 11px !important;
+  gap: 4px !important;
+  flex-wrap: nowrap !important;
+}
+body.mobile-hud .hud-res-secondary {
+  display: none !important;
+}
+
+/* Compact 1-Bar Story Quest Tracker immediately below HP/MP (always in top < 42% height) */
+body.mobile-hud #hudQuestMini {
+  order: 2;
+  width: 178px !important;
+  max-width: 185px !important;
+  padding: 2px 6px !important;
+  border-radius: 5px !important;
+  border-width: 1.5px !important;
+  box-shadow: none !important;
+  background: rgba(14, 12, 26, 0.90) !important;
+}
+body.mobile-hud #hudQuestMini.autowalk-active {
+  background: rgba(16, 36, 29, 0.92) !important;
+  border-color: #4ade80 !important;
+}
+body.mobile-hud #hudQuestTitle {
+  font-size: 9.5px !important;
+  line-height: 1.15 !important;
+}
+body.mobile-hud #hudQuestProg,
+body.mobile-hud #hudQuestDesc {
+  display: none !important;
+}
+body.mobile-hud #hudQuestLogBtn {
+  font-size: 8.5px !important;
+  padding: 0 3px !important;
+  line-height: 1.15 !important;
+}
+body.mobile-hud #hudQuestAutoLabel {
+  font-size: 9px !important;
+  line-height: 1.15 !important;
+  margin-top: 1px !important;
+}
+
+/* Compact 18-20px Square Icon Buff Row */
+body.mobile-hud #hudBuffs {
+  order: 3;
+  max-width: 185px !important;
+  gap: 3px !important;
+  flex-wrap: nowrap !important;
+  overflow: hidden !important;
+}
+body.mobile-hud .hud-buff-chip {
+  position: relative;
+  width: 20px !important;
+  height: 20px !important;
+  min-width: 20px !important;
+  padding: 0 !important;
+  border-radius: 4px !important;
+  background: rgba(14, 12, 26, 0.88) !important;
+  border: 1px solid rgba(251, 191, 36, 0.65) !important;
+  justify-content: center !important;
+}
+body.mobile-hud .hud-buff-ic {
+  font-size: 11px !important;
+  line-height: 1 !important;
+}
+body.mobile-hud .hud-buff-ic img {
+  width: 15px !important;
+  height: 15px !important;
+}
+body.mobile-hud .hud-buff-txt {
+  display: none !important;
+}
+body.mobile-hud .hud-buff-sec {
+  display: block !important;
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  font-size: 7px;
+  font-weight: 900;
+  line-height: 1;
+  padding: 0 2px;
+  border-radius: 2px;
+  background: rgba(7, 5, 16, 0.92);
+  color: #fde047;
+}
+
+/* Minimal 9px Text-Only FPS Line (No thick card/border) */
+body.mobile-hud #netDiagBadge {
+  order: 4;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 2px !important;
+  gap: 4px !important;
+  font-size: 9px !important;
+  line-height: 1.1 !important;
+}
+body.mobile-hud #netDiagDot {
+  width: 6px !important;
+  height: 6px !important;
+}
+body.mobile-hud #netDiagText {
+  font-size: 9px !important;
+  font-weight: 800 !important;
+  text-shadow: 0 1px 0 #000;
+}
+body.mobile-hud #partyHUD {
+  order: 5;
+  max-width: 178px !important;
+  gap: 2px !important;
+}
+
+/* 2. TOP-CENTER BANNER (10px pill, top: 4px) & TOP-RIGHT SINGLE THIN ROW (<= 34px, max 4 icons) */
+body.mobile-hud #hudTopCenter {
+  top: 4px !important;
+  max-width: min(250px, calc(100vw - 410px)) !important;
+  padding: 0 4px !important;
+  gap: 3px !important;
+}
+body.mobile-hud #hudBiome {
+  font-size: 10px !important;
+  line-height: 1.2 !important;
+  padding: 2px 8px !important;
+  border-radius: 999px !important;
+  background: rgba(14, 12, 26, 0.88) !important;
+  border: 1px solid rgba(251, 191, 36, 0.55) !important;
+  box-shadow: none !important;
+}
+body.mobile-hud #hudDungeonTracker,
+body.mobile-hud #hudHousingBar,
+body.mobile-hud #hudBossRespawn,
+body.mobile-hud #hudEvent,
+body.mobile-hud #hudBoss {
+  font-size: 9px !important;
+  padding: 2px 6px !important;
+  box-shadow: none !important;
+  border-width: 1px !important;
+}
+body.mobile-hud .hud-desktop-quickbtn,
+body.mobile-hud #hudDesktopUtilBtns,
+body.mobile-hud #hudBottomBar,
+body.mobile-hud #touchJoystickWrap,
+body.mobile-hud #interactPrompt,
+body.mobile-hud #onboardingGuide {
+  display: none !important;
+}
+
+body.mobile-hud #hudTopRight {
+  top: 6px !important;
+  right: max(8px, env(safe-area-inset-right)) !important;
+  gap: 4px !important;
+}
+body.mobile-hud #mobileHudQuickBtns {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 4px !important;
+  height: 30px !important;
+}
+body.mobile-hud .mobile-hud-icon {
+  min-width: 28px !important;
+  min-height: 28px !important;
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: 7px !important;
+  font-size: 13px !important;
+  border: 1.5px solid #14101f !important;
+  box-shadow: none !important;
+}
+body.mobile-hud #hudCombo {
+  padding: 2px 6px !important;
+  border-radius: 6px !important;
+  border-width: 1px !important;
+  box-shadow: none !important;
+  background: rgba(24, 14, 12, 0.88) !important;
+}
+body.mobile-hud #hudComboNum {
+  font-size: 0.95rem !important;
+}
+body.mobile-hud #hudComboLabel {
+  font-size: 8px !important;
+}
+
+/* 3. BOTTOM-LEFT JOYSTICK ZONE & BOTTOM-RIGHT COMPACT SKILL ARC (Top <= 46% height, >= 70px below Top-Right) */
+body.mobile-hud #mobileJoyZone {
+  top: 42% !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  width: 34% !important;
+}
+body.mobile-hud .mobile-joy-base {
+  width: 96px !important;
+  height: 96px !important;
+  margin-left: -48px !important;
+  margin-top: -48px !important;
+  box-shadow: none !important;
+  background: rgba(15, 23, 42, 0.48) !important;
+  border: 2px solid rgba(251, 191, 36, 0.65) !important;
+}
+body.mobile-hud .mobile-joy-knob {
+  width: 40px !important;
+  height: 40px !important;
+  box-shadow: none !important;
+  background: rgba(251, 191, 36, 0.90) !important;
+}
+
+body.mobile-hud .mobile-combat-right {
+  --m-atk: clamp(50px, 15.5vh, 62px);
+  --m-atk: clamp(50px, 15.5dvh, 62px);
+  --m-sk: clamp(34px, 11vh, 42px);
+  --m-sk: clamp(34px, 11dvh, 42px);
+  --m-arc: clamp(58px, 18.5vh, 74px);
+  --m-arc: clamp(58px, 18.5dvh, 74px);
+  --m-atk-r: max(12px, env(safe-area-inset-right));
+  --m-atk-b: 8px;
+  --m-cx: calc(var(--m-atk-r) + var(--m-atk) * 0.5);
+  --m-cy: calc(var(--m-atk-b) + var(--m-atk) * 0.5);
+  width: 240px !important;
+  height: 190px !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  overflow: visible !important;
+}
+body.mobile-hud .mobile-atk-btn {
+  width: var(--m-atk) !important;
+  height: var(--m-atk) !important;
+  right: var(--m-atk-r) !important;
+  bottom: var(--m-atk-b) !important;
+  border: 2px solid #fde047 !important;
+  background: rgba(185, 28, 28, 0.88) !important;
+  box-shadow: none !important;
+}
+body.mobile-hud .mobile-atk-icon {
+  font-size: 22px !important;
+}
+body.mobile-hud .mobile-skill-btn {
+  width: var(--m-sk) !important;
+  height: var(--m-sk) !important;
+  border-width: 1.5px !important;
+  box-shadow: none !important;
+}
+body.mobile-hud .mobile-btn-icon {
+  font-size: 14px !important;
+}
+body.mobile-hud .mobile-btn-mp {
+  font-size: 7.5px !important;
+  margin-top: 0 !important;
+}
+body.mobile-hud .mobile-cd-txt {
+  font-size: 11px !important;
+}
+body.mobile-hud .mobile-skill-btn .branch-badge {
+  min-width: 13px !important;
+  height: 13px !important;
+  font-size: 8px !important;
+  top: -3px !important;
+  right: -3px !important;
+  border-width: 1px !important;
+}
+/* Skill Arc Polar Coordinates (180deg -> 137.5deg -> 95deg) + Dash left of Q */
+body.mobile-hud .m-pos-q {
+  right: calc(var(--m-cx) + var(--m-arc) - var(--m-sk) * 0.5) !important;
+  bottom: calc(var(--m-cy) - var(--m-sk) * 0.5) !important;
+}
+body.mobile-hud .m-pos-e {
+  right: calc(var(--m-cx) + var(--m-arc) * 0.7373 - var(--m-sk) * 0.5) !important;
+  bottom: calc(var(--m-cy) + var(--m-arc) * 0.6756 - var(--m-sk) * 0.5) !important;
+}
+body.mobile-hud .m-pos-r {
+  right: calc(var(--m-cx) + var(--m-arc) * 0.0872 - var(--m-sk) * 0.5) !important;
+  bottom: calc(var(--m-cy) + var(--m-arc) * 0.9962 - var(--m-sk) * 0.5) !important;
+}
+body.mobile-hud .m-pos-dash {
+  right: calc(var(--m-cx) + var(--m-arc) + var(--m-sk) + 8px - var(--m-sk) * 0.5) !important;
+  bottom: calc(var(--m-cy) - var(--m-sk) * 0.5) !important;
+}
+/* Hide duplicate lone HP potion button near Dash (already in Bottom-Center Quick Slots) */
+body.mobile-hud #mBtnPot,
+body.mobile-hud .m-pos-pot {
+  display: none !important;
+}
+body.mobile-hud .mobile-interact-btn {
+  right: var(--m-atk-r) !important;
+  bottom: calc(var(--m-cy) + var(--m-arc) + var(--m-sk) * 0.5 + 8px) !important;
+  min-height: 28px !important;
+  padding: 3px 9px !important;
+  font-size: 10px !important;
+  border-width: 1.5px !important;
+  box-shadow: none !important;
+  background: rgba(20, 18, 44, 0.94) !important;
+}
+
+/* 4. BOTTOM-CENTER POTION QUICK SLOTS (Borderless, 28x28px, gap 4px, bottom: 6px) */
+body.mobile-hud #mPotionDock {
+  bottom: 6px !important;
+  padding: 0 !important;
+  gap: 4px !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+body.mobile-hud #mPotSlotsWrap {
+  gap: 4px !important;
+}
+body.mobile-hud #mPotToggleBtn,
+body.mobile-hud #mPotSlot_1,
+body.mobile-hud #mPotSlot_2,
+body.mobile-hud #mPotSlot_3,
+body.mobile-hud #mPotSlot_4,
+body.mobile-hud #mPotSlot_5,
+body.mobile-hud #mBtnOasis {
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: 6px !important;
+  border-width: 1.5px !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+body.mobile-hud #mPotToggleBtn {
+  font-size: 12px !important;
+}
+body.mobile-hud #mPotionDock img {
+  width: 16px !important;
+  height: 16px !important;
+}
+body.mobile-hud #mPotionDock span {
+  font-size: 7.5px !important;
+  line-height: 1 !important;
+  color: #f8fafc;
+  text-shadow: 0 1px 0 #000;
+}
+
+/* Pure CSS Media Query Mirror for ALL Landscape Touch Phones (max-height: 540px and pointer: coarse) */
+@media (max-height: 540px) and (pointer: coarse) {
+  #combatHUD { overflow: hidden; }
+  #combatHUD, #combatHUD * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; filter: none !important; }
+  #hudTopLeft { top: 6px !important; left: max(8px, env(safe-area-inset-left)) !important; flex-direction: row !important; align-items: flex-start !important; gap: 6px !important; }
+  #hudMobileMinimapMount:not(:empty) { display: block !important; }
+  #hudDesktopMinimapMount:empty { display: none !important; }
+  #hudDesktopMinimapMount #hudMinimapCard { position: fixed !important; top: 6px !important; left: max(8px, env(safe-area-inset-left)) !important; z-index: 32; }
+  #hudMobileMinimapMount:empty + #hudHeroCol { margin-left: calc(clamp(68px, 20vh, 88px) + 6px); margin-left: calc(clamp(68px, 20dvh, 88px) + 6px); }
+  #hudMinimapCard { width: clamp(68px, 20vh, 88px) !important; width: clamp(68px, 20dvh, 88px) !important; height: clamp(68px, 20vh, 88px) !important; height: clamp(68px, 20dvh, 88px) !important; padding: 2px !important; border-radius: 6px !important; background: rgba(14, 12, 26, 0.90) !important; border: 1.5px solid #4c3e75 !important; box-shadow: none !important; }
+  #minimap, #minimap:not(.minimap-expanded) { width: 100% !important; height: 100% !important; border-radius: 4px !important; border: none !important; }
+  #hudCoords { display: none !important; }
+  #hudHeroCol { gap: 3px !important; max-width: 185px !important; }
+  #hudHeroCard { order: 1; min-width: 0 !important; width: 178px !important; max-width: 185px !important; max-height: 46px !important; padding: 3px 5px !important; gap: 5px !important; border-radius: 6px !important; background: rgba(14, 12, 26, 0.90) !important; border: 1.5px solid #4c3e75 !important; box-shadow: none !important; }
+  #hudPortrait { width: 28px !important; height: 28px !important; border-radius: 6px !important; border-width: 1.5px !important; }
+  #hudLvBadge { font-size: 7.5px !important; line-height: 1 !important; padding: 1px 3px !important; bottom: -2px !important; right: -2px !important; border-width: 1px !important; }
+  #hudHeroHeaderRow, .hud-res-secondary { display: none !important; }
+  #hudHpWrap, #hudMpWrap { height: 8px !important; margin-top: 2px !important; border-width: 1px !important; border-radius: 4px !important; }
+  #hudHpWrap { margin-top: 0 !important; }
+  #hudHpText, #hudMpText { font-size: 8.5px !important; line-height: 8px !important; }
+  #hudExpWrap { height: 2px !important; margin-top: 2px !important; border: none !important; }
+  #hudResRow { margin-top: 2px !important; font-size: 9px !important; line-height: 11px !important; gap: 4px !important; flex-wrap: nowrap !important; }
+  #hudQuestMini { order: 2; width: 178px !important; max-width: 185px !important; padding: 2px 6px !important; border-radius: 5px !important; border-width: 1.5px !important; box-shadow: none !important; background: rgba(14, 12, 26, 0.90) !important; }
+  #hudQuestTitle { font-size: 9.5px !important; line-height: 1.15 !important; }
+  #hudQuestProg, #hudQuestDesc { display: none !important; }
+  #hudQuestAutoLabel { font-size: 9px !important; line-height: 1.15 !important; margin-top: 1px !important; }
+  #hudBuffs { order: 3; max-width: 185px !important; gap: 3px !important; flex-wrap: nowrap !important; overflow: hidden !important; }
+  .hud-buff-chip { position: relative; width: 20px !important; height: 20px !important; min-width: 20px !important; padding: 0 !important; border-radius: 4px !important; background: rgba(14, 12, 26, 0.88) !important; border: 1px solid rgba(251, 191, 36, 0.65) !important; justify-content: center !important; }
+  .hud-buff-txt { display: none !important; }
+  .hud-buff-sec { display: block !important; position: absolute; right: -1px; bottom: -1px; font-size: 7px; font-weight: 900; line-height: 1; padding: 0 2px; border-radius: 2px; background: rgba(7, 5, 16, 0.92); color: #fde047; }
+  #netDiagBadge { order: 4; background: transparent !important; border: none !important; box-shadow: none !important; padding: 0 2px !important; gap: 4px !important; font-size: 9px !important; line-height: 1.1 !important; }
+  #netDiagDot { width: 6px !important; height: 6px !important; }
+  #netDiagText { font-size: 9px !important; font-weight: 800 !important; text-shadow: 0 1px 0 #000; }
+  #partyHUD { order: 5; max-width: 178px !important; }
+  #hudTopCenter { top: 4px !important; max-width: min(250px, calc(100vw - 410px)) !important; padding: 0 4px !important; gap: 3px !important; }
+  #hudBiome { font-size: 10px !important; line-height: 1.2 !important; padding: 2px 8px !important; border-radius: 999px !important; background: rgba(14, 12, 26, 0.88) !important; border: 1px solid rgba(251, 191, 36, 0.55) !important; box-shadow: none !important; }
+  .hud-desktop-quickbtn, #hudDesktopUtilBtns, #hudBottomBar, #touchJoystickWrap, #interactPrompt, #onboardingGuide { display: none !important; }
+  #hudTopRight { top: 6px !important; right: max(8px, env(safe-area-inset-right)) !important; gap: 4px !important; }
+  #mobileHudQuickBtns { display: flex !important; flex-wrap: nowrap !important; align-items: center !important; gap: 4px !important; height: 30px !important; }
+  .mobile-hud-icon { min-width: 28px !important; min-height: 28px !important; width: 28px !important; height: 28px !important; border-radius: 7px !important; font-size: 13px !important; border: 1.5px solid #14101f !important; box-shadow: none !important; }
+  #mobileJoyZone { top: 42% !important; bottom: 0 !important; left: 0 !important; width: 34% !important; }
+  .mobile-combat-right { --m-atk: clamp(50px, 15.5vh, 62px); --m-atk: clamp(50px, 15.5dvh, 62px); --m-sk: clamp(34px, 11vh, 42px); --m-sk: clamp(34px, 11dvh, 42px); --m-arc: clamp(58px, 18.5vh, 74px); --m-arc: clamp(58px, 18.5dvh, 74px); --m-atk-r: max(12px, env(safe-area-inset-right)); --m-atk-b: 8px; --m-cx: calc(var(--m-atk-r) + var(--m-atk) * 0.5); --m-cy: calc(var(--m-atk-b) + var(--m-atk) * 0.5); width: 240px !important; height: 190px !important; right: 0 !important; bottom: 0 !important; overflow: visible !important; }
+  .mobile-atk-btn { width: var(--m-atk) !important; height: var(--m-atk) !important; right: var(--m-atk-r) !important; bottom: var(--m-atk-b) !important; border: 2px solid #fde047 !important; background: rgba(185, 28, 28, 0.88) !important; box-shadow: none !important; }
+  .mobile-atk-icon { font-size: 22px !important; }
+  .mobile-skill-btn { width: var(--m-sk) !important; height: var(--m-sk) !important; border-width: 1.5px !important; box-shadow: none !important; }
+  .mobile-btn-icon { font-size: 14px !important; }
+  .mobile-btn-mp { font-size: 7.5px !important; margin-top: 0 !important; }
+  .m-pos-q { right: calc(var(--m-cx) + var(--m-arc) - var(--m-sk) * 0.5) !important; bottom: calc(var(--m-cy) - var(--m-sk) * 0.5) !important; }
+  .m-pos-e { right: calc(var(--m-cx) + var(--m-arc) * 0.7373 - var(--m-sk) * 0.5) !important; bottom: calc(var(--m-cy) + var(--m-arc) * 0.6756 - var(--m-sk) * 0.5) !important; }
+  .m-pos-r { right: calc(var(--m-cx) + var(--m-arc) * 0.0872 - var(--m-sk) * 0.5) !important; bottom: calc(var(--m-cy) + var(--m-arc) * 0.9962 - var(--m-sk) * 0.5) !important; }
+  .m-pos-dash { right: calc(var(--m-cx) + var(--m-arc) + var(--m-sk) + 8px - var(--m-sk) * 0.5) !important; bottom: calc(var(--m-cy) - var(--m-sk) * 0.5) !important; }
+  #mBtnPot, .m-pos-pot { display: none !important; }
+  .mobile-interact-btn { right: var(--m-atk-r) !important; bottom: calc(var(--m-cy) + var(--m-arc) + var(--m-sk) * 0.5 + 8px) !important; min-height: 28px !important; padding: 3px 9px !important; font-size: 10px !important; border-width: 1.5px !important; box-shadow: none !important; background: rgba(20, 18, 44, 0.94) !important; }
+  #mPotionDock { bottom: 6px !important; padding: 0 !important; gap: 4px !important; background: transparent !important; border: none !important; box-shadow: none !important; border-radius: 0 !important; }
+  #mPotSlotsWrap { gap: 4px !important; }
+  #mPotToggleBtn, #mPotSlot_1, #mPotSlot_2, #mPotSlot_3, #mPotSlot_4, #mPotSlot_5, #mBtnOasis { width: 28px !important; height: 28px !important; border-radius: 6px !important; border-width: 1.5px !important; box-shadow: none !important; padding: 0 !important; }
+  #mPotToggleBtn { font-size: 12px !important; }
+  #mPotionDock img { width: 16px !important; height: 16px !important; }
+  #mPotionDock span { font-size: 7.5px !important; line-height: 1 !important; color: #f8fafc; text-shadow: 0 1px 0 #000; }
 }
