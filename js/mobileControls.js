@@ -98,7 +98,38 @@ const MobileControls = {
       const inPlay = (typeof Game !== 'undefined' && Game.state === 'PLAYING' && !Game.decorateMode);
       layer.classList.toggle('hidden', !(active && inPlay));
     }
+    this.syncHudCornerLayout(active || this.isCompactScreen());
+    this.syncJoystickIdleState();
     this.syncOrientationOverlay();
+  },
+
+  syncHudCornerLayout(useMobileCorners) {
+    if (typeof document === 'undefined') return;
+    const card = document.getElementById('hudMinimapCard');
+    const mobMount = document.getElementById('hudMobileMinimapMount');
+    const deskMount = document.getElementById('hudDesktopMinimapMount');
+    if (!card || !mobMount || !deskMount) return;
+    const target = useMobileCorners ? mobMount : deskMount;
+    if (card.parentElement !== target) target.appendChild(card);
+  },
+
+  syncJoystickIdleState() {
+    if (typeof document === 'undefined') return;
+    const base = document.getElementById('mobileJoyBase');
+    const knob = document.getElementById('mobileJoyKnob');
+    if (!base) return;
+    if (this.leftTouchId === null) {
+      if (this.isActive() && typeof Game !== 'undefined' && Game.state === 'PLAYING' && !Game.decorateMode) {
+        base.classList.remove('hidden');
+        base.classList.add('is-idle');
+        base.style.left = '';
+        base.style.top = '';
+        if (knob) knob.style.transform = 'translate3d(0px, 0px, 0)';
+      } else {
+        base.classList.add('hidden');
+        base.classList.remove('is-idle');
+      }
+    }
   },
 
   isTrulyPortrait() {
@@ -243,8 +274,8 @@ const MobileControls = {
 
     const endJoy = () => {
       this.leftTouchId = null;
-      base.classList.add('hidden');
-      knob.style.transform = 'translate3d(0px, 0px, 0)';
+      this.syncJoystickIdleState();
+      if (knob) knob.style.transform = 'translate3d(0px, 0px, 0)';
       Input.joyX = 0;
       Input.joyY = 0;
     };
@@ -261,7 +292,7 @@ const MobileControls = {
       this.joyOriginY = Math.max(100, Math.min(vh - 66, t.clientY));
       base.style.left = this.joyOriginX + 'px';
       base.style.top = this.joyOriginY + 'px';
-      base.classList.remove('hidden');
+      base.classList.remove('hidden', 'is-idle');
       updateJoy(t.clientX, t.clientY);
     }, { passive: false });
 
@@ -307,12 +338,12 @@ const MobileControls = {
     this._bindDiscreteBtn('mBtnE', () => { if (typeof Game !== 'undefined') Game.castSkill('E'); });
     this._bindDiscreteBtn('mBtnR', () => { if (typeof Game !== 'undefined') Game.castSkill('R'); });
     this._bindDiscreteBtn('mBtnDash', () => { if (typeof Game !== 'undefined') Game.tryDash(); });
+    this._bindDiscreteBtn('mBtnAutoAim', () => { if (typeof Game !== 'undefined' && Game.toggleAutoAim) Game.toggleAutoAim(); });
     this._bindDiscreteBtn('mBtnPot', () => { if (typeof Game !== 'undefined') Game.useAlchemyPotion('potion_hp'); });
     this._bindDiscreteBtn('mBtnOasis', () => { if (typeof Game !== 'undefined' && Game.useOasisElixir) Game.useOasisElixir(); });
     this._bindDiscreteBtn('mPotToggleBtn', () => {
-      this._potCollapsed = !this._potCollapsed;
-      const wrap = document.getElementById('mPotSlotsWrap');
-      if (wrap) wrap.classList.toggle('hidden', !!this._potCollapsed);
+      this._potShowAll = !this._potShowAll;
+      this.syncHUD();
     });
     const potIds = ['potion_hp', 'potion_mp', 'potion_patk', 'potion_matk', 'potion_aspd'];
     for (let i = 0; i < potIds.length; i++) {
@@ -751,15 +782,35 @@ const MobileControls = {
     this._setHidden('mOasisImmune', imm <= 0);
     if (imm > 0) this._setTxt('mOasisImmune', Math.ceil(imm) + 's');
 
+    // Auto-Aim mobile toggle state & Top-Right Hub/Co-op adaptive icon
+    const aaOn = !!(typeof Game !== 'undefined' && Game.autoAim);
+    this._setTxt('mAutoAimIc', aaOn ? '🎯' : '🖱️');
+    this._setClass('mBtnAutoAim', `mobile-autoaim-btn pointer-events-auto ${aaOn ? 'is-on' : 'is-off'}`);
+    const inHub = !!(typeof Game !== 'undefined' && Game.currentMap && Game.currentMap.isHub);
+    this._setHidden('mHudHubBtn', inHub);
+    this._setHidden('mHudCoopBtn', !inHub);
+
+    // Compact potion visibility on narrow screens unless user expanded with Alchemy button
+    const narrowMobile = (typeof window !== 'undefined' && window.innerWidth < 760);
+    const hideExtras = narrowMobile && !this._potShowAll;
+    this._setHidden('mPotSlot_3', hideExtras);
+    this._setHidden('mPotSlot_4', hideExtras);
+    this._setHidden('mPotSlot_5', hideExtras);
+    this._setHidden('mBtnOasis', oasisCnt <= 0 && !inSandstorm && !(typeof Game !== 'undefined' && Game.currentMap && Game.currentMap.id === 3));
+
     const ctx = this.getContextInteract();
     if (ctx) {
       this._setHidden('mBtnInteract', false);
       this._setTxt('mInteractIcon', ctx.icon);
       this._setTxt('mInteractText', ctx.label);
-      this._setClass('mBtnInteract', `mobile-interact-btn pointer-events-auto${ctx.isRevive ? ' is-revive' : ''}`);
+      this._setClass('mBtnInteract', `mobile-interact-btn pointer-events-auto is-ready${ctx.isRevive ? ' is-revive' : ''}`);
       this._setStyle('mInteractProg', 'width', Math.round((ctx.reviveProg || 0) * 100) + '%');
     } else {
-      this._setHidden('mBtnInteract', true);
+      this._setHidden('mBtnInteract', false);
+      this._setTxt('mInteractIcon', 'F');
+      this._setTxt('mInteractText', '');
+      this._setClass('mBtnInteract', 'mobile-interact-btn pointer-events-auto is-idle');
+      this._setStyle('mInteractProg', 'width', '0%');
     }
   }
 };

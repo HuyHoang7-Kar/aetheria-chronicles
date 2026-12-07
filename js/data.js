@@ -90,7 +90,7 @@ const MAPS = [
   {
     id: 1, isHub: false, chapter: 'CHƯƠNG I', name: 'Thảo Nguyên Cổ Đại', icon: '🌿',
     w: 3400, h: 3400, border: 140, borderType: 'cliff',
-    ground: '#478f4b', accent: '#86efac', tint: 'rgba(134, 239, 172, 0.05)',
+    ground: '#72d62a', accent: '#bef264', tint: null,
     weather: 'leaves', lvMin: 1, lvMax: 20, unlockLv: 1,
     spawn: { x: 460, y: 1700 },
     returnPortal: { x: 260, y: 1700 },
@@ -105,7 +105,7 @@ const MAPS = [
   {
     id: 2, isHub: false, chapter: 'CHƯƠNG II', name: 'Đầm Lầy Độc', icon: '🍄',
     w: 3600, h: 3600, border: 145, borderType: 'moss',
-    ground: '#265344', accent: '#a3e635', tint: 'rgba(132, 204, 22, 0.07)',
+    ground: '#6d712d', accent: '#a3e635', tint: 'rgba(132, 204, 22, 0.025)',
     weather: 'spores', lvMin: 20, lvMax: 45, unlockLv: 16,
     spawn: { x: 460, y: 1800 },
     returnPortal: { x: 260, y: 1800 },

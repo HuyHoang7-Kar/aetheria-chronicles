@@ -6,6 +6,8 @@
 // Visual-only scale multiplier for playable heroes on the world map (collision hitbox p.r stays untouched!).
 // Adjust this single constant (e.g. 1.35 - 1.50) to scale hero sprite, ground shadow, weapon & overhead UI together.
 const PLAYER_VISUAL_SCALE = 1.4;
+const MONSTER_VISUAL_SCALE = 1.35;
+const NPC_VISUAL_SCALE = 1.35;
 const HERO_BASE_HEIGHT = 74;
 const HERO_FOOT_Y = 22;
 
@@ -18,16 +20,28 @@ function getPlayerVisualMetrics(visualScale = PLAYER_VISUAL_SCALE) {
 }
 
 const MapPatterns = {};
+const _mapPatternImgs = {};
 let _mapPatternCtx = null;
+let _mapPatternScratch = null;
 
 function applyTilePattern(mapId, img) {
   if (!_mapPatternCtx || !img || !img.complete || !img.naturalWidth) return;
-  const c = document.createElement('canvas');
-  c.width = 256; c.height = 256;
-  const g = c.getContext('2d');
-  g.imageSmoothingEnabled = false;
-  g.drawImage(img, 0, 0, 256, 256);
-  MapPatterns[mapId] = _mapPatternCtx.createPattern(c, 'repeat');
+  if (_mapPatternImgs[mapId] === img && MapPatterns[mapId]) return;
+  _mapPatternImgs[mapId] = img;
+  if (img.naturalWidth === 256 && img.naturalHeight === 256) {
+    MapPatterns[mapId] = _mapPatternCtx.createPattern(img, 'repeat');
+  } else {
+    if (!_mapPatternScratch) {
+      _mapPatternScratch = document.createElement('canvas');
+      _mapPatternScratch.width = 256;
+      _mapPatternScratch.height = 256;
+    }
+    const g = _mapPatternScratch.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.clearRect(0, 0, 256, 256);
+    g.drawImage(img, 0, 0, 256, 256);
+    MapPatterns[mapId] = _mapPatternCtx.createPattern(_mapPatternScratch, 'repeat');
+  }
   if (typeof MapChunkCache !== 'undefined') MapChunkCache.clear();
 }
 
@@ -611,8 +625,8 @@ function drawMapBorders(ctx, m, time, viewRect = null) {
   const b = m.border, W = m.w, H = m.h;
   const styles = {
     sanctuary: { fill: '#1a142d', edge: '#fbbf24', node: '#4c3f73' },
-    cliff:     { fill: '#2a3b2e', edge: '#14101f', node: '#475569' },
-    moss:      { fill: '#182c22', edge: '#65a30d', node: '#2e4d34' },
+    cliff:     { fill: '#3f8a29', edge: '#5dbb26', node: '#82d93a' },
+    moss:      { fill: '#2a4224', edge: '#6f7c2f', node: '#4f685b' },
     canyon:    { fill: '#6e3f1c', edge: '#451a03', node: '#9a5b28' },
     ocean:     { fill: '#0b2545', edge: '#38bdf8', node: '#1e3a5f' },
     lava:      { fill: '#230b09', edge: '#f97316', node: '#dc2626' },
@@ -875,9 +889,10 @@ function drawNPCVisual(ctx, npcId, x, y, time, scale = 1, marker = null, inRange
       return;
     }
 
+    const npcWorldScale = scale <= 1.2 ? NPC_VISUAL_SCALE : 1;
     const heightScale = (npcMeta && npcMeta.heightScale) ? npcMeta.heightScale : 1.0;
     const aspect = (npcMeta && npcMeta.aspectRatio) || (nImg.naturalWidth / Math.max(1, nImg.naturalHeight));
-    const targetH = Math.round(78 * heightScale);
+    const targetH = Math.round(78 * heightScale * npcWorldScale);
     const targetW = Math.round(targetH * aspect);
     const bob = Math.round(Math.sin(time * 3 + x * 0.01) * 1.5);
     const npcDef = (typeof NPCS !== 'undefined' && NPCS[npcId]) ? NPCS[npcId] : null;
@@ -887,7 +902,7 @@ function drawNPCVisual(ctx, npcId, x, y, time, scale = 1, marker = null, inRange
     // Crisp stepped pixel-art [F] proximity ring & ground shadow beneath NPC feet
     if (inRange) {
       const pulse = Math.round(Math.sin(time * 8) * 3);
-      const ringR = Math.round(clamp(targetW * 0.54, 24, 38)) + pulse;
+      const ringR = Math.round(clamp(targetW * 0.54, 24, 48)) + pulse;
       if (typeof CityPixelKit !== 'undefined') {
         CityPixelKit.drawPixelRing(ctx, 0, 22, ringR, Math.round(ringR * 0.36), '#fde047', 'rgba(251, 191, 36, 0.24)', 3);
       } else {
@@ -896,8 +911,8 @@ function drawNPCVisual(ctx, npcId, x, y, time, scale = 1, marker = null, inRange
       }
     }
 
-    const shRx = Math.round(clamp(targetW * 0.36, 15, 28));
-    const shRy = Math.round(clamp(shRx * 0.34, 6, 9));
+    const shRx = Math.round(clamp(targetW * 0.36, 15, 34));
+    const shRy = Math.round(clamp(shRx * 0.34, 6, 11));
     if (typeof CityPixelKit !== 'undefined') {
       CityPixelKit.drawPixelShadow(ctx, 0, 22, shRx, shRy, 0.42, 3);
     } else {
@@ -960,6 +975,8 @@ function drawNPCVisual(ctx, npcId, x, y, time, scale = 1, marker = null, inRange
   }
 
   ctx.lineWidth = 2.4; ctx.strokeStyle = INK; ctx.lineJoin = 'round';
+  const npcFallbackScale = scale <= 1.2 ? NPC_VISUAL_SCALE : 1;
+  ctx.scale(npcFallbackScale, npcFallbackScale);
 
   // Ground shadow
   ctx.fillStyle = 'rgba(10,7,20,0.38)';
@@ -1943,7 +1960,8 @@ function drawMonster(ctx, e, time) {
     const isDesertStalker = bKey === 'desert_stalker';
     const bMeta = (typeof SpriteMgr !== 'undefined' && SpriteMgr.bossMeta) ? SpriteMgr.bossMeta[bKey] : null;
     const BASE_BOSS_H = 152;
-    const scaleMult = (bMeta && bMeta.scaleMultiplier) || (isSlimeKing ? 0.98 : isWarlord ? 1.00 : isHydra ? 1.15 : isScorpion ? 1.05 : isDesertStalker ? 0.94 : bKey === 'bone_dragon' ? 1.18 : bKey === 'mimic_king' ? 0.95 : 1.08);
+    const bossVisScale = 1 + (MONSTER_VISUAL_SCALE - 1) * 0.45;
+    const scaleMult = ((bMeta && bMeta.scaleMultiplier) || (isSlimeKing ? 0.98 : isWarlord ? 1.00 : isHydra ? 1.15 : isScorpion ? 1.05 : isDesertStalker ? 0.94 : bKey === 'bone_dragon' ? 1.18 : bKey === 'mimic_king' ? 0.95 : 1.08)) * bossVisScale;
     const drawH = Math.round(BASE_BOSS_H * scaleMult);
     const aspect = (bMeta && bMeta.aspectRatio) || (bSprite.naturalWidth / bSprite.naturalHeight);
     const drawW = Math.round(drawH * aspect);
@@ -2114,9 +2132,10 @@ function drawMonster(ctx, e, time) {
   const mSprite = mobKey && typeof SpriteMgr !== 'undefined' && SpriteMgr.mobSprites ? SpriteMgr.mobSprites[mobKey] : null;
   if (mSprite && mSprite.complete && mSprite.naturalWidth > 0) {
     const s = e.isElite ? 1.38 : e.giant > 0 ? 1.45 : 1.0;
+    const visS = s * MONSTER_VISUAL_SCALE;
     const mMeta = (typeof SpriteMgr !== 'undefined' && SpriteMgr.mobMeta) ? SpriteMgr.mobMeta[mobKey] : null;
     const aspect = (mMeta && mMeta.aspectRatio) || (mSprite.naturalWidth / Math.max(1, mSprite.naturalHeight));
-    const targetH = Math.round((MOB_SPRITE_HEIGHTS[mobKey] || 54) * s);
+    const targetH = Math.round((MOB_SPRITE_HEIGHTS[mobKey] || 54) * visS);
     const targetW = Math.max(12, Math.round(targetH * aspect));
     const isBat = mobKey === 'bat';
     const isSlime = mobKey === 'slime' || mobKey.startsWith('slime_');
@@ -2132,9 +2151,9 @@ function drawMonster(ctx, e, time) {
     const flipX = wantDir !== defaultFacing ? -1 : 1;
     const footY = Math.round(16 * s);
 
-    // Soft elliptical ground shadow anchored at bottom-center feet
-    const shRx = Math.round(Math.max(14 * s, targetW * 0.34));
-    const shRy = Math.round(Math.max(5 * s, 6 * s));
+    // Soft elliptical ground shadow anchored at bottom-center feet (hitbox unchanged)
+    const shRx = Math.round(Math.max(16 * s, targetW * 0.36));
+    const shRy = Math.round(Math.max(6 * s, 7 * s * MONSTER_VISUAL_SCALE * 0.85));
     ctx.fillStyle = 'rgba(10, 7, 20, 0.42)';
     ctx.beginPath(); ctx.ellipse(0, footY, shRx, shRy, 0, 0, Math.PI * 2); ctx.fill();
 
@@ -2197,11 +2216,11 @@ function drawMonster(ctx, e, time) {
     ctx.restore();
 
     const mobTopY = Math.round(e.y + footY - targetH);
-    drawStatusOverlays(ctx, e, time, s, mobTopY - 4);
+    drawStatusOverlays(ctx, e, time, visS, mobTopY - 4);
     if (e.hp < e.maxHp || e.isAlly || e.isCaravan || mobKey === 'toxic_flower_turret') {
-      const bw = Math.round(Math.max(36 * s, Math.min(54 * s, targetW * 0.72)));
+      const bw = Math.round(Math.max(38 * s, Math.min(62 * visS * 0.78, targetW * 0.72)));
       const bx = Math.round(e.x - bw * 0.5);
-      const by = mobTopY - 10;
+      const by = mobTopY - 11;
       ctx.fillStyle = INK; ctx.fillRect(bx - 1, by - 1, bw + 2, 7);
       ctx.fillStyle = e.isAlly ? '#4ade80' : e.isCaravan ? '#facc15' : '#ef4444';
       ctx.fillRect(bx, by, Math.round(bw * clamp(e.hp / e.maxHp, 0, 1)), 5);
@@ -2210,7 +2229,8 @@ function drawMonster(ctx, e, time) {
   }
 
   // 3) Offscreen-Cached 2x Cel-Shaded Chibi 2D Sprites (all 17 new Chapter Monsters + Vampire Lord Boss!)
-  const s = e.isBoss ? 2.6 : e.isElite ? 1.38 : 1.0;
+  const baseS = e.isBoss ? 2.6 * (1 + (MONSTER_VISUAL_SCALE - 1) * 0.45) : (e.isElite ? 1.38 : 1.0);
+  const s = e.isBoss ? baseS : baseS * MONSTER_VISUAL_SCALE;
   if (e.isBoss) drawBossPhaseAura(ctx, e, bKey || e.mType, time);
   ctx.scale(s, s);
   ctx.lineWidth = 2.4; ctx.strokeStyle = INK; ctx.lineJoin = 'round';
@@ -2965,8 +2985,8 @@ function drawOffscreenDownedArrows(ctx, camX, camY, w, h, downedList, time) {
 
 /* ==================== 2.5D TOP-DOWN 3/4 PROCEDURAL DUNGEON MAZE & ARENA ==================== */
 const DUNGEON_BIOME_PALETTES = {
-  1: { top: '#273822', topBevel: '#3c5733', face: '#5b6659', faceDark: '#3d473d', brick: '#444e44', crack: '#bef264', trim: '#facc15', vine: '#22c55e', rune: '#fde047' },
-  2: { top: '#182420', topBevel: '#293e35', face: '#394148', faceDark: '#232830', brick: '#262b33', crack: '#86efac', trim: '#a855f7', glowA: '#84cc16', glowB: '#c084fc', rune: '#4ade80' },
+  1: { top: '#5dbb26', topBevel: '#82d93a', face: '#d4ceb8', faceDark: '#9e9782', brick: '#b7b099', crack: '#bef264', trim: '#fde047', vine: '#4ade80', rune: '#fef08a' },
+  2: { top: '#5f682d', topBevel: '#4e675c', face: '#4f685b', faceDark: '#2d3f39', brick: '#33483f', crack: '#86efac', trim: '#c084fc', glowA: '#84cc16', glowB: '#c084fc', rune: '#4ade80' },
   3: { top: '#704218', topBevel: '#9e6228', face: '#c2833a', faceDark: '#87511a', brick: '#965c1f', crack: '#fed7aa', trim: '#fbbf24', rune: '#f59e0b' },
   4: { top: '#0b2545', topBevel: '#134074', face: '#243b55', faceDark: '#16263b', brick: '#1b2e44', crack: '#38bdf8', trim: '#64748b', sea: '#1d4ed8', foam: '#bae6fd', moss: '#0f766e', rune: '#38bdf8' },
   5: { top: '#171112', topBevel: '#312022', face: '#2b2427', faceDark: '#1b1618', brick: '#1b1618', crack: '#f97316', magma: '#fb923c', lava: '#ef4444', rune: '#ef4444' },
@@ -2983,8 +3003,8 @@ function invalidateWallCache(mapId) {
 }
 
 const WALL_SPLIT_RATIOS = {
-  1: 20 / 64,
-  2: 22 / 64,
+  1: 79 / 256,
+  2: 79 / 256,
   3: 20 / 64,
   4: 23 / 64,
   5: 21 / 64,
@@ -3062,19 +3082,21 @@ function drawDungeonStaticChunkLayer(ctx, game, chunkRect) {
     }
   }
 
-  // 1. Soft 2.5D Wall Ground Drop Shadows on south & east floor contacts
+  // 1. Soft 2.5D Wall Ground Drop Shadows on south & east floor contacts (subtle daylight shadow on Ch.1 & vivid Ch.2)
   if (dg.wallRows) {
     ctx.save();
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.fillStyle = dg.mapId === 1 ? 'rgba(20, 48, 16, 0.14)' : dg.mapId === 2 ? 'rgba(14, 30, 22, 0.20)' : 'rgba(0, 0, 0, 0.35)';
+    const shDepth = dg.mapId === 1 ? 9 : dg.mapId === 2 ? 11 : 14;
+    const reDepth = dg.mapId === 1 ? 5 : dg.mapId === 2 ? 6 : 8;
     for (const row of dg.wallRows) {
       if (chunkRect && (row.baseY + 20 < chunkRect.top || row.y > chunkRect.bottom)) continue;
       for (const sf of row.southFaces) {
         if (chunkRect && (sf.x + sf.w < chunkRect.left || sf.x > chunkRect.right)) continue;
-        ctx.fillRect(sf.x, row.baseY, sf.w, 14);
+        ctx.fillRect(sf.x, row.baseY, sf.w, shDepth);
       }
       for (const re of row.rightEdges) {
         if (chunkRect && (re.x + 12 < chunkRect.left || re.x > chunkRect.right)) continue;
-        ctx.fillRect(re.x, re.y + 4, 8, re.h);
+        ctx.fillRect(re.x, re.y + 4, reDepth, re.h);
       }
     }
     ctx.restore();
@@ -4884,6 +4906,9 @@ function drawDungeonMinimap(mc, game) {
       mc.beginPath(); mc.arc(tm.x * sx, tm.y * sy, 3, 0, Math.PI * 2); mc.fill();
     }
   }
+  if (typeof drawMinimapObjectiveDot === 'function') {
+    drawMinimapObjectiveDot(mc, game, sx, sy, (game && game.time) || 0);
+  }
   mc.fillStyle = '#fde047'; mc.beginPath(); mc.arc(game.p.x * sx, game.p.y * sy, 3.5, 0, Math.PI * 2); mc.fill();
 
   // Ch.III Desert Stalker Ambush: che kín Minimap (phủ màn cát tối + ? đỏ "MẤT TÍN HIỆU")
@@ -4900,6 +4925,181 @@ function drawDungeonMinimap(mc, game) {
     mc.fillStyle = '#fca5a5';
     mc.fillText('MẤT TÍN HIỆU', 72, 98);
   }
+}
+
+/* ==================== DIEGETIC STORY WAYFINDING & MINIMAP OBJECTIVE BEACON ==================== */
+function drawMinimapObjectiveDot(mc, game, sx, sy, time = 0) {
+  if (!mc || !game || typeof StoryGuide === 'undefined' || !StoryGuide.getActiveObjective) return;
+  const obj = StoryGuide.getActiveObjective(game);
+  if (!obj || !obj.target) return;
+  const tx = clamp(obj.target.x * sx, 6, 138);
+  const ty = clamp(obj.target.y * sy, 6, 138);
+  const col = obj.color || '#fbbf24';
+  const pulse = 1 + Math.sin(time * 6) * 0.22;
+
+  mc.save();
+  mc.translate(tx, ty);
+  mc.strokeStyle = col;
+  mc.lineWidth = 1.6;
+  mc.globalAlpha = 0.65;
+  mc.beginPath();
+  mc.arc(0, 0, 6.2 * pulse, 0, Math.PI * 2);
+  mc.stroke();
+  mc.globalAlpha = 1;
+  mc.fillStyle = col;
+  mc.strokeStyle = '#14101f';
+  mc.lineWidth = 1.5;
+  mc.beginPath();
+  mc.moveTo(0, -4.5);
+  mc.lineTo(4.5, 0);
+  mc.lineTo(0, 4.5);
+  mc.lineTo(-4.5, 0);
+  mc.closePath();
+  mc.fill();
+  mc.stroke();
+  mc.restore();
+}
+
+function drawStoryWayfinding(ctx, game, time = 0) {
+  if (!ctx || !game || !game.p || typeof StoryGuide === 'undefined' || !StoryGuide.getActiveObjective) return null;
+  const obj = StoryGuide.getActiveObjective(game);
+  if (!obj || !obj.target) return null;
+  const p = game.p;
+  const dx = obj.target.x - p.x;
+  const dy = obj.target.y - p.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist <= (obj.nearHideDist || 95)) return obj;
+
+  const ang = Math.atan2(dy, dx);
+  const col = obj.color || '#fbbf24';
+
+  // Special Ch.2 guide boost line preserved seamlessly when active
+  if (game.currentMap && game.currentMap.id === 2 && game.ch2GuideTimer > 0) {
+    ctx.save();
+    ctx.strokeStyle = '#4ade80';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([12, 10]);
+    ctx.globalAlpha = 0.72 + Math.sin(time * 8) * 0.22;
+    ctx.beginPath();
+    ctx.moveTo(p.x + Math.cos(ang) * 44, p.y + Math.sin(ang) * 44);
+    ctx.lineTo(p.x + Math.cos(ang) * 240, p.y + Math.sin(ang) * 240);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  // Subtle pixel wind/light motes streaming out toward objective
+  const cos = Math.cos(ang), sin = Math.sin(ang);
+  const perpX = -sin, perpY = cos;
+  for (let i = 0; i < 4; i++) {
+    const phase = ((time * 0.85 + i * 0.25) % 1);
+    const travel = 76 + phase * 58;
+    const wave = Math.sin(time * 5 + i * 1.9) * 4;
+    const mx = Math.round(p.x + cos * travel + perpX * wave);
+    const my = Math.round(p.y + sin * travel + perpY * wave);
+    ctx.save();
+    ctx.globalAlpha = (1 - phase) * 0.82;
+    ctx.fillStyle = INK;
+    ctx.fillRect(mx - 3, my - 3, 6, 6);
+    ctx.fillStyle = i % 2 === 0 ? col : '#fef9c3';
+    ctx.fillRect(mx - 2, my - 2, 4, 4);
+    ctx.restore();
+  }
+
+  // Crisp pixel compass chevron orbiting player feet
+  const orbitR = 56 + Math.sin(time * 5) * 3;
+  const ax = Math.round(p.x + cos * orbitR);
+  const ay = Math.round(p.y + sin * orbitR);
+  ctx.save();
+  ctx.translate(ax, ay);
+  ctx.rotate(ang);
+  ctx.fillStyle = col;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(12, 0);
+  ctx.lineTo(-7, -7);
+  ctx.lineTo(-3, 0);
+  ctx.lineTo(-7, 7);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  return obj;
+}
+
+function drawStoryScreenEdgePill(ctx, game, viewW, viewH, camX, camY, zoom, time = 0) {
+  if (!ctx || !game || !game.p || typeof StoryGuide === 'undefined' || !StoryGuide.getActiveObjective) return;
+  const obj = StoryGuide.getActiveObjective(game);
+  if (!obj || !obj.target) return;
+  const dist = Math.hypot(obj.target.x - game.p.x, obj.target.y - game.p.y);
+  if (dist <= (obj.nearHideDist || 95)) return;
+
+  const zm = zoom || 1;
+  const sx = viewW * 0.5 + (obj.target.x - camX) * zm;
+  const sy = viewH * 0.5 + (obj.target.y - camY) * zm;
+  const padX = 76;
+  const padTop = 78;
+  const padBot = 68;
+  // Already visible comfortably inside screen viewport -> skip edge pill
+  if (sx >= padX && sx <= viewW - padX && sy >= padTop && sy <= viewH - padBot) return;
+
+  const cx = viewW * 0.5, cy = viewH * 0.5;
+  const vx = sx - cx, vy = sy - cy;
+  const maxRight = viewW - padX - cx;
+  const maxLeft = padX - cx;
+  const maxDown = viewH - padBot - cy;
+  const maxUp = padTop - cy;
+  let t = 1e9;
+  if (vx > 0.001) t = Math.min(t, maxRight / vx);
+  else if (vx < -0.001) t = Math.min(t, maxLeft / vx);
+  if (vy > 0.001) t = Math.min(t, maxDown / vy);
+  else if (vy < -0.001) t = Math.min(t, maxUp / vy);
+  t = clamp(t, 0, 1);
+
+  const px = Math.round(cx + vx * t);
+  const py = Math.round(cy + vy * t);
+  const ang = Math.atan2(vy, vx);
+  const meters = Math.max(1, Math.round(dist / 32));
+  const label = obj.target.label ? (obj.target.label.length > 16 ? obj.target.label.slice(0, 15) + '…' : obj.target.label) : 'Mục tiêu';
+  const txt = `${meters}m • ${label}`;
+  const col = obj.color || '#fbbf24';
+
+  ctx.save();
+  ctx.font = '800 10.5px Nunito, sans-serif';
+  const tw = Math.ceil(ctx.measureText(txt).width);
+  const pillW = Math.min(184, tw + 30);
+  const pillH = 22;
+  const bx = clamp(px - Math.round(pillW * 0.5), 10, viewW - pillW - 10);
+  const by = clamp(py - 11, padTop - 22, viewH - pillH - 12);
+
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
+  ctx.strokeStyle = col;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(bx, by, pillW, pillH, 9);
+  ctx.fill();
+  ctx.stroke();
+
+  // Mini directional triangle
+  ctx.save();
+  ctx.translate(bx + 12, by + 11);
+  ctx.rotate(ang);
+  ctx.fillStyle = col;
+  ctx.beginPath();
+  ctx.moveTo(6, 0);
+  ctx.lineTo(-4, -4.5);
+  ctx.lineTo(-2, 0);
+  ctx.lineTo(-4, 4.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.textAlign = 'left';
+  ctx.fillText(txt, bx + 22, by + 15, pillW - 28);
+  ctx.restore();
 }
 
 /* ==================== 60 FPS COMBAT VFX & SKILL RENDERERS (54 CUSTOM SPRITES, ZERO shadowBlur) ==================== */

@@ -2234,8 +2234,20 @@ const CityHousingRenderer = {
       const fade = this._shouldFadeForPlayer(game, dx + 10, dy, dx + drawW - 10, baseY - 12, b.sortY);
 
       ctx.save();
-      // Crisp stepped pixel-art ground shadow beneath building base
-      CityPixelKit.drawPixelShadow(ctx, cx, baseY - 2, Math.round(drawW * 0.45), b.kind === 'cathedral' ? 24 : 18, 0.30, 3);
+      if (b.kind !== 'cathedral') {
+        // Crisp stepped pixel-art ground shadow beneath non-cathedral buildings
+        CityPixelKit.drawPixelShadow(ctx, cx, baseY - 2, Math.round(drawW * 0.45), 18, 0.30, 3);
+      } else {
+        // Flush pixel stone contact plinth under both wings + bottom stairs so cathedral never appears floating
+        const wingStepLift = Math.max(9, Math.round(drawH * 0.052));
+        const wingW = Math.round(drawW * 0.25);
+        const stairW = Math.round(drawW * 0.34);
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(Math.round(dx + drawW * 0.02), Math.round(baseY - wingStepLift), wingW, 4);
+        ctx.fillRect(Math.round(dx + drawW * 0.73), Math.round(baseY - wingStepLift), wingW, 4);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(Math.round(cx - stairW * 0.5), Math.round(baseY - 2), stairW, 3);
+      }
 
       if (fade) ctx.globalAlpha = 0.65;
       ctx.imageSmoothingEnabled = false;
@@ -2243,8 +2255,9 @@ const CityHousingRenderer = {
 
       // Subtle living pixel-art accents & crisp pixel-bordered landmark signs (ZERO arc/ellipse/shadowBlur!)
       if (b.kind === 'cathedral') {
-        const pulse = Math.floor(time * 3) % 2 === 0 ? 0.24 : 0.16;
-        CityPixelKit.fillPixelOval(ctx, cx, baseY - 30, 42, 18, `rgba(254, 240, 138, ${pulse})`, 3);
+        const stairBaseW = Math.round(drawW * 0.32);
+        ctx.fillStyle = 'rgba(30, 41, 59, 0.22)';
+        ctx.fillRect(Math.round(cx - stairBaseW * 0.5), Math.round(baseY - 1), stairBaseW, 2);
       } else if (b.kind === 'forge') {
         // Crisp 4x4 rising pixel forge embers!
         for (let e = 0; e < 5; e++) {
@@ -2903,13 +2916,14 @@ const CityHousingRenderer = {
 
     let headTopY = -36 - bob;
     if (vImg && vImg.complete && vImg.naturalWidth > 0) {
+      const npcVisScale = (typeof NPC_VISUAL_SCALE === 'number') ? NPC_VISUAL_SCALE : 1.35;
       const hScale = (vMeta && vMeta.heightScale) ? vMeta.heightScale : 0.96;
       const asp = (vMeta && vMeta.aspectRatio) || (vImg.naturalWidth / Math.max(1, vImg.naturalHeight));
-      const th = Math.round(74 * hScale);
+      const th = Math.round(74 * hScale * npcVisScale);
       const tw = Math.round(th * asp);
-      const shR = Math.round(Math.max(15, Math.min(24, tw * 0.44)));
+      const shR = Math.round(Math.max(18, Math.min(30, tw * 0.44)));
 
-      CityPixelKit.drawPixelShadow(ctx, 0, 15, shR, Math.max(6, Math.round(shR * 0.34)), 0.34, 3);
+      CityPixelKit.drawPixelShadow(ctx, 0, 15, shR, Math.max(7, Math.round(shR * 0.34)), 0.32, 3);
 
       ctx.save();
       ctx.translate(0, -bob);
@@ -2919,15 +2933,18 @@ const CityHousingRenderer = {
       ctx.restore();
       headTopY = Math.round(-th + 16 - bob);
     } else {
-      CityPixelKit.drawPixelShadow(ctx, 0, 15, 15, 6, 0.34, 3);
+      const npcVisScale = (typeof NPC_VISUAL_SCALE === 'number') ? NPC_VISUAL_SCALE : 1.35;
+      CityPixelKit.drawPixelShadow(ctx, 0, 15, Math.round(15 * npcVisScale), Math.round(6 * npcVisScale), 0.32, 3);
       ctx.save();
       ctx.translate(0, -bob);
+      ctx.scale(npcVisScale, npcVisScale);
       ctx.fillStyle = PIXEL_INK; ctx.fillRect(-12, -24, 24, 39);
       ctx.fillStyle = v.tunic; ctx.fillRect(-9, -6, 18, 18);
       ctx.fillStyle = v.apron; ctx.fillRect(-6, -3, 12, 12);
       ctx.fillStyle = '#ffe0c2'; ctx.fillRect(-9, -21, 18, 15);
       ctx.fillStyle = v.hair; ctx.fillRect(-9, -24, 18, 6);
       ctx.restore();
+      headTopY = Math.round(-26 * npcVisScale - bob);
     }
 
     // Crisp pixel-bordered speech bubble anchored cleanly above villager head
@@ -3410,6 +3427,9 @@ const CityHousingRenderer = {
   },
 
   _drawMinimapPlayers(mc, game, sx, sy) {
+    if (typeof drawMinimapObjectiveDot === 'function') {
+      drawMinimapObjectiveDot(mc, game, sx, sy, (game && game.time) || 0);
+    }
     if (typeof NetMgr !== 'undefined' && NetMgr.isCoop && NetMgr.isCoop()) {
       const mates = NetMgr.isHost()
         ? [...game.coopPlayers.values()]

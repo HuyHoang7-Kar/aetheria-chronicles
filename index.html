@@ -7,7 +7,7 @@
   <title>AETHERIA CHRONICLES: BIÊN NIÊN SỬ 7 CHƯƠNG (v9.0)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=9.42">
+  <link rel="stylesheet" href="css/style.css?v=9.48">
 </head>
 <body>
 
@@ -29,6 +29,17 @@
 <!-- ==================== HERO UNLOCK BANNER & TOAST NOTIFICATIONS ==================== -->
 <div id="heroUnlockBannerBox" class="fixed top-14 md:top-16 left-1/2 -translate-x-1/2 z-[72] flex flex-col items-center gap-2 pointer-events-none w-full max-w-xl px-3"></div>
 <div id="toastBox" class="fixed top-20 left-1/2 -translate-x-1/2 z-[70] flex flex-col items-center gap-2 pointer-events-none w-full max-w-lg px-3"></div>
+
+<!-- ==================== PIXEL LOADING OVERLAY (TIER-2 BOOT PRELOAD) ==================== -->
+<div id="pixelLoadingOverlay" class="fixed inset-0 z-[85] bg-slate-950/96 flex flex-col items-center justify-center p-4 transition-opacity duration-200">
+  <div class="rpg-panel px-5 py-4 w-full max-w-sm text-center bg-slate-900/95 border-amber-400/80">
+    <div class="font-cartoon text-lg font-extrabold text-amber-300 tracking-wide">⚔️ AETHERIA CHRONICLES</div>
+    <div id="loadingProgressText" class="text-xs font-extrabold text-sky-200 mt-1.5">Đang tải thế giới Aetheria... 0%</div>
+    <div class="w-full h-3.5 mt-2.5 bg-slate-950 border-2 border-[#14101f] overflow-hidden p-0.5">
+      <div id="loadingProgressBar" class="h-full bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-400 transition-all duration-100" style="width:0%"></div>
+    </div>
+  </div>
+</div>
 
 <!-- ==================== MAIN MENU / TITLE SCREEN (v7.0) ==================== -->
 <div id="titleScreen" class="fixed inset-0 z-40 flex flex-col items-center justify-center p-4 overflow-y-auto pointer-events-auto">
@@ -231,9 +242,11 @@
 
 <!-- ==================== COMBAT HUD ==================== -->
 <div id="combatHUD" class="hidden fixed inset-0 pointer-events-none z-20">
-  <!-- Top-Left: Hero Portrait, HP, XP, Resources & Story Tracker -->
+  <!-- Top-Left: Square Minimap (Mobile) + Hero Portrait, HP/MP + Collapsible Story Tracker -->
   <div id="hudTopLeft" class="hud-top-left absolute top-3 left-3 pointer-events-auto flex flex-col gap-1.5">
-    <div id="hudHeroCard" class="rpg-panel p-2.5 flex items-center gap-3 min-w-[260px] md:min-w-[315px]">
+    <div id="hudTopLeftRow" class="flex items-start gap-1.5">
+      <div id="hudMobileMinimapMount" class="shrink-0"></div>
+      <div id="hudHeroCard" class="rpg-panel p-2.5 flex items-center gap-3 min-w-[260px] md:min-w-[315px]">
       <div class="relative shrink-0">
         <canvas id="hudPortrait" width="58" height="58" class="rounded-xl bg-slate-900 border-2 border-amber-400/75"></canvas>
         <span id="hudLvBadge" class="absolute -bottom-1 -right-1 px-1.5 py-0.2 rounded-md bg-amber-400 text-slate-950 text-[10px] font-black border border-[#14101f]">Lv.1</span>
@@ -269,6 +282,7 @@
         </div>
       </div>
     </div>
+    </div>
 
     <!-- Live Network Diagnostics (Ping/FPS/Status Dot — anchored Top-Left under Hero HP/MP card, clear of right skill pad!) -->
     <div id="netDiagBadge" class="hidden self-start rpg-card px-2 py-0.5 text-[10px] font-extrabold flex items-center gap-1.5 border-slate-700/80">
@@ -282,11 +296,14 @@
     <!-- Co-op Party HUD (Teammates + HP + Status + Live Ping ms) -->
     <div id="partyHUD" class="hidden flex flex-col gap-1.5 max-w-[270px]"></div>
 
-    <!-- Compact Main Story / Quest Tracker -->
+    <!-- Compact Main Story / Quest Tracker (Collapsible on Mobile) -->
     <div id="hudQuestMini" onclick="UI.openQuestModal()" class="hidden rpg-card px-2.5 py-1.5 max-w-[285px] cursor-pointer hover:brightness-110 transition border-sky-400/50">
-      <div class="flex items-center justify-between text-[10px] font-extrabold text-sky-300">
-        <span id="hudQuestTitle">📜 Cốt Truyện</span>
-        <span id="hudQuestProg" class="text-amber-300">0/1</span>
+      <div class="flex items-center justify-between gap-1.5 text-[10px] font-extrabold text-sky-300">
+        <span id="hudQuestTitle" class="truncate">📜 Cốt Truyện</span>
+        <div class="flex items-center gap-1 shrink-0">
+          <span id="hudQuestProg" class="text-amber-300">0/1</span>
+          <button id="btnQuestCollapse" type="button" onclick="event.stopPropagation(); UI.toggleQuestCollapse()" class="px-1 py-0 rounded bg-slate-800/90 text-sky-200 border border-slate-600/80 text-[9px] leading-tight" title="Thu gọn / Mở rộng mục tiêu">▾</button>
+        </div>
       </div>
       <div id="hudQuestDesc" class="text-[10px] text-slate-200 truncate"></div>
     </div>
@@ -380,20 +397,34 @@
 
   <!-- Top-Right: Per-Map Minimap, Utility Buttons & Combo Meter -->
   <div id="hudTopRight" class="hud-top-right absolute top-3 right-3 pointer-events-auto flex flex-col items-end gap-1.5">
-    <div id="hudMinimapCard" class="rpg-panel p-1.5 hud-minimap-box">
-      <canvas id="minimap" width="144" height="144" class="rounded-lg block cursor-pointer border-2 border-[#14101f]" title="Click mở Bản Đồ 7 Chương + Hầm Vô Tận (M)"></canvas>
-      <div id="hudCoords" class="text-[10px] text-center font-bold text-slate-300 mt-0.5">900, 900</div>
+    <div id="hudDesktopMinimapMount">
+      <div id="hudMinimapCard" class="rpg-panel p-1.5 hud-minimap-box">
+        <canvas id="minimap" width="144" height="144" class="rounded-lg block cursor-pointer border-2 border-[#14101f]" title="Click mở Bản Đồ 7 Chương + Hầm Vô Tận (M)"></canvas>
+        <div id="hudCoords" class="text-[10px] text-center font-bold text-slate-300 mt-0.5">900, 900</div>
+      </div>
     </div>
-    <!-- Mobile Quick Touch Icon Bar (>=40x40px targets) -->
-    <div id="mobileHudQuickBtns" class="hidden flex items-center justify-end gap-1.5">
+    <!-- MOBA Mobile Single-Row Mini Icons (<=5 buttons) + Collapsible Menu -->
+    <div id="mobileHudQuickBtns" class="hidden relative flex items-center justify-end gap-1">
       <button id="mHudBagBtn" onclick="UI.openInventory(Account.activeHeroId)" class="rpg-btn mobile-hud-icon bg-purple-600 text-white" title="Kho Đồ">🎒</button>
       <button id="mHudSkillBtn" onclick="UI.openSkillTreeModal(Account.activeHeroId)" class="rpg-btn relative mobile-hud-icon bg-amber-400 text-slate-950" title="Cây Kỹ Năng">
-        ✨<span id="mHudSkillDot" class="hidden absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center border border-[#14101f]">!</span>
+        ✨<span id="mHudSkillDot" class="hidden absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center border border-[#14101f]">!</span>
       </button>
-      <button id="mHudChatBtn" onclick="UI.toggleChatBar()" class="hidden rpg-btn mobile-hud-icon bg-cyan-500 text-slate-950" title="Chat Co-op">💬</button>
-      <button id="mHudCoopBtn" onclick="UI.openCoopModal()" class="rpg-btn mobile-hud-icon bg-sky-500 text-slate-950" title="Co-op">🌐</button>
-      <button id="mHudFsBtn" onclick="MobileControls.toggleFullscreen()" class="rpg-btn mobile-hud-icon bg-slate-700 text-white" title="Toàn màn hình">⛶</button>
-      <button id="mHudPauseBtn" onclick="UI.openPause()" class="rpg-btn mobile-hud-icon bg-slate-800 text-white" title="Tạm dừng">⏸️</button>
+      <button id="mHudQuestBtn" onclick="UI.openQuestModal()" class="rpg-btn relative mobile-hud-icon bg-sky-500 text-slate-950" title="Nhiệm Vụ">
+        📜<span id="mHudQuestDot" class="hidden absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center border border-[#14101f]">!</span>
+      </button>
+      <button id="mHudHubBtn" onclick="Game.teleportToMap(0)" class="hidden rpg-btn mobile-hud-icon bg-cyan-400 text-slate-950" title="Về Thành Phố">🏛️</button>
+      <button id="mHudCoopBtn" onclick="UI.openCoopModal()" class="rpg-btn mobile-hud-icon bg-cyan-500 text-slate-950" title="Co-op">🌐</button>
+      <button id="mHudMenuBtn" onclick="UI.toggleMobileMenu()" class="rpg-btn mobile-hud-icon bg-slate-800 text-amber-200 border border-amber-400/60" title="Menu Hệ Thống">☰</button>
+      <div id="mSystemMenuPanel" class="hidden absolute top-10 right-0 z-50 rpg-panel p-1.5 bg-slate-950/96 border-amber-400/70 grid grid-cols-4 gap-1 min-w-[164px] shadow-2xl">
+        <button onclick="UI.toggleMobileMenu(false); UI.openMapModal()" class="rpg-btn px-2 py-1.5 rounded-lg bg-sky-500 text-slate-950 text-[11px] font-black" title="Bản Đồ">🗺️</button>
+        <button onclick="UI.toggleMobileMenu(false); UI.openBestiaryModal()" class="rpg-btn px-2 py-1.5 rounded-lg bg-emerald-400 text-slate-950 text-[11px] font-black" title="Sổ Tay">📖</button>
+        <button onclick="UI.toggleMobileMenu(false); UI.openSaveModal()" class="rpg-btn px-2 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-black" title="Lưu Game">💾</button>
+        <button onclick="UI.toggleMobileMenu(false); UI.toggleChatBar()" class="rpg-btn px-2 py-1.5 rounded-lg bg-cyan-500 text-slate-950 text-[11px] font-black" title="Chat">💬</button>
+        <button onclick="SFX.toggle()" class="rpg-btn px-2 py-1.5 rounded-lg bg-slate-700 text-white text-[11px] font-black" title="Âm Thanh">🔊</button>
+        <button onclick="SFX.toggleBgm()" class="rpg-btn px-2 py-1.5 rounded-lg bg-slate-700 text-white text-[11px] font-black" title="Nhạc Nền">🎵</button>
+        <button onclick="UI.toggleMobileMenu(false); MobileControls.toggleFullscreen()" class="rpg-btn px-2 py-1.5 rounded-lg bg-slate-700 text-white text-[11px] font-black" title="Toàn Màn Hình">⛶</button>
+        <button onclick="UI.toggleMobileMenu(false); UI.openPause()" class="rpg-btn px-2 py-1.5 rounded-lg bg-rose-600 text-white text-[11px] font-black" title="Tạm Dừng">⏸️</button>
+      </div>
     </div>
     <div id="hudDesktopUtilBtns" class="flex flex-wrap justify-end gap-1.5 max-w-[164px]">
       <button onclick="UI.openMapModal()" class="rpg-btn px-2 py-1 rounded-xl bg-sky-500 text-slate-950 text-xs font-extrabold" title="Bản Đồ 7 Chương (M)">🗺️<span class="kbd-hint"> M</span></button>
@@ -571,11 +602,16 @@
 
     <!-- Right-Half Ergonomic ARPG Thumb Arc -->
     <div id="mobileCombatRight" class="mobile-combat-right absolute right-0 bottom-0 pointer-events-none">
-      <!-- Dynamic Context Interact / Co-op Revive Button ([F] Equivalent) -->
-      <button id="mBtnInteract" type="button" class="hidden mobile-interact-btn pointer-events-auto" style="touch-action: none;">
-        <span id="mInteractIcon" class="text-lg leading-none">💬</span>
-        <span id="mInteractText" class="truncate max-w-[165px]">Tương tác</span>
+      <!-- Always-accessible Interact [F] button strictly Left of Q (dim idle, bright gold near target) -->
+      <button id="mBtnInteract" type="button" class="mobile-interact-btn pointer-events-auto" style="touch-action: none;">
+        <span id="mInteractIcon" class="text-base leading-none">💬</span>
+        <span id="mInteractText" class="mobile-interact-label truncate max-w-[110px]">F</span>
         <span id="mInteractProg" class="mobile-interact-prog" style="width:0%"></span>
+      </button>
+
+      <!-- Auto-Aim Quick Toggle above-right of Skill Arc -->
+      <button id="mBtnAutoAim" type="button" class="mobile-autoaim-btn pointer-events-auto" style="touch-action: none;" title="Bật/Tắt Tự Ngắm">
+        <span id="mAutoAimIc">🎯</span>
       </button>
 
       <!-- Skill R (Top of thumb arc, 56x56) -->
@@ -776,24 +812,24 @@
   </div>
 </div>
 
-<!-- ==================== MODULAR GAME SCRIPTS (CACHE-BUSTED v9.40) ==================== -->
-<script src="js/security.js?v=9.3"></script>
-<script src="js/data.js?v=9.40"></script>
-<script src="js/skillTrees.js?v=9.28"></script>
-<script src="js/dungeonGenerator.js?v=9.37"></script>
-<script src="js/audio.js?v=9.24"></script>
-<script src="js/pool.js?v=9.38"></script>
-<script src="js/sprites.js?v=9.47"></script>
-<script src="js/mobSprites.js?v=9.3"></script>
-<script src="js/housing.js?v=9.18"></script>
-<script src="js/state.js?v=9.37"></script>
-<script src="net/syncProtocol.js?v=9.38"></script>
-<script src="net/interpolator.js?v=9.38"></script>
-<script src="net/networkManager.js?v=9.34"></script>
-<script src="js/renderer.js?v=9.47"></script>
-<script src="js/storyCh1.js?v=9.37"></script>
-<script src="js/engine.js?v=9.43"></script>
-<script src="js/mobileControls.js?v=9.38"></script>
-<script src="js/ui.js?v=9.41"></script>
+<!-- ==================== MODULAR GAME SCRIPTS (CACHE-BUSTED v9.48) ==================== -->
+<script src="js/security.js?v=9.48"></script>
+<script src="js/data.js?v=9.48"></script>
+<script src="js/skillTrees.js?v=9.48"></script>
+<script src="js/dungeonGenerator.js?v=9.48"></script>
+<script src="js/audio.js?v=9.48"></script>
+<script src="js/pool.js?v=9.48"></script>
+<script src="js/sprites.js?v=9.48"></script>
+<script src="js/mobSprites.js?v=9.48"></script>
+<script src="js/housing.js?v=9.48"></script>
+<script src="js/state.js?v=9.48"></script>
+<script src="net/syncProtocol.js?v=9.48"></script>
+<script src="net/interpolator.js?v=9.48"></script>
+<script src="net/networkManager.js?v=9.48"></script>
+<script src="js/renderer.js?v=9.48"></script>
+<script src="js/storyCh1.js?v=9.48"></script>
+<script src="js/engine.js?v=9.48"></script>
+<script src="js/mobileControls.js?v=9.48"></script>
+<script src="js/ui.js?v=9.48"></script>
 </body>
 </html>

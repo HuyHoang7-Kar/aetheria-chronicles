@@ -769,8 +769,20 @@ const UI = {
     const hasCh1Hud = typeof STORY_CH1 !== 'undefined' && ch1Step < 7 && (m.isHub || m.id === 1);
     const sq = Account.getCurrentStoryQuest();
     const ch1Sq = (Account.storyProgress && Account.storyProgress.sideQuests) || {};
-    this._setHidden('hudQuestDot', !Account.hasClaimableStory() && !(ch1Step === 6 && (!ch1Sq.tungBountyClaimed || !ch1Sq.mayBasketReturned) && m.isHub));
-    if (hasCh1Hud) {
+    const questDotOn = !Account.hasClaimableStory() && !(ch1Step === 6 && (!ch1Sq.tungBountyClaimed || !ch1Sq.mayBasketReturned) && m.isHub);
+    this._setHidden('hudQuestDot', questDotOn);
+    this._setHidden('mHudQuestDot', questDotOn);
+    const guideObj = (typeof StoryGuide !== 'undefined' && StoryGuide.getActiveObjective && typeof Game !== 'undefined')
+      ? StoryGuide.getActiveObjective(Game) : null;
+    if (guideObj) {
+      this._setHidden('hudQuestMini', false);
+      const progTxt = hasCh1Hud
+        ? `${guideObj.progressText} • 🔍${Account.getClueCount ? Account.getClueCount() : 0}/3`
+        : guideObj.progressText;
+      this._setText('hudQuestTitle', guideObj.title);
+      this._setText('hudQuestProg', progTxt);
+      this._setText('hudQuestDesc', guideObj.desc);
+    } else if (hasCh1Hud) {
       const stDef = STORY_CH1.getStepDef(ch1Step);
       const clueCnt = Account.getClueCount ? Account.getClueCount() : 0;
       const pz = (Account.storyProgress && Account.storyProgress.puzzles) || {};
@@ -5112,6 +5124,21 @@ const UI = {
             }).join('')}
           </div>`}
       </div>`;
+  },
+
+  toggleQuestCollapse() {
+    const box = document.getElementById('hudQuestMini');
+    const btn = document.getElementById('btnQuestCollapse');
+    if (!box) return;
+    const collapsed = box.classList.toggle('quest-collapsed');
+    if (btn) btn.textContent = collapsed ? '▸' : '▾';
+  },
+
+  toggleMobileMenu(force) {
+    const panel = document.getElementById('mSystemMenuPanel');
+    if (!panel) return;
+    const show = typeof force === 'boolean' ? force : panel.classList.contains('hidden');
+    panel.classList.toggle('hidden', !show);
   }
 };
 

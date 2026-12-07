@@ -425,7 +425,18 @@ const Game = {
     }
     UI.renderTitleScreen();
     UI.renderCharSelect();
-    await SpriteMgr.init();
+    const loadOverlay = document.getElementById('pixelLoadingOverlay');
+    const loadBar = document.getElementById('loadingProgressBar');
+    const loadTxt = document.getElementById('loadingProgressText');
+    await SpriteMgr.init((done, total) => {
+      const pct = Math.min(100, Math.round((done / Math.max(1, total)) * 100));
+      if (loadBar) loadBar.style.width = `${pct}%`;
+      if (loadTxt) loadTxt.textContent = `Đang tải thế giới Aetheria... ${pct}%`;
+    });
+    if (loadOverlay) {
+      loadOverlay.classList.add('opacity-0', 'pointer-events-none');
+      setTimeout(() => loadOverlay.classList.add('hidden'), 260);
+    }
     UI.renderTitleScreen();
 
     // Auto-detect ?room=AETH-XXXX Co-op invite link -> 1-click Quick-Join Popup!
@@ -615,11 +626,16 @@ const Game = {
     SFX.play('portal');
     const fade = document.getElementById('mapFadeOverlay');
     fade.style.opacity = '1';
-    setTimeout(() => {
+    setTimeout(async () => {
+      try {
+        if (typeof SpriteMgr !== 'undefined' && SpriteMgr.ensureChapterAssets) {
+          await SpriteMgr.ensureChapterAssets(id);
+        }
+      } catch (e) {}
       this.loadMapInstance(id, true, nextSeed);
       fade.style.opacity = '0';
       setTimeout(() => { this.transitioning = false; }, 400);
-    }, 400);
+    }, 320);
     return true;
   },
 
@@ -702,7 +718,7 @@ const Game = {
     this.bossForeshadow = null;
     this.bossCutscene = null;
     this.bossUlt = null;
-    const initZoom = m.isHub ? this.getDesiredHubZoom('city') : 1.0;
+    const initZoom = m.isHub ? this.getDesiredHubZoom('city') : this.getDesiredBattleZoom();
     this.camZoom = initZoom;
     this.targetCamZoom = initZoom;
     this._minimapLastTime = -1;
@@ -1055,7 +1071,8 @@ const Game = {
       if (typeof SpatialGrid !== 'undefined') SpatialGrid.rebuild(this.enemies);
       if (typeof UI !== 'undefined' && UI.resetHudCache) UI.resetHudCache();
       if (typeof UI !== 'undefined' && UI.updateDomainActionBar) UI.updateDomainActionBar();
-      this.camZoom = 1.0; this.targetCamZoom = 1.0;
+      const coopZoom = (this.currentMap && this.currentMap.isHub) ? this.getDesiredHubZoom() : this.getDesiredBattleZoom();
+      this.camZoom = coopZoom; this.targetCamZoom = coopZoom;
       this._minimapLastTime = -1;
       this.setLetterbox(false);
       SFX.setTrack(this.currentMap.id);
@@ -1135,7 +1152,8 @@ const Game = {
     this.stalkerDarknessActive = false;
     this.roomPacks = [];
     this.bossForeshadow = null; this.bossCutscene = null; this.bossUlt = null;
-    this.camZoom = 1.0; this.targetCamZoom = 1.0;
+    const resetZoom = (this.currentMap && this.currentMap.isHub) ? this.getDesiredHubZoom() : this.getDesiredBattleZoom();
+    this.camZoom = resetZoom; this.targetCamZoom = resetZoom;
     this._minimapLastTime = -1;
     if (typeof MapChunkCache !== 'undefined') MapChunkCache.clear();
     if (typeof WallRowCache !== 'undefined') WallRowCache.clear();
@@ -1597,12 +1615,22 @@ const Game = {
 
   getDesiredHubZoom(zoneOverride = null) {
     const zone = zoneOverride || this.hubSubZone || 'city';
-    if (zone !== 'city') return 1.0;
-    if (typeof window === 'undefined') return 0.90;
+    if (typeof window === 'undefined') return zone !== 'city' ? 1.0 : 0.90;
     const isLandscape = window.innerWidth > window.innerHeight;
+    const isMobActive = (typeof MobileControls !== 'undefined' && MobileControls.isActive && MobileControls.isActive());
+    const isShortMobile = window.innerHeight < 500 || (isMobActive && window.innerHeight <= 560);
+    if (zone !== 'city') return (isLandscape && isShortMobile) ? 0.84 : 1.0;
     const isCompact = (typeof MobileControls !== 'undefined' && MobileControls.isCompactScreen && MobileControls.isCompactScreen())
       || window.innerWidth <= 960 || window.innerHeight <= 540;
-    return (isLandscape && isCompact) ? 0.82 : 0.90;
+    return (isLandscape && isCompact) ? 0.80 : 0.90;
+  },
+
+  getDesiredBattleZoom() {
+    if (typeof window === 'undefined') return 1.0;
+    const isLandscape = window.innerWidth > window.innerHeight;
+    const isMobActive = (typeof MobileControls !== 'undefined' && MobileControls.isActive && MobileControls.isActive());
+    const isShortMobile = window.innerHeight < 500 || (isMobActive && window.innerHeight <= 560);
+    return (isLandscape && isShortMobile) ? 0.84 : 1.0;
   },
 
   enterHubSubZone(targetZone, opts = {}) {
@@ -1837,6 +1865,7 @@ const Game = {
       return;
     }
     SFX.init();
+    if (typeof SpriteMgr !== 'undefined' && SpriteMgr.ensureHeroSheet) SpriteMgr.ensureHeroSheet(heroId);
     if (this.p && this.p.id !== heroId) this.syncBackToAccount();
     Account.activeHeroId = heroId;
     const hd = Account.heroes[heroId];
@@ -8957,7 +8986,7 @@ const Game = {
     const p = this.p, hd = Account.heroes[p.id], st = hd.stats, m = this.currentMap;
     this.saveTimer += dt;
     if (this.saveTimer >= 15) { this.saveTimer = 0; this.syncBackToAccount(); }
-    if (m && m.isHub) this.targetCamZoom = this.getDesiredHubZoom();
+    if (m) this.targetCamZoom = m.isHub ? this.getDesiredHubZoom() : this.getDesiredBattleZoom();
     this.camZoom = lerp(this.camZoom || 1, this.targetCamZoom || 1, 1 - Math.exp(-6 * dt));
 
     if (this.bossForeshadow) {
@@ -11688,21 +11717,8 @@ const Game = {
       drawDungeonForeground(ctx, this, this.time);
     }
 
-    if (!m.isHub && m.bossPos && distSq(p.x, p.y, m.bossPos.x, m.bossPos.y) > 260 * 260) {
-      const ba = Math.atan2(m.bossPos.y - p.y, m.bossPos.x - p.x);
-      if (m.id === 2 && this.ch2GuideTimer > 0) {
-        ctx.save();
-        ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 4; ctx.setLineDash([12, 10]);
-        ctx.globalAlpha = 0.72 + Math.sin(this.time * 8) * 0.22;
-        ctx.beginPath(); ctx.moveTo(p.x + Math.cos(ba) * 44, p.y + Math.sin(ba) * 44);
-        ctx.lineTo(p.x + Math.cos(ba) * 260, p.y + Math.sin(ba) * 260); ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
-      }
-      ctx.save(); ctx.translate(p.x + Math.cos(ba) * 66, p.y + Math.sin(ba) * 66); ctx.rotate(ba);
-      ctx.fillStyle = (m.id === 2 && this.ch2GuideTimer > 0) ? '#4ade80' : '#ef4444'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-6, -6); ctx.lineTo(-3, 0); ctx.lineTo(-6, 6); ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.restore();
+    if (typeof drawStoryWayfinding === 'function') {
+      drawStoryWayfinding(ctx, this, this.time);
     }
 
     // Artifact Domain Reward Ancient Tree / Chest (20 Resin) — ZERO shadowBlur!
@@ -11776,6 +11792,10 @@ const Game = {
     // Restore screen-space DPR transform
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     _camView.active = false;
+
+    if (typeof drawStoryScreenEdgePill === 'function') {
+      drawStoryScreenEdgePill(ctx, this, w, h, camX, camY, zm, this.time);
+    }
 
     if (downedTeammates.length > 0) drawOffscreenDownedArrows(ctx, camX, camY, w, h, downedTeammates, this.time);
     if (this.dungeon && this.dungeonState && typeof drawOffscreenLockdownArrows === 'function') {
@@ -11874,6 +11894,9 @@ const Game = {
         mc.fillStyle = tm.downed ? '#f43f5e' : '#22d3ee';
         mc.beginPath(); mc.arc(tm.x * sx, tm.y * sy, 3.5, 0, Math.PI * 2); mc.fill();
       }
+    }
+    if (typeof drawMinimapObjectiveDot === 'function') {
+      drawMinimapObjectiveDot(mc, this, sx, sy, this.time);
     }
     mc.fillStyle = '#fde047'; mc.beginPath(); mc.arc(this.p.x * sx, this.p.y * sy, 3.5, 0, Math.PI * 2); mc.fill();
   },
