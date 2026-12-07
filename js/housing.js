@@ -1420,6 +1420,30 @@ const CityHousingRenderer = {
     return entry;
   },
 
+  /** Pre-bake ALL 512x512 Aetheria City floor chunks to GPU ImageBitmap during boot loading */
+  async prebakeCityChunks(onProgress = null) {
+    if (typeof document === 'undefined' || typeof CITY_LAYOUT === 'undefined') return 0;
+    const W = CITY_LAYOUT.w, H = CITY_LAYOUT.h, CS = 512;
+    const maxGx = Math.ceil(W / CS) - 1;
+    const maxGy = Math.ceil(H / CS) - 1;
+    const total = Math.max(1, (maxGx + 1) * (maxGy + 1));
+    const canBitmap = typeof createImageBitmap === 'function';
+    let done = 0;
+    for (let gy = 0; gy <= maxGy; gy++) {
+      for (let gx = 0; gx <= maxGx; gx++) {
+        const ch = this._getCityChunk(gx, gy);
+        if (ch && ch.canvas && canBitmap && typeof ch.canvas.getContext === 'function') {
+          const bmp = await createImageBitmap(ch.canvas).catch(() => null);
+          if (bmp) ch.canvas = bmp;
+        }
+        done++;
+        if (typeof onProgress === 'function') onProgress(done, total);
+        if (done % 12 === 0) await new Promise(r => setTimeout(r, 0));
+      }
+    }
+    return done;
+  },
+
   _getCityBg() {
     if (this._cityBg) return this._cityBg;
     const W = CITY_LAYOUT.w, H = CITY_LAYOUT.h;

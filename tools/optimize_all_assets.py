@@ -22,7 +22,6 @@ MAX_DIMS = {
     "mobs": 144,
     "props": 160,
     "furniture": 160,
-    "vfx": 192,
     "tiles": 128,
     "walls": 128,
     "bosses": 288,

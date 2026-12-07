@@ -82,29 +82,98 @@ function isOnScreen(x, y, margin = 160) {
          y >= _camView.top - margin && y <= _camView.bottom + margin;
 }
 
-/* ==================== RADIAL GLOW & GRADIENT OFFSCREEN CACHES (ZERO shadowBlur) ==================== */
+/* ==================== RADIAL GLOW, SKILL PARTICLE & GRADIENT PRE-BAKED GPU CACHES (ZERO shadowBlur) ==================== */
 const GlowCache = {
   _map: new Map(),
+  _particles: new Map(),
+  _warmed: false,
+
+  _make(sz) {
+    if (typeof document === 'undefined') return null;
+    return (typeof OffscreenCanvas !== 'undefined')
+      ? new OffscreenCanvas(sz, sz)
+      : Object.assign(document.createElement('canvas'), { width: sz, height: sz });
+  },
+
   get(col) {
+    if (!col) return null;
     let c = this._map.get(col);
     if (c || typeof document === 'undefined') return c;
     try {
-      const sz = 96;
-      c = (typeof OffscreenCanvas !== 'undefined')
-        ? new OffscreenCanvas(sz, sz)
-        : Object.assign(document.createElement('canvas'), { width: sz, height: sz });
+      const sz = 64;
+      c = this._make(sz);
+      if (!c) return null;
       const g = c.getContext('2d');
       if (!g) return null;
       const half = sz / 2;
       const grd = g.createRadialGradient(half, half, 2, half, half, half);
       grd.addColorStop(0, col);
-      grd.addColorStop(0.35, col.length === 7 ? col + '88' : col);
+      grd.addColorStop(0.38, col.length === 7 ? col + '99' : col);
       grd.addColorStop(1, 'rgba(0,0,0,0)');
       g.fillStyle = grd;
       g.fillRect(0, 0, sz, sz);
       this._map.set(col, c);
       return c;
     } catch (e) { return null; }
+  },
+
+  /** Pre-baked 32x32 glowing skill spark / magic orb sprite (replaces slow arc() & flat fillRect squares!) */
+  getParticle(col) {
+    if (!col) return null;
+    let c = this._particles.get(col);
+    if (c || typeof document === 'undefined') return c;
+    try {
+      const sz = 32;
+      c = this._make(sz);
+      if (!c) return null;
+      const g = c.getContext('2d');
+      if (!g) return null;
+      const half = sz / 2;
+      const grd = g.createRadialGradient(half, half, 1, half, half, half);
+      grd.addColorStop(0, '#ffffff');
+      grd.addColorStop(0.28, col);
+      grd.addColorStop(0.62, col.length === 7 ? col + '99' : col);
+      grd.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, sz, sz);
+      if (this._particles.size > 64) this._particles.clear();
+      this._particles.set(col, c);
+      return c;
+    } catch (e) { return null; }
+  },
+
+  /** Pre-bake all hero, mob, boss & element glow halos + glowing particle sprites once during boot loading */
+  async prewarmAll() {
+    if (typeof document === 'undefined') return;
+    const cols = [
+      '#fde047', '#fbbf24', '#f59e0b', '#f97316', '#fb923c', '#ea580c',
+      '#ef4444', '#f43f5e', '#fb7185', '#be123c', '#dc2626',
+      '#a855f7', '#c084fc', '#e879f9', '#9333ea', '#7c3aed',
+      '#38bdf8', '#22d3ee', '#7dd3fc', '#60a5fa', '#93c5fd', '#bae6fd', '#e0f2fe',
+      '#4ade80', '#84cc16', '#bef264', '#22c55e', '#a3e635', '#2dd4bf',
+      '#ffffff', '#e2e8f0', '#cbd5e1', '#a8a29e', '#d97706', '#a16207', '#f472b6'
+    ];
+    for (let i = 0; i < cols.length; i++) {
+      this.get(cols[i]);
+      this.getParticle(cols[i]);
+    }
+    if (typeof createImageBitmap === 'function') {
+      try {
+        for (const [k, c] of this._map.entries()) {
+          if (c && typeof c.getContext === 'function') {
+            const bmp = await createImageBitmap(c).catch(() => null);
+            if (bmp) this._map.set(k, bmp);
+          }
+        }
+        for (const [k, c] of this._particles.entries()) {
+          if (c && typeof c.getContext === 'function') {
+            const bmp = await createImageBitmap(c).catch(() => null);
+            if (bmp) this._particles.set(k, bmp);
+          }
+        }
+      } catch (e) {}
+    }
+    this._warmed = true;
   }
 };
 
@@ -387,6 +456,24 @@ const GradientSpriteCache = {
       this._stalkerDarkMask = c;
       return c;
     } catch (e) { return null; }
+  },
+
+  prewarmAll() {
+    if (typeof document === 'undefined') return;
+    this.getDragonTrail();
+    this.getTitleVignette();
+    this.getBloodMoonMask();
+    this.getSandstormBlindMask();
+    this.getStalkerDarknessMask();
+    this.getPortalCore(false, '#dc2626');
+    for (const c of ['#38bdf8', '#fbbf24', '#a855f7', '#4ade80', '#f97316', '#f43f5e']) {
+      this.getPortalCore(true, c);
+    }
+    for (const rc of ['#94a3b8', '#4ade80', '#38bdf8', '#c084fc', '#fbbf24', '#ef4444', '#fb923c', '#f43f5e']) {
+      this.getLootBeam(rc, false);
+      this.getLootBeam(rc, true);
+    }
+    if (typeof ShadowCache !== 'undefined' && ShadowCache._getUnit) ShadowCache._getUnit();
   }
 };
 
@@ -410,18 +497,15 @@ const AdditiveBatch = {
   },
 
   pushGlow(x, y, radius, color, alpha = 0.52, critical = false) {
-    if (!color || radius <= 0 || this._count >= 160) return;
-    const caps = (typeof Account !== 'undefined' && Account.getQualityCaps) ? Account.getQualityCaps() : { secondaryGlow: true };
-    const lowPerf = typeof Game !== 'undefined' && !!Game.lowPerfThrottle;
-    if (!critical && (lowPerf || !caps.secondaryGlow)) return;
+    if (!color || radius <= 0 || this._count >= 512) return;
     if (_camView.active && !isOnScreen(x, y, Math.max(160, radius))) return;
     const s = this._allocSlot();
     s.kind = 0; s.x = x; s.y = y; s.w = radius; s.color = color;
-    s.alpha = critical ? alpha : alpha * 0.85;
+    s.alpha = critical ? alpha : alpha * 0.9;
   },
 
   pushVfx(key, x, y, w, h, angle = 0, alpha = 1, scaleY = 1) {
-    if (!key || alpha <= 0.004 || w <= 0 || h <= 0 || this._count >= 160) return false;
+    if (!key || alpha <= 0.004 || w <= 0 || h <= 0 || this._count >= 512) return false;
     if (typeof SpriteMgr === 'undefined' || !SpriteMgr.getVfx(key)) return false;
     if (_camView.active && !isOnScreen(x, y, Math.max(160, Math.max(w, h) * 0.6))) return true;
     const s = this._allocSlot();
@@ -461,15 +545,12 @@ const AdditiveBatch = {
 
 function drawGlowSprite(ctx, x, y, radius, color, alpha = 0.52, critical = false) {
   if (!color || radius <= 0) return;
-  const caps = (typeof Account !== 'undefined' && Account.getQualityCaps) ? Account.getQualityCaps() : { secondaryGlow: true };
-  const lowPerf = typeof Game !== 'undefined' && !!Game.lowPerfThrottle;
-  if (!critical && (lowPerf || !caps.secondaryGlow)) return;
   const gc = GlowCache.get(color);
   if (!gc) return;
   const prevA = ctx.globalAlpha;
   // Inside Pass 1 ('source-over'), NEVER toggle globalCompositeOperation mid-loop!
   if (AdditiveBatch.active) {
-    ctx.globalAlpha = prevA * (critical ? alpha * 0.85 : alpha * 0.68);
+    ctx.globalAlpha = prevA * (critical ? alpha * 0.88 : alpha * 0.75);
     ctx.drawImage(gc, x - radius, y - radius, radius * 2, radius * 2);
     ctx.globalAlpha = prevA;
     return;
@@ -477,14 +558,14 @@ function drawGlowSprite(ctx, x, y, radius, color, alpha = 0.52, critical = false
   const prevComp = ctx.globalCompositeOperation;
   const switchComp = prevComp !== 'lighter';
   if (switchComp) ctx.globalCompositeOperation = 'lighter';
-  ctx.globalAlpha = prevA * (critical ? alpha : alpha * 0.85);
+  ctx.globalAlpha = prevA * (critical ? alpha : alpha * 0.9);
   ctx.drawImage(gc, x - radius, y - radius, radius * 2, radius * 2);
   ctx.globalAlpha = prevA;
   if (switchComp) ctx.globalCompositeOperation = prevComp;
 }
 
 function getFastSprite(img) {
-  return (img && img._scaled) ? img._scaled : img;
+  return (img && (img._bitmap || img._scaled)) || img;
 }
 
 /* ==================== PRE-BAKED HIT-FLASH & FREEZE TINT CACHE (ZERO ctx.filter) ==================== */
@@ -578,6 +659,42 @@ const MapChunkCache = {
     return drew;
   },
 
+  async prebakeAll(game, m, onProgress = null) {
+    if (typeof document === 'undefined' || !m || m.isHub) return 0;
+    const dg = game ? game.dungeon : null;
+    const prefix = `${m.id}:${dg ? dg.seed : 0}`;
+    if (this._keyPrefix !== prefix) {
+      this._chunks.clear();
+      this._keyPrefix = prefix;
+    }
+    const s = this.SIZE;
+    const cx0 = -1, cx1 = Math.ceil((m.w + 256) / s);
+    const cy0 = -1, cy1 = Math.ceil((m.h + 256) / s);
+    const total = Math.max(1, (cx1 - cx0 + 1) * (cy1 - cy0 + 1));
+    let done = 0;
+    const canBitmap = typeof createImageBitmap === 'function';
+    for (let cy = cy0; cy <= cy1; cy++) {
+      for (let cx = cx0; cx <= cx1; cx++) {
+        const key = `${prefix}:${cx}:${cy}`;
+        if (!this._chunks.has(key)) {
+          const c = this._bakeChunk(game, m, cx, cy, s);
+          if (c) {
+            if (canBitmap) {
+              const bmp = await createImageBitmap(c).catch(() => null);
+              this._chunks.set(key, bmp || c);
+            } else {
+              this._chunks.set(key, c);
+            }
+          }
+        }
+        done++;
+        if (typeof onProgress === 'function') onProgress(done, total);
+        if (done % 16 === 0) await new Promise(r => setTimeout(r, 0));
+      }
+    }
+    return done;
+  },
+
   _bakeChunk(game, m, cx, cy, s) {
     try {
       const c = (typeof OffscreenCanvas !== 'undefined')
@@ -610,6 +727,51 @@ const WallRowCache = {
   _rows: new Map(),
   _prefix: '',
   clear() { this._rows.clear(); },
+
+  async prebakeAll(dg, wallTex) {
+    if (typeof document === 'undefined' || !dg || !dg.wallRows) return 0;
+    const keyPrefix = `${dg.mapId}:${dg.seed || 0}`;
+    if (this._prefix !== keyPrefix) {
+      this._rows.clear();
+      this._prefix = keyPrefix;
+    }
+    let count = 0;
+    const segW = this.SEG_W;
+    const canBitmap = typeof createImageBitmap === 'function';
+    for (let ri = 0; ri < dg.wallRows.length; ri++) {
+      const row = dg.wallRows[ri];
+      const rKey = `${row.gy}:${wallTex ? 1 : 0}`;
+      let meta = this._rows.get(rKey);
+      if (!meta) {
+        let minX = Infinity, maxX = -Infinity;
+        for (const tr of row.topRuns) { if (tr.x < minX) minX = tr.x; if (tr.x + tr.w > maxX) maxX = tr.x + tr.w; }
+        for (const sf of row.southFaces) { if (sf.x < minX) minX = sf.x; if (sf.x + sf.w > maxX) maxX = sf.x + sf.w; }
+        if (!isFinite(minX) || maxX <= minX) continue;
+        meta = { minX: Math.floor(minX - 4), maxX: Math.ceil(maxX + 4), y0: Math.floor(row.y - 10), ch: Math.ceil((row.baseY - row.y) + 22), segs: new Map() };
+        this._rows.set(rKey, meta);
+      }
+      const sStart = Math.floor(meta.minX / segW), sEnd = Math.floor((meta.maxX - 1) / segW);
+      for (let sIdx = sStart; sIdx <= sEnd; sIdx++) {
+        if (meta.segs.has(sIdx)) continue;
+        const segL = Math.max(meta.minX, sIdx * segW), segR = Math.min(meta.maxX, (sIdx + 1) * segW), cw = segR - segL;
+        if (cw <= 0) continue;
+        try {
+          const canvas = (typeof OffscreenCanvas !== 'undefined') ? new OffscreenCanvas(cw, meta.ch) : Object.assign(document.createElement('canvas'), { width: cw, height: meta.ch });
+          const g = canvas.getContext('2d');
+          if (g) {
+            g.imageSmoothingEnabled = false;
+            g.translate(-segL, -meta.y0);
+            drawDungeonWallRow25D(g, this._buildSegmentRow(row, segL, segR), dg.mapId, 0, wallTex);
+            const finalSpr = canBitmap ? (await createImageBitmap(canvas).catch(() => null)) || canvas : canvas;
+            meta.segs.set(sIdx, finalSpr);
+            count++;
+          }
+        } catch (e) {}
+      }
+      if ((ri + 1) % 8 === 0) await new Promise(r => setTimeout(r, 0));
+    }
+    return count;
+  },
 
   _buildSegmentRow(row, sx0, sx1) {
     const padX = 48;
@@ -1724,8 +1886,9 @@ function drawHeroVisual(ctx, heroId, opts) {
     ctx.save();
     ctx.translate(0, -bob);
     ctx.imageSmoothingEnabled = false;
+    const fastSheet = getFastSprite(sheet);
     if (resolvedDir === 'up') drawWeaponsFor4Dir();
-    ctx.drawImage(sheet, sx, 0, sheetFw, sheetFh, dx, dy, dw, dh);
+    ctx.drawImage(fastSheet, sx, 0, sheetFw, sheetFh, dx, dy, dw, dh);
     if (hitFlash > 0) {
       const wMask = SpriteTintCache.getMask(`hero_${heroId}_d${dirIdx}`, sheet, '#ffffff', sx, 0, sheetFw, sheetFh);
       if (wMask) {
@@ -3113,7 +3276,7 @@ const WeatherSpriteCache = {
 
 function drawWeatherScreen(ctx, mapDef, particles, w, h) {
   const caps = (typeof Account !== 'undefined' && Account.getQualityCaps) ? Account.getQualityCaps() : null;
-  if ((caps && caps.weatherScale <= 0) || (typeof Game !== 'undefined' && Game.lowPerfThrottle)) return;
+  if (caps && caps.weatherScale <= 0) return;
   // Subtle biome color tint
   if (mapDef.tint) {
     ctx.fillStyle = mapDef.tint;
@@ -3762,14 +3925,20 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
   const pal = DUNGEON_BIOME_PALETTES[dg.mapId] || DUNGEON_BIOME_PALETTES[1];
   const wallTex = getOptionalWallPattern(ctx, dg.mapId);
 
-  // 1. 2.5D Wall Rows (offscreen 512px horizontal segment-cached + viewport-culled for 120 FPS)
+  // 1. 2.5D Wall Rows (offscreen 512px horizontal segment-cached + viewport-culled + pooled ZERO-GC!)
   if (dg.wallRows) {
-    for (const row of dg.wallRows) {
+    const pushNode = renderList._pushNode;
+    for (let wi = 0; wi < dg.wallRows.length; wi++) {
+      const row = dg.wallRows[wi];
       if (viewRect && (row.baseY + 20 < viewRect.top || row.y - 16 > viewRect.bottom)) continue;
-      renderList.push({
-        y: row.baseY - 1,
-        fn: () => WallRowCache.drawRow(ctx, row, dg.mapId, dg.seed || 0, time, wallTex, viewRect)
-      });
+      if (pushNode) {
+        pushNode(row.baseY - 1, 8, row, dg.mapId, dg.seed || 0, wallTex, viewRect);
+      } else {
+        renderList.push({
+          y: row.baseY - 1,
+          fn: () => WallRowCache.drawRow(ctx, row, dg.mapId, dg.seed || 0, time, wallTex, viewRect)
+        });
+      }
     }
   } else if (dg.wallBlocks) {
     for (const wb of dg.wallBlocks) {
@@ -6685,14 +6854,13 @@ const FLOAT_FONT_NORMAL = '900 14px "Baloo 2", sans-serif';
 const FLOAT_FONT_CRIT = '900 20px "Baloo 2", sans-serif';
 
 /** Batched Damage-Float Renderer: sets ctx.font at most TWICE/frame (normal + crit), zero strokeText on Low/Medium! */
-function drawFloatingDamageNumbers(ctx, floats, caps = null, lowPerfThrottle = false) {
+function drawFloatingDamageNumbers(ctx, floats, caps = null, _lowPerfThrottle = false) {
   if (!floats || floats.length === 0) return;
   _floatNormBuf.length = 0;
   _floatCritBuf.length = 0;
   for (let i = 0; i < floats.length; i++) {
     const fl = floats[i];
     if (!fl || fl.life <= 0) continue;
-    if (lowPerfThrottle && !fl.isCrit) continue;
     if (!isOnScreen(fl.x, fl.y, 160)) continue;
     if (fl.isCrit) _floatCritBuf.push(fl);
     else _floatNormBuf.push(fl);
@@ -6700,7 +6868,7 @@ function drawFloatingDamageNumbers(ctx, floats, caps = null, lowPerfThrottle = f
   if (_floatNormBuf.length === 0 && _floatCritBuf.length === 0) return;
 
   const qId = caps ? caps.id : 'high';
-  const useStroke = !lowPerfThrottle && qId === 'high';
+  const useStroke = qId === 'high' || qId === 'medium';
   const useShadow1px = !useStroke && (qId === 'medium' && !lowPerfThrottle);
   ctx.textAlign = 'center';
   if (useStroke) {

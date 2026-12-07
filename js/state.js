@@ -958,9 +958,9 @@ const FPS_LIMIT_STORAGE_KEY = 'aetheria_fps_limit';
 const AUTO_LOW_PERF_STORAGE_KEY = 'aetheria_auto_low_perf';
 
 const GRAPHICS_PRESETS = {
-  high:   { id: 'high',   label: 'Cao',  maxDpr: 1, maxParticles: 120, maxHitVfx: 12, maxFloats: 36, weatherScale: 1.0, ghosts: true,  secondaryGlow: true,  shake: true },
-  medium: { id: 'medium', label: 'Vừa',  maxDpr: 1, maxParticles: 65,  maxHitVfx: 10, maxFloats: 24, weatherScale: 0.5, ghosts: true,  secondaryGlow: false, shake: true },
-  low:    { id: 'low',    label: 'Thấp', maxDpr: 1, maxParticles: 30,  maxHitVfx: 8,  maxFloats: 16, weatherScale: 0,   ghosts: false, secondaryGlow: false, shake: false }
+  high:   { id: 'high',   label: 'Cao',  maxDpr: 1, maxParticles: 280, maxHitVfx: 32, maxFloats: 48, weatherScale: 1.0,  ghosts: true, secondaryGlow: true, shake: true },
+  medium: { id: 'medium', label: 'Vừa',  maxDpr: 1, maxParticles: 200, maxHitVfx: 24, maxFloats: 36, weatherScale: 0.75, ghosts: true, secondaryGlow: true, shake: true },
+  low:    { id: 'low',    label: 'Thấp', maxDpr: 1, maxParticles: 140, maxHitVfx: 16, maxFloats: 28, weatherScale: 0.5,  ghosts: true, secondaryGlow: true, shake: true }
 };
 
 function isMobileDevice() {

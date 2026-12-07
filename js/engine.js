@@ -16,7 +16,7 @@ const Game = {
   camX: 900, camY: 900, camZoom: 1.0, targetCamZoom: 1.0, transitioning: false,
   dpr: 1, fps: 60, jsFrameMs: 0, _loopRunning: false, _fpsFrames: 0, _fpsWinStart: 0, _fpsCapLastMs: 0,
   lowPerfThrottle: false, _autoPerfFrames: 0, _autoPerfWinStart: 0, _lowFpsStreakSec: 0, _highFpsStreakSec: 0, perfFps1s: 60,
-  _frameTick: 0, _eProjSeq: 0, MAX_EPROJS: 80, _projSeq: 0, MAX_PROJS: 65, _zoneSeq: 0, MAX_ZONES: 18,
+  _frameTick: 0, _eProjSeq: 0, MAX_EPROJS: 140, _projSeq: 0, MAX_PROJS: 140, _zoneSeq: 0, MAX_ZONES: 36, _prebakeSeq: 0, _inTeleportPrebake: false,
   _activeActors: [], _coopHeroList: [], _renderList: [], _renderPool: [], _renderPoolIdx: 0,
   _drawEnemies: [], _drawSummons: [], _drawProjs: [], _drawEProjs: [],
   _drawTeammates: [], _downedTeammates: [], _lockMobs: [],
@@ -72,7 +72,7 @@ const Game = {
   addEProj(ep) {
     if (!ep) return;
     ep._seq = ++this._eProjSeq;
-    const cap = this.MAX_EPROJS || 80;
+    const cap = this.MAX_EPROJS || 140;
     if (this.eProjs.length >= cap) {
       const p = this.p;
       const px = p ? p.x : 0, py = p ? p.y : 0;
@@ -101,32 +101,23 @@ const Game = {
     this.eProjs.push(ep);
   },
 
-  /** Toggle auto low-performance throttle mode & rescale Pool limits cleanly */
+  /** VFX preservation: keep perf telemetry updated, never disable or degrade particles/glows/floats/weather */
   setLowPerfThrottle(active) {
-    const next = !!active;
-    if (this.lowPerfThrottle === next) return;
-    this.lowPerfThrottle = next;
+    this.lowPerfThrottle = false;
     if (typeof Pools !== 'undefined' && Pools.applyQuality && typeof Account !== 'undefined' && Account.getQualityCaps) {
-      Pools.applyQuality(Account.getQualityCaps(), next);
+      Pools.applyQuality(Account.getQualityCaps(), false);
     }
     if (typeof UI !== 'undefined' && UI.updateNetDiagBadge) UI.updateNetDiagBadge();
   },
 
   /**
-   * Auto-FPS Scaler (1.0s rolling window):
-   * - FPS < 38 continuous >= 2.0s while PLAYING -> enable lowPerfThrottle
-   * - FPS > 52 continuous >= 4.0s -> restore normal quality
+   * 1.0s rolling FPS telemetry monitor (never strips skill VFX or particles).
    */
   updateAutoPerfScaler(now, isSampleFrame = true) {
-    const enabled = (typeof Account !== 'undefined' && Account.isAutoLowPerfEnabled)
-      ? Account.isAutoLowPerfEnabled()
-      : true;
-    if (!enabled || this.state !== 'PLAYING') {
+    if (this.lowPerfThrottle) this.setLowPerfThrottle(false);
+    if (this.state !== 'PLAYING') {
       this._autoPerfFrames = 0;
       this._autoPerfWinStart = now;
-      this._lowFpsStreakSec = 0;
-      this._highFpsStreakSec = 0;
-      if (!enabled && this.lowPerfThrottle) this.setLowPerfThrottle(false);
       return;
     }
     if (!this._autoPerfWinStart) {
@@ -137,40 +128,14 @@ const Game = {
     const winMs = now - this._autoPerfWinStart;
     if (winMs < 1000) return;
     if (winMs > 2500) {
-      // Ignore background-tab pause spikes so switching tabs doesn't trigger throttle
       this._autoPerfFrames = 0;
       this._autoPerfWinStart = now;
       return;
     }
-    const winSec = winMs / 1000;
     const avgFps = (this._autoPerfFrames * 1000) / Math.max(1, winMs);
     this.perfFps1s = Math.min(360, Math.max(1, Math.round(avgFps)));
     this._autoPerfFrames = 0;
     this._autoPerfWinStart = now;
-
-    if (!this.lowPerfThrottle) {
-      if (avgFps < 38) {
-        this._lowFpsStreakSec += winSec;
-        if (this._lowFpsStreakSec >= 2.0) {
-          this._lowFpsStreakSec = 0;
-          this._highFpsStreakSec = 0;
-          this.setLowPerfThrottle(true);
-        }
-      } else {
-        this._lowFpsStreakSec = 0;
-      }
-    } else {
-      if (avgFps > 52) {
-        this._highFpsStreakSec += winSec;
-        if (this._highFpsStreakSec >= 4.0) {
-          this._highFpsStreakSec = 0;
-          this._lowFpsStreakSec = 0;
-          this.setLowPerfThrottle(false);
-        }
-      } else {
-        this._highFpsStreakSec = 0;
-      }
-    }
   },
 
   isInDomainPortalSafeZone(x, y, safeR = 220) {
@@ -219,11 +184,11 @@ const Game = {
     return null;
   },
 
-  /** Hard-cap player/summon projectiles at MAX_PROJS (65): evict oldest secondary bullet first */
+  /** Hard-cap player/summon projectiles at MAX_PROJS (140): evict oldest secondary bullet first */
   addProj(pr) {
     if (!pr) return null;
     pr._seq = ++this._projSeq;
-    const cap = this.MAX_PROJS || 65;
+    const cap = this.MAX_PROJS || 140;
     if (this.projs.length >= cap) {
       let secIdx = -1, secSeq = Infinity;
       let oldIdx = 0, oldSeq = Infinity;
@@ -243,11 +208,11 @@ const Game = {
     return pr;
   },
 
-  /** Hard-cap AoE zones at MAX_ZONES (18): evict oldest minor trail/puddle zone first */
+  /** Hard-cap AoE zones at MAX_ZONES (36): evict oldest minor trail/puddle zone first */
   addZone(z) {
     if (!z) return null;
     z._seq = ++this._zoneSeq;
-    const cap = this.MAX_ZONES || 18;
+    const cap = this.MAX_ZONES || 36;
     if (this.zones.length >= cap) {
       let minorIdx = -1, minorSeq = Infinity;
       let nonCritIdx = -1, nonCritSeq = Infinity;
@@ -450,11 +415,30 @@ const Game = {
     const loadOverlay = document.getElementById('pixelLoadingOverlay');
     const loadBar = document.getElementById('loadingProgressBar');
     const loadTxt = document.getElementById('loadingProgressText');
+    const setLoadProg = (pct, msg) => {
+      const clamped = Math.min(100, Math.max(0, Math.round(pct)));
+      if (loadBar) loadBar.style.width = `${clamped}%`;
+      if (loadTxt) loadTxt.textContent = msg || `Đang tải thế giới Aetheria... ${clamped}%`;
+    };
     await SpriteMgr.init((done, total) => {
-      const pct = Math.min(100, Math.round((done / Math.max(1, total)) * 100));
-      if (loadBar) loadBar.style.width = `${pct}%`;
-      if (loadTxt) loadTxt.textContent = `Đang tải thế giới Aetheria... ${pct}%`;
+      const pct = Math.round((done / Math.max(1, total)) * 70);
+      setLoadProg(pct, `Đang tải Sprite & Hiệu ứng chiêu... ${pct}%`);
     });
+    setLoadProg(72, 'Đang dựng GPU Cache hào quang kỹ năng... 72%');
+    try {
+      if (typeof GlowCache !== 'undefined' && GlowCache.prewarmAll) await GlowCache.prewarmAll();
+      if (typeof GradientSpriteCache !== 'undefined' && GradientSpriteCache.prewarmAll) GradientSpriteCache.prewarmAll();
+    } catch (e) {}
+    setLoadProg(78, 'Đang kết xuất bản đồ Thành phố Aetheria... 78%');
+    try {
+      if (typeof CityHousingRenderer !== 'undefined' && CityHousingRenderer.prebakeCityChunks) {
+        await CityHousingRenderer.prebakeCityChunks((done, total) => {
+          const pct = 78 + Math.round((done / Math.max(1, total)) * 22);
+          setLoadProg(pct, `Đang kết xuất bản đồ Thành phố... ${pct}%`);
+        });
+      }
+    } catch (e) {}
+    setLoadProg(100, 'Sẵn sàng! 100%');
     if (loadOverlay) {
       loadOverlay.classList.add('opacity-0', 'pointer-events-none');
       setTimeout(() => loadOverlay.classList.add('hidden'), 260);
@@ -640,16 +624,48 @@ const Game = {
     const fade = document.getElementById('mapFadeOverlay');
     fade.style.opacity = '1';
     setTimeout(async () => {
+      this._inTeleportPrebake = true;
       try {
         if (typeof SpriteMgr !== 'undefined' && SpriteMgr.ensureChapterAssets) {
           await SpriteMgr.ensureChapterAssets(id);
         }
-      } catch (e) {}
-      this.loadMapInstance(id, true, nextSeed);
+        this.loadMapInstance(id, true, nextSeed);
+        await this.prebakeCurrentMapChunks();
+      } catch (e) {
+        if (!this.currentMap || this.currentMap.id !== id) this.loadMapInstance(id, true, nextSeed);
+      } finally {
+        this._inTeleportPrebake = false;
+      }
       fade.style.opacity = '0';
       setTimeout(() => { this.transitioning = false; }, 400);
     }, 320);
     return true;
+  },
+
+  /** Pre-bake 512x512 map ground chunks & 2.5D dungeon wall rows to GPU ImageBitmaps during transition/load */
+  async prebakeCurrentMapChunks(onProgress = null) {
+    const m = this.currentMap;
+    if (!m) return 0;
+    const seq = ++this._prebakeSeq;
+    const targetMapId = m.id;
+    const targetSeed = this.mapSeed;
+    const stale = () => this._prebakeSeq !== seq || !this.currentMap || this.currentMap.id !== targetMapId || this.mapSeed !== targetSeed;
+    if (m.isHub) {
+      if (typeof CityHousingRenderer !== 'undefined' && CityHousingRenderer.prebakeCityChunks) {
+        return await CityHousingRenderer.prebakeCityChunks(onProgress);
+      }
+      return 0;
+    }
+    let total = 0;
+    if (typeof MapChunkCache !== 'undefined' && MapChunkCache.prebakeAll) {
+      total += await MapChunkCache.prebakeAll(this, m, onProgress);
+    }
+    if (stale()) return total;
+    if (this.dungeon && typeof WallRowCache !== 'undefined' && WallRowCache.prebakeAll) {
+      const wallTex = (typeof getOptionalWallPattern === 'function' && this.ctx) ? getOptionalWallPattern(this.ctx, this.dungeon.mapId) : null;
+      await WallRowCache.prebakeAll(this.dungeon, wallTex);
+    }
+    return total;
   },
 
   loadMapInstance(mapId, showBanner = true, forcedSeed = null) {
@@ -737,6 +753,14 @@ const Game = {
     this._minimapLastTime = -1;
     if (typeof MapChunkCache !== 'undefined') MapChunkCache.clear();
     if (typeof WallRowCache !== 'undefined') WallRowCache.clear();
+    if (!m.isHub && !this._inTeleportPrebake && typeof window !== 'undefined' && typeof setTimeout === 'function') {
+      const expectedMap = m.id, expectedSeed = this.mapSeed;
+      setTimeout(() => {
+        if (!this._inTeleportPrebake && this.currentMap && this.currentMap.id === expectedMap && this.mapSeed === expectedSeed) {
+          this.prebakeCurrentMapChunks().catch(() => {});
+        }
+      }, 0);
+    }
     if (typeof SpatialGrid !== 'undefined') SpatialGrid.rebuild(null);
     if (typeof UI !== 'undefined' && UI.resetHudCache) UI.resetHudCache();
     this.setLetterbox(false);
@@ -1170,6 +1194,14 @@ const Game = {
     this._minimapLastTime = -1;
     if (typeof MapChunkCache !== 'undefined') MapChunkCache.clear();
     if (typeof WallRowCache !== 'undefined') WallRowCache.clear();
+    if (!m.isHub && !this._inTeleportPrebake && typeof window !== 'undefined' && typeof setTimeout === 'function') {
+      const expectedMap = m.id, expectedSeed = this.mapSeed;
+      setTimeout(() => {
+        if (!this._inTeleportPrebake && this.currentMap && this.currentMap.id === expectedMap && this.mapSeed === expectedSeed) {
+          this.prebakeCurrentMapChunks().catch(() => {});
+        }
+      }, 0);
+    }
     if (typeof SpatialGrid !== 'undefined') SpatialGrid.rebuild(null);
     if (typeof UI !== 'undefined' && UI.resetHudCache) UI.resetHudCache();
     this.setLetterbox(false);
@@ -11485,7 +11517,8 @@ const Game = {
         const mSpr = (typeof SpriteMgr !== 'undefined' && SpriteMgr.itemSprites) ? SpriteMgr.itemSprites[l.matId] : null;
         if (mSpr && mSpr.complete && mSpr.naturalWidth > 0) {
           const sz = isSpec ? 34 : 30;
-          ctx.drawImage(mSpr, Math.round(lx - sz * 0.5), Math.round(bobY - sz * 0.5), sz, sz);
+          const fastMat = (typeof getFastSprite === 'function') ? getFastSprite(mSpr) : mSpr;
+          ctx.drawImage(fastMat, Math.round(lx - sz * 0.5), Math.round(bobY - sz * 0.5), sz, sz);
         } else if (isMbMat && typeof drawMiniBossMaterialIconOnCtx === 'function') {
           ctx.save(); ctx.translate(lx - 16, bobY - 16);
           drawMiniBossMaterialIconOnCtx(ctx, l.matId, 32);
@@ -11525,15 +11558,17 @@ const Game = {
       }
       if (eqSpr && eqSpr.complete && eqSpr.naturalWidth > 0) {
         const sz = (l.item.redPassive || l.item.uniqueEffect) ? 32 : 28;
-        ctx.save();
-        ctx.globalAlpha = 0.34;
-        ctx.fillStyle = col;
-        ctx.beginPath(); ctx.arc(lx, ly + 2, sz * 0.44, 0, Math.PI * 2); ctx.fill();
-        ctx.restore();
+        const lHalo = (typeof GlowCache !== 'undefined' && GlowCache.get) ? GlowCache.get(col) : null;
+        if (lHalo) {
+          ctx.globalAlpha = 0.36;
+          ctx.drawImage(lHalo, lx - sz, ly + 2 - sz, sz * 2, sz * 2);
+          ctx.globalAlpha = 1;
+        }
         const aspect = eqSpr.naturalWidth / Math.max(1, eqSpr.naturalHeight);
         const dw = aspect >= 1 ? sz : Math.max(12, Math.round(sz * aspect));
         const dh = aspect >= 1 ? Math.max(12, Math.round(sz / aspect)) : sz;
-        ctx.drawImage(eqSpr, Math.round(lx - dw * 0.5), Math.round(ly - dh * 0.5), dw, dh);
+        const fastEq = (typeof getFastSprite === 'function') ? getFastSprite(eqSpr) : eqSpr;
+        ctx.drawImage(fastEq, Math.round(lx - dw * 0.5), Math.round(ly - dh * 0.5), dw, dh);
       } else {
         ctx.fillStyle = col; ctx.strokeStyle = INK; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.arc(lx, ly, (l.item.redPassive || l.item.uniqueEffect) ? 12 : 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -11630,92 +11665,28 @@ const Game = {
       const tm = teammates[ti];
       if (tm.downed) downedTeammates.push(tm);
       if (!isOnScreen(tm.x, tm.y, 160)) continue;
-      const customAv = remoteAvatars.get(tm.id);
-      const bubble = chatBubbles.get(tm.id);
-      renderList.push({
-        y: tm.y, fn: () => {
-          const pVisScale = (typeof PLAYER_VISUAL_SCALE !== 'undefined') ? PLAYER_VISUAL_SCALE : 1;
-          if (customAv && customAv.complete) {
-            const footY = (typeof HERO_FOOT_Y !== 'undefined') ? HERO_FOOT_Y : 22;
-            const avH = Math.round(68 * pVisScale);
-            const avAsp = (customAv.naturalWidth || 68) / Math.max(1, customAv.naturalHeight || 68);
-            const avW = Math.max(12, Math.round(avH * avAsp));
-            const shRx = Math.round(Math.max(17 * pVisScale, avW * 0.44));
-            const shRy = Math.round(Math.max(6, shRx * 0.34));
-            ctx.save(); ctx.translate(Math.round(tm.x), Math.round(tm.y));
-            ctx.fillStyle = 'rgba(10, 7, 20, 0.42)';
-            ctx.beginPath(); ctx.ellipse(0, footY, shRx, shRy, 0, 0, Math.PI * 2); ctx.fill();
-            ctx.scale(tm.facing, 1);
-            if (tm.downed) ctx.globalAlpha = 0.55;
-            ctx.imageSmoothingEnabled = false;
-            ctx.drawImage(customAv, Math.round(-avW / 2), Math.round(footY - avH), avW, avH);
-            ctx.restore();
-          } else {
-            drawHeroVisual(ctx, tm.heroId, {
-              x: tm.x, y: tm.y, time: this.time, moving: tm.moving, facing: tm.facing, dir: tm.dir,
-              visualScale: pVisScale,
-              swingProgress: tm.swing > 0 ? 1 - tm.swing : 0,
-              weaponType: tm.weaponType, weaponRarity: tm.weaponRarity, weaponSprite: tm.weaponSprite,
-              iFrame: tm.downed ? 0.2 : tm.iFrame, showWeapon: !tm.downed,
-              ragnarShield: (tm.shield || 0) > 0 && tm.heroId === 'ragnar',
-              holyShield: (tm.shield || 0) > 0 && tm.heroId !== 'ragnar'
-            });
-          }
-          drawCoopHeroOverlay(ctx, tm.x, tm.y, tm.name, tm.hp, tm.maxHp, tm.downed, tm.downedTimer, tm.reviveProg, bubble, this.time, pVisScale);
-        }
-      });
+      this._pushRender(tm.y, 5, tm, remoteAvatars.get(tm.id), chatBubbles.get(tm.id));
     }
 
     const myBubble = chatBubbles.get(NetMgr.getLocalId());
-    renderList.push({
-      y: p.y, fn: () => {
-        const pVisScale = (typeof PLAYER_VISUAL_SCALE !== 'undefined') ? PLAYER_VISUAL_SCALE : 1;
-        if (caps.ghosts && p.ghosts.length > 0) {
-          for (let gi = 0; gi < p.ghosts.length; gi++) {
-            const g = p.ghosts[gi];
-            ctx.save(); ctx.globalAlpha = clamp(g.life * 2.1, 0, 0.45);
-            drawHeroVisual(ctx, p.id, { x: g.x, y: g.y, time: this.time, moving: true, facing: g.facing, dir: g.dir, visualScale: pVisScale, showWeapon: false });
-            ctx.restore();
-          }
-        }
-        drawHeroVisual(ctx, p.id, {
-          x: p.x, y: p.y, time: this.time, moving: p.moving, facing: p.facing, dir: p.dir,
-          visualScale: pVisScale,
-          swingProgress: p.swing > 0 ? 1 - p.swing : 0,
-          weaponType: hd.stats.weaponType, weaponRarity: wep ? wep.rarity : 0,
-          weaponSprite: wep ? wep.customSprite : null,
-          iFrame: p.downed ? 0.2 : p.iFrame, hitFlash: p.hitFlash, showWeapon: !p.downed,
-          fever: p.combo >= 25, mist: p.buffs.mist > 0,
-          ragnarShield: p.buffs.ragnarShield > 0 && p.shield > 0,
-          holyShield: (p.shield || 0) > 0 && !(p.buffs.ragnarShield > 0),
-          bloodThirst: p.buffs.bloodThirst > 0,
-          dragonSoul: p.buffs.dragonSoul > 0,
-          necroEmpowered: p.buffs.necroEmpowered > 0,
-          rooted: (p.rooted || 0) > 0,
-          slowed: (p.slowed || 0) > 0
-        });
-        if (p.downed || myBubble) {
-          drawCoopHeroOverlay(ctx, p.x, p.y, NetMgr.getLocalName() || getHeroDef(p.id).name, p.hp, hd.stats.maxHp, p.downed, p.downedTimer, p.reviveProg, myBubble, this.time, pVisScale);
-        }
-      }
-    });
+    this._pushRender(p.y, 4, p, hd, wep, caps, myBubble);
     if (m.isHub && hubInCity && m.waystone && isOnScreen(m.waystone.x, m.waystone.y, 160)) {
-      renderList.push({ y: m.waystone.y + 18, fn: () => drawWaystone(ctx, m.waystone.x, m.waystone.y, this.time) });
+      this._pushRender(m.waystone.y + 18, 7, m.waystone.x, m.waystone.y);
     }
     if (m.returnPortal && isOnScreen(m.returnPortal.x, m.returnPortal.y, 160)) {
       const rpLabel = m.isDomain ? '🚪 Bước Ra Cổng (Về Mê Cung) [F]' : '🏛️ Cổng Về Thành Phố';
-      renderList.push({ y: m.returnPortal.y + 12, fn: () => drawPortal(ctx, m.returnPortal.x, m.returnPortal.y, rpLabel, true, '#38bdf8', this.time) });
+      this._pushRender(m.returnPortal.y + 12, 6, m.returnPortal.x, m.returnPortal.y, rpLabel, true, '#38bdf8');
     }
     if (m.nextPortal && hubInCity && isOnScreen(m.nextPortal.x, m.nextPortal.y, 160)) {
       const bossDead = m.isHub || !!(Account.defeatedBossMaps && Account.defeatedBossMaps[m.id]) || !!(this.dungeonState && this.dungeonState.bossRitualState === 'defeated');
       const unl = bossDead && Account.isMapUnlocked(m.nextPortal.targetMapId);
       const lockMsg = unl ? '' : `Hạ gục ${m.bossName} để mở khóa`;
-      renderList.push({ y: m.nextPortal.y + 12, fn: () => drawPortal(ctx, m.nextPortal.x, m.nextPortal.y, m.nextPortal.label, unl, '#fbbf24', this.time, lockMsg) });
+      this._pushRender(m.nextPortal.y + 12, 6, m.nextPortal.x, m.nextPortal.y, m.nextPortal.label, unl, '#fbbf24', lockMsg);
     }
     const riftOpen = (this.riftState && this.riftState.nextPortalOpen) || (cRiftView && cRiftView.nextPortalOpen);
     if (riftOpen && isOnScreen(1200, 1200, 160)) {
       const flNum = (this.riftState && this.riftState.floor) || (cRiftView ? cRiftView.floor : 1);
-      renderList.push({ y: 1200 + 12, fn: () => drawPortal(ctx, 1200, 1200, `🌀 Sang Tầng ${flNum + 1} [F]`, true, '#38bdf8', this.time) });
+      this._pushRender(1200 + 12, 6, 1200, 1200, `🌀 Sang Tầng ${flNum + 1} [F]`, true, '#38bdf8');
     }
     if (typeof collectSpecialEventRenderables === 'function') {
       collectSpecialEventRenderables(ctx, this, renderList, this.time);
@@ -11749,6 +11720,74 @@ const Game = {
           break;
         }
         case 3: drawMonster(ctx, rn.a, tNow); break;
+        case 4: {
+          const pl = rn.a, plHd = rn.b, plWep = rn.c, qCaps = rn.d, bubble = rn.e;
+          const pVisScale = (typeof PLAYER_VISUAL_SCALE !== 'undefined') ? PLAYER_VISUAL_SCALE : 1;
+          if (qCaps.ghosts && pl.ghosts.length > 0) {
+            for (let gi = 0; gi < pl.ghosts.length; gi++) {
+              const g = pl.ghosts[gi];
+              ctx.save(); ctx.globalAlpha = clamp(g.life * 2.1, 0, 0.45);
+              drawHeroVisual(ctx, pl.id, { x: g.x, y: g.y, time: tNow, moving: true, facing: g.facing, dir: g.dir, visualScale: pVisScale, showWeapon: false });
+              ctx.restore();
+            }
+          }
+          drawHeroVisual(ctx, pl.id, {
+            x: pl.x, y: pl.y, time: tNow, moving: pl.moving, facing: pl.facing, dir: pl.dir,
+            visualScale: pVisScale,
+            swingProgress: pl.swing > 0 ? 1 - pl.swing : 0,
+            weaponType: plHd.stats.weaponType, weaponRarity: plWep ? plWep.rarity : 0,
+            weaponSprite: plWep ? plWep.customSprite : null,
+            iFrame: pl.downed ? 0.2 : pl.iFrame, hitFlash: pl.hitFlash, showWeapon: !pl.downed,
+            fever: pl.combo >= 25, mist: pl.buffs.mist > 0,
+            ragnarShield: pl.buffs.ragnarShield > 0 && pl.shield > 0,
+            holyShield: (pl.shield || 0) > 0 && !(pl.buffs.ragnarShield > 0),
+            bloodThirst: pl.buffs.bloodThirst > 0,
+            dragonSoul: pl.buffs.dragonSoul > 0,
+            necroEmpowered: pl.buffs.necroEmpowered > 0,
+            rooted: (pl.rooted || 0) > 0,
+            slowed: (pl.slowed || 0) > 0
+          });
+          if (pl.downed || bubble) {
+            drawCoopHeroOverlay(ctx, pl.x, pl.y, NetMgr.getLocalName() || getHeroDef(pl.id).name, pl.hp, plHd.stats.maxHp, pl.downed, pl.downedTimer, pl.reviveProg, bubble, tNow, pVisScale);
+          }
+          break;
+        }
+        case 5: {
+          const tm = rn.a, customAv = rn.b, bubble = rn.c;
+          const pVisScale = (typeof PLAYER_VISUAL_SCALE !== 'undefined') ? PLAYER_VISUAL_SCALE : 1;
+          if (customAv && customAv.complete) {
+            const footY = (typeof HERO_FOOT_Y !== 'undefined') ? HERO_FOOT_Y : 22;
+            const avH = Math.round(68 * pVisScale);
+            const avAsp = (customAv.naturalWidth || 68) / Math.max(1, customAv.naturalHeight || 68);
+            const avW = Math.max(12, Math.round(avH * avAsp));
+            const shRx = Math.round(Math.max(17 * pVisScale, avW * 0.44));
+            const shRy = Math.round(Math.max(6, shRx * 0.34));
+            ctx.save(); ctx.translate(Math.round(tm.x), Math.round(tm.y));
+            ctx.fillStyle = 'rgba(10, 7, 20, 0.42)';
+            ctx.beginPath(); ctx.ellipse(0, footY, shRx, shRy, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.scale(tm.facing, 1);
+            if (tm.downed) ctx.globalAlpha = 0.55;
+            ctx.imageSmoothingEnabled = false;
+            const fastAv = (typeof getFastSprite === 'function') ? getFastSprite(customAv) : customAv;
+            ctx.drawImage(fastAv, Math.round(-avW / 2), Math.round(footY - avH), avW, avH);
+            ctx.restore();
+          } else {
+            drawHeroVisual(ctx, tm.heroId, {
+              x: tm.x, y: tm.y, time: tNow, moving: tm.moving, facing: tm.facing, dir: tm.dir,
+              visualScale: pVisScale,
+              swingProgress: tm.swing > 0 ? 1 - tm.swing : 0,
+              weaponType: tm.weaponType, weaponRarity: tm.weaponRarity, weaponSprite: tm.weaponSprite,
+              iFrame: tm.downed ? 0.2 : tm.iFrame, showWeapon: !tm.downed,
+              ragnarShield: (tm.shield || 0) > 0 && tm.heroId === 'ragnar',
+              holyShield: (tm.shield || 0) > 0 && tm.heroId !== 'ragnar'
+            });
+          }
+          drawCoopHeroOverlay(ctx, tm.x, tm.y, tm.name, tm.hp, tm.maxHp, tm.downed, tm.downedTimer, tm.reviveProg, bubble, tNow, pVisScale);
+          break;
+        }
+        case 6: drawPortal(ctx, rn.a, rn.b, rn.c, rn.d, rn.e, tNow, rn.f); break;
+        case 7: drawWaystone(ctx, rn.a, rn.b, tNow); break;
+        case 8: WallRowCache.drawRow(ctx, rn.a, rn.b, rn.c, tNow, rn.d, rn.e); break;
         case 10: CityHousingRenderer._drawBuilding(ctx, rn.a, tNow, rn.b); break;
         case 11: CityHousingRenderer._drawCityTree(ctx, rn.a.x, rn.a.y, rn.a.s, tNow, rn.b); break;
         case 12: CityHousingRenderer._drawStreetLamp(ctx, rn.a.x, rn.a.y, tNow); break;
@@ -11824,22 +11863,36 @@ const Game = {
     drawAdditiveBatchPass(ctx, zonesToDraw, this.beams, this.slashArcs, projsToDraw, eProjsToDraw, Pools.hitVfxList, this.time, cam);
     AdditiveBatch.end();
 
-    // Particles (frustum culled at 160px, crisp pixel squares, zero arc() path tessellation!)
-    let lastPtCol = null;
-    for (let i = 0; i < Pools.particles.length; i++) {
-      const pt = Pools.particles[i];
-      if (!isOnScreen(pt.x, pt.y, 160)) continue;
-      const a = pt.life / pt.maxLife;
-      ctx.globalAlpha = a < 0 ? 0 : a > 1 ? 1 : a;
-      if (pt.color !== lastPtCol) { ctx.fillStyle = pt.color; lastPtCol = pt.color; }
-      const psz = pt.size <= 1.5 ? 2 : Math.round(pt.size * 2);
-      const phs = psz >> 1;
-      ctx.fillRect(Math.round(pt.x - phs), Math.round(pt.y - phs), psz, psz);
+    // Glowing Skill & Combat Particles (batched in single 'lighter' pass using pre-baked 32x32 GPU spark sprites!)
+    if (Pools.particles.length > 0) {
+      const hasSparkSprite = (typeof GlowCache !== 'undefined' && GlowCache.getParticle);
+      let inLighter = false;
+      let lastPtCol = null;
+      for (let i = 0; i < Pools.particles.length; i++) {
+        const pt = Pools.particles[i];
+        if (!isOnScreen(pt.x, pt.y, 160)) continue;
+        const a = pt.life / pt.maxLife;
+        ctx.globalAlpha = a < 0 ? 0 : a > 1 ? 1 : a;
+        const pSpr = hasSparkSprite ? GlowCache.getParticle(pt.color) : null;
+        if (pSpr) {
+          if (!inLighter) { ctx.globalCompositeOperation = 'lighter'; inLighter = true; }
+          const gsz = Math.max(6, Math.round(pt.size * 4.4));
+          const hs = gsz >> 1;
+          ctx.drawImage(pSpr, Math.round(pt.x - hs), Math.round(pt.y - hs), gsz, gsz);
+        } else {
+          if (inLighter) { ctx.globalCompositeOperation = 'source-over'; inLighter = false; }
+          if (pt.color !== lastPtCol) { ctx.fillStyle = pt.color; lastPtCol = pt.color; }
+          const psz = pt.size <= 1.5 ? 2 : Math.round(pt.size * 2);
+          const phs = psz >> 1;
+          ctx.fillRect(Math.round(pt.x - phs), Math.round(pt.y - phs), psz, psz);
+        }
+      }
+      if (inLighter) ctx.globalCompositeOperation = 'source-over';
     }
 
-    // Floating Damage Numbers (batched: max 2 ctx.font sets/frame, zero strokeText on Low/Medium or lowPerfThrottle)
+    // Floating Damage Numbers (full outline + crisp scale preserved)
     if (Pools.floats.length > 0 && typeof drawFloatingDamageNumbers === 'function') {
-      drawFloatingDamageNumbers(ctx, Pools.floats, caps, !!this.lowPerfThrottle);
+      drawFloatingDamageNumbers(ctx, Pools.floats, caps, false);
     }
     ctx.globalAlpha = 1;
 
@@ -11873,7 +11926,7 @@ const Game = {
       }
       if (lockMobs.length > 0) drawOffscreenLockdownArrows(ctx, this.camX, this.camY, w, h, zm, lockMobs, this.time);
     }
-    if (!(m.isHub && this.hubSubZone === 'house') && !this.lowPerfThrottle && (!caps || caps.weatherScale > 0)) {
+    if (!(m.isHub && this.hubSubZone === 'house') && (!caps || caps.weatherScale > 0)) {
       drawWeatherScreen(ctx, m, this.weatherPts, w, h);
     }
 
