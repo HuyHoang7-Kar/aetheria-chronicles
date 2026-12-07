@@ -509,12 +509,17 @@ const UI = {
     if (mpR) mpR.textContent = '💧' + (def.skills.R.mp || 55);
     const c = Game.pCtx; c.clearRect(0, 0, 58, 58);
     drawHeroVisual(c, Game.p.id, { x: 29, y: 42, time: 0, moving: false, facing: 1, dir: 'down', showWeapon: false, scale: 0.75 });
-    this.updateHUD();
-    if (typeof MobileControls !== 'undefined') MobileControls.syncHUD();
+    this.updateHUD(true);
+    if (typeof MobileControls !== 'undefined') MobileControls.syncHUD(true);
   },
 
   _domCache: {},
-  resetHudCache() { this._domCache = {}; },
+  _lastHudSyncMs: 0,
+  resetHudCache() {
+    this._domCache = {};
+    this._lastHudSyncMs = 0;
+    if (typeof MobileControls !== 'undefined') MobileControls._lastSyncMs = 0;
+  },
   _setText(id, val) {
     const s = String(val);
     if (this._domCache['t:' + id] === s) return;
@@ -577,13 +582,20 @@ const UI = {
     el.classList.toggle(cls, b);
   },
 
-  updateHUD() {
+  updateHUD(force = false) {
     const p = Game.p; if (!p) return;
+    const nowMs = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const curInt = Game.nearbyInteract || null;
+    if (!force && curInt === this._lastHudInteract && this._lastHudSyncMs && (nowMs - this._lastHudSyncMs) < 68) {
+      return;
+    }
+    this._lastHudSyncMs = nowMs;
+    this._lastHudInteract = curInt;
     const def = getHeroDef(p.id), hd = Account.heroes[p.id], st = hd.stats, m = Game.currentMap;
     const ch1StepCur = (Account.getCh1Step) ? Account.getCh1Step() : 7;
     const slowTick = this._hudSlowTick || 0;
-    const doSlow = (slowTick === 0) || this._lastHudMapId !== m.id || this._lastHudCh1Step !== ch1StepCur;
-    this._hudSlowTick = (slowTick + 1) % 6;
+    const doSlow = force || (slowTick === 0) || this._lastHudMapId !== m.id || this._lastHudCh1Step !== ch1StepCur;
+    this._hudSlowTick = (slowTick + 1) % 3;
     this._lastHudMapId = m.id;
     this._lastHudCh1Step = ch1StepCur;
     this._setWidth('hudHpBar', clamp(p.hp / st.maxHp * 100, 0, 100).toFixed(1) + '%');
@@ -631,7 +643,6 @@ const UI = {
     this._setText('hudPotCnt_6', oasisCnt);
     this._setHidden('hudOasisWarn', !(inSandstorm && oasisCnt <= 0));
     this._setStyle('btnPot_6', 'opacity', (oasisCnt <= 0 && !inSandstorm) ? '0.50' : '1');
-    this._setClsToggle('btnPot_6', 'animate-pulse', inSandstorm);
     this._setClsToggle('btnPot_6', 'ring-2', inSandstorm);
     this._setClsToggle('btnPot_6', 'ring-amber-300', inSandstorm);
     const imm = p.sandstormImmune || 0;
@@ -995,7 +1006,7 @@ const UI = {
     this.updatePartyHUD();
     this.updateNetDiagBadge();
     this.updateOnboardingGuide();
-    if (typeof MobileControls !== 'undefined') MobileControls.syncHUD();
+    if (typeof MobileControls !== 'undefined') MobileControls.syncHUD(force);
   },
 
   /* ==================== NETWORK DIAGNOSTICS, FPS & ENTITY COUNTER BADGE ==================== */
@@ -1010,23 +1021,24 @@ const UI = {
     const mobCnt = NetMgr.isClient() ? NetInterpolator.getRemoteEnemies().size : Game.enemies.length;
     const projCnt = (NetMgr.isClient() ? NetInterpolator.getRemoteProjs().size : Game.projs.length + Game.eProjs.length);
     const partCnt = Pools.particles.length;
+    const jsMs = (Game.jsFrameMs || 0).toFixed(1);
     const qShort = (caps.id === 'low' ? 'T' : caps.id === 'medium' ? 'TB' : 'C') + (Game.lowPerfThrottle ? '⚡' : '');
 
     if (NetMgr.isCoop()) {
       const diag = NetMgr.getDiagnostics();
-      const dotCls = diag.tier === 'green' ? 'bg-emerald-400' : diag.tier === 'yellow' ? 'bg-amber-400' : 'bg-rose-500 animate-pulse';
+      const dotCls = diag.tier === 'green' ? 'bg-emerald-400' : diag.tier === 'yellow' ? 'bg-amber-400' : 'bg-rose-500';
       const txtCol = diag.tier === 'green' ? 'text-emerald-300' : diag.tier === 'yellow' ? 'text-amber-300' : 'text-rose-300';
       this._setClass('netDiagDot', `w-2.5 h-2.5 rounded-full inline-block ${dotCls}`);
       const kbps = ((diag.txBps + diag.rxBps) / 1024).toFixed(1);
       const pingPart = NetMgr.isHost() ? 'HOST' : `${diag.pingMs}ms`;
       this._setClass('netDiagText', txtCol);
       this._setText('netDiagText', showFps
-        ? `${pingPart} • ${Game.fps} FPS • ${kbps} KB/s • Q:${mobCnt} Đ:${projCnt} H:${partCnt} [${qShort}]`
+        ? `${pingPart} • ${Game.fps} FPS | ${jsMs}ms • ${kbps} KB/s • Q:${mobCnt} H:${partCnt} [${qShort}]`
         : `${pingPart} • ${kbps} KB/s`);
     } else {
       this._setClass('netDiagDot', `w-2.5 h-2.5 rounded-full inline-block ${Game.fps >= 50 ? 'bg-emerald-400' : Game.fps >= 30 ? 'bg-amber-400' : 'bg-rose-500'}`);
       this._setClass('netDiagText', 'text-slate-200');
-      this._setText('netDiagText', `${Game.fps} FPS • Q:${mobCnt} Đ:${projCnt} H:${partCnt} [${qShort}]`);
+      this._setText('netDiagText', `${Game.fps} FPS | ${jsMs}ms • Q:${mobCnt} Đ:${projCnt} H:${partCnt} [${qShort}]`);
     }
   },
 
@@ -1068,7 +1080,7 @@ const UI = {
               <div class="min-w-0 flex-1">
                 <div class="flex items-center justify-between">
                   <span class="font-extrabold text-slate-100 truncate">${tm.name} <span class="text-amber-300">(${getHeroDef(tm.heroId).name})</span></span>
-                  <span class="${tm.downed ? 'text-rose-400 animate-pulse font-black' : 'text-emerald-300 font-bold'}">${tm.downed ? `🩸 ${Math.ceil(tm.downedTimer)}s` : '⚔️'}</span>
+                  <span class="${tm.downed ? 'text-rose-400 font-black' : 'text-emerald-300 font-bold'}">${tm.downed ? `🩸 ${Math.ceil(tm.downedTimer)}s` : '⚔️'}</span>
                 </div>
                 <div class="w-full h-1.5 bg-slate-950 rounded-full overflow-hidden mt-0.5">
                   <div class="h-full ${tm.downed ? 'bg-rose-500' : 'bg-sky-400'}" style="width:${clamp((tm.hp / (tm.maxHp || 1)) * 100, 0, 100).toFixed(1)}%"></div>

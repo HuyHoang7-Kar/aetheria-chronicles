@@ -36,6 +36,8 @@ canvas#gameCanvas {
   touch-action: none;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
+  will-change: transform;
+  transform: translateZ(0);
 }
 
 #titleHeroCanvas,
@@ -77,30 +79,29 @@ img[src*="assets/mobs/"] {
   object-fit: contain;
 }
 
-/* Cartoon Dark Fantasy UI Tokens */
+/* Cartoon Dark Fantasy UI Tokens (Zero heavy CSS blur/box-shadow over <canvas>) */
 .rpg-panel {
-  background: var(--panel);
-  border: 2.5px solid var(--border);
-  box-shadow: 0 6px 0 var(--ink), 0 12px 28px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  border-radius: 16px;
+  background: rgba(15, 18, 28, 0.88);
+  border: 2px solid #3d325e;
+  box-shadow: 0 4px 0 var(--ink);
+  border-radius: 12px;
 }
 
 .rpg-card {
-  background: var(--panel-soft);
+  background: rgba(20, 24, 38, 0.86);
   border: 2px solid #392e57;
-  box-shadow: 0 4px 0 var(--ink), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  border-radius: 14px;
+  box-shadow: 0 3px 0 var(--ink);
+  border-radius: 10px;
 }
 
 .rpg-btn {
   border: 2px solid var(--ink);
   box-shadow: 0 3px 0 var(--ink);
-  transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.12s;
+  transition: transform 0.08s ease;
   cursor: pointer;
 }
 
 .rpg-btn:hover:not(:disabled) {
-  filter: brightness(1.1);
   transform: translateY(-1px);
   box-shadow: 0 4px 0 var(--ink);
 }
@@ -177,7 +178,6 @@ img[src*="assets/mobs/"] {
   left: 0;
   right: 0;
   background: rgba(12, 9, 22, 0.82);
-  transition: height 0.05s linear;
   pointer-events: none;
 }
 
@@ -191,18 +191,17 @@ img[src*="assets/mobs/"] {
   width: 112px;
   height: 112px;
   border-radius: 999px;
-  background: rgba(20, 16, 36, 0.55);
-  border: 2.5px solid rgba(251, 191, 36, 0.55);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  background: rgba(15, 18, 28, 0.72);
+  border: 2px solid rgba(251, 191, 36, 0.65);
   touch-action: none;
 }
 #touchJoystickKnob {
   width: 46px;
   height: 46px;
   border-radius: 999px;
-  background: radial-gradient(circle at 35% 30%, #fde68a, #f59e0b);
-  border: 2.5px solid #14101f;
-  box-shadow: 0 3px 0 #14101f;
+  background: #f59e0b;
+  border: 2px solid #14101f;
+  box-shadow: 0 2px 0 #14101f;
   pointer-events: none;
 }
 
@@ -361,7 +360,7 @@ body.mobile-touch-active #mobileHudQuickBtns {
   right: max(10px, env(safe-area-inset-right));
 }
 
-/* Multi-Touch Virtual Floating Joystick (Left Half) */
+/* Multi-Touch Virtual Floating Joystick (Left Half, flat zero-blur compositor) */
 .mobile-joy-base {
   position: fixed;
   width: 116px;
@@ -369,9 +368,8 @@ body.mobile-touch-active #mobileHudQuickBtns {
   margin-left: -58px;
   margin-top: -58px;
   border-radius: 9999px;
-  background: radial-gradient(circle, rgba(245, 158, 11, 0.14) 0%, rgba(15, 23, 42, 0.56) 72%, rgba(251, 191, 36, 0.42) 100%);
-  border: 2.5px solid rgba(251, 191, 36, 0.65);
-  box-shadow: 0 0 18px rgba(0, 0, 0, 0.45);
+  background: rgba(15, 18, 28, 0.70);
+  border: 2px solid rgba(251, 191, 36, 0.72);
   pointer-events: none;
   display: flex;
   align-items: center;
@@ -383,9 +381,8 @@ body.mobile-touch-active #mobileHudQuickBtns {
   width: 50px;
   height: 50px;
   border-radius: 9999px;
-  background: radial-gradient(circle at 35% 32%, #fef08a, #f59e0b 75%);
-  border: 2.5px solid #14101f;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.6);
+  background: #f59e0b;
+  border: 2px solid #14101f;
   pointer-events: none;
   will-change: transform;
 }
@@ -406,17 +403,16 @@ body.mobile-touch-active #mobileHudQuickBtns {
   height: 76px;
   border-radius: 9999px;
   border: 3px solid #fde047;
-  background: radial-gradient(circle at 35% 30%, rgba(251, 146, 60, 0.92), rgba(185, 28, 28, 0.9));
-  box-shadow: 0 6px 0 #14101f, 0 0 18px rgba(251, 191, 36, 0.35);
+  background: rgba(185, 28, 28, 0.90);
+  box-shadow: 0 4px 0 #14101f;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: visible;
-  transition: transform 0.06s ease;
 }
 .mobile-atk-btn.is-pressed {
   transform: scale(0.93);
-  filter: brightness(1.12);
+  opacity: 0.9;
 }
 .mobile-atk-aim {
   position: absolute;
@@ -425,7 +421,6 @@ body.mobile-touch-active #mobileHudQuickBtns {
   border-radius: 9999px;
   background: rgba(56, 189, 248, 0.92);
   border: 2px solid #082f49;
-  box-shadow: 0 0 8px rgba(56, 189, 248, 0.75);
   pointer-events: none;
 }
 
@@ -434,14 +429,13 @@ body.mobile-touch-active #mobileHudQuickBtns {
   width: 56px;
   height: 56px;
   border-radius: 9999px;
-  border: 2.5px solid rgba(255, 255, 255, 0.4);
-  box-shadow: 0 4px 0 #14101f, 0 4px 12px rgba(0, 0, 0, 0.55);
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  box-shadow: 0 3px 0 #14101f;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  transition: transform 0.06s ease, opacity 0.12s ease;
 }
 .mobile-skill-btn.is-pressed, .mobile-pot-btn.is-pressed {
   transform: scale(0.91);
@@ -453,7 +447,7 @@ body.mobile-touch-active #mobileHudQuickBtns {
   height: 46px;
   border-radius: 9999px;
   border: 2px solid rgba(253, 164, 175, 0.75);
-  box-shadow: 0 3px 0 #14101f;
+  box-shadow: 0 2px 0 #14101f;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -565,7 +559,7 @@ body.mobile-touch-active #mobileHudQuickBtns {
   font-size: 0.88rem;
   font-weight: 900;
   color: #fff;
-  text-shadow: 0 1px 3px #000;
+  text-shadow: 1px 1px 0 #14101f;
   pointer-events: none;
   z-index: 6;
 }
@@ -580,8 +574,8 @@ body.mobile-touch-active #mobileHudQuickBtns {
   height: 44px;
   padding: 4px 10px;
   border-radius: 9999px;
-  border: 2.5px solid #fde047;
-  background: linear-gradient(180deg, rgba(120, 53, 15, 0.96), rgba(30, 27, 75, 0.96));
+  border: 2px solid #fde047;
+  background: rgba(120, 53, 15, 0.94);
   color: #fef3c7;
   font-size: 11px;
   font-weight: 900;
@@ -589,10 +583,9 @@ body.mobile-touch-active #mobileHudQuickBtns {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  box-shadow: 0 3px 0 #14101f, 0 0 14px rgba(251, 191, 36, 0.5);
+  box-shadow: 0 3px 0 #14101f;
   overflow: hidden;
   z-index: 15;
-  transition: opacity 0.15s ease, transform 0.12s ease;
 }
 .mobile-interact-btn.is-idle {
   width: 42px;

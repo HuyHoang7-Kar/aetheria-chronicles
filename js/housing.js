@@ -1408,7 +1408,7 @@ const CityHousingRenderer = {
     const cw = Math.min(CS, W - ox), ch = Math.min(CS, H - oy);
     const cv = _makeOffscreen(cw, ch);
     if (!cv) return null;
-    const c = cv.getContext('2d');
+    const c = cv.getContext('2d', { alpha: false }) || cv.getContext('2d');
     c.imageSmoothingEnabled = false;
     c.save();
     c.translate(-ox, -oy);
@@ -2280,11 +2280,13 @@ const CityHousingRenderer = {
       return;
     }
 
-    // ---- ZONE: AETHERIA CITY (UNIFIED BOTTOM-Y DEPTH SORTING + ANTI-OCCLUSION FADE) ----
+    // ---- ZONE: AETHERIA CITY (UNIFIED BOTTOM-Y DEPTH SORTING + ZERO-CLOSURE POOL!) ----
+    const pushNode = renderList._pushNode;
     // 1. Buildings (Y-sorted by bottomY; roofs fade to 0.65 when player walks behind them!)
     for (const b of CITY_LAYOUT.buildings) {
       if (!inView(b.x + b.w / 2, b.y + b.h / 2, Math.max(b.w, b.h) + 120)) continue;
-      renderList.push({ y: b.sortY, fn: () => this._drawBuilding(ctx, b, time, game) });
+      if (pushNode) pushNode(b.sortY, 10, b, game);
+      else renderList.push({ y: b.sortY, fn: () => this._drawBuilding(ctx, b, time, game) });
     }
 
     // 2. Central Plaza Angel Fountain
@@ -2318,40 +2320,56 @@ const CityHousingRenderer = {
     // 5. Low pixel stone fences framing Player House courtyard
     for (const fc of (CITY_LAYOUT.fences || [])) {
       if (inView(fc.x + fc.w / 2, fc.y, 90)) {
-        renderList.push({ y: fc.y + 14, fn: () => this._drawLowStoneFence(ctx, fc.x, fc.y, fc.w) });
+        if (pushNode) pushNode(fc.y + 14, 15, fc);
+        else renderList.push({ y: fc.y + 14, fn: () => this._drawLowStoneFence(ctx, fc.x, fc.y, fc.w) });
       }
     }
 
     // 5b. Ceremonial Pixel Banners & Outdoor Tavern/Bakery Wooden Tables
     for (const bn of (CITY_LAYOUT.banners || [])) {
       if (inView(bn.x, bn.y, 90)) {
-        renderList.push({ y: bn.y + 8, fn: () => this._drawCeremonialBanner(ctx, bn.x, bn.y, bn.col, bn.trim, time) });
+        if (pushNode) pushNode(bn.y + 8, 16, bn);
+        else renderList.push({ y: bn.y + 8, fn: () => this._drawCeremonialBanner(ctx, bn.x, bn.y, bn.col, bn.trim, time) });
       }
     }
     for (const tb of (CITY_LAYOUT.outdoorTables || [])) {
       if (inView(tb.x, tb.y, 80)) {
-        renderList.push({ y: tb.y + 8, fn: () => this._drawOutdoorTavernTable(ctx, tb.x, tb.y) });
+        if (pushNode) pushNode(tb.y + 8, 17, tb);
+        else renderList.push({ y: tb.y + 8, fn: () => this._drawOutdoorTavernTable(ctx, tb.x, tb.y) });
       }
     }
 
     // 6. Trees (with anti-occlusion fade!), Pixel Street Lamps, Stone Benches & Signposts
     for (const tr of CITY_LAYOUT.trees) {
-      if (inView(tr.x, tr.y, 130)) renderList.push({ y: tr.y + 12, fn: () => this._drawCityTree(ctx, tr.x, tr.y, tr.s, time, game) });
+      if (inView(tr.x, tr.y, 130)) {
+        if (pushNode) pushNode(tr.y + 12, 11, tr, game);
+        else renderList.push({ y: tr.y + 12, fn: () => this._drawCityTree(ctx, tr.x, tr.y, tr.s, time, game) });
+      }
     }
     for (const lm of CITY_LAYOUT.lamps) {
-      if (inView(lm.x, lm.y, 100)) renderList.push({ y: lm.y + 8, fn: () => this._drawStreetLamp(ctx, lm.x, lm.y, time) });
+      if (inView(lm.x, lm.y, 100)) {
+        if (pushNode) pushNode(lm.y + 8, 12, lm);
+        else renderList.push({ y: lm.y + 8, fn: () => this._drawStreetLamp(ctx, lm.x, lm.y, time) });
+      }
     }
     for (const bn of CITY_LAYOUT.benches) {
-      if (inView(bn.x, bn.y, 80)) renderList.push({ y: bn.y + 6, fn: () => this._drawStoneBench(ctx, bn.x, bn.y, bn.vert) });
+      if (inView(bn.x, bn.y, 80)) {
+        if (pushNode) pushNode(bn.y + 6, 13, bn);
+        else renderList.push({ y: bn.y + 6, fn: () => this._drawStoneBench(ctx, bn.x, bn.y, bn.vert) });
+      }
     }
     for (const sp of CITY_LAYOUT.signposts) {
-      if (inView(sp.x, sp.y, 120)) renderList.push({ y: sp.y + 8, fn: () => this._drawSignpost(ctx, sp.x, sp.y, sp.lines) });
+      if (inView(sp.x, sp.y, 120)) {
+        if (pushNode) pushNode(sp.y + 8, 14, sp);
+        else renderList.push({ y: sp.y + 8, fn: () => this._drawSignpost(ctx, sp.x, sp.y, sp.lines) });
+      }
     }
 
     // 7. 6 Roaming Villagers (Zero collision, crisp pixel art & casual speech bubbles!)
     for (const v of (game.villagers || [])) {
       if (!inView(v.x, v.y, 90)) continue;
-      renderList.push({ y: v.y, fn: () => this._drawVillager(ctx, v, time) });
+      if (pushNode) pushNode(v.y, 18, v);
+      else renderList.push({ y: v.y, fn: () => this._drawVillager(ctx, v, time) });
     }
   },
 

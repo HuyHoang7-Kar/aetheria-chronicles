@@ -36,7 +36,7 @@ const Pools = {
 
   applyQuality(caps, lowPerfThrottle = (typeof Game !== 'undefined' && !!Game.lowPerfThrottle)) {
     if (!caps) return;
-    const baseParticles = caps.maxParticles ?? 120;
+    const baseParticles = Math.min(150, caps.maxParticles ?? 120);
     this.MAX_PARTICLES = lowPerfThrottle ? Math.max(8, Math.round(baseParticles * 0.40)) : baseParticles;
     this.MAX_PARTICLES_PER_FRAME = lowPerfThrottle ? 5 : 12;
     this.MAX_HIT_VFX = Math.min(12, caps.maxHitVfx ?? 12);

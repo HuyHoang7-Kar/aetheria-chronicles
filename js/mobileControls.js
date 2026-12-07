@@ -684,8 +684,15 @@ const MobileControls = {
     el.classList.toggle(cls, b);
   },
 
-  syncHUD() {
+  syncHUD(force = false) {
     if (typeof document === 'undefined' || typeof Game === 'undefined') return;
+    const nowMs = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const curInt = Game.nearbyInteract || null;
+    if (!force && curInt === this._lastSyncInt && this._lastSyncMs && (nowMs - this._lastSyncMs) < 68) {
+      return;
+    }
+    this._lastSyncMs = nowMs;
+    this._lastSyncInt = curInt;
     const active = this.isActive();
     const inPlay = Game.state === 'PLAYING' && !!Game.p;
     this._setHidden('mobileCombatLayer', !(active && inPlay));
@@ -782,7 +789,6 @@ const MobileControls = {
     this._setTxt('mOasisCnt', oasisCnt);
     this._setHidden('mOasisWarn', !(inSandstorm && oasisCnt <= 0));
     this._setStyle('mBtnOasis', 'opacity', (oasisCnt <= 0 && !inSandstorm) ? '0.45' : '1');
-    this._setClsToggle('mBtnOasis', 'animate-pulse', inSandstorm);
     this._setClsToggle('mBtnOasis', 'ring-2', inSandstorm);
     this._setClsToggle('mBtnOasis', 'ring-cyan-300', inSandstorm);
     const imm = p.sandstormImmune || 0;

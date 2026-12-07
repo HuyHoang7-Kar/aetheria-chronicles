@@ -28,18 +28,18 @@ function applyTilePattern(mapId, img) {
   if (!_mapPatternCtx || !img || !img.complete || !img.naturalWidth) return;
   if (_mapPatternImgs[mapId] === img && MapPatterns[mapId]) return;
   _mapPatternImgs[mapId] = img;
-  if (img.naturalWidth === 256 && img.naturalHeight === 256) {
+  if ((img.naturalWidth === 128 || img.naturalWidth === 256) && img.naturalHeight === img.naturalWidth) {
     MapPatterns[mapId] = _mapPatternCtx.createPattern(img, 'repeat');
   } else {
     if (!_mapPatternScratch) {
       _mapPatternScratch = document.createElement('canvas');
-      _mapPatternScratch.width = 256;
-      _mapPatternScratch.height = 256;
+      _mapPatternScratch.width = 128;
+      _mapPatternScratch.height = 128;
     }
     const g = _mapPatternScratch.getContext('2d');
     g.imageSmoothingEnabled = false;
-    g.clearRect(0, 0, 256, 256);
-    g.drawImage(img, 0, 0, 256, 256);
+    g.clearRect(0, 0, 128, 128);
+    g.drawImage(img, 0, 0, 128, 128);
     MapPatterns[mapId] = _mapPatternCtx.createPattern(_mapPatternScratch, 'repeat');
   }
   if (typeof MapChunkCache !== 'undefined') {
@@ -583,7 +583,7 @@ const MapChunkCache = {
       const c = (typeof OffscreenCanvas !== 'undefined')
         ? new OffscreenCanvas(s, s)
         : Object.assign(document.createElement('canvas'), { width: s, height: s });
-      const g = c.getContext('2d');
+      const g = c.getContext('2d', { alpha: false }) || c.getContext('2d');
       if (!g) return null;
       const ox = cx * s, oy = cy * s;
       const chunkRect = { left: ox - 32, right: ox + s + 32, top: oy - 32, bottom: oy + s + 32 };
@@ -959,17 +959,10 @@ function drawPortal(ctx, x, y, label, unlocked, color, time, lockReason = '') {
       ctx.fillRect(mx, my, 4, 4);
     }
 
-    ctx.textAlign = 'center';
-    ctx.font = '800 13px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 4;
-    ctx.strokeText(label, 0, Math.round(-targetH + 20));
-    ctx.fillStyle = unlocked ? '#fef08a' : '#fca5a5';
-    ctx.fillText(label, 0, Math.round(-targetH + 20));
+    drawCachedWorldNameplate(ctx, label, 0, Math.round(-targetH + 16), unlocked ? '#fef08a' : '#fca5a5', '800 13px Nunito');
 
     if (!unlocked && lockReason) {
-      ctx.font = '700 11px Nunito';
-      ctx.strokeText(lockReason, 0, 52);
-      ctx.fillStyle = '#f87171';
-      ctx.fillText(lockReason, 0, 52);
+      drawCachedWorldNameplate(ctx, lockReason, 0, 48, '#f87171', '700 11px Nunito');
     }
     ctx.restore();
     return;
@@ -1049,10 +1042,7 @@ function drawWaystone(ctx, x, y, time) {
       ctx.fillRect(mx - 2, my - 2, 4, 4);
     }
 
-    ctx.textAlign = 'center'; ctx.font = '800 13px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 4;
-    ctx.strokeText('🌀 Bàn Đá Dịch Chuyển (7 Chương + Vô Tận)', 0, Math.round(-targetH + 34));
-    ctx.fillStyle = '#7dd3fc';
-    ctx.fillText('🌀 Bàn Đá Dịch Chuyển (7 Chương + Vô Tận)', 0, Math.round(-targetH + 34));
+    drawCachedWorldNameplate(ctx, '🌀 Bàn Đá Dịch Chuyển (7 Chương + Vô Tận)', 0, Math.round(-targetH + 30), '#7dd3fc', '800 13px Nunito');
     ctx.restore();
     return;
   }

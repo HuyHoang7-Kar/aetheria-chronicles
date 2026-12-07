@@ -389,21 +389,21 @@ const SpriteMgr = {
   _loadBoss(k) {
     if (this.bossSprites[k]) return Promise.resolve();
     const bMeta = this.bossMeta && this.bossMeta[k];
-    const url = (bMeta && bMeta.file) ? `${bMeta.file}?v=3` : `assets/bosses/${k}.png?v=3`;
+    const url = (bMeta && bMeta.file) ? `${bMeta.file}?v=5` : `assets/bosses/${k}.png?v=5`;
     return this.preloadImageAsync(url, img => { img._scaled = null; this.bossSprites[k] = img; });
   },
 
   _loadMob(k) {
     if (this.mobSprites[k]) return Promise.resolve();
     const mMeta = this.mobMeta && this.mobMeta[k];
-    const url = (mMeta && mMeta.file) ? `${mMeta.file}?v=3` : `assets/mobs/${k}.png?v=3`;
+    const url = (mMeta && mMeta.file) ? `${mMeta.file}?v=5` : `assets/mobs/${k}.png?v=5`;
     return this.preloadImageAsync(url, img => { img._scaled = null; this.mobSprites[k] = img; });
   },
 
   _loadNpc(k) {
     if (this.npcSprites[k]) return Promise.resolve();
     const nMeta = this.npcMeta && this.npcMeta[k];
-    const url = (nMeta && nMeta.file) ? `${nMeta.file}?v=4` : `assets/npcs/${k}.png?v=4`;
+    const url = (nMeta && nMeta.file) ? `${nMeta.file}?v=5` : `assets/npcs/${k}.png?v=5`;
     return this.preloadImageAsync(url, img => {
       img._scaled = null;
       this.npcSprites[k] = img;
@@ -420,33 +420,33 @@ const SpriteMgr = {
   _loadProp(k) {
     if (this.propSprites[k]) return Promise.resolve();
     const pMeta = this.propMeta && this.propMeta[k];
-    const url = (pMeta && pMeta.file) ? `${pMeta.file}?v=3` : `assets/props/${k}.png?v=3`;
+    const url = (pMeta && pMeta.file) ? `${pMeta.file}?v=5` : `assets/props/${k}.png?v=5`;
     return this.preloadImageAsync(url, img => { img._scaled = null; this.propSprites[k] = img; });
   },
 
   _loadWeapon(k) {
     if (this.weaponSprites[k]) return Promise.resolve();
     const wMeta = this.weaponMeta && this.weaponMeta[k];
-    const url = (wMeta && wMeta.file) ? `${wMeta.file}?v=3` : `assets/weapons/${k}.png?v=3`;
+    const url = (wMeta && wMeta.file) ? `${wMeta.file}?v=5` : `assets/weapons/${k}.png?v=5`;
     return this.preloadImageAsync(url, img => { img._scaled = null; this.weaponSprites[k] = img; });
   },
 
   _loadItem(k) {
     if (this.itemSprites[k]) return Promise.resolve();
-    return this.preloadImageAsync(`assets/items/${k}.png?v=3`, img => { img._scaled = null; this.itemSprites[k] = img; });
+    return this.preloadImageAsync(`assets/items/${k}.png?v=5`, img => { img._scaled = null; this.itemSprites[k] = img; });
   },
 
   _loadBuilding(k) {
     if (this.buildingSprites[k]) return Promise.resolve();
     const cMeta = this.cityMeta && this.cityMeta[k];
-    const url = (cMeta && cMeta.file) ? `${cMeta.file}?v=3` : `assets/buildings/${k}.png?v=3`;
+    const url = (cMeta && cMeta.file) ? `${cMeta.file}?v=5` : `assets/buildings/${k}.png?v=5`;
     return this.preloadImageAsync(url, img => { img._scaled = null; this.buildingSprites[k] = img; });
   },
 
   _loadFurniture(k) {
     if (this.furnitureSprites[k]) return Promise.resolve();
-    return this.preloadImageAsync(`assets/furniture/${k}.png?v=3`, img => {
-      img._scaled = this.prescaleImage(img, 256);
+    return this.preloadImageAsync(`assets/furniture/${k}.png?v=5`, img => {
+      img._scaled = this.prescaleImage(img, 160);
       this.furnitureSprites[k] = img;
       if (k.startsWith('floor_') && typeof CityHousingRenderer !== 'undefined' && CityHousingRenderer.invalidateHouseCache) {
         CityHousingRenderer.invalidateHouseCache();
@@ -458,7 +458,7 @@ const SpriteMgr = {
     if (this.tileSprites[mapId]) return Promise.resolve();
     const src = this.ASSET_MANIFEST.tiles[mapId];
     if (!src) return Promise.resolve();
-    const tileUrl = src.includes('?') ? src : `${src}?v=3`;
+    const tileUrl = src.includes('?') ? src : `${src}?v=5`;
     return this.preloadImageAsync(tileUrl, img => {
       this.tileSprites[mapId] = img;
       if (typeof applyTilePattern === 'function') applyTilePattern(mapId, img);
@@ -468,7 +468,7 @@ const SpriteMgr = {
   _loadWall(ch) {
     if (this.wallSprites[ch]) return Promise.resolve();
     const src = (this.ASSET_MANIFEST.walls && this.ASSET_MANIFEST.walls[ch]) || `assets/walls/wall_ch${ch}.png`;
-    const wallUrl = src.includes('?') ? src : `${src}?v=3`;
+    const wallUrl = src.includes('?') ? src : `${src}?v=5`;
     return this.preloadImageAsync(wallUrl, img => {
       this.wallSprites[ch] = img;
       if (typeof invalidateWallCache === 'function') invalidateWallCache(ch);
@@ -477,7 +477,7 @@ const SpriteMgr = {
 
   _loadVfx(folder, k) {
     if (this.vfxSprites[k]) return Promise.resolve();
-    return this.preloadImageAsync(`assets/vfx/${folder}/${k}.png?v=3`, img => {
+    return this.preloadImageAsync(`assets/vfx/${folder}/${k}.png?v=5`, img => {
       this.vfxSprites[k] = img;
     });
   },
@@ -671,7 +671,7 @@ const SpriteMgr = {
         this.heroSheets[heroId] = null;
         res(false);
       };
-      img.src = sheetUrl + '?v=1';
+      img.src = sheetUrl + '?v=5';
     });
   },
 

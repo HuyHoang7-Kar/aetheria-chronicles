@@ -14,12 +14,34 @@ const Game = {
   autoAim: true, autoAtk: false,
   lastTime: 0, time: 0, hitstop: 0, shake: 0, saveTimer: 0, eventTimer: 32,
   camX: 900, camY: 900, camZoom: 1.0, targetCamZoom: 1.0, transitioning: false,
-  dpr: 1, fps: 60, _fpsFrames: 0, _fpsWinStart: 0, _fpsCapLastMs: 0,
+  dpr: 1, fps: 60, jsFrameMs: 0, _loopRunning: false, _fpsFrames: 0, _fpsWinStart: 0, _fpsCapLastMs: 0,
   lowPerfThrottle: false, _autoPerfFrames: 0, _autoPerfWinStart: 0, _lowFpsStreakSec: 0, _highFpsStreakSec: 0, perfFps1s: 60,
   _frameTick: 0, _eProjSeq: 0, MAX_EPROJS: 80, _projSeq: 0, MAX_PROJS: 65, _zoneSeq: 0, MAX_ZONES: 18,
-  _activeActors: [], _coopHeroList: [], _renderList: [],
+  _activeActors: [], _coopHeroList: [], _renderList: [], _renderPool: [], _renderPoolIdx: 0,
   _drawEnemies: [], _drawSummons: [], _drawProjs: [], _drawEProjs: [],
   _drawTeammates: [], _downedTeammates: [], _lockMobs: [],
+
+  _pushRender(y, kind, a = null, b = null, c = null, d = null, e = null, f = null) {
+    const idx = this._renderPoolIdx++;
+    let n = this._renderPool[idx];
+    if (!n) {
+      n = { y: 0, kind: 0, fn: null, a: null, b: null, c: null, d: null, e: null, f: null };
+      this._renderPool[idx] = n;
+    }
+    n.y = y; n.kind = kind; n.fn = null;
+    n.a = a; n.b = b; n.c = c; n.d = d; n.e = e; n.f = f;
+    this._renderList.push(n);
+  },
+
+  startLoop() {
+    if (this._loopRunning) return;
+    this._loopRunning = true;
+    this.lastTime = performance.now();
+    this._fpsWinStart = this.lastTime;
+    this._autoPerfWinStart = this.lastTime;
+    this._fpsCapLastMs = this.lastTime;
+    requestAnimationFrame(t => this.masterLoop(t));
+  },
 
   getActiveActors(out) {
     const arr = out || this._activeActors;
@@ -404,9 +426,9 @@ const Game = {
 
   async init() {
     this.canvas = document.getElementById('gameCanvas');
-    this.ctx = this.canvas.getContext('2d');
+    this.ctx = this.canvas.getContext('2d', { alpha: false }) || this.canvas.getContext('2d');
     this.mini = document.getElementById('minimap');
-    this.mCtx = this.mini.getContext('2d');
+    this.mCtx = this.mini.getContext('2d', { alpha: false }) || this.mini.getContext('2d');
     this.port = document.getElementById('hudPortrait');
     this.pCtx = this.port.getContext('2d');
 
@@ -445,27 +467,17 @@ const Game = {
       setTimeout(() => UI.openInviteQuickJoin(urlRoom), 220);
     }
 
-    this.lastTime = performance.now();
-    this._fpsWinStart = this.lastTime;
-    this._autoPerfWinStart = this.lastTime;
-    this._fpsCapLastMs = this.lastTime;
-    requestAnimationFrame(t => this.masterLoop(t));
+    this.startLoop();
   },
 
   resize() {
     if (!this.canvas || !this.ctx) return;
-    const isMobile = (typeof isMobileDevice === 'function')
-      ? isMobileDevice()
-      : ((typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) || window.innerWidth <= 900);
-    const caps = (typeof Account !== 'undefined' && Account.getQualityCaps) ? Account.getQualityCaps() : null;
-    const defaultCap = isMobile ? 1.25 : 1.5;
-    const rawMax = caps ? caps.maxDpr : defaultCap;
-    const maxDpr = isMobile ? Math.min(rawMax, 1.25) : Math.min(rawMax, 1.5);
-    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    // Lock internal DPR = 1 for razor-sharp pixel art & 2x-4x lower GPU fill-rate
+    const dpr = 1;
     this.dpr = dpr;
-    this.canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
-    this.canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
-    if (this.ctx.setTransform) this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.canvas.width = Math.max(1, Math.floor(window.innerWidth));
+    this.canvas.height = Math.max(1, Math.floor(window.innerHeight));
+    if (this.ctx.setTransform) this.ctx.setTransform(1, 0, 0, 1, 0, 0);
   },
 
   bindInputs() {
@@ -8220,9 +8232,9 @@ const Game = {
     const ab = document.getElementById('bossAwakenBanner');
     if (ab) {
       const bImgHtml = (m.bossSprite && typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('bosses', m.bossSprite))
-        ? `<img src="assets/bosses/${m.bossSprite}.png?v=2" alt="${m.bossName}" class="w-16 h-16 object-contain mx-auto mb-1 pixel-art boss-pixel-art">`
+        ? `<img src="assets/bosses/${m.bossSprite}.png?v=5" alt="${m.bossName}" class="w-16 h-16 object-contain mx-auto mb-1 pixel-art boss-pixel-art">`
         : '';
-      ab.innerHTML = `${bImgHtml}<div class="text-xs uppercase tracking-[0.25em] text-amber-300 font-extrabold">☠️ NGHI THỨC TRIỆU HỒI ☠️</div><div class="text-2xl sm:text-3xl font-black text-rose-300 drop-shadow mt-1">${m.bossName}</div>`;
+      ab.innerHTML = `${bImgHtml}<div class="text-xs uppercase tracking-[0.25em] text-amber-300 font-extrabold">☠️ NGHI THỨC TRIỆU HỒI ☠️</div><div class="text-2xl sm:text-3xl font-black text-rose-300 mt-1">${m.bossName}</div>`;
       ab.classList.remove('hidden');
     }
   },
@@ -8241,9 +8253,9 @@ const Game = {
       if (ab) {
         const rm = (typeof MAPS !== 'undefined' && MAPS[d.m]) ? MAPS[d.m] : null;
         const bImgHtml = (rm && rm.bossSprite && typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('bosses', rm.bossSprite))
-          ? `<img src="assets/bosses/${rm.bossSprite}.png?v=2" alt="${d.nm}" class="w-16 h-16 object-contain mx-auto mb-1 pixel-art boss-pixel-art">`
+          ? `<img src="assets/bosses/${rm.bossSprite}.png?v=5" alt="${d.nm}" class="w-16 h-16 object-contain mx-auto mb-1 pixel-art boss-pixel-art">`
           : '';
-        ab.innerHTML = `${bImgHtml}<div class="text-xs uppercase tracking-[0.25em] text-amber-300 font-extrabold">☠️ NGHI THỨC TRIỆU HỒI ☠️</div><div class="text-2xl sm:text-3xl font-black text-rose-300 drop-shadow mt-1">${d.nm}</div>`;
+        ab.innerHTML = `${bImgHtml}<div class="text-xs uppercase tracking-[0.25em] text-amber-300 font-extrabold">☠️ NGHI THỨC TRIỆU HỒI ☠️</div><div class="text-2xl sm:text-3xl font-black text-rose-300 mt-1">${d.nm}</div>`;
         ab.classList.remove('hidden');
       }
     } else if (d.ph === 'end') {
@@ -8980,9 +8992,12 @@ const Game = {
       else this.renderTitleBackdrop(this.time, dt);
       UI.animateModalCanvases(this.time);
     } else if (this.state === 'PLAYING') {
+      const jsT0 = performance.now();
       if (this.hitstop > 0) this.hitstop = Math.max(0, this.hitstop - dt);
       else this.updateCombat(dt);
       this.renderWorld();
+      const jsMs = performance.now() - jsT0;
+      this.jsFrameMs = this.jsFrameMs ? (this.jsFrameMs * 0.85 + jsMs * 0.15) : jsMs;
     } else if (this.state === 'DEAD') {
       this.renderWorld();
     }
@@ -11529,6 +11544,8 @@ const Game = {
     const hd = Account.heroes[p.id], wep = hd.equip.weapon;
     const renderList = this._renderList;
     renderList.length = 0;
+    this._renderPoolIdx = 0;
+    if (!renderList._pushNode) renderList._pushNode = (y, kind, a, b, c, d, e, f) => this._pushRender(y, kind, a, b, c, d, e, f);
     const downedTeammates = this._downedTeammates;
     downedTeammates.length = 0;
 
@@ -11557,14 +11574,15 @@ const Game = {
         pr.inRange = !!(this.nearbyInteract && this.nearbyInteract.kind === 'lore_prop' && this.nearbyInteract.prop === pr);
         pr.found = !!(Account.storyProgress && Account.storyProgress.foundProps && Account.storyProgress.foundProps[pr.propId]);
       }
-      renderList.push({ y: pr.y, fn: () => drawProp(ctx, pr, this.time) });
+      this._pushRender(pr.y, 1, pr);
     }
     const ch1StepRender = (Account.getCh1Step) ? Account.getCh1Step() : 0;
     const ch1SqRender = (Account.storyProgress && Account.storyProgress.sideQuests) || {};
     const ch1FoundRender = (Account.storyProgress && Account.storyProgress.foundProps) || {};
     const ch1CluesRender = (Account.storyProgress && Account.storyProgress.clues) || {};
     const ch1PzRender = (Account.storyProgress && Account.storyProgress.puzzles) || {};
-    const ch1ClueCntRender = Object.keys(ch1CluesRender).filter(k => ch1CluesRender[k]).length;
+    let ch1ClueCntRender = 0;
+    for (const ck in ch1CluesRender) if (ch1CluesRender[ck]) ch1ClueCntRender++;
     for (let ni = 0; ni < this.mapNpcs.length; ni++) {
       const npc = this.mapNpcs[ni];
       if (!isOnScreen(npc.x, npc.y, 160)) continue;
@@ -11585,25 +11603,15 @@ const Game = {
       }
       const inRange = !!(this.nearbyInteract && this.nearbyInteract.kind === 'npc' && this.nearbyInteract.npc === npc);
       const barkTxt = (npc.isStoryNpc && npc.bubbleTimer > 0 && npc.bubble) ? npc.bubble : null;
-      renderList.push({
-        y: npc.y, fn: () => {
-          drawNPCVisual(ctx, npc.id, npc.x, npc.y, this.time, 1, marker, inRange, barkTxt);
-          if (typeof drawCachedWorldNameplate === 'function') {
-            drawCachedWorldNameplate(ctx, npc.name, npc.x, npc.y + 32, inRange ? '#fef08a' : npc.color, '800 11px Nunito');
-          } else {
-            ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
-            ctx.strokeText(npc.name, npc.x, npc.y + 36); ctx.fillStyle = inRange ? '#fef08a' : npc.color; ctx.fillText(npc.name, npc.x, npc.y + 36);
-          }
-        }
-      });
+      this._pushRender(npc.y, 2, npc, marker, inRange, barkTxt);
     }
     for (let si = 0; si < summonsToDraw.length; si++) {
       const sm = summonsToDraw[si];
-      if (isOnScreen(sm.x, sm.y, 160)) renderList.push({ y: sm.y, fn: () => drawMonster(ctx, sm, this.time) });
+      if (isOnScreen(sm.x, sm.y, 160)) this._pushRender(sm.y, 3, sm);
     }
     for (let ei = 0; ei < enemiesToDraw.length; ei++) {
       const e = enemiesToDraw[ei];
-      if (isOnScreen(e.x, e.y, e.isBoss ? 220 : 160)) renderList.push({ y: e.y, fn: () => drawMonster(ctx, e, this.time) });
+      if (isOnScreen(e.x, e.y, e.isBoss ? 220 : 160)) this._pushRender(e.y, 3, e);
     }
 
     const teammates = this._drawTeammates;
@@ -11721,7 +11729,38 @@ const Game = {
       collectDungeonRenderables(ctx, this, renderList, viewRect, this.time);
     }
     renderList.sort((a, b) => a.y - b.y);
-    for (let ri = 0; ri < renderList.length; ri++) renderList[ri].fn();
+    const tNow = this.time;
+    const nearSq = 360 * 360;
+    for (let ri = 0; ri < renderList.length; ri++) {
+      const rn = renderList[ri];
+      switch (rn.kind) {
+        case 1: drawProp(ctx, rn.a, tNow); break;
+        case 2: {
+          const npc = rn.a, marker = rn.b, inRange = rn.c, barkTxt = rn.d;
+          drawNPCVisual(ctx, npc.id, npc.x, npc.y, tNow, 1, marker, inRange, barkTxt);
+          if (inRange || marker || distSq(p.x, p.y, npc.x, npc.y) <= nearSq) {
+            if (typeof drawCachedWorldNameplate === 'function') {
+              drawCachedWorldNameplate(ctx, npc.name, npc.x, npc.y + 32, inRange ? '#fef08a' : npc.color, '800 11px Nunito');
+            } else {
+              ctx.textAlign = 'center'; ctx.font = '800 11px Nunito'; ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
+              ctx.strokeText(npc.name, npc.x, npc.y + 36); ctx.fillStyle = inRange ? '#fef08a' : npc.color; ctx.fillText(npc.name, npc.x, npc.y + 36);
+            }
+          }
+          break;
+        }
+        case 3: drawMonster(ctx, rn.a, tNow); break;
+        case 10: CityHousingRenderer._drawBuilding(ctx, rn.a, tNow, rn.b); break;
+        case 11: CityHousingRenderer._drawCityTree(ctx, rn.a.x, rn.a.y, rn.a.s, tNow, rn.b); break;
+        case 12: CityHousingRenderer._drawStreetLamp(ctx, rn.a.x, rn.a.y, tNow); break;
+        case 13: CityHousingRenderer._drawStoneBench(ctx, rn.a.x, rn.a.y, rn.a.vert); break;
+        case 14: CityHousingRenderer._drawSignpost(ctx, rn.a.x, rn.a.y, rn.a.lines); break;
+        case 15: CityHousingRenderer._drawLowStoneFence(ctx, rn.a.x, rn.a.y, rn.a.w); break;
+        case 16: CityHousingRenderer._drawCeremonialBanner(ctx, rn.a.x, rn.a.y, rn.a.col, rn.a.trim, tNow); break;
+        case 17: CityHousingRenderer._drawOutdoorTavernTable(ctx, rn.a.x, rn.a.y); break;
+        case 18: CityHousingRenderer._drawVillager(ctx, rn.a, tNow); break;
+        default: if (rn.fn) rn.fn(); break;
+      }
+    }
 
     if (m.isHub && typeof CityHousingRenderer !== 'undefined') {
       CityHousingRenderer.drawOverlay(ctx, this, viewRect, this.time);
@@ -11785,7 +11824,7 @@ const Game = {
     drawAdditiveBatchPass(ctx, zonesToDraw, this.beams, this.slashArcs, projsToDraw, eProjsToDraw, Pools.hitVfxList, this.time, cam);
     AdditiveBatch.end();
 
-    // Particles (frustum culled at 160px, zero save/restore, skips redundant fillStyle sets!)
+    // Particles (frustum culled at 160px, crisp pixel squares, zero arc() path tessellation!)
     let lastPtCol = null;
     for (let i = 0; i < Pools.particles.length; i++) {
       const pt = Pools.particles[i];
@@ -11793,7 +11832,9 @@ const Game = {
       const a = pt.life / pt.maxLife;
       ctx.globalAlpha = a < 0 ? 0 : a > 1 ? 1 : a;
       if (pt.color !== lastPtCol) { ctx.fillStyle = pt.color; lastPtCol = pt.color; }
-      ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill();
+      const psz = pt.size <= 1.5 ? 2 : Math.round(pt.size * 2);
+      const phs = psz >> 1;
+      ctx.fillRect(Math.round(pt.x - phs), Math.round(pt.y - phs), psz, psz);
     }
 
     // Floating Damage Numbers (batched: max 2 ctx.font sets/frame, zero strokeText on Low/Medium or lowPerfThrottle)

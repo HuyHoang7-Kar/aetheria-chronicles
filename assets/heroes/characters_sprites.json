@@ -2,8 +2,8 @@
   "freya": {
     "sheet": "assets/heroes/freya_sheet.png",
     "portrait": "assets/heroes/freya.png",
-    "frameWidth": 102,
-    "frameHeight": 192,
+    "frameWidth": 76,
+    "frameHeight": 144,
     "cols": 4,
     "directions": [
       "down",
@@ -16,8 +16,8 @@
   "kael": {
     "sheet": "assets/heroes/kael_sheet.png",
     "portrait": "assets/heroes/kael.png",
-    "frameWidth": 86,
-    "frameHeight": 192,
+    "frameWidth": 64,
+    "frameHeight": 144,
     "cols": 4,
     "directions": [
       "down",
@@ -30,8 +30,8 @@
   "lyra": {
     "sheet": "assets/heroes/lyra_sheet.png",
     "portrait": "assets/heroes/lyra.png",
-    "frameWidth": 80,
-    "frameHeight": 192,
+    "frameWidth": 60,
+    "frameHeight": 144,
     "cols": 4,
     "directions": [
       "down",
@@ -44,8 +44,8 @@
   "nova": {
     "sheet": "assets/heroes/nova_sheet.png",
     "portrait": "assets/heroes/nova.png",
-    "frameWidth": 84,
-    "frameHeight": 192,
+    "frameWidth": 63,
+    "frameHeight": 144,
     "cols": 4,
     "directions": [
       "down",
@@ -58,8 +58,8 @@
   "ryujin": {
     "sheet": "assets/heroes/ryujin_sheet.png",
     "portrait": "assets/heroes/ryujin.png",
-    "frameWidth": 89,
-    "frameHeight": 192,
+    "frameWidth": 67,
+    "frameHeight": 144,
     "cols": 4,
     "directions": [
       "down",
@@ -72,8 +72,8 @@
   "vlad": {
     "sheet": "assets/heroes/vlad_sheet.png",
     "portrait": "assets/heroes/vlad.png",
-    "frameWidth": 89,
-    "frameHeight": 192,
+    "frameWidth": 67,
+    "frameHeight": 144,
     "cols": 4,
     "directions": [
       "down",
@@ -86,8 +86,8 @@
   "morwen": {
     "sheet": "assets/heroes/morwen_sheet.png",
     "portrait": "assets/heroes/morwen.png",
-    "frameWidth": 99,
-    "frameHeight": 192,
+    "frameWidth": 74,
+    "frameHeight": 144,
     "cols": 4,
     "directions": [
       "down",
@@ -100,8 +100,8 @@
   "ragnar": {
     "sheet": "assets/heroes/ragnar_sheet.png",
     "portrait": "assets/heroes/ragnar.png",
-    "frameWidth": 90,
-    "frameHeight": 192,
+    "frameWidth": 68,
+    "frameHeight": 144,
     "cols": 4,
     "directions": [
       "down",
@@ -114,8 +114,8 @@
   "nyx": {
     "sheet": "assets/heroes/nyx_sheet.png",
     "portrait": "assets/heroes/nyx.png",
-    "frameWidth": 99,
-    "frameHeight": 192,
+    "frameWidth": 74,
+    "frameHeight": 144,
     "cols": 4,
     "directions": [
       "down",
@@ -128,8 +128,8 @@
   "vance": {
     "sheet": "assets/heroes/vance_sheet.png",
     "portrait": "assets/heroes/vance.png",
-    "frameWidth": 88,
-    "frameHeight": 192,
+    "frameWidth": 66,
+    "frameHeight": 144,
     "cols": 4,
     "directions": [
       "down",
@@ -142,8 +142,8 @@
   "sylvan": {
     "sheet": "assets/heroes/sylvan_sheet.png",
     "portrait": "assets/heroes/sylvan.png",
-    "frameWidth": 88,
-    "frameHeight": 192,
+    "frameWidth": 66,
+    "frameHeight": 144,
     "cols": 4,
     "directions": [
       "down",
@@ -156,8 +156,8 @@
   "vesper": {
     "sheet": "assets/heroes/vesper_sheet.png",
     "portrait": "assets/heroes/vesper.png",
-    "frameWidth": 90,
-    "frameHeight": 192,
+    "frameWidth": 68,
+    "frameHeight": 144,
     "cols": 4,
     "directions": [
       "down",

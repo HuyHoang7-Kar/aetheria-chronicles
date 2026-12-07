@@ -1939,7 +1939,7 @@ function getMiniBossMaterialVisualHTML(matIdOrTier, size = 36) {
   const def = getMiniBossMaterialDef(matIdOrTier);
   if (!def) return '';
   if (typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('items', def.id)) {
-    return `<img src="assets/items/${def.id}.png?v=2" alt="${def.name}" class="pixel-art item-pixel-art" style="width:${size}px;height:${size}px;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges;display:inline-block;vertical-align:middle;filter:drop-shadow(0 0 5px ${def.color})">`;
+    return `<img src="assets/items/${def.id}.png?v=5" alt="${def.name}" class="pixel-art item-pixel-art" style="width:${size}px;height:${size}px;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges;display:inline-block;vertical-align:middle">`;
   }
   return `<canvas data-miniboss-mat="${def.id}" width="${size}" height="${size}" style="width:${size}px;height:${size}px;display:inline-block;vertical-align:middle;flex-shrink:0"></canvas>`;
 }
@@ -1950,7 +1950,7 @@ function getBossMaterialVisualHTML(matId, size = 36) {
   const def = getBossMaterialDef(matId);
   if (!def) return '';
   if (typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('items', matId)) {
-    return `<img src="assets/items/${matId}.png?v=2" alt="${def.name}" class="pixel-art item-pixel-art" style="width:${size}px;height:${size}px;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges;display:inline-block;vertical-align:middle;filter:drop-shadow(0 0 5px ${def.color})">`;
+    return `<img src="assets/items/${matId}.png?v=5" alt="${def.name}" class="pixel-art item-pixel-art" style="width:${size}px;height:${size}px;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges;display:inline-block;vertical-align:middle">`;
   }
   return `<canvas data-boss-mat="${matId}" width="${size}" height="${size}" style="width:${size}px;height:${size}px;display:inline-block;vertical-align:middle;flex-shrink:0"></canvas>`;
 }
@@ -2035,10 +2035,10 @@ function getGemVisualHTML(gemId, size = 18) {
   const gd = getGemDef(gemId);
   const key = 'gem_' + gd.id;
   if (typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('items', key)) {
-    return `<img src="assets/items/${key}.png?v=2" alt="${gd.name}" class="pixel-art item-pixel-art" style="width:${size}px;height:${size}px;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges;display:inline-block;vertical-align:middle;filter:drop-shadow(0 0 4px rgba(251,191,36,0.45))">`;
+    return `<img src="assets/items/${key}.png?v=5" alt="${gd.name}" class="pixel-art item-pixel-art" style="width:${size}px;height:${size}px;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges;display:inline-block;vertical-align:middle">`;
   }
   const gc = GEM_COLORS[gd.id] || GEM_COLORS.ruby;
-  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" style="display:inline-block;vertical-align:middle;filter:drop-shadow(0 0 3px ${gc.mid})" xmlns="http://www.w3.org/2000/svg"><polygon points="12,2 21,9 18,21 6,21 3,9" fill="${gc.dark}" stroke="#14101f" stroke-width="2" stroke-linejoin="round"/><polygon points="12,3 19,9 16,19 8,19 5,9" fill="${gc.mid}"/><polygon points="12,5 15,9 12,15 9,9" fill="${gc.hi}" opacity="0.88"/><circle cx="9.5" cy="7.5" r="1.4" fill="#ffffff"/></svg>`;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" style="display:inline-block;vertical-align:middle" xmlns="http://www.w3.org/2000/svg"><polygon points="12,2 21,9 18,21 6,21 3,9" fill="${gc.dark}" stroke="#14101f" stroke-width="2" stroke-linejoin="round"/><polygon points="12,3 19,9 16,19 8,19 5,9" fill="${gc.mid}"/><polygon points="12,5 15,9 12,15 9,9" fill="${gc.hi}" opacity="0.88"/><circle cx="9.5" cy="7.5" r="1.4" fill="#ffffff"/></svg>`;
 }
 
 function getWeaponIconMarkup(wk, color) {
@@ -2090,22 +2090,22 @@ function getSlotVisualHTML(itemOrSlot, color = '#fbbf24', size = 28) {
   let wk = null;
   if (itemOrSlot && typeof itemOrSlot === 'object') {
     if (itemOrSlot.customSprite && hasMgr && SpriteMgr.hasAsset('weapons', itemOrSlot.customSprite)) {
-      return `<img src="assets/weapons/${itemOrSlot.customSprite}.png?v=2" alt="${itemOrSlot.name || 'Vũ khí'}" class="pixel-art weapon-pixel-art" style="width:${size + 6}px;height:${size + 6}px;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges;filter:drop-shadow(0 0 6px ${color})">`;
+      return `<img src="assets/weapons/${itemOrSlot.customSprite}.png?v=5" alt="${itemOrSlot.name || 'Vũ khí'}" class="pixel-art weapon-pixel-art" style="width:${size + 6}px;height:${size + 6}px;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges">`;
     }
     if (itemOrSlot.customSprite) wk = itemOrSlot.customSprite;
     if (!wk && itemOrSlot.slot === 'weapon' && (itemOrSlot.weaponType || itemOrSlot.subType)) {
       wk = WEAPON_SPRITE_MAP[itemOrSlot.weaponType] || WEAPON_SPRITE_MAP[itemOrSlot.subType] || null;
       if (wk && hasMgr && SpriteMgr.hasAsset('weapons', wk)) {
-        return `<img src="assets/weapons/${wk}.png?v=2" alt="${itemOrSlot.subType || itemOrSlot.weaponType}" class="pixel-art weapon-pixel-art" style="width:${size + 4}px;height:${size + 4}px;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges;filter:drop-shadow(0 0 5px ${color})">`;
+        return `<img src="assets/weapons/${wk}.png?v=5" alt="${itemOrSlot.subType || itemOrSlot.weaponType}" class="pixel-art weapon-pixel-art" style="width:${size + 4}px;height:${size + 4}px;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges">`;
       }
     }
   }
   const slot = typeof itemOrSlot === 'string' ? itemOrSlot : itemOrSlot.slot;
   const itemKey = slot === 'amulet' ? 'relic' : slot;
   if (slot !== 'weapon' && hasMgr && SpriteMgr.hasAsset('items', itemKey)) {
-    return `<img src="assets/items/${itemKey}.png?v=2" alt="${slot}" class="pixel-art item-pixel-art" style="width:${size + 4}px;height:${size + 4}px;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges;filter:drop-shadow(0 0 4px ${color})">`;
+    return `<img src="assets/items/${itemKey}.png?v=5" alt="${slot}" class="pixel-art item-pixel-art" style="width:${size + 4}px;height:${size + 4}px;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges">`;
   }
-  const s = `<svg width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" style="filter:drop-shadow(0 0 3px ${color}55)" xmlns="http://www.w3.org/2000/svg">`;
+  const s = `<svg width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">`;
   if (slot === 'weapon') return `${s}${getWeaponIconMarkup(wk || 'greatsword', color)}</svg>`;
   if (slot === 'armor')  return `${s}<path d="M7 7L12 5H20L25 7L27 13L23 15V26H9V15L5 13L7 7Z" fill="${color}" stroke="#14101f" stroke-width="2" stroke-linejoin="round"/><path d="M12 6H20V14L16 17L12 14Z" fill="#ffffff" opacity="0.22"/><path d="M16 9V24" stroke="#14101f" stroke-width="2" opacity="0.45"/><circle cx="16" cy="12" r="2.2" fill="#fde047" stroke="#14101f" stroke-width="1.2"/></svg>`;
   if (slot === 'helmet') return `${s}<path d="M7 18C7 9 11 5 16 5C21 5 25 9 25 18V25H20V19H12V25H7V18Z" fill="${color}" stroke="#14101f" stroke-width="2" stroke-linejoin="round"/><path d="M16 5V16" stroke="#fde047" stroke-width="3" stroke-linecap="round"/><path d="M9 13C11 9 14 7 16 7" stroke="#ffffff" stroke-width="1.5" opacity="0.45"/></svg>`;

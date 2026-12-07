@@ -7,7 +7,7 @@
   <title>AETHERIA CHRONICLES: BIÊN NIÊN SỬ 7 CHƯƠNG (v9.0)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=9.48">
+  <link rel="stylesheet" href="css/style.css?v=9.50">
 </head>
 <body>
 
@@ -18,7 +18,7 @@
 <div id="mapFadeOverlay" class="fixed inset-0 z-[65] bg-[#07050f] opacity-0"></div>
 <div id="chapterBanner" class="hidden fixed top-[36%] left-1/2 z-[66] pointer-events-none text-center px-8 py-4 rounded-2xl border-y-2 border-amber-400/80 bg-gradient-to-r from-transparent via-slate-950/95 to-transparent min-w-[320px] md:min-w-[520px]">
   <div id="chapterNum" class="text-xs md:text-sm font-black tracking-[0.28em] text-amber-300 uppercase">CHƯƠNG I</div>
-  <div id="chapterName" class="font-cartoon text-3xl md:text-5xl font-extrabold text-white drop-shadow-[0_4px_0_#14101f] mt-0.5">THẢO NGUYÊN BÌNH MINH</div>
+  <div id="chapterName" class="font-cartoon text-3xl md:text-5xl font-extrabold text-white mt-0.5">THẢO NGUYÊN BÌNH MINH</div>
   <div id="chapterSub" class="text-xs md:text-sm font-bold text-slate-300 mt-1">Cấp khuyến nghị 1–20 • Boss: Vua Slime Hoàng Kim</div>
 </div>
 
@@ -52,7 +52,7 @@
       <h1 class="font-cartoon text-4xl sm:text-5xl md:text-6xl font-extrabold tracking-wide bg-gradient-to-b from-amber-200 via-amber-400 to-purple-400 bg-clip-text text-transparent title-glow leading-tight">
         AETHERIA CHRONICLES
       </h1>
-      <p class="text-xs sm:text-sm md:text-base font-extrabold text-amber-100/90 mt-1 tracking-wide drop-shadow">
+      <p class="text-xs sm:text-sm md:text-base font-extrabold text-amber-100/90 mt-1 tracking-wide">
         Action RPG 2D • 12 Tướng • Co-op 4 Người
       </p>
     </div>
@@ -144,7 +144,7 @@
   <!-- Top Bar: Title, Role Filters & Resources -->
   <div class="w-full max-w-7xl mx-auto flex flex-col lg:flex-row items-center justify-between gap-2 pb-2 border-b border-[#372d52] shrink-0">
     <div class="flex flex-wrap items-center justify-center lg:justify-start gap-2">
-      <h2 class="font-cartoon text-xl md:text-2xl font-extrabold text-amber-300 drop-shadow-[0_2px_0_#14101f]">
+      <h2 class="font-cartoon text-xl md:text-2xl font-extrabold text-amber-300">
         🧙 CHỌN NHÂN VẬT &amp; TRANG BỊ
       </h2>
       <div id="roleFilterBtns" class="flex flex-wrap items-center gap-1"></div>
@@ -260,16 +260,16 @@
           </div>
         </div>
         <div class="relative w-full h-4 bg-slate-950 rounded-full overflow-hidden border-2 border-[#14101f] mt-1">
-          <div id="hudHpBar" class="h-full bg-gradient-to-r from-red-600 to-rose-400 transition-all duration-75" style="width:100%"></div>
+          <div id="hudHpBar" class="h-full bg-gradient-to-r from-red-600 to-rose-400" style="width:100%"></div>
           <div id="hudShieldBar" class="absolute top-0 left-0 h-full bg-sky-400/65" style="width:0%"></div>
-          <span id="hudHpText" class="absolute inset-0 text-[10px] font-extrabold flex items-center justify-center text-white drop-shadow-[0_1px_1px_#000]">100/100</span>
+          <span id="hudHpText" class="absolute inset-0 text-[10px] font-extrabold flex items-center justify-center text-white">100/100</span>
         </div>
         <div class="relative w-full h-3.5 bg-slate-950 rounded-full overflow-hidden border-2 border-[#14101f] mt-1">
-          <div id="hudMpBar" class="h-full bg-gradient-to-r from-blue-700 via-sky-500 to-cyan-300 transition-all duration-75" style="width:100%"></div>
-          <span id="hudMpText" class="absolute inset-0 text-[9px] font-extrabold flex items-center justify-center text-white drop-shadow-[0_1px_1px_#000]">120/120 MP</span>
+          <div id="hudMpBar" class="h-full bg-gradient-to-r from-blue-700 via-sky-500 to-cyan-300" style="width:100%"></div>
+          <span id="hudMpText" class="absolute inset-0 text-[9px] font-extrabold flex items-center justify-center text-white">120/120 MP</span>
         </div>
         <div class="relative w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-[#14101f] mt-1">
-          <div id="hudExpBar" class="h-full bg-gradient-to-r from-amber-400 to-yellow-200 transition-all duration-100" style="width:0%"></div>
+          <div id="hudExpBar" class="h-full bg-gradient-to-r from-amber-400 to-yellow-200" style="width:0%"></div>
         </div>
         <div class="flex flex-wrap items-center justify-between text-[11px] font-extrabold mt-1 gap-1">
           <span class="flex flex-wrap items-center gap-2">
@@ -278,7 +278,7 @@
             <span class="text-cyan-300">✨<span id="hudEss">0</span></span>
             <span class="text-yellow-300" title="Chìa Khóa Rương Vàng">🗝️<span id="hudKeys">0</span></span>
           </span>
-          <span id="hudPtsDot" class="hidden text-amber-300 animate-pulse cursor-pointer font-black" onclick="UI.openSkillTreeModal(Account.activeHeroId)">+SP!</span>
+          <span id="hudPtsDot" class="hidden text-amber-300 cursor-pointer font-black" onclick="UI.openSkillTreeModal(Account.activeHeroId)">+SP!</span>
         </div>
       </div>
     </div>
@@ -297,7 +297,7 @@
     <div id="partyHUD" class="hidden flex flex-col gap-1.5 max-w-[270px]"></div>
 
     <!-- Compact Main Story / Quest Tracker (Collapsible on Mobile) -->
-    <div id="hudQuestMini" onclick="UI.openQuestModal()" class="hidden rpg-card px-2.5 py-1.5 max-w-[285px] cursor-pointer hover:brightness-110 transition border-sky-400/50">
+    <div id="hudQuestMini" onclick="UI.openQuestModal()" class="hidden rpg-card px-2.5 py-1.5 max-w-[285px] cursor-pointer border-sky-400/50">
       <div class="flex items-center justify-between gap-1.5 text-[10px] font-extrabold text-sky-300">
         <span id="hudQuestTitle" class="truncate">📜 Cốt Truyện</span>
         <div class="flex items-center gap-1 shrink-0">
@@ -312,13 +312,13 @@
   <!-- Letterbox Cinema Bars & Boss Foreshadow / Awakening / Ult Banners -->
   <div id="letterboxTop" class="letterbox-bar"></div>
   <div id="letterboxBottom" class="letterbox-bar"></div>
-  <div id="bossThreatBanner" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-40 rpg-panel px-5 py-2.5 bg-slate-950/95 border-rose-500 text-center shadow-2xl pointer-events-none max-w-lg"></div>
-  <div id="bossAwakenBanner" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-50 rpg-panel px-6 py-3 bg-black/90 border-amber-400 text-center shadow-2xl pointer-events-none"></div>
-  <div id="bossArenaWarning" class="hidden fixed top-24 left-1/2 -translate-x-1/2 z-35 rpg-panel px-5 py-2 bg-rose-950/95 border-rose-400 text-rose-200 font-black text-base animate-pulse pointer-events-none"></div>
-  <div id="hudLockdownBanner" class="hidden fixed top-24 left-1/2 -translate-x-1/2 z-30 rpg-panel px-4 py-1.5 bg-rose-950/95 border-rose-400 text-rose-200 font-black text-xs pointer-events-none shadow-lg"></div>
+  <div id="bossThreatBanner" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-40 rpg-panel px-5 py-2.5 bg-slate-950/95 border-rose-500 text-center pointer-events-none max-w-lg"></div>
+  <div id="bossAwakenBanner" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-50 rpg-panel px-6 py-3 bg-black/90 border-amber-400 text-center pointer-events-none"></div>
+  <div id="bossArenaWarning" class="hidden fixed top-24 left-1/2 -translate-x-1/2 z-35 rpg-panel px-5 py-2 bg-rose-950/95 border-rose-400 text-rose-200 font-black text-base pointer-events-none"></div>
+  <div id="hudLockdownBanner" class="hidden fixed top-24 left-1/2 -translate-x-1/2 z-30 rpg-panel px-4 py-1.5 bg-rose-950/95 border-rose-400 text-rose-200 font-black text-xs pointer-events-none"></div>
   <div id="domainActionBar" class="hidden fixed bottom-24 left-1/2 -translate-x-1/2 z-35 flex flex-wrap items-center justify-center gap-2 pointer-events-auto">
-    <button onclick="UI.replayDomainBtn()" class="rpg-btn px-4 py-2 rounded-xl bg-gradient-to-r from-purple-400 to-fuchsia-400 text-slate-950 text-xs font-extrabold shadow-lg">🔁 Đánh Lại Ngay</button>
-    <button onclick="UI.exitDomainToMazeBtn()" class="rpg-btn px-4 py-2 rounded-xl bg-gradient-to-r from-sky-300 to-cyan-400 text-slate-950 text-xs font-extrabold shadow-lg">🚪 Bước Ra Cổng (Về Mê Cung)</button>
+    <button onclick="UI.replayDomainBtn()" class="rpg-btn px-4 py-2 rounded-xl bg-gradient-to-r from-purple-400 to-fuchsia-400 text-slate-950 text-xs font-extrabold">🔁 Đánh Lại Ngay</button>
+    <button onclick="UI.exitDomainToMazeBtn()" class="rpg-btn px-4 py-2 rounded-xl bg-gradient-to-r from-sky-300 to-cyan-400 text-slate-950 text-xs font-extrabold">🚪 Bước Ra Cổng (Về Mê Cung)</button>
   </div>
 
   <!-- Top-Center: Map Indicator, Hub Return, Quick Actions, Event & Boss Bar -->
@@ -387,8 +387,8 @@
             <span id="hudBossPhase" class="text-rose-300 shrink-0">Giai đoạn 1/2</span>
           </div>
           <div class="relative w-full h-4 bg-slate-950 rounded-full overflow-hidden border-2 border-[#14101f]">
-            <div id="hudBossBar" class="h-full bg-gradient-to-r from-red-700 via-orange-500 to-amber-400 transition-all duration-75" style="width:100%"></div>
-            <span id="hudBossHp" class="absolute inset-0 text-[10px] font-extrabold flex items-center justify-center text-white drop-shadow"></span>
+            <div id="hudBossBar" class="h-full bg-gradient-to-r from-red-700 via-orange-500 to-amber-400" style="width:100%"></div>
+            <span id="hudBossHp" class="absolute inset-0 text-[10px] font-extrabold flex items-center justify-center text-white"></span>
           </div>
         </div>
       </div>
@@ -415,7 +415,7 @@
       <button id="mHudHubBtn" onclick="Game.teleportToMap(0)" class="hidden rpg-btn mobile-hud-icon bg-cyan-400 text-slate-950" title="Về Thành Phố">🏛️</button>
       <button id="mHudCoopBtn" onclick="UI.openCoopModal()" class="rpg-btn mobile-hud-icon bg-cyan-500 text-slate-950" title="Co-op">🌐</button>
       <button id="mHudMenuBtn" onclick="UI.toggleMobileMenu()" class="rpg-btn mobile-hud-icon bg-slate-800 text-amber-200 border border-amber-400/60" title="Menu Hệ Thống">☰</button>
-      <div id="mSystemMenuPanel" class="hidden absolute top-10 right-0 z-50 rpg-panel p-1.5 bg-slate-950/96 border-amber-400/70 grid grid-cols-4 gap-1 min-w-[164px] shadow-2xl">
+      <div id="mSystemMenuPanel" class="hidden absolute top-10 right-0 z-50 rpg-panel p-1.5 bg-slate-950/96 border-amber-400/70 grid grid-cols-4 gap-1 min-w-[164px]">
         <button onclick="UI.toggleMobileMenu(false); UI.openMapModal()" class="rpg-btn px-2 py-1.5 rounded-lg bg-sky-500 text-slate-950 text-[11px] font-black" title="Bản Đồ">🗺️</button>
         <button onclick="UI.toggleMobileMenu(false); UI.openBestiaryModal()" class="rpg-btn px-2 py-1.5 rounded-lg bg-emerald-400 text-slate-950 text-[11px] font-black" title="Sổ Tay">📖</button>
         <button onclick="UI.toggleMobileMenu(false); UI.openSaveModal()" class="rpg-btn px-2 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-black" title="Lưu Game">💾</button>
@@ -560,7 +560,7 @@
         <span id="mpQ" class="text-[8px] font-black text-sky-300 leading-none">💧20</span>
         <span id="brQ" class="hidden branch-badge"></span>
         <div id="cdQ" class="cd-mask" style="height:0%"></div>
-        <span id="txtQ" class="absolute inset-0 flex items-center justify-center text-xs font-extrabold text-white drop-shadow"></span>
+        <span id="txtQ" class="absolute inset-0 flex items-center justify-center text-xs font-extrabold text-white"></span>
       </button>
       <button onclick="Game.castSkill('E')" class="rpg-btn relative w-11 h-11 md:w-12 md:h-12 rounded-xl bg-emerald-900/90 flex flex-col items-center justify-center" id="btnSkillE">
         <span id="icE" class="text-base leading-none">🛡️</span>
@@ -568,7 +568,7 @@
         <span id="mpE" class="text-[8px] font-black text-sky-300 leading-none">💧32</span>
         <span id="brE" class="hidden branch-badge"></span>
         <div id="cdE" class="cd-mask" style="height:0%"></div>
-        <span id="txtE" class="absolute inset-0 flex items-center justify-center text-xs font-extrabold text-white drop-shadow"></span>
+        <span id="txtE" class="absolute inset-0 flex items-center justify-center text-xs font-extrabold text-white"></span>
       </button>
       <button onclick="Game.castSkill('R')" class="rpg-btn relative w-11 h-11 md:w-12 md:h-12 rounded-xl bg-rose-900/90 flex flex-col items-center justify-center" id="btnSkillR">
         <span id="icR" class="text-base leading-none">☄️</span>
@@ -576,7 +576,7 @@
         <span id="mpR" class="text-[8px] font-black text-sky-300 leading-none">💧55</span>
         <span id="brR" class="hidden branch-badge"></span>
         <div id="cdR" class="cd-mask" style="height:0%"></div>
-        <span id="txtR" class="absolute inset-0 flex items-center justify-center text-xs font-extrabold text-white drop-shadow"></span>
+        <span id="txtR" class="absolute inset-0 flex items-center justify-center text-xs font-extrabold text-white"></span>
       </button>
       <div class="w-0.5 h-8 bg-slate-700"></div>
       <button id="btnAutoAim" onclick="Game.toggleAutoAim()" class="rpg-btn px-2 py-1.5 rounded-xl bg-emerald-500 text-slate-950 text-[10px] font-extrabold leading-tight">
@@ -660,12 +660,12 @@
       <!-- Primary Attack Button (Bottom-right, 76x76, Hold Auto-Fire + Drag Aim) -->
       <button id="mBtnAtk" type="button" class="mobile-atk-btn m-pos-atk pointer-events-auto" style="touch-action: none;">
         <span id="mAtkAimDot" class="mobile-atk-aim hidden"></span>
-        <span class="text-3xl leading-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">⚔️</span>
+        <span class="text-3xl leading-none">⚔️</span>
       </button>
     </div>
 
     <!-- Collapsible Mobile 5-Potion Strip (Bottom-Center — clear of Skill Arc, Joystick & Top-Left FPS!) -->
-    <div id="mPotionDock" class="fixed bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-1 bg-slate-950/88 border-2 border-emerald-400/60 rounded-2xl px-1.5 py-1 pointer-events-auto shadow-lg" style="touch-action: manipulation;">
+    <div id="mPotionDock" class="fixed bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-1 bg-[rgba(15,18,28,0.88)] border-2 border-[#14101f] rounded-xl px-1.5 py-1 pointer-events-auto" style="touch-action: manipulation;">
       <button id="mPotToggleBtn" type="button" class="w-8 h-8 rounded-xl bg-emerald-600/90 text-slate-950 font-black text-sm flex items-center justify-center border border-[#14101f]" title="Thu gọn / Mở thanh bình thuốc">⚗️</button>
       <div id="mPotSlotsWrap" class="flex items-center gap-1">
         <button id="mPotSlot_1" type="button" class="relative w-9 h-9 rounded-xl bg-rose-950/90 border border-rose-400/75 flex flex-col items-center justify-center overflow-hidden">
@@ -707,7 +707,7 @@
 </div>
 
 <!-- ==================== LANDSCAPE ORIENTATION OVERLAY (PORTRAIT MOBILE) ==================== -->
-<div id="orientationOverlay" class="hidden fixed inset-0 z-[90] bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-5 text-center pointer-events-auto">
+<div id="orientationOverlay" class="hidden fixed inset-0 z-[90] bg-slate-950/95 flex items-center justify-center p-5 text-center pointer-events-auto">
   <div class="rpg-panel max-w-sm w-full p-5 border-amber-400/80 bg-slate-900/95 flex flex-col items-center gap-3.5">
     <div class="text-4xl phone-rotate-icon">📱</div>
     <h3 class="font-cartoon text-xl font-extrabold text-amber-300 leading-snug">Xoay ngang màn hình để có tầm nhìn chiến đấu tốt nhất</h3>
@@ -784,7 +784,7 @@
 </div>
 
 <!-- ==================== UNIFIED MODAL BACKDROP ==================== -->
-<div id="modalBackdrop" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 md:p-4">
+<div id="modalBackdrop" class="hidden fixed inset-0 z-50 bg-black/82 flex items-center justify-center p-2 md:p-4">
   <div id="modalContainer" class="rpg-panel w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden">
     <div class="flex items-center justify-between px-4 py-2.5 border-b-2 border-[#372d52] bg-slate-950/90 shrink-0">
       <h2 id="modalTitle" class="font-cartoon text-lg md:text-xl font-extrabold text-amber-300">Menu</h2>
@@ -795,7 +795,7 @@
 </div>
 
 <!-- ==================== DEATH OVERLAY ==================== -->
-<div id="deathOverlay" class="hidden fixed inset-0 z-50 bg-red-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+<div id="deathOverlay" class="hidden fixed inset-0 z-50 bg-red-950/82 flex items-center justify-center p-4">
   <div class="rpg-panel p-6 w-full max-w-sm text-center flex flex-col gap-3 border-rose-500">
     <div class="text-5xl">💀</div>
     <h2 class="font-cartoon text-3xl font-extrabold text-rose-400">BẠN ĐÃ GỤC NGÃ!</h2>
@@ -813,23 +813,23 @@
 </div>
 
 <!-- ==================== MODULAR GAME SCRIPTS (CACHE-BUSTED v9.48) ==================== -->
-<script src="js/security.js?v=9.49"></script>
-<script src="js/data.js?v=9.49"></script>
-<script src="js/skillTrees.js?v=9.49"></script>
-<script src="js/dungeonGenerator.js?v=9.49"></script>
-<script src="js/audio.js?v=9.49"></script>
-<script src="js/pool.js?v=9.49"></script>
-<script src="js/sprites.js?v=9.49"></script>
-<script src="js/mobSprites.js?v=9.49"></script>
-<script src="js/housing.js?v=9.49"></script>
-<script src="js/state.js?v=9.49"></script>
-<script src="net/syncProtocol.js?v=9.49"></script>
-<script src="net/interpolator.js?v=9.49"></script>
-<script src="net/networkManager.js?v=9.49"></script>
-<script src="js/renderer.js?v=9.49"></script>
-<script src="js/storyCh1.js?v=9.49"></script>
-<script src="js/engine.js?v=9.49"></script>
-<script src="js/mobileControls.js?v=9.49"></script>
-<script src="js/ui.js?v=9.49"></script>
+<script src="js/security.js?v=9.50"></script>
+<script src="js/data.js?v=9.50"></script>
+<script src="js/skillTrees.js?v=9.50"></script>
+<script src="js/dungeonGenerator.js?v=9.50"></script>
+<script src="js/audio.js?v=9.50"></script>
+<script src="js/pool.js?v=9.50"></script>
+<script src="js/sprites.js?v=9.50"></script>
+<script src="js/mobSprites.js?v=9.50"></script>
+<script src="js/housing.js?v=9.50"></script>
+<script src="js/state.js?v=9.50"></script>
+<script src="net/syncProtocol.js?v=9.50"></script>
+<script src="net/interpolator.js?v=9.50"></script>
+<script src="net/networkManager.js?v=9.50"></script>
+<script src="js/renderer.js?v=9.50"></script>
+<script src="js/storyCh1.js?v=9.50"></script>
+<script src="js/engine.js?v=9.50"></script>
+<script src="js/mobileControls.js?v=9.50"></script>
+<script src="js/ui.js?v=9.50"></script>
 </body>
 </html>

@@ -15,18 +15,18 @@ ROOT = Path(__file__).resolve().parent.parent
 ASSETS_DIR = ROOT / "assets"
 
 MAX_DIMS = {
-    "items": 128,
-    "weapons": 128,
-    "heroes": 192,      # Per-frame cap for 4-col sheets & portraits
-    "npcs": 192,
-    "mobs": 192,
-    "props": 256,
-    "furniture": 256,
-    "vfx": 256,
-    "tiles": 256,
-    "walls": 256,
-    "bosses": 384,
-    "buildings": 384,
+    "items": 64,
+    "weapons": 96,
+    "heroes": 144,      # Per-frame cap for 4-col sheets & portraits
+    "npcs": 144,
+    "mobs": 144,
+    "props": 160,
+    "furniture": 160,
+    "vfx": 192,
+    "tiles": 128,
+    "walls": 128,
+    "bosses": 288,
+    "buildings": 300,
 }
 
 JSON_META_FILES = [
