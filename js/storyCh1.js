@@ -690,6 +690,37 @@
         mid: 'Tên Thủ Lĩnh Goblin giữ một bức mật thư rất quan trọng đấy! Còn trong phòng Ba Trụ Cổ Ngữ, hãy đánh thường theo đúng bài thơ khắc trên bia đá kẻo bị phục kích!',
         post: 'Các vị đã dọn sạch Vua Slime rồi sao?! Thật đáng khâm phục! Nếu chưa mở Rương Cổ Vật ở Phòng Ba Trụ Cổ Ngữ thì nhớ đọc kỹ Bia Đá Cổ nhé.'
       }
+    },
+
+    {
+      id: 'npc_lost_knight_ch1',
+      name: 'Kỵ Sĩ Lạc Lối',
+      title: 'Đội Tuần Tra Biên Giới',
+      zone: 'ch1_forest_f2',
+      roleType: 'story',
+      roomHint: 'f2_start',
+      spriteAlias: 'knight',
+      palette: {
+        cloak: '#1d4ed8',
+        robe: '#334155',
+        trim: '#fde047',
+        hair: '#cbd5e1',
+        skin: '#fed7aa',
+        hat: 'helm',
+        hatColor: '#94a3b8',
+        prop: 'sword',
+        accent: '#fde047'
+      },
+      ambientBarks: [
+        'Cẩn thận vũng nhớt tím ăn mòn!',
+        'Giúp tôi thu hồi 3 Mảnh Ấn Tuần Tra!',
+        'Quân tiên phong Ma Vương phong tỏa đại sảnh rồi!'
+      ],
+      dialogues: {
+        early: 'Đa tạ các vị kịp tới tiếp ứng! Đội tuần tra của ta bị lũ Slime tím mang Quỷ Lực của Ma Vương phục kích ngay trong phế tích này — dịch nhờn của chúng làm chậm chân kinh khủng! Xin hãy thu hồi 3 Mảnh Ấn Tuần Tra ở 3 cánh phế tích để phá kết giới vào Đại Sảnh!',
+        mid: '3 Mảnh Ấn Tuần Tra nằm rải rác tại 3 góc phế tích và bị quái tinh anh canh giữ. Gom đủ cả 3 mảnh, Mẫu Thể Slime Tím ở Đại Sảnh sẽ lộ diện!',
+        post: 'Mẫu Thể Slime Tím đã bị tiêu diệt và cánh cổng xuống Thung Lũng Vương Miện đã mở! Mau tiến lên hạ Vua Slime Hoàng Kim dẹp yên biên giới!'
+      }
     }
   ];
 

@@ -659,9 +659,12 @@ const UI = {
     this._setText('hudCoords', `${Math.round(p.x / 4) * 4}, ${Math.round(p.y / 4) * 4}`);
 
     const isMobHud = typeof document !== 'undefined' && document.body && document.body.classList.contains('mobile-hud');
+    const flTotal = (!m.isHub && !m.isRift && !m.isDomain && typeof getChapterFloorCount === 'function') ? getChapterFloorCount(m.id) : 1;
+    const curFloor = (Game.dungeon && Game.dungeon.floor) || Game.currentFloor || 1;
+    const flDef = (flTotal > 1 && typeof getChapterFloorDef === 'function') ? getChapterFloorDef(m.id, curFloor) : null;
     let biomeTxt = isMobHud
-      ? `${m.icon} ${m.name}`
-      : `${m.icon} ${m.chapter}: ${m.name} (Lv ${m.lvMin}–${m.lvMax})`;
+      ? (flDef ? `${m.icon} ${flDef.mobileBanner || `${m.chapter} (${curFloor}/${flTotal}): ${flDef.shortName}`}` : `${m.icon} ${m.name}`)
+      : (flDef ? `${m.icon} ${flDef.bannerTitle || `${m.chapter} • Tầng ${curFloor}/${flTotal}: ${flDef.name}`} (Lv ${m.lvMin}–${m.lvMax})` : `${m.icon} ${m.chapter}: ${m.name} (Lv ${m.lvMin}–${m.lvMax})`);
     if (m.isHub) {
       const hz = Game.hubSubZone || 'city';
       if (hz === 'sanctuary') biomeTxt = isMobHud ? '🏛️ Thánh Địa Aetheria' : '🏛️ Thánh Địa Aetheria (Nội Điện)';
@@ -681,20 +684,62 @@ const UI = {
       this._setHtml('hudDungeonTracker', `<span class="text-purple-300 font-black">${ds.icon} Bộ ${ds.setName}</span><span>•</span><span class="${ds.cleared ? 'text-amber-300' : 'text-cyan-200'}">${domMsg}</span>`);
       this._setHidden('hudDungeonTracker', false);
     } else if (Game.dungeon && Game.dungeonState && !m.isHub && !m.isRift) {
+      const dg = Game.dungeon;
       const ds = Game.dungeonState;
-      const seals = ds.brokenSeals ? ds.brokenSeals.filter(Boolean).length : 0;
-      const doorMsg = ds.bossRitualState === 'defeated' ? '🏆 Boss Đã Hạ' : ds.bossRitualState === 'active' ? '⚔️ Đang Chiến Boss' : seals >= 3 ? '🗝️ Cửa Boss Đã Mở!' : '🔒 Cửa Boss Khóa';
-      const cfMsg = ds.campfireLit ? '🔥 Lửa Trại: Đã Lưu' : '🔥 Lửa Trại: Chưa thắp';
-      let ch2Str = '';
-      if (m.id === 2) {
-        const ch2Cnt = NetMgr.isClient() && ds.ch2Seals
-          ? ((ds.ch2Seals.h ? 1 : 0) + (ds.ch2Seals.s ? 1 : 0))
-          : (Account.getCh2SealCount ? Account.getCh2SealCount() : 0);
-        const ch2Unl = NetMgr.isClient() && ds.ch2Seals ? !!ds.ch2Seals.u : (Account.isCh2TreantUnlocked ? Account.isCh2TreantUnlocked() : false);
-        ch2Str = `<span>•</span><span class="${ch2Unl ? 'text-lime-300 font-black' : 'text-purple-300 font-extrabold'}">🌿 Phong Ấn Cổ Thụ: ${ch2Cnt}/2</span>`;
+      if ((dg.totalFloors || 1) > 1) {
+        const fNum = dg.floor || 1;
+        const fTot = dg.totalFloors || 3;
+        if (dg.layout === 'OPEN_CLEARINGS' || fNum === 1) {
+          const dTot = (dg.warDrums && dg.warDrums.length) || ds.drumsTotal || 2;
+          const dDone = dg.warDrums ? dg.warDrums.filter(w => w.destroyed).length : (ds.drumsDestroyed || 0);
+          const bossPart = ds.floorSubBossDefeated
+            ? '<span class="text-emerald-300 font-black">✅ Đã hạ Thủ Lĩnh</span>'
+            : ds.floorSubBossSpawned
+              ? '<span class="text-rose-300 font-black">⚔️ Thủ Lĩnh Chiến Trống!</span>'
+              : '<span class="text-slate-300">🔒 Phá Trống gọi Boss</span>';
+          const portalPart = ds.floorExitUnlocked
+            ? '<span class="text-sky-300 font-black">🌀 Cổng Tầng 2 Đã Mở!</span>'
+            : '<span class="text-slate-400">🔒 Cổng Tầng 2</span>';
+          this._setHtml('hudDungeonTracker', `<span class="text-amber-300 font-black">🗺️ Tầng ${fNum}/${fTot}</span><span>•</span><span class="${dDone >= dTot ? 'text-emerald-300 font-black' : 'text-orange-300'}">🥁 Trống Chiến: ${dDone}/${dTot}</span><span>•</span>${bossPart}<span>•</span>${portalPart}`);
+        } else if (dg.layout === 'RUINED_CHAMBERS' || fNum === 2) {
+          const sTot = (dg.patrolShards && dg.patrolShards.length) || ds.shardsTotal || 3;
+          const sDone = dg.patrolShards ? dg.patrolShards.filter(s => s.collected).length : (ds.shardsCollected || 0);
+          const bossPart = ds.floorSubBossDefeated
+            ? '<span class="text-emerald-300 font-black">✅ Đã hạ Mẫu Thể</span>'
+            : ds.floorSubBossSpawned
+              ? '<span class="text-purple-300 font-black">⚔️ Mẫu Thể Slime Tím!</span>'
+              : '<span class="text-slate-300">🔒 Gom Ấn gọi Boss</span>';
+          const portalPart = ds.floorExitUnlocked
+            ? '<span class="text-sky-300 font-black">🌀 Cổng Tầng 3 Đã Mở!</span>'
+            : '<span class="text-slate-400">🔒 Cổng Tầng 3</span>';
+          this._setHtml('hudDungeonTracker', `<span class="text-purple-300 font-black">🗺️ Tầng ${fNum}/${fTot}</span><span>•</span><span class="${sDone >= sTot ? 'text-emerald-300 font-black' : 'text-sky-300'}">🛡️ Mảnh Ấn: ${sDone}/${sTot}</span><span>•</span>${bossPart}<span>•</span>${portalPart}`);
+        } else {
+          const bossMsg = ds.bossRitualState === 'defeated'
+            ? '<span class="text-emerald-300 font-black">🏆 Đã Hạ Vua Slime!</span>'
+            : ds.bossRitualState === 'active'
+              ? '<span class="text-rose-300 font-black">⚔️ Đang Chiến Vua Slime Hoàng Kim!</span>'
+              : '<span class="text-amber-300 font-black">👑 Chạm Bệ Vương Miện [F] Khiêu Chiến!</span>';
+          const tailMsg = ds.bossRitualState === 'defeated'
+            ? '<span class="text-sky-300 font-black">🌀 Cổng Chương II Đã Mở!</span>'
+            : '<span class="text-orange-200">🔥 Lửa Trại Hồi Sức Phía Nam</span>';
+          this._setHtml('hudDungeonTracker', `<span class="text-amber-300 font-black">🗺️ Tầng ${fNum}/${fTot}: Thung Lũng Vương Miện</span><span>•</span>${bossMsg}<span>•</span>${tailMsg}`);
+        }
+        this._setHidden('hudDungeonTracker', false);
+      } else {
+        const seals = ds.brokenSeals ? ds.brokenSeals.filter(Boolean).length : 0;
+        const doorMsg = ds.bossRitualState === 'defeated' ? '🏆 Boss Đã Hạ' : ds.bossRitualState === 'active' ? '⚔️ Đang Chiến Boss' : seals >= 3 ? '🗝️ Cửa Boss Đã Mở!' : '🔒 Cửa Boss Khóa';
+        const cfMsg = ds.campfireLit ? '🔥 Lửa Trại: Đã Lưu' : '🔥 Lửa Trại: Chưa thắp';
+        let ch2Str = '';
+        if (m.id === 2) {
+          const ch2Cnt = NetMgr.isClient() && ds.ch2Seals
+            ? ((ds.ch2Seals.h ? 1 : 0) + (ds.ch2Seals.s ? 1 : 0))
+            : (Account.getCh2SealCount ? Account.getCh2SealCount() : 0);
+          const ch2Unl = NetMgr.isClient() && ds.ch2Seals ? !!ds.ch2Seals.u : (Account.isCh2TreantUnlocked ? Account.isCh2TreantUnlocked() : false);
+          ch2Str = `<span>•</span><span class="${ch2Unl ? 'text-lime-300 font-black' : 'text-purple-300 font-extrabold'}">🌿 Phong Ấn Cổ Thụ: ${ch2Cnt}/2</span>`;
+        }
+        this._setHtml('hudDungeonTracker', `<span class="${seals >= 3 ? 'text-emerald-300' : 'text-amber-300'}">🔮 Phong Ấn: ${seals}/3</span>${ch2Str}<span>•</span><span>${doorMsg}</span><span>•</span><span>${cfMsg}</span>`);
+        this._setHidden('hudDungeonTracker', false);
       }
-      this._setHtml('hudDungeonTracker', `<span class="${seals >= 3 ? 'text-emerald-300' : 'text-amber-300'}">🔮 Phong Ấn: ${seals}/3</span>${ch2Str}<span>•</span><span>${doorMsg}</span><span>•</span><span>${cfMsg}</span>`);
-      this._setHidden('hudDungeonTracker', false);
     } else {
       this._setHidden('hudDungeonTracker', true);
     }
@@ -909,6 +954,7 @@ const UI = {
     if ((p.slowed || 0) > 0) pushBuff('❄️', `Chậm (${p.slowed.toFixed(1)}s)`, `${p.slowed.toFixed(0)}s`);
     if ((p.fireSlow || 0) > 0) pushBuff('🔥', 'Đất Cháy -25% TChạy', '');
     if ((p.slimeSlow || 0) > 0) pushBuff('🟡', 'Nhớt Hoàng Kim -40% TChạy', '');
+    if ((p.corrosiveSlow || 0) > 0 || (p.corrosiveSlowZoneT || 0) > 0) pushBuff('🟣', 'Nhớt Tím Ăn Mòn -25% TChạy', '');
     if ((p.acidSlow || 0) > 0) pushBuff('🧪', `Bùn Độc -${Math.round((p.acidSlowAmt || 0.30) * 100)}% TChạy`, '');
     if ((p.poisoned || 0) > 0) pushBuff('☠️', `Trúng Độc x${p.poisonStacks || 1}/5 (${p.poisoned.toFixed(1)}s)`, `x${p.poisonStacks || 1}`);
     this._setHtml('hudBuffs', buffs.join(''));
@@ -1356,8 +1402,9 @@ const UI = {
   setDialoguePortrait(npcId, altName = '') {
     const dp = document.getElementById('dlgPortrait');
     const dpImg = document.getElementById('dlgPortraitImg');
-    if (dpImg && npcId && typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('npcs', npcId)) {
-      dpImg.src = `assets/npcs/${npcId}.png?v=2`;
+    const spriteKey = (npcId === 'npc_lost_knight_ch1') ? 'knight' : npcId;
+    if (dpImg && spriteKey && typeof SpriteMgr !== 'undefined' && SpriteMgr.hasAsset('npcs', spriteKey)) {
+      dpImg.src = `assets/npcs/${spriteKey}.png?v=3`;
       dpImg.alt = altName || npcId;
       dpImg.classList.remove('hidden');
       if (dp) dp.classList.add('hidden');
@@ -1612,6 +1659,14 @@ const UI = {
     let lines = STORY_CH1.getNpcDialogue(npcId, step);
     if (npcId === 'npc_acolyte_mac' && Account.isTownInterrogationSolved && Account.isTownInterrogationSolved()) {
       lines = [{ speaker: npc.name, title: npc.title, role: npc.title, color: (npc.palette && npc.palette.accent) || '#ef4444', text: npc.dialogues.post }];
+    } else if (npcId === 'npc_lost_knight_ch1' && npc.dialogues) {
+      const dsF2 = Game && Game.dungeonState;
+      const txt = (dsF2 && dsF2.floorSubBossDefeated)
+        ? npc.dialogues.post
+        : (dsF2 && (dsF2.shardsCollected || 0) > 0)
+          ? npc.dialogues.mid
+          : npc.dialogues.early;
+      lines = [{ speaker: npc.name, title: npc.title, role: npc.title, color: (npc.palette && npc.palette.accent) || '#fde047', text: txt }];
     }
     const cur = lines[Math.min(lineIdx, Math.max(0, lines.length - 1))] || {
       speaker: npc.name,
@@ -3887,7 +3942,7 @@ const UI = {
             const scCd = (m.id === 2 && typeof Game.getMiniBossCooldownSec === 'function') ? Math.ceil(Game.getMiniBossCooldownSec('swamp_scorpion_boss')) : 0;
             const fmtT = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
             const mbStr = m.id === 1
-              ? (mbCd > 0 ? ` • 💀 Mini-Boss ${fmtT(mbCd)}` : ' • 💀 Boss Phụ (10p): Goblin Bạo Chúa')
+              ? ' • 🗺️ 3 Tầng: Thủ Lĩnh Chiến Trống • Mẫu Thể Slime Tím • Vua Slime'
               : m.id === 2
                 ? ` • 🐍 ${hyCd > 0 ? fmtT(hyCd) : 'Sẵn sàng'} / 🦂 ${scCd > 0 ? fmtT(scCd) : 'Sẵn sàng'}`
                 : '';
@@ -3895,27 +3950,46 @@ const UI = {
             const domHint = chDoms.length
               ? `<div class="text-[10px] text-sky-300/90 mt-0.5 truncate">🌀 4 Bộ Thánh Di Vật trong Mê Cung: ${chDoms.map(d => `${d.icon} ${d.setName}`).join(' • ')}</div>`
               : '';
+            const chFloors = (!m.isHub && !m.isRift && typeof getChapterFloors === 'function' && getChapterFloorCount(m.id) > 1) ? getChapterFloors(m.id) : [];
+            const maxUnlFloor = (Account.getChapterMaxFloor ? Account.getChapterMaxFloor(m.id) : 1);
+            const curFlActive = cur ? (Game.currentFloor || 1) : 0;
+            const floorPickerHtml = (chFloors.length > 1 && unl)
+              ? `<div class="flex flex-wrap items-center gap-1.5 mt-1.5 pt-1.5 border-t border-slate-800/80">
+                  <span class="text-[10px] font-extrabold text-amber-300/90">Chọn Tầng:</span>
+                  ${chFloors.map(f => {
+                    const flUnl = f.floor <= maxUnlFloor;
+                    const isHere = curFlActive === f.floor;
+                    return `<button onclick="UI.waystoneGo(${m.id}, ${f.floor})" ${(!flUnl && !NetMgr.isClient()) ? 'disabled' : ''}
+                      class="rpg-btn px-2 py-0.5 rounded-md text-[10px] font-extrabold ${isHere ? 'bg-amber-400 text-slate-950' : flUnl ? 'bg-slate-800 hover:bg-sky-500 hover:text-slate-950 text-sky-200 border border-sky-500/40' : 'bg-slate-900 text-slate-500 cursor-not-allowed border border-slate-800'}">
+                      ${flUnl ? '' : '🔒 '}Tầng ${f.floor}: ${f.shortName}${isHere ? ' ✓' : ''}
+                    </button>`;
+                  }).join('')}
+                </div>`
+              : '';
             return `
-              <div class="flex items-center justify-between p-2.5 rounded-xl border ${cur ? 'border-amber-400 bg-slate-950/90' : !unl ? 'border-slate-900 bg-slate-950/45 opacity-55 grayscale-[40%]' : 'border-slate-800 bg-slate-950/85'} gap-2">
-                <div class="flex items-center gap-2.5 min-w-0">
-                  <div class="relative shrink-0">
-                    ${m.bossSprite && SpriteMgr.hasAsset('bosses', m.bossSprite) ? `<img src="assets/bosses/${m.bossSprite}.png?v=2" class="w-11 h-11 object-contain rounded-lg bg-slate-900 p-0.5 pixel-art boss-pixel-art">` : `<div class="w-11 h-11 rounded-lg bg-slate-900 flex items-center justify-center text-xl">${m.icon}</div>`}
-                    ${!unl ? `<span class="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-rose-950 border border-rose-500 flex items-center justify-center text-[11px]">🔒</span>` : ''}
-                  </div>
-                  <div class="min-w-0">
-                    <div class="font-extrabold truncate" style="color:${unl ? m.accent : '#94a3b8'}">
-                      ${!unl ? '🔒 ' : ''}${m.chapter} — ${m.name} ${cur ? '(ĐANG Ở ĐÂY)' : ''}
+              <div class="p-2.5 rounded-xl border ${cur ? 'border-amber-400 bg-slate-950/90' : !unl ? 'border-slate-900 bg-slate-950/45 opacity-55 grayscale-[40%]' : 'border-slate-800 bg-slate-950/85'}">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="relative shrink-0">
+                      ${m.bossSprite && SpriteMgr.hasAsset('bosses', m.bossSprite) ? `<img src="assets/bosses/${m.bossSprite}.png?v=2" class="w-11 h-11 object-contain rounded-lg bg-slate-900 p-0.5 pixel-art boss-pixel-art">` : `<div class="w-11 h-11 rounded-lg bg-slate-900 flex items-center justify-center text-xl">${m.icon}</div>`}
+                      ${!unl ? `<span class="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-rose-950 border border-rose-500 flex items-center justify-center text-[11px]">🔒</span>` : ''}
                     </div>
-                    <div class="text-[11px] text-slate-400 truncate">
-                      ${m.isHub ? 'An toàn • 4 NPC, Bàn Luyện Kim & Bàn Đá Dịch Chuyển' : m.isRift ? `Diệt sạch 100% quái + Vượt Sự Kiện Bất Ngờ + Hạ Hộ Vệ • Kỷ lục: Tầng ${Account.maxRiftFloor || 0}` : `Lv ${m.lvMin}–${m.lvMax} • Boss (20p/lần): ${m.bossName} ${Account.defeatedBossMaps[m.id] ? '✓' : ''}${bCdStr}${mbStr}`}
+                    <div class="min-w-0">
+                      <div class="font-extrabold truncate" style="color:${unl ? m.accent : '#94a3b8'}">
+                        ${!unl ? '🔒 ' : ''}${m.chapter} — ${m.name} ${cur ? (chFloors.length > 1 ? `(TẦNG ${curFlActive}/${chFloors.length})` : '(ĐANG Ở ĐÂY)') : ''}
+                      </div>
+                      <div class="text-[11px] text-slate-400 truncate">
+                        ${m.isHub ? 'An toàn • 4 NPC, Bàn Luyện Kim & Bàn Đá Dịch Chuyển' : m.isRift ? `Diệt sạch 100% quái + Vượt Sự Kiện Bất Ngờ + Hạ Hộ Vệ • Kỷ lục: Tầng ${Account.maxRiftFloor || 0}` : `Lv ${m.lvMin}–${m.lvMax} • Boss (20p/lần): ${m.bossName} ${Account.defeatedBossMaps[m.id] ? '✓' : ''}${bCdStr}${mbStr}`}
+                      </div>
+                      ${domHint}
+                      ${!unl && prev ? `<div class="text-[10px] text-rose-400 font-extrabold">🔒 Hạ gục ${prev.bossName} để mở khóa</div>` : ''}
                     </div>
-                    ${domHint}
-                    ${!unl && prev ? `<div class="text-[10px] text-rose-400 font-extrabold">🔒 Hạ gục ${prev.bossName} để mở khóa</div>` : ''}
                   </div>
+                  <button onclick="UI.waystoneGo(${m.id}, 1)" ${(!unl && !NetMgr.isClient()) ? 'disabled' : ''} class="rpg-btn px-3 py-1.5 rounded-lg ${!unl ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : cur ? 'bg-amber-400 text-slate-950' : 'bg-sky-500 text-slate-950'} font-extrabold shrink-0">
+                    ${unl ? (chFloors.length > 1 ? '🌀 Vào Tầng 1' : '🌀 Dịch Chuyển') : NetMgr.isClient() ? '🔒 Đề Xuất' : '🔒 Khóa'}
+                  </button>
                 </div>
-                <button onclick="UI.waystoneGo(${m.id})" ${(!unl && !NetMgr.isClient()) ? 'disabled' : ''} class="rpg-btn px-3 py-1.5 rounded-lg ${!unl ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : cur ? 'bg-amber-400 text-slate-950' : 'bg-sky-500 text-slate-950'} font-extrabold shrink-0">
-                  ${unl ? '🌀 Dịch Chuyển' : NetMgr.isClient() ? '🔒 Đề Xuất' : '🔒 Khóa'}
-                </button>
+                ${floorPickerHtml}
               </div>`;
           }).join('')}
         </div>
@@ -4126,18 +4200,25 @@ const UI = {
     bar.classList.toggle('hidden', !show);
   },
 
-  waystoneGo(mapId) {
+  waystoneGo(mapId, floor = 1) {
     if (!NetMgr.isClient() && !Account.isMapUnlocked(mapId)) {
       const mDef = getMapDef(mapId), prev = mapId > 1 ? getMapDef(mapId - 1) : null;
       this.toast(`🔒 Hạ gục ${prev ? prev.bossName : 'Boss trước'} để mở khóa ${mDef ? mDef.name : 'Chương này'}!`, 'text-rose-400');
       return;
     }
+    const maxUnlFloor = (Account.getChapterMaxFloor ? Account.getChapterMaxFloor(mapId) : 1);
+    const reqFloor = Math.max(1, Math.floor(Number(floor) || 1));
+    if (!NetMgr.isClient() && reqFloor > maxUnlFloor) {
+      this.toast(`🔒 Vượt qua Tầng ${reqFloor - 1} để mở khóa dịch chuyển trực tiếp tới Tầng ${reqFloor}!`, 'text-amber-300');
+      return;
+    }
     this.closeModal();
     if (Game.state === 'PLAYING') {
-      if (Game.enterChapter) Game.enterChapter(mapId);
-      else Game.teleportToMap(mapId);
+      if (Game.enterChapter) Game.enterChapter(mapId, false, null, reqFloor);
+      else Game.teleportToMap(mapId, false, null, reqFloor);
     } else {
       Account.currentMapId = mapId;
+      Game.pendingMapFloor = reqFloor;
       Game.enterBattle(Account.activeHeroId);
     }
   },

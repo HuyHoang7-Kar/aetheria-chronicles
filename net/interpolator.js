@@ -204,7 +204,7 @@ const NetInterpolator = (() => {
       const shape = shCode === 1 ? 'cone' : shCode === 2 ? 'line' : shCode === 3 ? 'bomb' : 'circle';
       return {
         x: row[0], y: row[1], r: row[2], t: row[3], dur: 100, shape,
-        friendlyFire: !!(flg & 1), rootSand: !!(flg & 2), iceRing: !!(flg & 4), goldTint: !!(flg & 8),
+        friendlyFire: !!(flg & 1), rootSand: !!(flg & 2), iceRing: !!(flg & 4), goldTint: !!(flg & 8), seismicWarn: !!(flg & 64),
         angle: (shCode === 1 || shCode === 2) ? ((row[5] || 0) / 100) : 0,
         arc: shCode === 1 ? ((row[6] || 227) / 100) : 0,
         len: shCode === 2 ? (row[6] || 420) : 0,
@@ -223,14 +223,15 @@ const NetInterpolator = (() => {
       'holy_sanctuary', 'toxic_puddle', 'frost_field',
       'goblin_fire_patch', 'slime_puddle', 'slime_shockwave', 'slime_vortex',
       'acid_puddle', 'hydra_beam', 'treant_spore_mine',
-      'quicksand_zone', 'sand_cyclone', 'bone_fire_trail'
+      'quicksand_zone', 'sand_cyclone', 'bone_fire_trail',
+      'corrosive_puddle', 'seismic_ring'
     ];
     zonesCache = (snap.zn || []).map(row => {
       const st = SyncProtocol.styleIdxToProj(row[3]);
       const type = ZONE_BY_CODE[row[4]] || 'field';
       const isAngled = type === 'dragon_breath' || type === 'dragon_mother_lane' || type === 'mega_laser' || type === 'hydra_beam';
       return {
-        x: row[0], y: row[1], r: row[2], maxR: type === 'slime_shockwave' ? 280 : (type === 'treant_spore_mine' ? 1.8 : row[2]), expR: 105, color: st.c, type,
+        x: row[0], y: row[1], r: row[2], maxR: type === 'seismic_ring' ? 380 : (type === 'slime_shockwave' ? 280 : (type === 'treant_spore_mine' ? 1.8 : row[2])), expR: 105, color: st.c, type,
         t: isAngled ? (row[7] ?? 50) : (row[5] ?? 100),
         delay: 100, totalDur: 100, chargeDur: type === 'mega_laser' ? 20 : (type === 'hydra_beam' ? 33 : 41),
         angle: isAngled ? ((row[5] || 0) / 100) : 0,

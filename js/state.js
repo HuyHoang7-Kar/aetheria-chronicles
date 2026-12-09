@@ -1067,6 +1067,7 @@ const Account = {
   storyProgress: createDefaultStoryProgress(),
   currentMapId: 0,
   unlockedMaps: { 0: true, 1: true },
+  chapterMaxFloor: { 1: 1 },
   defeatedBossMaps: {},
   defeatedBosses: [],
   defeatedMiniBosses: {},
@@ -1479,6 +1480,7 @@ const Account = {
     this.unlockedHeroes = [...DEFAULT_UNLOCKED_HEROES];
     this.currentMapId = 0;
     this.unlockedMaps = { 0: true, 1: true };
+    this.chapterMaxFloor = { 1: 1 };
     this.defeatedBossMaps = {};
     this.defeatedBosses = [];
     this.defeatedMiniBosses = {};
@@ -1570,6 +1572,38 @@ const Account = {
       }
     }
     this.maxUnlockedChapter = maxCh;
+    this.chapterMaxFloor = this.chapterMaxFloor || { 1: 1 };
+    for (let ch = 1; ch <= maxChCap; ch++) {
+      const flCount = (typeof getChapterFloorCount === 'function') ? getChapterFloorCount(ch) : 1;
+      if (flCount > 1) {
+        const curMax = Math.max(1, Math.min(flCount, Math.floor(Number(this.chapterMaxFloor[ch]) || 1)));
+        // Existing saves that already defeated this Chapter's Boss can jump straight to any floor!
+        this.chapterMaxFloor[ch] = this.defeatedBossMaps[ch] ? flCount : curMax;
+      }
+    }
+  },
+
+  getChapterMaxFloor(mapId) {
+    const id = Number(mapId);
+    const flCount = (typeof getChapterFloorCount === 'function') ? getChapterFloorCount(id) : 1;
+    if (flCount <= 1) return 1;
+    if (this.defeatedBossMaps && this.defeatedBossMaps[id]) return flCount;
+    const saved = this.chapterMaxFloor ? Math.floor(Number(this.chapterMaxFloor[id]) || 1) : 1;
+    return clamp(saved, 1, flCount);
+  },
+
+  unlockChapterFloor(mapId, floorNum) {
+    const id = Number(mapId);
+    const flCount = (typeof getChapterFloorCount === 'function') ? getChapterFloorCount(id) : 1;
+    if (flCount <= 1) return 1;
+    this.chapterMaxFloor = this.chapterMaxFloor || {};
+    const target = clamp(Math.floor(Number(floorNum) || 1), 1, flCount);
+    const prev = Math.max(1, Math.floor(Number(this.chapterMaxFloor[id]) || 1));
+    if (target > prev) {
+      this.chapterMaxFloor[id] = target;
+      this.save(false);
+    }
+    return this.chapterMaxFloor[id];
   },
 
   recordBossDefeat(mapId) {
@@ -2530,6 +2564,7 @@ const Account = {
         unlockedHeroes: this.normalizeUnlockedHeroes(this.unlockedHeroes),
         currentMapId: this.currentMapId,
         unlockedMaps: this.unlockedMaps,
+        chapterMaxFloor: this.chapterMaxFloor || { 1: 1 },
         defeatedBossMaps: this.defeatedBossMaps,
         defeatedBosses: this.defeatedBosses,
         defeatedMiniBosses: this.defeatedMiniBosses || {},
@@ -2639,6 +2674,9 @@ const Account = {
       const rawMapId = typeof d.currentMapId === 'number' ? d.currentMapId : 0;
       this.currentMapId = MAPS.some(mm => mm.id === rawMapId) ? rawMapId : 0;
       if (d.unlockedMaps) this.unlockedMaps = { 0: true, 1: true, ...d.unlockedMaps };
+      if (d.chapterMaxFloor && typeof d.chapterMaxFloor === 'object') {
+        this.chapterMaxFloor = { 1: 1, ...d.chapterMaxFloor };
+      }
       if (d.defeatedBossMaps) this.defeatedBossMaps = { ...d.defeatedBossMaps };
       if (Array.isArray(d.defeatedBosses)) this.defeatedBosses = d.defeatedBosses.map(Number);
       this.syncChapterProgression();

@@ -237,7 +237,7 @@ const Game = {
         const cur = this.zones[i];
         const seq = cur._seq || 0;
         if (seq < oldSeq) { oldSeq = seq; oldIdx = i; }
-        const isMinor = (cur.type === 'dash_trail' || cur.type === 'acid_puddle' || cur.type === 'toxic_puddle' || cur.type === 'goblin_fire_patch' || cur.type === 'slime_puddle');
+        const isMinor = (cur.type === 'dash_trail' || cur.type === 'acid_puddle' || cur.type === 'corrosive_puddle' || cur.type === 'toxic_puddle' || cur.type === 'goblin_fire_patch' || cur.type === 'slime_puddle');
         if (isMinor && seq < minorSeq) { minorSeq = seq; minorIdx = i; }
         const isCritical = (cur.type === 'mega_laser' || cur.type === 'dragon_mother_lane' || cur.type === 'hydra_beam');
         if (!isCritical && seq < nonCritSeq) { nonCritSeq = seq; nonCritIdx = i; }
@@ -255,9 +255,10 @@ const Game = {
   pendingMapSeed: null,
   titleMotes: [],
 
-  // Procedural Dungeon Maze & Boss Ritual / Arena State (Chapters 1..6)
+  // Procedural Dungeon Maze & Multi-Floor Chapter State (Chapters 1..7)
   dungeon: null,
   dungeonState: null,
+  currentFloor: 1,
   mazeCheckpoint: null,
   bossForeshadow: null,
   bossCutscene: null,
@@ -592,12 +593,19 @@ const Game = {
     scr.addEventListener('drop', e => { if (e.dataTransfer && e.dataTransfer.files.length) SpriteMgr.handleFiles(e.dataTransfer.files, null); });
   },
 
-  /* ==================== INSTANCED 7-MAP SYSTEM & FADE TRANSITION ==================== */
-  enterChapter(chapterId, fromHostSync = false, forcedSeed = null) {
-    return this.teleportToMap(chapterId, fromHostSync, forcedSeed);
+  /* ==================== INSTANCED 7-MAP & MULTI-FLOOR CHAPTER SYSTEM ==================== */
+  enterChapter(chapterId, fromHostSync = false, forcedSeed = null, targetFloor = 1) {
+    return this.teleportToMap(chapterId, fromHostSync, forcedSeed, targetFloor);
   },
 
-  teleportToMap(mapId, fromHostSync = false, forcedSeed = null) {
+  advanceChapterFloor(nextFloor) {
+    if (!this.currentMap || this.currentMap.isHub || this.currentMap.isRift) return false;
+    const maxFloors = (typeof getChapterFloorCount === 'function') ? getChapterFloorCount(this.currentMap.id) : 1;
+    const f = clamp(Math.floor(Number(nextFloor) || 1), 1, maxFloors);
+    return this.teleportToMap(this.currentMap.id, false, null, f);
+  },
+
+  teleportToMap(mapId, fromHostSync = false, forcedSeed = null, targetFloor = 1) {
     if (this.transitioning) return false;
     if (this.isAutoWalking) this.cancelAutoWalk();
     const id = Number(mapId);
@@ -613,39 +621,57 @@ const Game = {
       UI.toast(`🗺️ Đã gửi yêu cầu chuyển tới ${mDef.name} cho Chủ phòng! (Chủ phòng bấm [M] hoặc đi qua Cổng để đưa cả đội đi)`, 'text-sky-300');
       return false;
     }
-    const nextSeed = forcedSeed || (((Date.now() & 0xfffff) ^ (id * 7919)) >>> 0) || 1;
+    const maxFl = (typeof getChapterFloorCount === 'function') ? getChapterFloorCount(id) : 1;
+    const resolvedFloor = clamp(Math.floor(Number(targetFloor) || 1), 1, maxFl);
+    const nextSeed = forcedSeed || (((Date.now() & 0xfffff) ^ (id * 7919) ^ (resolvedFloor * 131)) >>> 0) || 1;
     if (NetMgr.isHost()) {
-      NetMgr.emitChangeMap(id, nextSeed);
+      NetMgr.emitChangeMap(id, nextSeed, resolvedFloor);
       this.portalVote = null;
     }
     this.suspendedMazeState = null;
     this.transitioning = true;
     SFX.play('portal');
     const fade = document.getElementById('mapFadeOverlay');
-    fade.style.opacity = '1';
+    if (fade) fade.style.opacity = '1';
     setTimeout(() => {
-      this.loadMapInstance(id, true, nextSeed);
-      fade.style.opacity = '0';
+      this.loadMapInstance(id, true, nextSeed, resolvedFloor);
+      if (fade) fade.style.opacity = '0';
       setTimeout(() => { this.transitioning = false; }, 400);
     }, 400);
     return true;
   },
 
-  loadMapInstance(mapId, showBanner = true, forcedSeed = null) {
+  loadMapInstance(mapId, showBanner = true, forcedSeed = null, targetFloor = 1) {
     if (this.isAutoWalking) this.cancelAutoWalk();
     const baseMap = getMapDef(mapId);
-    this.mapSeed = forcedSeed || this.pendingMapSeed || (((Date.now() & 0xfffff) ^ (baseMap.id * 7919)) >>> 0) || 1;
+    const maxFl = (typeof getChapterFloorCount === 'function') ? getChapterFloorCount(baseMap.id) : 1;
+    const resolvedFloor = (!baseMap.isHub && !baseMap.isRift) ? clamp(Math.floor(Number(targetFloor) || 1), 1, maxFl) : 1;
+    this.currentFloor = resolvedFloor;
+    this.mapSeed = forcedSeed || this.pendingMapSeed || (((Date.now() & 0xfffff) ^ (baseMap.id * 7919) ^ (resolvedFloor * 131)) >>> 0) || 1;
     this.pendingMapSeed = null;
     const rng = this.seededRng(this.mapSeed);
     const sRand = (a, b) => a + rng() * (b - a);
 
-    // Procedural Dungeon Maze for Chapters I..VI (keeps Hub=0 and Endless Rift=7 unchanged!)
+    // Procedural Dungeon Maze / Multi-Floor Chapter Engine for Chapters I..VII (keeps Hub=0 and Endless Rift=8 unchanged!)
     if (!baseMap.isHub && !baseMap.isRift && typeof DungeonGen !== 'undefined') {
-      const dg = DungeonGen.generate(baseMap.id, this.mapSeed);
+      const dg = DungeonGen.generate(baseMap.id, this.mapSeed, resolvedFloor);
       this.dungeon = dg;
+      const isFinalMultiFloor = (dg.totalFloors > 1 && dg.floor >= dg.totalFloors);
       this.dungeonState = {
+        floor: dg.floor || 1,
+        totalFloors: dg.totalFloors || 1,
+        layout: dg.layout || 'STANDARD',
+        floorCleared: false,
+        floorSubBossSpawned: false,
+        floorSubBossDefeated: false,
+        floorExitUnlocked: false,
+        floorPortalGrace: 0.65,
+        drumsDestroyed: 0,
+        drumsTotal: (dg.warDrums && dg.warDrums.length) || 0,
+        shardsCollected: 0,
+        shardsTotal: (dg.patrolShards && dg.patrolShards.length) || 0,
         discoveredRooms: { [dg.entRoom.id]: true },
-        brokenSeals: [false, false, false],
+        brokenSeals: isFinalMultiFloor ? [true, true, true] : [false, false, false],
         openedSecretWalls: {},
         lockedRooms: {},
         lockedRoomMobs: {},
@@ -685,11 +711,16 @@ const Game = {
       this.ch2GuideTimer = 0;
       this.currentMap = {
         ...baseMap,
+        floor: dg.floor || 1,
+        totalFloors: dg.totalFloors || 1,
+        layout: dg.layout || 'STANDARD',
         w: dg.w, h: dg.h, border: dg.border,
         spawn: dg.spawn,
         returnPortal: dg.returnPortal,
         bossPos: dg.bossPos,
-        nextPortal: baseMap.nextPortal ? { ...baseMap.nextPortal, x: dg.nextPortalPos.x, y: dg.nextPortalPos.y } : null
+        nextPortal: dg.nextPortal
+          ? { ...dg.nextPortal }
+          : (baseMap.nextPortal && dg.nextPortalPos ? { ...baseMap.nextPortal, x: dg.nextPortalPos.x, y: dg.nextPortalPos.y } : null)
       };
     } else {
       this.dungeon = null;
@@ -783,6 +814,7 @@ const Game = {
       this.p.artRegenTimer = 0;
       this.p.sandstormBlind = 0; this.p.sandstormBurn = 0; this.p.sandstormImmune = 0;
       this.p.quicksandSlow = 0; this.p.quicksandAccum = 0;
+      this.p.corrosiveSlow = 0; this.p.corrosiveSlowZoneT = 0;
       this.p.boneFireSlow = 0; this.p.playerBleed = 0; this.p.playerArmorBreak = 0;
       const pStInit = this.getActorStats(this.p);
       if (!m.isHub && pStInit && pStInit.artFlags && pStInit.artFlags.startShieldPct > 0) {
@@ -806,6 +838,7 @@ const Game = {
       cp.artRegenTimer = 0;
       cp.sandstormBlind = 0; cp.sandstormBurn = 0; cp.sandstormImmune = 0;
       cp.quicksandSlow = 0; cp.quicksandAccum = 0;
+      cp.corrosiveSlow = 0; cp.corrosiveSlowZoneT = 0;
       cp.boneFireSlow = 0; cp.playerBleed = 0; cp.playerArmorBreak = 0;
       if (m.isHub) cp.hp = cp.maxHp;
       else if (cp.stats && cp.stats.artFlags && cp.stats.artFlags.startShieldPct > 0) {
@@ -833,48 +866,63 @@ const Game = {
     } else if (this.dungeon) {
       const dg = this.dungeon;
       this.dungeonVerified = DungeonGen.verifyDungeonSpawns(dg, this.dungeonState);
-      for (const rm of dg.rooms) {
-        if (rm.type === 'boss' || rm.type === 'hazard' || rm.type === 'goblin_camp' || rm.type === 'hydra_den' || rm.type === 'scorpion_den' || rm.type === 'domain_alcove' || rm.roomTag === 'DOMAIN_PORTAL') continue;
-        for (let k = 0; k < 3; k++) {
-          const px = rm.x + 65 + rng() * (rm.w - 130);
-          const py = rm.y + 65 + rng() * (rm.h - 130);
-          if (dist(px, py, rm.cx, rm.cy) < 120 || this.isInDomainPortalSafeZone(px, py, 140)) continue;
-          const sp = DungeonGen.findSafeSpawnPoint(dg, this.dungeonState, px, py, 16, rm, { rng });
-          const type = m.id === 1 ? (k % 2 === 0 ? 'tree' : 'rock')
-            : m.id === 2 ? (k % 2 === 0 ? 'mushroom' : 'tree')
-            : m.id === 3 ? (k % 2 === 0 ? 'cactus' : 'rock')
-            : m.id === 4 ? (k % 2 === 0 ? 'sea_brazier' : 'rock')
-            : m.id === 6 ? (k % 2 === 0 ? 'pinetree' : 'rock')
-            : m.id === 7 ? 'crystal' : 'rock';
-          this.props.push({ x: sp.x, y: sp.y, type });
+      if (!(dg.totalFloors > 1)) {
+        for (const rm of dg.rooms) {
+          if (rm.type === 'boss' || rm.type === 'hazard' || rm.type === 'goblin_camp' || rm.type === 'hydra_den' || rm.type === 'scorpion_den' || rm.type === 'domain_alcove' || rm.roomTag === 'DOMAIN_PORTAL') continue;
+          for (let k = 0; k < 3; k++) {
+            const px = rm.x + 65 + rng() * (rm.w - 130);
+            const py = rm.y + 65 + rng() * (rm.h - 130);
+            if (dist(px, py, rm.cx, rm.cy) < 120 || this.isInDomainPortalSafeZone(px, py, 140)) continue;
+            const sp = DungeonGen.findSafeSpawnPoint(dg, this.dungeonState, px, py, 16, rm, { rng });
+            const type = m.id === 1 ? (k % 2 === 0 ? 'tree' : 'rock')
+              : m.id === 2 ? (k % 2 === 0 ? 'mushroom' : 'tree')
+              : m.id === 3 ? (k % 2 === 0 ? 'cactus' : 'rock')
+              : m.id === 4 ? (k % 2 === 0 ? 'sea_brazier' : 'rock')
+              : m.id === 6 ? (k % 2 === 0 ? 'pinetree' : 'rock')
+              : m.id === 7 ? 'crystal' : 'rock';
+            this.props.push({ x: sp.x, y: sp.y, type });
+          }
         }
       }
       if (m.id === 1 && !m.isDomain) this.syncStoryEntitiesForMap();
-      this.monolith = { x: dg.monolithPos.x, y: dg.monolithPos.y, radius: 380, triggered: false, active: false, done: false, timer: 45, wave: 0, laserAngle: 0 };
-      this.devilShrine = { x: dg.shrinePos.x, y: dg.shrinePos.y, used: false };
+      if (dg.monolithPos) {
+        this.monolith = { x: dg.monolithPos.x, y: dg.monolithPos.y, radius: 380, triggered: false, active: false, done: false, timer: 45, wave: 0, laserAngle: 0 };
+      }
+      if (dg.shrinePos) {
+        this.devilShrine = { x: dg.shrinePos.x, y: dg.shrinePos.y, used: false };
+      }
       if (dg.shadeRoomPos) {
         const shP = DungeonGen.findSafeSpawnPoint(dg, this.dungeonState, dg.shadeRoomPos.x, dg.shadeRoomPos.y, 18);
         this.mapNpcs.push({ ...NPCS.shade, x: shP.x, y: shP.y });
       }
-      const kx = dg.knightPos.x, ky = dg.knightPos.y;
-      const kRm = DungeonGen.findRoomAt(dg, kx, ky);
-      this.rescueState = { x: kx, y: ky, rescued: false, talked: false, ambushIds: [] };
-      this.mapNpcs.push({ ...NPCS.knight, x: kx, y: ky, isRescue: true });
-      if (!NetMgr.isClient()) {
-        const rescueSquad = this.buildSquadComposition(m.id, 8, { forceElite: Math.random() < SQUAD_ELITE_CHANCE });
-        for (let i = 0; i < rescueSquad.length; i++) {
-          const sq = rescueSquad[i];
-          const a = (Math.PI * 2 / rescueSquad.length) * i;
-          const lv = m.lvMin + (Account.worldTier - 1) * 14;
-          const distR = sq.role === 'back' ? 112 : 76;
-          const mp = DungeonGen.findSafeSpawnPoint(dg, this.dungeonState, kx + Math.cos(a) * distR, ky + Math.sin(a) * distR, 18, kRm);
-          const safeMp = this.findSafePosOutsidePortalBuffer(mp.x, mp.y, 18, kRm, 220);
-          if (!safeMp) continue;
-          const ambMob = this.createMonster(sq.mType, lv, safeMp.x, safeMp.y, { mapId: m.id, isElite: sq.isElite, squadRole: sq.role });
-          this.rescueState.ambushIds.push(ambMob.id);
-          this.enemies.push(ambMob);
+      let kRm = null;
+      if (dg.knightPos) {
+        const kx = dg.knightPos.x, ky = dg.knightPos.y;
+        kRm = DungeonGen.findRoomAt(dg, kx, ky);
+        this.rescueState = { x: kx, y: ky, rescued: false, talked: false, ambushIds: [] };
+        this.mapNpcs.push({ ...NPCS.knight, x: kx, y: ky, isRescue: true });
+        if (!NetMgr.isClient()) {
+          const rescueSquad = this.buildSquadComposition(m.id, 8, { forceElite: Math.random() < SQUAD_ELITE_CHANCE });
+          for (let i = 0; i < rescueSquad.length; i++) {
+            const sq = rescueSquad[i];
+            const a = (Math.PI * 2 / rescueSquad.length) * i;
+            const lv = m.lvMin + (Account.worldTier - 1) * 14;
+            const distR = sq.role === 'back' ? 112 : 76;
+            const mp = DungeonGen.findSafeSpawnPoint(dg, this.dungeonState, kx + Math.cos(a) * distR, ky + Math.sin(a) * distR, 18, kRm);
+            const safeMp = this.findSafePosOutsidePortalBuffer(mp.x, mp.y, 18, kRm, 220);
+            if (!safeMp) continue;
+            const ambMob = this.createMonster(sq.mType, lv, safeMp.x, safeMp.y, { mapId: m.id, isElite: sq.isElite, squadRole: sq.role });
+            this.rescueState.ambushIds.push(ambMob.id);
+            this.enemies.push(ambMob);
+          }
         }
-        this.initRoomPacks(rng, kRm ? kRm.id : -1);
+      }
+      if (!NetMgr.isClient()) {
+        if (dg.totalFloors > 1) {
+          this.populateMultiFloorChapterEntities(dg, rng);
+        } else {
+          this.initRoomPacks(rng, kRm ? kRm.id : -1);
+        }
       }
       if (NetMgr.isHost() && NetMgr.emitDungeonState) {
         NetMgr.emitDungeonState(this.getSerializableDungeonState());
@@ -901,6 +949,185 @@ const Game = {
     if (typeof UI !== 'undefined' && UI.updateOnboardingGuide) UI.updateOnboardingGuide();
     if (typeof UI !== 'undefined' && UI.updateHousingHUD) UI.updateHousingHUD();
     Account.save(false);
+  },
+
+  /* ==================== MULTI-FLOOR CHAPTER ENTITY POPULATOR (CH.I FLOORS 1/2/3) ==================== */
+  populateMultiFloorChapterEntities(dg, rng) {
+    if (!dg || dg.mapId !== 1) return;
+    const m = this.currentMap;
+    const wtM = Math.pow(1.48, Account.worldTier - 1);
+    const coopScale = this.getCoopScaling();
+
+    if (dg.floor === 1) {
+      // Floor 1/3: Trại Rào Gỗ Ngoại Ô — Goblin guard squads around both War Drums + meadow Slimes
+      const lv = Math.max(m.lvMin + 1, 4 + (Account.worldTier - 1) * 14);
+      const drumOffsets = [[-95, -50], [95, -50], [-85, 65], [85, 65]];
+      for (const wd of (dg.warDrums || [])) {
+        const rm = dg.rooms && dg.rooms[wd.roomId];
+        for (let gi = 0; gi < drumOffsets.length; gi++) {
+          const mType = gi < 2 ? 'goblin_club' : 'goblin_archer';
+          const sp = DungeonGen.findSafeSpawnPoint(dg, this.dungeonState, wd.x + drumOffsets[gi][0], wd.y + drumOffsets[gi][1], 18, rm, { clearance: 18 });
+          const mob = this.createMonster(mType, lv, sp.x, sp.y, {
+            mapId: 1, ownerRoomId: wd.roomId, roomGuard: true, wtM, coopScale
+          });
+          mob.drumCampId = wd.id;
+          this.enemies.push(mob);
+        }
+      }
+      // Small roaming slime packs along trails (well clear of Clearing 0 safe zone)
+      const meadowSpawns = [
+        { x: 1080, y: 760, rmId: 1, mType: 'slime_grass' },
+        { x: 1120, y: 1470, rmId: 2, mType: 'slime_grass' },
+        { x: 2220, y: 1020, rmId: 4, mType: 'goblin_club' },
+        { x: 2260, y: 1240, rmId: 4, mType: 'goblin_archer' }
+      ];
+      for (const ms of meadowSpawns) {
+        const sp = DungeonGen.findSafeSpawnPoint(dg, this.dungeonState, ms.x, ms.y, 18, null, { clearance: 18 });
+        this.enemies.push(this.createMonster(ms.mType, lv, sp.x, sp.y, {
+          mapId: 1, ownerRoomId: ms.rmId, roomGuard: true, wtM, coopScale
+        }));
+      }
+      UI.toast('🌿 Tầng 1/3: Gặp Bác Ba Tiều Phu & phá 2 Trống Chiến Goblin của quân Ma Vương!', 'text-emerald-300');
+    } else if (dg.floor === 2) {
+      // Floor 2/3: Phế Tích Đội Tuần Tra — 3 Patrol Shard Elite packs + Crossroads corrupted slimes
+      const lv = Math.max(m.lvMin + 5, 10 + (Account.worldTier - 1) * 15);
+      // Crossroads patrol
+      const crossSpawns = [
+        { x: 1180, y: 1200, mType: 'slime_toxic' },
+        { x: 1340, y: 1360, mType: 'slime_toxic' },
+        { x: 1360, y: 1200, mType: 'goblin_archer' }
+      ];
+      for (const cs of crossSpawns) {
+        const sp = DungeonGen.findSafeSpawnPoint(dg, this.dungeonState, cs.x, cs.y, 18, dg.rooms[1], { clearance: 18 });
+        this.enemies.push(this.createMonster(cs.mType, lv, sp.x, sp.y, { mapId: 1, ownerRoomId: 1, roomGuard: true, wtM, coopScale }));
+      }
+      // 3 Ruined Wings guarding the 3 Mảnh Ấn Tuần Tra
+      for (const sh of (dg.patrolShards || [])) {
+        const rm = dg.rooms && dg.rooms[sh.roomId];
+        const elitePos = DungeonGen.findSafeSpawnPoint(dg, this.dungeonState, sh.x + 65, sh.y, 20, rm, { clearance: 18 });
+        const eliteMob = this.createMonster('slime_toxic', lv + 1, elitePos.x, elitePos.y, {
+          mapId: 1, ownerRoomId: sh.roomId, roomGuard: true, isElite: true, wtM, coopScale
+        });
+        eliteMob.patrolShardId = sh.id;
+        sh.eliteId = eliteMob.id;
+        sh.guardianSpawned = true;
+        this.enemies.push(eliteMob);
+
+        const gOffsets = [[-75, -45], [-75, 55]];
+        for (let gi = 0; gi < gOffsets.length; gi++) {
+          const gPos = DungeonGen.findSafeSpawnPoint(dg, this.dungeonState, sh.x + gOffsets[gi][0], sh.y + gOffsets[gi][1], 18, rm, { clearance: 18 });
+          this.enemies.push(this.createMonster(gi === 0 ? 'slime_toxic' : 'goblin_archer', lv, gPos.x, gPos.y, {
+            mapId: 1, ownerRoomId: sh.roomId, roomGuard: true, wtM, coopScale
+          }));
+        }
+      }
+      UI.toast('🏚️ Tầng 2/3: Gặp Kỵ Sĩ Lạc Lối & thu hồi 3 Mảnh Ấn Tuần Tra (cẩn thận vũng nhớt tím)!', 'text-purple-300');
+    } else if (dg.floor === 3) {
+      UI.toast('👑 Tầng 3/3: Thung Lũng Vương Miện — Tiến lên Bệ Vương Miện bấm [F] quyết chiến Vua Slime!', 'text-amber-300');
+    }
+  },
+
+  spawnCh1Floor1Warlord() {
+    const dg = this.dungeon, ds = this.dungeonState, m = this.currentMap;
+    if (!dg || !ds || ds.floorSubBossSpawned) return null;
+    ds.floorSubBossSpawned = true;
+    const wtM = Math.pow(1.48, Account.worldTier - 1);
+    const coopScale = this.getCoopScaling();
+    const lv = Math.max(m.lvMin + 5, 10 + (Account.worldTier - 1) * 16);
+    const hp = Math.round((1350 + lv * 145) * wtM * coopScale.hpMult);
+    const atk = Math.round((20 + lv * 3.0) * wtM * coopScale.atkMult);
+    const sp = dg.subBossSpawn || { x: 2460, y: 1110 };
+    const boss = this.spawnBoss({
+      bossId: 'boss_ch1_f1_goblin_warlord',
+      name: 'Thủ Lĩnh Chiến Trống',
+      mType: 'goblin_warlord',
+      bossSprite: 'goblin_warlord',
+      fallbackMobSprite: 'goblin_club',
+      fallbackScale: 1.48,
+      subBossAuraColor: '#fb923c',
+      subBossAuraFill: 'rgba(234, 88, 12, 0.24)',
+      mapId: 1,
+      spawnX: sp.x,
+      spawnY: sp.y,
+      room: dg.bossRoom,
+      clearance: 24,
+      isMiniBoss: true,
+      isFloorSubBoss: true,
+      floorNum: 1,
+      isEventBoss: false,
+      ownerRoomId: dg.bossRoom ? dg.bossRoom.id : 4,
+      r: 42,
+      level: lv,
+      hp,
+      atk,
+      def: Math.round(lv * 1.6),
+      spd: 112,
+      drumSummonCd: 3.5
+    });
+    SFX.play('boss');
+    this.shake = Math.max(this.shake, 7);
+    Pools.spawnFloat(boss.x, boss.y - 62, '🥁 THỦ LĨNH CHIẾN TRỐNG XUẤT TRẬN!', '#fb923c', 18, 1.4, true);
+    UI.toast('🔥 Cả 2 Trống Chiến đã vỡ! Boss Phụ [Thủ Lĩnh Chiến Trống] xuất hiện ở Bãi Trại phía Đông!', 'text-orange-300');
+    return boss;
+  },
+
+  spawnCh1Floor2SlimeMatriarch() {
+    const dg = this.dungeon, ds = this.dungeonState, m = this.currentMap;
+    if (!dg || !ds || ds.floorSubBossSpawned) return null;
+    ds.floorSubBossSpawned = true;
+    const wtM = Math.pow(1.48, Account.worldTier - 1);
+    const coopScale = this.getCoopScaling();
+    const lv = Math.max(m.lvMin + 9, 14 + (Account.worldTier - 1) * 16);
+    const hp = Math.round((1650 + lv * 165) * wtM * coopScale.hpMult);
+    const atk = Math.round((22 + lv * 3.2) * wtM * coopScale.atkMult);
+    const sp = dg.subBossSpawn || { x: 2620, y: 1280 };
+    const boss = this.spawnBoss({
+      bossId: 'boss_ch1_f2_slime_matriarch',
+      name: 'Mẫu Thể Slime Tím',
+      mType: 'slime_matriarch',
+      bossSprite: 'slime_matriarch',
+      fallbackMobSprite: 'slime_toxic',
+      fallbackScale: 1.48,
+      subBossAuraColor: '#c084fc',
+      subBossAuraFill: 'rgba(147, 51, 234, 0.26)',
+      mapId: 1,
+      spawnX: sp.x,
+      spawnY: sp.y,
+      room: dg.bossRoom,
+      clearance: 24,
+      isMiniBoss: true,
+      isFloorSubBoss: true,
+      floorNum: 2,
+      isEventBoss: false,
+      ownerRoomId: dg.bossRoom ? dg.bossRoom.id : 6,
+      r: 44,
+      level: lv,
+      hp,
+      atk,
+      def: Math.round(lv * 1.7),
+      spd: 98,
+      splitTriggered: false
+    });
+    SFX.play('boss');
+    this.shake = Math.max(this.shake, 7);
+    Pools.spawnFloat(boss.x, boss.y - 64, '🟣 MẪU THỂ SLIME TÍM THỨC TỈNH!', '#c084fc', 18, 1.4, true);
+    UI.toast('🟣 Đủ 3/3 Mảnh Ấn Tuần Tra! Kết giới vỡ — Boss Phụ [Mẫu Thể Slime Tím] xuất hiện tại Đại Sảnh!', 'text-purple-300');
+    return boss;
+  },
+
+  collectPatrolShard(shard) {
+    const dg = this.dungeon, ds = this.dungeonState;
+    if (!dg || !ds || !shard || shard.collected) return false;
+    shard.collected = true;
+    ds.shardsCollected = (dg.patrolShards || []).filter(s => s.collected).length;
+    SFX.play('lvl');
+    Pools.spawnFloat(shard.x, shard.y - 36, `🛡️ +1 Mảnh Ấn Tuần Tra (${ds.shardsCollected}/${ds.shardsTotal})!`, '#7dd3fc', 16, 1.25, true);
+    if (ds.shardsCollected >= ds.shardsTotal) {
+      this.spawnCh1Floor2SlimeMatriarch();
+    } else {
+      UI.toast(`🛡️ Đã thu hồi ${shard.label} (${ds.shardsCollected}/${ds.shardsTotal})!`, 'text-sky-300');
+    }
+    return true;
   },
 
   /* ==================== ARTIFACT DOMAINS (28 PLAYABLE ARENAS — 4 PORTALS PER CHAPTER MAZE) ==================== */
@@ -1017,6 +1244,7 @@ const Game = {
       this.currentMap = sms.currentMap;
       this.dungeon = sms.dungeon;
       this.dungeonState = sms.dungeonState;
+      this.currentFloor = (sms.dungeon && sms.dungeon.floor) || 1;
       this.enemies = sms.enemies || [];
       this.props = sms.props || [];
       this.mapNpcs = sms.mapNpcs || [];
@@ -1195,6 +1423,7 @@ const Game = {
       this.p.artRegenTimer = 0;
       this.p.sandstormBlind = 0; this.p.sandstormBurn = 0; this.p.sandstormImmune = 0;
       this.p.quicksandSlow = 0; this.p.quicksandAccum = 0;
+      this.p.corrosiveSlow = 0; this.p.corrosiveSlowZoneT = 0;
       this.p.boneFireSlow = 0; this.p.playerBleed = 0; this.p.playerArmorBreak = 0;
       this.p.iFrame = 1.2;
       const pSt = this.getActorStats(this.p);
@@ -1213,6 +1442,7 @@ const Game = {
       cp.artRegenTimer = 0;
       cp.sandstormBlind = 0; cp.sandstormBurn = 0; cp.sandstormImmune = 0;
       cp.quicksandSlow = 0; cp.quicksandAccum = 0;
+      cp.corrosiveSlow = 0; cp.corrosiveSlowZoneT = 0;
       cp.boneFireSlow = 0; cp.playerBleed = 0; cp.playerArmorBreak = 0;
       if (cp.stats && cp.stats.artFlags && cp.stats.artFlags.startShieldPct > 0) {
         this.grantActorShield(cp, (cp.maxHp || 200) * (cp.stats.artFlags.startShieldPct / 100));
@@ -1482,6 +1712,32 @@ const Game = {
 
     if (!m.isHub && m.id === 1 && !m.isDomain && !m.isRift && this.dungeon) {
       const dg = this.dungeon, ds = this.dungeonState;
+      // Multi-Floor Chapter I places dedicated Story NPCs per floor (F1: Bác Ba & Thương Nhân Hải; F2: Kỵ Sĩ Lạc Lối; F3: clean Boss Arena)
+      if (dg.storyNpcSpawns) {
+        const entries = Object.entries(dg.storyNpcSpawns);
+        entries.forEach(([npcId, pt], idx) => {
+          const sn = STORY_CH1.getNpcDef(npcId);
+          if (!sn || !pt || this.mapNpcs.some(e => e.id === sn.id)) return;
+          const pos = (typeof DungeonGen !== 'undefined')
+            ? DungeonGen.findSafeSpawnPoint(dg, ds, pt.x, pt.y, 20, null, { clearance: 18 })
+            : { x: pt.x, y: pt.y };
+          this.mapNpcs.push({
+            id: sn.id,
+            name: sn.name,
+            title: sn.title,
+            color: (sn.palette && sn.palette.accent) || '#fde047',
+            x: pos.x,
+            y: pos.y,
+            zone: sn.zone,
+            roleType: sn.roleType,
+            isStoryNpc: true,
+            bubble: '',
+            bubbleTimer: 0,
+            nextBubbleCd: 1.8 + idx * 1.4
+          });
+        });
+        return;
+      }
       const safeRooms = (dg.rooms || []).filter(r =>
         r && r.id !== (dg.entRoom && dg.entRoom.id) &&
         r.type !== 'boss' && r.type !== 'goblin_camp' && r.type !== 'puzzle_ch1' && r.type !== 'hazard'
@@ -1806,6 +2062,13 @@ const Game = {
       document.getElementById('chapterNum').textContent = `HẦM NGỤC VÔ TẬN — TẦNG ${this.riftState.floor}`;
       document.getElementById('chapterName').textContent = 'VẾT NỨT VÔ CỰC';
       document.getElementById('chapterSub').textContent = `Điều kiện qua tầng: Diệt sạch 100% quái + Vượt Sự Kiện Bất Ngờ + Hạ Hộ Vệ Tầng!`;
+    } else if (this.dungeon && this.dungeon.totalFloors > 1 && typeof getChapterFloorDef === 'function') {
+      const fDef = getChapterFloorDef(m.id, this.dungeon.floor);
+      document.getElementById('chapterNum').textContent = `${m.chapter} • TẦNG ${this.dungeon.floor}/${this.dungeon.totalFloors}`;
+      document.getElementById('chapterName').textContent = (fDef ? fDef.name : m.name).toUpperCase();
+      document.getElementById('chapterSub').textContent = (fDef && fDef.lore)
+        ? fDef.lore
+        : `Cấp khuyến nghị ${m.lvMin}–${m.lvMax} • Boss: ${m.bossName}`;
     } else {
       document.getElementById('chapterNum').textContent = m.chapter;
       document.getElementById('chapterName').textContent = m.name.toUpperCase();
@@ -1907,7 +2170,9 @@ const Game = {
 
     this.state = 'PLAYING';
     if (typeof MobileControls !== 'undefined') { MobileControls.resetInputs(); MobileControls.applyModeClass(); }
-    this.loadMapInstance(Account.currentMapId || 0, true);
+    const initFloor = this.pendingMapFloor || 1;
+    this.pendingMapFloor = null;
+    this.loadMapInstance(Account.currentMapId || 0, true, null, initFloor);
     UI.syncHeroHUD();
 
     // Auto-start Co-op if Host enters battle directly via 'VÀO THÁNH ĐỊA!', or sync switched hero for Client!
@@ -2687,7 +2952,70 @@ const Game = {
       return null;
     };
 
-    // 1) Detailed Chapter I Narrative Steps (Step 0..6, focused on Ma Vương & minions)
+    // 1) Multi-Floor Chapter I Active Floor Wayfinding (F1 / F2 / F3 — synced with Ma Vương lore!)
+    if (m.id === 1 && !m.isDomain && this.dungeon && this.dungeon.totalFloors > 1) {
+      const dg = this.dungeon, ds = this.dungeonState || {};
+      const talkedMap = (Account.storyProgress && Account.storyProgress.talkedNpcs) || {};
+      // If Chapter I story is already at Step 6+ (Vua Slime defeated), guide back to Thành Phố Aetheria
+      if (ch1Step >= 6 && hasCh1) {
+        return portalToHub();
+      }
+      if (dg.floor === 1) {
+        const ba = findNpc('npc_woodcutter_ba');
+        if (ba && !talkedMap.npc_woodcutter_ba && !(Account.hasSeenScene && Account.hasSeenScene('ch1_forest_gate'))) {
+          return setT(ba.x, ba.y, `Gặp ${ba.name}`, ba, 'npc', ba.id, 84);
+        }
+        // Nearest intact Goblin War Drum
+        if (dg.warDrums && dg.warDrums.length > 0) {
+          let bestDrum = null, bestD2 = Infinity;
+          for (const wd of dg.warDrums) {
+            if (!wd || wd.destroyed) continue;
+            const d2 = distSq(p.x, p.y, wd.x, wd.y);
+            if (d2 < bestD2) { bestD2 = d2; bestDrum = wd; }
+          }
+          if (bestDrum) {
+            const rem = dg.warDrums.filter(d => !d.destroyed).length;
+            return setT(bestDrum.x, bestDrum.y, `Phá ${bestDrum.label} (còn ${rem})`, bestDrum, 'combat', null, 94);
+          }
+        }
+        const wl = findLiveEnemy(e => e.bossId === 'boss_ch1_f1_goblin_warlord' || e.mType === 'goblin_warlord');
+        if (wl) return setT(wl.x, wl.y, 'Hạ Thủ Lĩnh Chiến Trống', wl, 'combat', null, 128);
+        if (dg.floorExitPortal && dg.floorExitPortal.unlocked) {
+          return setT(dg.floorExitPortal.x, dg.floorExitPortal.y, dg.floorExitPortal.label, dg.floorExitPortal, 'portal', null, 80);
+        }
+      } else if (dg.floor === 2) {
+        const kn = findNpc('npc_lost_knight_ch1');
+        if (kn && !talkedMap.npc_lost_knight_ch1) {
+          return setT(kn.x, kn.y, `Gặp ${kn.name}`, kn, 'npc', kn.id, 84);
+        }
+        if (dg.patrolShards && dg.patrolShards.length > 0) {
+          let bestSh = null, bestD2 = Infinity;
+          for (const sh of dg.patrolShards) {
+            if (!sh || sh.collected) continue;
+            const d2 = distSq(p.x, p.y, sh.x, sh.y);
+            if (d2 < bestD2) { bestD2 = d2; bestSh = sh; }
+          }
+          if (bestSh) {
+            const got = dg.patrolShards.filter(s => s.collected).length;
+            return setT(bestSh.x, bestSh.y, `Thu hồi ${bestSh.label} (${got}/${dg.patrolShards.length})`, bestSh, 'object', null, 84);
+          }
+        }
+        const sm = findLiveEnemy(e => e.bossId === 'boss_ch1_f2_slime_matriarch' || e.mType === 'slime_matriarch');
+        if (sm) return setT(sm.x, sm.y, 'Hạ Mẫu Thể Slime Tím', sm, 'combat', null, 128);
+        if (dg.floorExitPortal && dg.floorExitPortal.unlocked) {
+          return setT(dg.floorExitPortal.x, dg.floorExitPortal.y, dg.floorExitPortal.label, dg.floorExitPortal, 'portal', null, 80);
+        }
+      } else if (dg.floor === 3) {
+        const sk = findLiveEnemy(e => e.isBoss && (e.bossSprite === 'slime_king' || e.mType === 'slime'));
+        if (sk) return setT(sk.x, sk.y, 'Hạ Vua Slime Hoàng Kim', sk, 'combat', null, 138);
+        if (ds.bossRitualState === 'idle' && dg.bossPos) {
+          return setT(dg.bossPos.x, dg.bossPos.y, 'Bệ Vương Miện Cổ — Triệu Hồi Vua Slime', dg.bossPos, 'ritual', null, 102);
+        }
+        return portalToHub();
+      }
+    }
+
+    // 1B) Detailed Chapter I Narrative Steps (Step 0..6, focused on Ma Vương & minions)
     if (hasCh1) {
       if (ch1Step === 0) {
         if (!m.isHub) return portalToHub();
@@ -2875,7 +3203,7 @@ const Game = {
     }
     if (this.dungeon && this.dungeon.grid) {
       const dg = this.dungeon, ds = this.dungeonState;
-      const cols = dg.gridN, rows = dg.gridN, cs = dg.cellSize || 40;
+      const cols = dg.gridW || dg.gridN, rows = dg.gridH || dg.gridN, cs = dg.cellSize || 40;
       const total = cols * rows;
       const buf = this._ensurePfBuf(total);
       const grid = buf.grid;
@@ -3394,6 +3722,27 @@ const Game = {
           return;
         }
       }
+      // Multi-Floor Patrol Shards (Ch.I F2) & Floor Exit Portal (Ch.I F1/F2)
+      if (dg.patrolShards && dg.patrolShards.length > 0) {
+        for (const sh of dg.patrolShards) {
+          if (!sh.collected && dist(p.x, p.y, sh.x, sh.y) <= 92) {
+            this.nearbyInteract = { kind: 'patrol_shard', shard: sh, label: `🛡️ Thu Hồi ${sh.label} [F]` };
+            return;
+          }
+        }
+      }
+      if (dg.floorExitPortal && dist(p.x, p.y, dg.floorExitPortal.x, dg.floorExitPortal.y) <= 98) {
+        const fep = dg.floorExitPortal;
+        if (fep.unlocked) {
+          this.nearbyInteract = { kind: 'floor_exit_portal', targetFloor: fep.targetFloor, label: `🌀 ${fep.label} [F]` };
+        } else {
+          const lockTxt = dg.floor === 1
+            ? '🔒 Phá 2 Trống Chiến & hạ Thủ Lĩnh Chiến Trống để mở Cổng Tầng 2!'
+            : '🔒 Gom 3 Mảnh Ấn & hạ Mẫu Thể Slime Tím để mở Cổng Tầng 3!';
+          this.nearbyInteract = { kind: 'info', label: lockTxt };
+        }
+        return;
+      }
       for (const ch of dg.chests) {
         if (!ds.openedChests[ch.id] && dist(p.x, p.y, ch.x, ch.y) <= 92) {
           this.nearbyInteract = { kind: 'maze_chest', chest: ch, label: '🎁 Mở Rương Kho Báu' };
@@ -3486,7 +3835,8 @@ const Game = {
         }
         return;
       }
-      if (dg.bossPos && (ds.bossRitualState === 'idle' || ds.bossRitualState === 'defeated') && dist(p.x, p.y, dg.bossPos.x, dg.bossPos.y) <= 118) {
+      const isSubFloorWithoutMainAltar = (dg.totalFloors > 1 && dg.floor < dg.totalFloors);
+      if (dg.bossPos && !isSubFloorWithoutMainAltar && (ds.bossRitualState === 'idle' || ds.bossRitualState === 'defeated') && dist(p.x, p.y, dg.bossPos.x, dg.bossPos.y) <= 118) {
         const bCd = NetMgr.isClient()
           ? ((NetInterpolator.getLastSnapshot && NetInterpolator.getLastSnapshot() && NetInterpolator.getLastSnapshot().bc) || 0)
           : Math.ceil(this.getBossCooldownSec(m.id));
@@ -3584,6 +3934,14 @@ const Game = {
       UI.openMapModal();
     } else if (it.kind === 'portal') {
       this.teleportToMap(it.target);
+    } else if (it.kind === 'floor_exit_portal') {
+      this.advanceChapterFloor(it.targetFloor);
+    } else if (it.kind === 'patrol_shard') {
+      if (NetMgr.isClient()) {
+        NetMgr.sendClientAction({ type: 'INTERACT', kind: 'patrol_shard', shardId: it.shard && it.shard.id });
+      } else {
+        this.collectPatrolShard(it.shard);
+      }
     } else if (['campfire', 'shortcut_lever', 'stele', 'maze_chest', 'ch1_puzzle_chest', 'boss_ritual', 'goblin_war_drum', 'hydra_nest', 'scorpion_nest', 'bone_dragon_nest'].includes(it.kind)) {
       if (NetMgr.isClient()) {
         NetMgr.sendClientAction({ type: 'INTERACT', kind: it.kind });
@@ -4116,6 +4474,45 @@ const Game = {
               UI.toast('💥 TOÀN BỘ PHA LÊ BĂNG ĐÃ VỠ! Boss lộ điểm yếu!', 'text-cyan-300');
             } else {
               UI.toast('❄️ 3 TRỤ BĂNG ĐÃ TAN VỠ! Hãy tiến tới Khối Băng Cổ bấm [F] triệu hồi Băng Vương!', 'text-cyan-300');
+            }
+          }
+        }
+      }
+    }
+    // Ch.I Floor 1 Destructible Goblin War Drums (HP bar, breaks to remove +25% Goblin buff & spawn Warlord!)
+    if (this.dungeon && this.dungeon.warDrums && this.dungeon.warDrums.length > 0 && !NetMgr.isClient()) {
+      const dg = this.dungeon, ds = this.dungeonState;
+      const nowT = this.time || 0;
+      for (const wd of dg.warDrums) {
+        if (wd.destroyed) continue;
+        const dr = r + (wd.r || 28) + 12;
+        if (distSq(x, y, wd.x, wd.y) <= dr * dr) {
+          if (wd._lastHitT !== undefined && nowT >= wd._lastHitT && (nowT - wd._lastHitT) < 0.08) continue;
+          wd._lastHitT = nowT;
+          const dmg = Math.max(22, Math.round((atkVal || 35) * (isSkillAoe ? 1.2 : isHeavy ? 1.4 : 1.0)));
+          wd.hp = Math.max(0, (wd.hp || 0) - dmg);
+          Pools.spawnFloat(wd.x, wd.y - 44, `-${fmt(dmg)}`, '#fb923c', 15, 0.72, true);
+          for (let pk = 0; pk < 5; pk++) {
+            Pools.spawnParticle(wd.x + rand(-14, 14), wd.y - 10, rand(-90, 90), rand(-110, -20), 0.32, pk % 2 === 0 ? '#92400e' : '#ef4444', 3.6);
+          }
+          SFX.play('hit');
+          if (wd.hp <= 0) {
+            wd.destroyed = true;
+            if (ds) ds.drumsDestroyed = dg.warDrums.filter(d => d.destroyed).length;
+            // Immediately remove War Drum buff from all Goblins around this drum!
+            const bR2 = (wd.buffR || 280) * (wd.buffR || 280);
+            for (let ei = 0; ei < this.enemies.length; ei++) {
+              const en = this.enemies[ei];
+              if (en && en.drumBuffed && distSq(en.x, en.y, wd.x, wd.y) <= bR2) en.drumBuffed = false;
+            }
+            this.slashArcs.push({ x: wd.x, y: wd.y, angle: 0, r: 86, life: 0.26, maxLife: 0.26, color: '#ef4444', full: true });
+            this.shake = Math.max(this.shake, 6);
+            SFX.play('lvl');
+            Pools.spawnFloat(wd.x, wd.y - 54, `💥 VỠ TRỐNG CHIẾN! (${ds ? ds.drumsDestroyed : 1}/${ds ? ds.drumsTotal : 2})`, '#fde047', 17, 1.2, true);
+            if (ds && ds.drumsDestroyed >= ds.drumsTotal && !ds.floorSubBossSpawned) {
+              this.spawnCh1Floor1Warlord();
+            } else {
+              UI.toast('🥁 Đã đập vỡ Trống Chiến Goblin! Buff +25% tốc độ của lũ Goblin quanh trại đã biến mất!', 'text-amber-300');
             }
           }
         }
@@ -5936,8 +6333,14 @@ const Game = {
     this.gainExp(hd, expGain);
 
     const dropCh = m.isRift ? (((this.riftState ? this.riftState.floor : 1) - 1) % 7) + 1 : clamp(m.id || 1, 1, 7);
-    const isMiniBoss = !!(e.isMiniBoss || e.mType === 'goblin_warlord' || e.mType === 'swamp_hydra' || e.mType === 'swamp_scorpion_boss' || e.mType === 'bone_dragon' || e.mType === 'desert_stalker');
+    const isMiniBoss = !!(e.isMiniBoss || e.isFloorSubBoss || e.mType === 'goblin_warlord' || e.mType === 'slime_matriarch' || e.mType === 'swamp_hydra' || e.mType === 'swamp_scorpion_boss' || e.mType === 'bone_dragon' || e.mType === 'desert_stalker');
     const isChapterBoss = !!(e.isBoss && !isMiniBoss && !e.isEventBoss && !e.isRiftGuardian && e.mType !== 'bloodwolf' && e.mType !== 'mimic' && !m.isRift);
+
+    // Ch.I Floor 2: Defeating a Ruined Wing Elite guardian immediately collects its Patrol Seal Shard!
+    if (e.patrolShardId && this.dungeon && this.dungeon.patrolShards) {
+      const sh = this.dungeon.patrolShards.find(s => s && s.id === e.patrolShardId && !s.collected);
+      if (sh) this.collectPatrolShard(sh);
+    }
     const coopScale = this.getCoopScaling();
     // Bonus Rare Furniture Drop (11 Chapter 1..7 items — NEVER replaces combat equipment drops!)
     let furnDropItem = null;
@@ -6130,29 +6533,64 @@ const Game = {
           UI.toast(`💎 RƠI ẤN VŨ KHÍ (35%)! [${rDef.icon} ${rDef.name}] (Khảm tại Lò Rèn)!`, 'text-orange-300');
         }
       }
-      // Unlock Goblin Camp Palisades + Start 10-minute Real-Time Respawn Timer!
+      // Unlock Goblin Camp Palisades (or Multi-Floor F1 Exit Portal to Floor 2!)
       if (this.activeBoss === e) this.activeBoss = null;
       Account.progress.bossKills++;
-      if (this.dungeon && this.dungeonState) {
-        this.dungeonState.goblinCampState = 'defeated';
+      if (e.isFloorSubBoss && this.dungeon && this.dungeonState) {
+        this.dungeonState.floorSubBossDefeated = true;
+        this.dungeonState.floorCleared = true;
+        this.dungeonState.floorExitUnlocked = true;
+        if (this.dungeon.floorExitPortal) this.dungeon.floorExitPortal.unlocked = true;
+        if (Account.unlockChapterFloor) Account.unlockChapterFloor(this.dungeon.mapId || 1, 2);
+        Account.gold += 450;
+        Account.addPotion('potion_hp', 2, 99);
+        SFX.play('lvl');
+        UI.toast('🎉 Giải cứu thành công! +450🪙 +2 Bình Máu — Cổng sang Tầng 2/3: Phế Tích Đội Tuần Tra đã mở!', 'text-emerald-300');
         if (NetMgr.isHost() && this.getSerializableDungeonState) NetMgr.emitDungeonState(this.getSerializableDungeonState());
+      } else {
+        if (this.dungeon && this.dungeonState) {
+          this.dungeonState.goblinCampState = 'defeated';
+          if (NetMgr.isHost() && this.getSerializableDungeonState) NetMgr.emitDungeonState(this.getSerializableDungeonState());
+        }
+        Account.setBossRespawn('goblin_warlord', MINIBOSS_RESPAWN_MS);
+        this.bossWaitingRespawn.goblin_warlord = true;
+        UI.toast('🥁 Hàng cọc gỗ Doanh Trại đã mở! Thủ Lĩnh Goblin sẽ hồi sinh sau 10 phút.', 'text-orange-300');
       }
-      Account.setBossRespawn('goblin_warlord', MINIBOSS_RESPAWN_MS);
-      this.bossWaitingRespawn.goblin_warlord = true;
-      UI.toast('🥁 Hàng cọc gỗ Doanh Trại đã mở! Thủ Lĩnh Goblin sẽ hồi sinh sau 10 phút.', 'text-orange-300');
       if (typeof STORY_CH1 !== 'undefined' && Account.advanceCh1Step) {
         Account.advanceCh1Step(5);
         if (!Account.hasSeenScene('ch1_goblin_clear') && UI.openCutscene) {
           UI.openCutscene('ch1_goblin_clear', {
             title: 'Hồi IV • Mật Thư Dấu Sáp Đỏ & Bí Mật Ma Thạch',
             advanceToStep: 5,
-            onComplete: () => UI.toast('📜 Tiến vào Bàn Thờ Rừng đánh bại Vua Slime để chặn đứng lõi Ma Thạch!', 'text-rose-300')
+            onComplete: () => UI.toast('📜 Bước qua Cổng Tầng 2/3 tiếp tục truy kích quân đoàn Ma Vương!', 'text-amber-300')
           });
         }
         if (NetMgr.isHost() && NetMgr.emitStorySync) {
           NetMgr.emitStorySync('ch1_goblin_clear', 5, 'Hồi IV • Mật Thư Dấu Sáp Đỏ & Bí Mật Ma Thạch');
         }
       }
+      return;
+    } else if (isMiniBoss && e.mType === 'slime_matriarch') {
+      // Floor 2/3 Sub-Boss: Mẫu Thể Slime Tím (Corrosive Slime Matriarch)
+      const matQty = randInt(1, 2);
+      for (let q = 0; q < matQty; q++) {
+        this.safeMaterialDrop(e.x + rand(-26, 26), e.y + rand(-22, 22), 'miniboss_mat_1', 150, 15);
+      }
+      const wItem = LootSys.createWeapon({ rarity: Math.random() < 0.45 ? 2 : 1, chapter: 1 });
+      this.safeLootDrop(e.x + rand(-20, 20), e.y + 18, wItem, 130);
+      Account.gold += 550;
+      Account.progress.bossKills++;
+      if (this.activeBoss === e) this.activeBoss = null;
+      if (this.dungeon && this.dungeonState) {
+        this.dungeonState.floorSubBossDefeated = true;
+        this.dungeonState.floorCleared = true;
+        this.dungeonState.floorExitUnlocked = true;
+        if (this.dungeon.floorExitPortal) this.dungeon.floorExitPortal.unlocked = true;
+        if (Account.unlockChapterFloor) Account.unlockChapterFloor(this.dungeon.mapId || 1, 3);
+        if (NetMgr.isHost() && this.getSerializableDungeonState) NetMgr.emitDungeonState(this.getSerializableDungeonState());
+      }
+      SFX.play('lvl');
+      UI.toast('🎉 Hạ Mẫu Thể Slime Tím! +550🪙 — Cổng sang Tầng 3/3: Thung Lũng Vương Miện đã mở!', 'text-purple-300');
       return;
     } else if (isMiniBoss && (e.mType === 'swamp_hydra' || e.mType === 'swamp_scorpion_boss')) {
       const isHydra = e.mType === 'swamp_hydra';
@@ -6881,6 +7319,7 @@ const Game = {
     actor.slowed = Math.max(0, (actor.slowed || 0) - dt);
     actor.fireSlow = Math.max(0, (actor.fireSlow || 0) - dt);
     actor.slimeSlow = Math.max(0, (actor.slimeSlow || 0) - dt);
+    actor.corrosiveSlowZoneT = Math.max(0, (actor.corrosiveSlowZoneT || 0) - dt);
     actor.quicksandSlow = Math.max(0, (actor.quicksandSlow || 0) - dt);
     actor.boneFireSlow = Math.max(0, (actor.boneFireSlow || 0) - dt);
     actor.playerArmorBreak = Math.max(0, (actor.playerArmorBreak || 0) - dt);
@@ -7187,6 +7626,7 @@ const Game = {
         * ((cp.fireSlow || 0) > 0 ? 0.75 : 1)
         * ((cp.boneFireSlow || 0) > 0 ? 0.70 : 1)
         * ((cp.slimeSlow || 0) > 0 ? 0.60 : 1)
+        * (((cp.corrosiveSlow || 0) > 0 || (cp.corrosiveSlowZoneT || 0) > 0) ? (1 - Math.max(cp.corrosiveSlow || 0, 0.25)) : 1)
         * ((cp.quicksandSlow || 0) > 0 ? 0.55 : 1);
       const mvSpd = !cpCanMove ? 0 : (cp.downed ? 75 : cp.spd * (m.isHub ? 1.25 : 1) * (cp.dashT > 0 ? 2.6 : 1) * cpSpdBuff);
       if (inp.d) {
@@ -8205,6 +8645,14 @@ const Game = {
   executeDungeonInteract(kind, payload = null, actor = this.p) {
     if (!this.dungeon || !this.dungeonState) return false;
     const dg = this.dungeon, ds = this.dungeonState, m = this.currentMap;
+    if (kind === 'patrol_shard' && dg.patrolShards && dg.patrolShards.length > 0) {
+      const shId = payload && payload.shardId;
+      const sh = shId
+        ? dg.patrolShards.find(s => s && s.id === shId && !s.collected)
+        : dg.patrolShards.find(s => s && !s.collected && actor && dist(actor.x, actor.y, s.x, s.y) <= 130);
+      if (sh) return this.collectPatrolShard(sh);
+      return false;
+    }
     if (kind === 'campfire' && dg.campfire) {
       dg.campfire.lit = true;
       ds.campfireLit = true;
@@ -8938,6 +9386,15 @@ const Game = {
       dp: (this.dungeon && this.dungeon.mazeDomainPortals)
         ? this.dungeon.mazeDomainPortals.map(p => ({ id: p.domainId, x: Math.round(p.x), y: Math.round(p.y), r: p.roomId }))
         : null,
+      mf: (this.dungeon && this.dungeon.totalFloors > 1) ? {
+        fl: ds.floor || 1,
+        fc: ds.floorCleared ? 1 : 0,
+        fss: ds.floorSubBossSpawned ? 1 : 0,
+        fsd: ds.floorSubBossDefeated ? 1 : 0,
+        fe: ds.floorExitUnlocked ? 1 : 0,
+        wd: (this.dungeon.warDrums || []).map(d => [Math.max(0, Math.round(d.hp || 0)), d.destroyed ? 1 : 0]),
+        ps: (this.dungeon.patrolShards || []).map(s => s.collected ? 1 : 0)
+      } : null,
       lm
     };
   },
@@ -9038,6 +9495,36 @@ const Game = {
           y: item.y
         };
       });
+    }
+    if (dState.mf) {
+      const mf = dState.mf;
+      ds.floorCleared = !!mf.fc;
+      ds.floorSubBossSpawned = !!mf.fss;
+      ds.floorSubBossDefeated = !!mf.fsd;
+      ds.floorExitUnlocked = !!mf.fe;
+      if (dg.floorExitPortal) dg.floorExitPortal.unlocked = !!mf.fe;
+      if (Array.isArray(mf.wd) && dg.warDrums) {
+        let broken = 0;
+        dg.warDrums.forEach((wd, i) => {
+          if (mf.wd[i]) {
+            wd.hp = mf.wd[i][0];
+            wd.destroyed = !!mf.wd[i][1];
+          }
+          if (wd.destroyed) broken++;
+        });
+        ds.drumsDestroyed = broken;
+      }
+      if (Array.isArray(mf.ps) && dg.patrolShards) {
+        let got = 0;
+        dg.patrolShards.forEach((sh, i) => {
+          if (mf.ps[i] !== undefined) sh.collected = !!mf.ps[i];
+          if (sh.collected) got++;
+        });
+        ds.shardsCollected = got;
+      }
+      if (mf.fe && Account.unlockChapterFloor && dg.floorExitPortal && dg.floorExitPortal.targetFloor) {
+        Account.unlockChapterFloor(dg.mapId || 1, dg.floorExitPortal.targetFloor);
+      }
     }
     ds.activeLockdownInfo = dState.lm || null;
   },
@@ -9304,10 +9791,74 @@ const Game = {
       }
 
       p.hazardSlow = false; p.onIce = false;
+      for (let ai = 0; ai < actors.length; ai++) {
+        if (actors[ai]) actors[ai].corrosiveSlow = 0;
+      }
+
+      // Multi-Floor Environmental Mechanics (all lightweight dx*dx + dy*dy <= r*r checks, ZERO blur/particle spam!)
+      if (dg.campfires && dg.campfires.length > 0) {
+        for (let ci = 0; ci < dg.campfires.length; ci++) {
+          const cf = dg.campfires[ci];
+          const cfR2 = (cf.r || 110) * (cf.r || 110);
+          for (let ai = 0; ai < actors.length; ai++) {
+            const act = actors[ai];
+            if (!act || act.downed) continue;
+            if (distSq(act.x, act.y, cf.x, cf.y) <= cfR2) {
+              const stA = this.getActorStats(act);
+              const maxH = (stA && stA.maxHp) || act.maxHp || 200;
+              const maxM = (stA && stA.maxMp) || act.maxMp || 120;
+              const needH = act.hp < maxH, needM = (act.mp || 0) < maxM;
+              if (needH) act.hp = Math.min(maxH, act.hp + maxH * 0.08 * dt);
+              if (needM) act.mp = Math.min(maxM, (act.mp || 0) + maxM * 0.12 * dt);
+              if (act === p && (needH || needM)) {
+                act._cfHealFloatCd = (act._cfHealFloatCd || 0) - dt;
+                if (act._cfHealFloatCd <= 0) {
+                  act._cfHealFloatCd = 1.25;
+                  Pools.spawnFloat(act.x, this.playerFloatY(act, 42), '🔥 +HP/MP', '#86efac', 12, 0.7, false);
+                }
+              }
+            }
+          }
+        }
+      }
+      if (dg.warDrums && dg.warDrums.length > 0) {
+        for (let ei = 0; ei < this.enemies.length; ei++) {
+          const en = this.enemies[ei];
+          if (en && !en.isBoss) en.drumBuffed = false;
+        }
+        for (let di = 0; di < dg.warDrums.length; di++) {
+          const wd = dg.warDrums[di];
+          if (!wd || wd.destroyed) continue;
+          const bR2 = (wd.buffR || 280) * (wd.buffR || 280);
+          for (let ei = 0; ei < this.enemies.length; ei++) {
+            const en = this.enemies[ei];
+            if (!en || en.hp <= 0 || en.isBoss) continue;
+            if (en.mType === 'goblin_club' || en.mType === 'goblin_archer' || en.mType === 'goblin') {
+              if (distSq(en.x, en.y, wd.x, wd.y) <= bR2) en.drumBuffed = true;
+            }
+          }
+        }
+      }
+      if (ds.floorPortalGrace > 0) ds.floorPortalGrace = Math.max(0, ds.floorPortalGrace - dt);
+      if (dg.floorExitPortal && dg.floorExitPortal.unlocked && (ds.floorPortalGrace || 0) <= 0 && !this.transitioning) {
+        if (distSq(p.x, p.y, dg.floorExitPortal.x, dg.floorExitPortal.y) <= 44 * 44) {
+          this.advanceChapterFloor(dg.floorExitPortal.targetFloor);
+          return;
+        }
+      }
+
       if (dg.hazards) {
         for (let hi = 0; hi < dg.hazards.length; hi++) {
           const hz = dg.hazards[hi];
-          if (hz.kind === 'bramble') {
+          if (hz.kind === 'corrosive_slime') {
+            const cr = hz.r || 66, cr2 = cr * cr;
+            for (let ai = 0; ai < actors.length; ai++) {
+              const act = actors[ai];
+              if (act && !act.downed && distSq(act.x, act.y, hz.x, hz.y) <= cr2) {
+                act.corrosiveSlow = Math.max(act.corrosiveSlow || 0, hz.slow || 0.25);
+              }
+            }
+          } else if (hz.kind === 'bramble') {
             if (Math.abs(p.x - hz.x) < hz.w / 2 && Math.abs(p.y - hz.y) < hz.h / 2) p.hazardSlow = true;
           } else if (hz.kind === 'spikes') {
             hz.timer = (hz.timer + dt) % hz.period;
@@ -9687,6 +10238,7 @@ const Game = {
             * ((p.fireSlow || 0) > 0 ? 0.75 : 1)
             * ((p.boneFireSlow || 0) > 0 ? 0.70 : 1)
             * ((p.slimeSlow || 0) > 0 ? 0.60 : 1)
+            * (((p.corrosiveSlow || 0) > 0 || (p.corrosiveSlowZoneT || 0) > 0) ? (1 - Math.max(p.corrosiveSlow || 0, 0.25)) : 1)
             * ((p.quicksandSlow || 0) > 0 ? 0.55 : 1);
           const spd = p.downed ? 75 : st.spd * (m.isHub ? 1.25 : 1) * (p.dashT > 0 ? 3.0 : 1) * bSpd * (p.hazardSlow ? 0.65 : 1);
           if (p.dashT > 0 && !p.downed && Account.getQualityCaps().ghosts) {
@@ -10064,6 +10616,7 @@ const Game = {
       * ((p.fireSlow || 0) > 0 ? 0.75 : 1)
       * ((p.boneFireSlow || 0) > 0 ? 0.70 : 1)
       * ((p.slimeSlow || 0) > 0 ? 0.60 : 1)
+      * (((p.corrosiveSlow || 0) > 0 || (p.corrosiveSlowZoneT || 0) > 0) ? (1 - Math.max(p.corrosiveSlow || 0, 0.25)) : 1)
       * ((p.quicksandSlow || 0) > 0 ? 0.55 : 1)
       * ((p.acidSlow || 0) > 0 ? Math.max(0.45, 1 - (p.acidSlowAmt || 0.30)) : 1);
     const spd = p.downed ? 75 : st.spd * (m.isHub ? 1.25 : 1) * feverSpd * (p.dashT > 0 ? 3.1 : 1) * extraSpd * (p.hazardSlow ? 0.65 : 1);
@@ -10664,10 +11217,10 @@ const Game = {
         continue;
       }
 
-      if (z.type === 'toxic_puddle' || z.type === 'acid_puddle' || z.type === 'frost_field' || z.type === 'goblin_fire_patch' || z.type === 'slime_puddle' || z.type === 'bone_fire_trail') {
+      if (z.type === 'toxic_puddle' || z.type === 'acid_puddle' || z.type === 'corrosive_puddle' || z.type === 'frost_field' || z.type === 'goblin_fire_patch' || z.type === 'slime_puddle' || z.type === 'bone_fire_trail') {
         z.life -= dt; z.tick -= dt;
-        // Continuous slow while standing inside Goblin Burning Patch (-25%), Slime Puddle (-40%), Bone Fire Trail (-30%), or Swamp Acid Puddle (-30% to -35%)
-        if (z.type === 'goblin_fire_patch' || z.type === 'slime_puddle' || z.type === 'acid_puddle' || z.type === 'bone_fire_trail') {
+        // Continuous slow while standing inside puddles (Corrosive Slime Puddle: exact -25%!)
+        if (z.type === 'goblin_fire_patch' || z.type === 'slime_puddle' || z.type === 'acid_puddle' || z.type === 'corrosive_puddle' || z.type === 'bone_fire_trail') {
           for (let ai = 0; ai < activeActors.length; ai++) {
             const ta = activeActors[ai];
             if (!ta || ta.downed) continue;
@@ -10676,6 +11229,7 @@ const Game = {
               if (z.type === 'goblin_fire_patch') ta.fireSlow = Math.max(ta.fireSlow || 0, 0.35);
               else if (z.type === 'bone_fire_trail') ta.boneFireSlow = Math.max(ta.boneFireSlow || 0, 0.35);
               else if (z.type === 'slime_puddle') ta.slimeSlow = Math.max(ta.slimeSlow || 0, 0.45);
+              else if (z.type === 'corrosive_puddle') ta.corrosiveSlowZoneT = Math.max(ta.corrosiveSlowZoneT || 0, 0.30);
               else {
                 ta.acidSlow = Math.max(ta.acidSlow || 0, 0.35);
                 ta.acidSlowAmt = Math.max(ta.acidSlowAmt || 0, z.slowPct || 0.30);
@@ -10798,7 +11352,7 @@ const Game = {
         continue;
       }
 
-      if (z.type === 'slime_shockwave') {
+      if (z.type === 'slime_shockwave' || z.type === 'seismic_ring') {
         // Slime King expanding golden shockwave ring (40 -> 280px at 460px/s, pure squared ring band!)
         z.r = (z.r || 40) + (z.expandSpd || 460) * dt;
         z.life -= dt;
@@ -11167,11 +11721,20 @@ const Game = {
         this.splitSlimeOrb(ep);
         Pools.freeEProj(ep); Pools.swapPop(this.eProjs, i); continue;
       }
-      if (ep.life <= 0) { Pools.freeEProj(ep); Pools.swapPop(this.eProjs, i); continue; }
+      const spawnMatriarchPuddle = (proj) => {
+        if (!proj || !proj.spawnCorrosivePuddle) return;
+        this.addZone({
+          type: 'corrosive_puddle', isHazard: true,
+          x: proj.x, y: proj.y, r: proj.puddleR || 64, life: 4.0, maxLife: 4.0,
+          tick: 0.55, slowPct: 0.25, dmg: Math.max(4, Math.round((proj.dmg || 20) * 0.22)), color: '#a855f7'
+        });
+      };
+      if (ep.life <= 0) { spawnMatriarchPuddle(ep); Pools.freeEProj(ep); Pools.swapPop(this.eProjs, i); continue; }
       if (this.dungeon && typeof DungeonGen !== 'undefined') {
         const wHit = DungeonGen.checkProjectileCollision(this.dungeon, this.dungeonState, ep.x, ep.y, ep.r * 0.7);
         if (wHit) {
           if (ep.splitDist > 0) this.splitSlimeOrb(ep);
+          else if (ep.spawnCorrosivePuddle) spawnMatriarchPuddle(ep);
           else for (let k = 0; k < 3; k++) Pools.spawnParticle(ep.x, ep.y, rand(-70, 70), rand(-70, 70), 0.18, ep.color || '#f43f5e', 3);
           Pools.freeEProj(ep); Pools.swapPop(this.eProjs, i); continue;
         }
@@ -11180,6 +11743,7 @@ const Game = {
       if (pHitR > 0 && distSq(ep.x, ep.y, p.x, p.y) < pHitR * pHitR) {
         this.damageActor(p, ep.dmg, false, ep.armorPen || 0);
         if (ep.poisonStacks > 0) this.applyPlayerPoison(p, ep.poisonStacks, ep.poisonDur || 4.0, ep.poisonPct || 0.02);
+        spawnMatriarchPuddle(ep);
         Pools.freeEProj(ep); Pools.swapPop(this.eProjs, i);
         continue;
       }
@@ -11578,6 +12142,8 @@ const Game = {
       let didMoveCustom = false;
       if (e.mType === 'goblin_warlord') {
         didMoveCustom = this.updateGoblinWarlordAI(e, tp, dt, m);
+      } else if (e.mType === 'slime_matriarch') {
+        didMoveCustom = this.updateSlimeMatriarchAI(e, tp, dt, m);
       } else if (e.isBoss && e.bossSprite === 'slime_king') {
         didMoveCustom = this.updateSlimeKingAI(e, tp, dt, m);
       } else if (e.mType === 'swamp_hydra') {
@@ -11658,7 +12224,8 @@ const Game = {
 
         if (moveDir !== 0 || strafeAmt !== 0 || pushX !== 0 || pushY !== 0) {
           const cosA = Math.cos(a), sinA = Math.sin(a);
-          const baseSpd = e.spd * slowMult * wolfSpdMult;
+          const drumSpdMult = e.drumBuffed ? 1.25 : 1.0;
+          const baseSpd = e.spd * slowMult * wolfSpdMult * drumSpdMult;
           const vx = cosA * baseSpd * moveDir - sinA * baseSpd * strafeAmt + pushX;
           const vy = sinA * baseSpd * moveDir + cosA * baseSpd * strafeAmt + pushY;
           const moved = this.moveEntityInWorld(e.x, e.y, e.x + vx * dt, e.y + vy * dt, e.r);
@@ -11704,9 +12271,10 @@ const Game = {
       }
 
       // Custom 3-skill & 4-skill Boss/Mini-Boss AI state machines!
-      if (e.mType === 'goblin_warlord' || e.mType === 'swamp_hydra' || e.mType === 'swamp_scorpion_boss' || e.mType === 'bone_dragon' || (e.isBoss && (e.bossSprite === 'slime_king' || e.mType === 'treant' || e.mType === 'sand_sorcerer'))) continue;
+      if (e.mType === 'goblin_warlord' || e.mType === 'slime_matriarch' || e.mType === 'swamp_hydra' || e.mType === 'swamp_scorpion_boss' || e.mType === 'bone_dragon' || (e.isBoss && (e.bossSprite === 'slime_king' || e.mType === 'treant' || e.mType === 'sand_sorcerer'))) continue;
 
-      e.atkCd -= dt * slowMult;
+      const drumAtkMult = e.drumBuffed ? 1.25 : 1.0;
+      e.atkCd -= dt * slowMult * drumAtkMult;
       if (e.atkCd <= 0 && d2 < 660 * 660) {
         if (e.isBoss) {
           const hpPct = e.hp / e.maxHp;
@@ -12221,6 +12789,7 @@ const Game = {
         else if (npc.id === 'npc_innkeeper_sau' && !ch1CluesRender.clue_midnight_cart) marker = '!';
         else if (npc.id === 'npc_woodcutter_ba' && ch1StepRender <= 2) marker = '!';
         else if (npc.id === 'npc_refugee_hai' && (ch1StepRender <= 3 || !ch1CluesRender.clue_east_manifest)) marker = '!';
+        else if (npc.id === 'npc_lost_knight_ch1' && !(Account.storyProgress && Account.storyProgress.talkedNpcs && Account.storyProgress.talkedNpcs.npc_lost_knight_ch1)) marker = '!';
         else if (npc.id === 'npc_acolyte_mac' && ch1ClueCntRender >= 2 && !ch1PzRender.townInterrogationSolved) marker = '?';
         else if (npc.id === 'npc_guard_tung' && ch1StepRender >= 6 && !ch1SqRender.tungBountyClaimed) marker = '?';
         else if (npc.id === 'npc_herb_girl_may' && (ch1StepRender >= 6 || ch1FoundRender.prop_herb_basket) && !ch1SqRender.mayBasketReturned) marker = '?';
@@ -12655,7 +13224,13 @@ const Game = {
             const moved = this.moveEntityInWorld(e.x, e.y, e.x + Math.cos(st.angle) * 380 * dt, e.y + Math.sin(st.angle) * 380 * dt, e.r);
             e.x = moved.x; e.y = moved.y;
           }
-          if (st.t >= 0.42) {
+          const wd = st.windupDur || 0.42;
+          if (st.t >= wd) {
+            if (st.fanOnly) {
+              e.wlState = null;
+              e.atkCd = restCd;
+              return true;
+            }
             st.stage = 1;
             st.t = 0;
           }
@@ -12744,7 +13319,7 @@ const Game = {
             Pools.spawnHitVfx('fx_hit_crit', e.x + Math.cos(st.angle) * e.r, e.y + Math.sin(st.angle) * e.r, 115, 0.24, { additive: true, scaleFrom: 0.6, scaleTo: 1.2, color: '#fb923c' });
             this.shake = Math.max(this.shake, 6);
           }
-          if (st.traveled >= 420 || wallHit || hitTarget || st.t >= 0.65) {
+          if (st.traveled >= (st.maxDist || 420) || wallHit || hitTarget || st.t >= 0.65) {
             if (st.rushNum === 1 && enraged) {
               // <60% HP: Screeching brake 0.28s -> 180° reversal -> lock player -> Rush 2!
               st.stage = 'brake';
@@ -12835,6 +13410,60 @@ const Game = {
 
     // Idle / chase between skills
     e.atkCd -= dt;
+    // Floor 1 Sub-Boss (Thủ Lĩnh Chiến Trống): (1) Drum Summon 2 Goblins (12s CD), (2) 0.7s red fan axe cleave, (3) Short ram!
+    if (e.isFloorSubBoss || e.bossId === 'boss_ch1_f1_goblin_warlord') {
+      e.drumSummonCd = Math.max(0, (e.drumSummonCd ?? 3.5) - dt);
+      if (e.atkCd <= 0 && distSq(e.x, e.y, tp.x, tp.y) < 760 * 760) {
+        if (e.drumSummonCd <= 0 && this.countAliveMobsByType('goblin_club') + this.countAliveMobsByType('goblin_archer') < 4) {
+          e.drumSummonCd = 12.0;
+          const wtM = Math.pow(1.48, Account.worldTier - 1);
+          const coopScale = this.getCoopScaling();
+          const baseAng = Math.atan2(tp.y - e.y, tp.x - e.x);
+          const types = ['goblin_club', 'goblin_archer'];
+          for (let si = 0; si < 2; si++) {
+            const sa = baseAng + (si === 0 ? -0.95 : 0.95);
+            const rawX = e.x + Math.cos(sa) * 115, rawY = e.y + Math.sin(sa) * 115;
+            const sp = (this.dungeon && typeof DungeonGen !== 'undefined')
+              ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, rawX, rawY, 18, this.dungeon.bossRoom, { clearance: 18 })
+              : { x: rawX, y: rawY };
+            this.enemies.push(this.createMonster(types[si], Math.max(1, e.level - 2), sp.x, sp.y, {
+              mapId: m.id, ownerRoomId: e.ownerRoomId, roomGuard: true, wtM, coopScale
+            }));
+          }
+          SFX.play('boss');
+          Pools.spawnFloat(e.x, e.y - 54, '🥁 GÕ TRỐNG TRIỆU HỒI 2 GOBLIN!', '#fbbf24', 15, 0.95, true);
+          e.atkCd = 1.25;
+          return true;
+        }
+        const f1Idx = (e.pat || 0) % 2;
+        e.pat = (e.pat || 0) + 1;
+        if (f1Idx === 0) {
+          // Skill 2: Chém rìu hình quạt phía trước (vùng báo đỏ pixel 0.7s trước khi chém!)
+          const lp = this.leadPos(tp, 0.25);
+          const ang = Math.atan2(lp.y - e.y, lp.x - e.x);
+          e.facing = Math.cos(ang) >= 0 ? 1 : -1;
+          e.wlState = { kind: 'slam_spin', stage: 0, t: 0, angle: ang, fanOnly: true, windupDur: 0.70 };
+          this.telegraphs.push({
+            shape: 'cone', x: e.x + Math.cos(ang) * 20, y: e.y + Math.sin(ang) * 20,
+            angle: ang, arc: (120 * Math.PI) / 180, r: 175, t: 0, dur: 0.70,
+            dmg: this.getEnemyEffAtk(e) * 1.50, stunDur: 0.5, vfxOnHit: 'warlord_mace'
+          });
+          Pools.spawnFloat(e.x, e.y - 52, '🪓 CHÉM RÌU HÌNH QUẠT!', '#ef4444', 14, 0.8, true);
+        } else {
+          // Skill 3: Lao húc ngắn (250px)
+          const lp = this.leadPos(tp, 0.22);
+          const ang = Math.atan2(lp.y - e.y, lp.x - e.x);
+          e.facing = Math.cos(ang) >= 0 ? 1 : -1;
+          e.wlState = { kind: 'shield_rush', stage: 'windup', windupDur: 0.42, rushNum: 2, maxDist: 250, t: 0, angle: ang, traveled: 0 };
+          this.telegraphs.push({
+            shape: 'line', visualOnly: true, x: e.x, y: e.y, angle: ang, len: 250, width: 58, r: 250, t: 0, dur: 0.42, dmg: 0
+          });
+          Pools.spawnFloat(e.x, e.y - 52, '🐂 LAO HÚC NGẮN!', '#f87171', 14, 0.8, true);
+        }
+        return true;
+      }
+      return false;
+    }
     if (e.atkCd <= 0 && distSq(e.x, e.y, tp.x, tp.y) < 740 * 740) {
       const skillIdx = (e.pat || 0) % 3;
       e.pat = (e.pat || 0) + 1;
@@ -12870,7 +13499,123 @@ const Game = {
     return false;
   },
 
-  /* ==================== CH.I BOSS OVERHAUL: VUA SLIME HOÀNG KIM (3 EXCLUSIVE SKILLS + SQUASH/STRETCH) ==================== */
+  /* ==================== CH.I FLOOR 2 SUB-BOSS: MẪU THỂ SLIME TÍM (slime_matriarch) ==================== */
+  updateSlimeMatriarchAI(e, tp, dt, m) {
+    const hpPct = e.hp / Math.max(1, e.maxHp);
+    const activeActors = this.getActiveActors();
+    const hallRm = (this.dungeon && this.dungeon.bossRoom) ? this.dungeon.bossRoom : null;
+
+    // Skill 3: Below 50% HP -> split into 2 medium purple slimes once to assist!
+    if (hpPct < 0.50 && !e.splitTriggered) {
+      e.splitTriggered = true;
+      const wtM = Math.pow(1.48, Account.worldTier - 1);
+      const coopScale = this.getCoopScaling();
+      for (let si = 0; si < 2; si++) {
+        const ang = si * Math.PI + 0.4;
+        const rx = e.x + Math.cos(ang) * 95, ry = e.y + Math.sin(ang) * 95;
+        const sp = (this.dungeon && typeof DungeonGen !== 'undefined')
+          ? DungeonGen.findSafeSpawnPoint(this.dungeon, this.dungeonState, rx, ry, 18, hallRm, { clearance: 18 })
+          : { x: rx, y: ry };
+        this.enemies.push(this.createMonster('slime_toxic', Math.max(1, e.level - 1), sp.x, sp.y, {
+          mapId: m.id, ownerRoomId: e.ownerRoomId, roomGuard: true, wtM, coopScale
+        }));
+      }
+      SFX.play('boss');
+      this.shake = Math.max(this.shake, 6);
+      Pools.spawnFloat(e.x, e.y - 58, '🟣 PHÂN TÁCH 2 SLIME TÍM!', '#c084fc', 16, 1.25, true);
+      UI.toast('🟣 Mẫu Thể Slime Tím (<50% HP) tách thêm 2 Slime tím hỗ trợ!', 'text-purple-300');
+    }
+
+    e.airHeight = e.airHeight ?? 0;
+    if (e.smState) {
+      const st = e.smState;
+      st.t += dt;
+
+      // Skill 1: Phun 3 tia dịch axit để lại vũng nhớt ăn mòn 4s (-25% tốc chạy)
+      if (st.kind === 'acid_spit') {
+        if (st.t >= 0.30 && !st.fired) {
+          st.fired = true;
+          const baseA = Math.atan2(tp.y - e.y, tp.x - e.x);
+          const spreads = [-0.32, 0, 0.32];
+          for (let k = 0; k < spreads.length; k++) {
+            const ang = baseA + spreads[k];
+            this.addEProj(Pools.allocEProj(
+              e.x, e.y - 8, Math.cos(ang) * 320, Math.sin(ang) * 320,
+              11, 1.05, this.getEnemyEffAtk(e) * 1.05, '#a855f7', 'boss_proj_slime',
+              { spawnCorrosivePuddle: true, puddleR: 64, poisonStacks: 1 }
+            ));
+          }
+          SFX.play('skill');
+        }
+        if (st.t >= 0.55) {
+          e.smState = null;
+          e.atkCd = 1.65;
+        }
+        return true;
+      }
+
+      // Skill 2: Nhảy đè tạo vòng sát thương tại điểm rơi + vũng nhớt 4s
+      if (st.kind === 'leap_crush') {
+        if (st.stage === 'leap') {
+          const u = clamp(st.t / 0.55, 0, 1);
+          e.x = st.sx + (st.tx - st.sx) * u;
+          e.y = st.sy + (st.ty - st.sy) * u;
+          e.airHeight = Math.sin(u * Math.PI) * 145;
+          if (u >= 1) {
+            e.airHeight = 0;
+            this.shake = Math.max(this.shake, 7);
+            SFX.play('boss');
+            const slamR = 135;
+            for (let ai = 0; ai < activeActors.length; ai++) {
+              const act = activeActors[ai];
+              if (!act || act.downed) continue;
+              const hr = slamR + (act.r || 18);
+              if (distSq(act.x, act.y, e.x, e.y) <= hr * hr) {
+                this.damageActor(act, this.getEnemyEffAtk(e) * 1.45);
+                act.corrosiveSlowZoneT = Math.max(act.corrosiveSlowZoneT || 0, 1.5);
+              }
+            }
+            this.addZone({
+              type: 'corrosive_puddle', isHazard: true,
+              x: e.x, y: e.y, r: 88, life: 4.0, maxLife: 4.0,
+              tick: 0.5, slowPct: 0.25, dmg: Math.max(5, Math.round(this.getEnemyEffAtk(e) * 0.22)), color: '#a855f7'
+            });
+            for (let pk = 0; pk < 10; pk++) {
+              const pa = (Math.PI * 2 / 10) * pk, ps = rand(70, 170);
+              Pools.spawnParticle(e.x, e.y, Math.cos(pa) * ps, Math.sin(pa) * ps, 0.36, pk % 2 === 0 ? '#c084fc' : '#7e22ce', 4.5);
+            }
+            e.smState = null;
+            e.atkCd = 1.8;
+          }
+          return true;
+        }
+      }
+    }
+
+    e.airHeight = 0;
+    e.atkCd -= dt;
+    if (e.atkCd <= 0 && distSq(e.x, e.y, tp.x, tp.y) < 760 * 760) {
+      const idx = (e.pat || 0) % 2;
+      e.pat = (e.pat || 0) + 1;
+      if (idx === 0) {
+        e.smState = { kind: 'acid_spit', t: 0, fired: false };
+        Pools.spawnFloat(e.x, e.y - 54, '🟣 PHUN 3 TIA DỊCH AXIT!', '#c084fc', 14, 0.85, true);
+      } else {
+        const tx = hallRm ? clamp(tp.x, hallRm.x + 70, hallRm.x + hallRm.w - 70) : tp.x;
+        const ty = hallRm ? clamp(tp.y, hallRm.y + 70, hallRm.y + hallRm.h - 70) : tp.y;
+        e.smState = { kind: 'leap_crush', stage: 'leap', t: 0, sx: e.x, sy: e.y, tx, ty };
+        this.telegraphs.push({
+          shape: 'circle', visualOnly: true, friendlyFire: false,
+          x: tx, y: ty, r: 135, t: 0, dur: 0.55, dmg: 0
+        });
+        Pools.spawnFloat(e.x, e.y - 54, '🟣 NHẢY ĐÈ ĂN MÒN!', '#e879f9', 14, 0.85, true);
+      }
+      return true;
+    }
+    return false;
+  },
+
+  /* ==================== CH.I BOSS OVERHAUL: VUA SLIME HOÀNG KIM (4 SKILLS: 3 ORIGINAL + GIẬM ĐỊA CHẤN) ==================== */
   updateSlimeKingAI(e, tp, dt, m) {
     const hpPct = e.hp / Math.max(1, e.maxHp);
     const prevPhase = e.phase || 1;
@@ -13013,6 +13758,30 @@ const Game = {
         return true;
       }
 
+      // SKILL 4 — Giậm Địa Chấn (0.8s warning -> expanding flat pixel seismic shockwave encouraging Space Dash!)
+      if (st.kind === 'seismic_stomp') {
+        const u = clamp(st.t / 0.80, 0, 1);
+        e.squashX = 1 + 0.32 * u;
+        e.squashY = 1 - 0.28 * u;
+        if (st.t >= 0.80) {
+          e.squashX = 1.44; e.squashY = 0.60;
+          this.shake = Math.max(this.shake, 10);
+          SFX.play('boss');
+          this.addZone({
+            type: 'seismic_ring', isHazard: true,
+            x: e.x, y: e.y, r: 46, maxR: 380, expandSpd: 390,
+            life: 0.92, maxLife: 0.92, dmg: this.getEnemyEffAtk(e) * 1.35, color: '#f59e0b', hitIds: new Set()
+          });
+          for (let pk = 0; pk < 12; pk++) {
+            const pa = (Math.PI * 2 / 12) * pk, ps = rand(100, 210);
+            Pools.spawnParticle(e.x, e.y, Math.cos(pa) * ps, Math.sin(pa) * ps, 0.38, pk % 2 === 0 ? '#fde047' : '#f59e0b', 5);
+          }
+          e.skState = null;
+          e.atkCd = restCd;
+        }
+        return true;
+      }
+
       // SKILL 3 — Vương Miện Hút Lốc & Xoáy Đạn Hoàng Kim (1.6s pull R=380 + 2 counter-rotating spirals + Crown Burst R=200 + 2 Grass Slimes P2)
       if (st.kind === 'golden_vortex') {
         e.crownGlow = true;
@@ -13070,7 +13839,7 @@ const Game = {
 
     e.atkCd -= dt;
     if (e.atkCd <= 0 && distSq(e.x, e.y, tp.x, tp.y) < 780 * 780) {
-      const skillIdx = (e.pat || 0) % 3;
+      const skillIdx = (e.pat || 0) % 4;
       e.pat = (e.pat || 0) + 1;
       if (skillIdx === 0) {
         // Skill 1: Liên Hoàn Nhảy Ép Hoàng Kim (1 jump in P1, 2–3 chained jumps in P2+)
@@ -13081,7 +13850,7 @@ const Game = {
         // Skill 2: Cầu Thạch Tách Giọt
         e.skState = { kind: 'split_barrage', t: 0, fired: false };
         Pools.spawnFloat(e.x, e.y - 54, '🟡 CẦU THẠCH TÁCH GIỌT!', '#facc15', 15, 0.8, true);
-      } else {
+      } else if (skillIdx === 2) {
         // Skill 3: Vương Miện Hút Lốc & Xoáy Đạn Hoàng Kim
         e.skState = { kind: 'golden_vortex', t: 0, firedPairs: 0, burstTelegraphed: false, baseAng: Math.atan2(tp.y - e.y, tp.x - e.x) };
         this.addZone({
@@ -13090,6 +13859,15 @@ const Game = {
         });
         Pools.spawnFloat(e.x, e.y - 54, '🌀 VƯƠNG MIỆN HÚT LỐC!', '#fbbf24', 15, 0.9, true);
         SFX.play('boss');
+      } else {
+        // Skill 4: Giậm Địa Chấn (0.8s warning ring -> expanding pixel shockwave — Lướt [Space] né!)
+        e.skState = { kind: 'seismic_stomp', t: 0 };
+        this.telegraphs.push({
+          shape: 'circle', visualOnly: true, seismicWarn: true,
+          x: e.x, y: e.y, r: 145, t: 0, dur: 0.80, dmg: 0
+        });
+        Pools.spawnFloat(e.x, e.y - 56, '💥 GIẬM ĐỊA CHẤN — LƯỚT [SPACE] NÉ!', '#f59e0b', 15, 0.9, true);
+        SFX.play('skill');
       }
       return true;
     }

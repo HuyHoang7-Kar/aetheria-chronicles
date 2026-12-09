@@ -16,13 +16,29 @@ const MINIBOSS_DEFS = {
   goblin_warlord: {
     id: 'goblin_warlord',
     chapter: 1,
-    name: 'Thủ Lĩnh Goblin Bạo Chúa',
-    title: 'Boss Phụ Chương I — Doanh Trại Goblin',
+    floor: 1,
+    name: 'Thủ Lĩnh Chiến Trống',
+    title: 'Boss Phụ Chương I (Tầng 1/3) — Trại Rào Gỗ Ngoại Ô',
     mType: 'goblin_warlord',
     bossSprite: 'goblin_warlord',
+    fallbackMobSprite: 'goblin_club',
+    fallbackScale: 1.48,
     matId: 'miniboss_mat_1',
     respawnMs: MINIBOSS_RESPAWN_MS,
     drumLabel: 'Trống Chiến Goblin'
+  },
+  slime_matriarch: {
+    id: 'slime_matriarch',
+    chapter: 1,
+    floor: 2,
+    name: 'Mẫu Thể Slime Tím',
+    title: 'Boss Phụ Chương I (Tầng 2/3) — Phế Tích Đội Tuần Tra',
+    mType: 'slime_matriarch',
+    bossSprite: 'slime_matriarch',
+    fallbackMobSprite: 'slime_toxic',
+    fallbackScale: 1.48,
+    matId: 'miniboss_mat_1',
+    respawnMs: MINIBOSS_RESPAWN_MS
   },
   swamp_hydra: {
     id: 'swamp_hydra',
@@ -100,7 +116,45 @@ const MAPS = [
     bossMat: { id: 'mat_slime', name: 'Tinh Hạch Hoàng Kim', icon: '💛' },
     lore: 'Đồng cỏ trù phú phía Đông Thánh Địa. Luồng Quỷ Lực của Ma Vương trỗi dậy đã khiến đàn Slime Cỏ hợp nhất thành Vua Slime Hoàng Kim hung dữ cùng bộ tộc Goblin phục kích.',
     rescueLore: 'Đoàn quân của Ma Vương bỗng tràn qua bìa rừng ngay trước khi lũ Slime hóa khổng lồ... Hãy cẩn trọng với nguồn độc từ Đầm Lầy Độc phía trước!',
-    mobTypes: ['slime_grass', 'goblin_club', 'goblin_archer']
+    mobTypes: ['slime_grass', 'goblin_club', 'goblin_archer'],
+    floors: [
+      {
+        floor: 1,
+        layout: 'OPEN_CLEARINGS',
+        name: 'Trại Rào Gỗ Ngoại Ô',
+        shortName: 'Trại Ngoại Ô',
+        bannerTitle: 'Chương I • Tầng 1/3: Trại Rào Gỗ Ngoại Ô',
+        mobileBanner: 'Ch.I (1/3): Trại Ngoại Ô',
+        subBossId: 'boss_ch1_f1_goblin_warlord',
+        subBossSprite: 'goblin_warlord',
+        subBossName: 'Thủ Lĩnh Chiến Trống',
+        lore: 'Quân tiên phong Goblin của Ma Vương dựng trại rào gỗ chiếm đường tiếp tế và vây hãm dân làng.'
+      },
+      {
+        floor: 2,
+        layout: 'RUINED_CHAMBERS',
+        name: 'Phế Tích Đội Tuần Tra',
+        shortName: 'Phế Tích Tuần Tra',
+        bannerTitle: 'Chương I • Tầng 2/3: Phế Tích Đội Tuần Tra',
+        mobileBanner: 'Ch.I (2/3): Phế Tích',
+        subBossId: 'boss_ch1_f2_slime_matriarch',
+        subBossSprite: 'slime_matriarch',
+        subBossName: 'Mẫu Thể Slime Tím',
+        lore: 'Các gian đá cổ sụp đổ ngập vũng nhớt tím ăn mòn do Quỷ Lực của Ma Vương tạo ra.'
+      },
+      {
+        floor: 3,
+        layout: 'BOSS_ARENA',
+        name: 'Thung Lũng Vương Miện',
+        shortName: 'Thung Lũng Vương Miện',
+        bannerTitle: 'Chương I • Tầng 3/3: Thung Lũng Vương Miện',
+        mobileBanner: 'Ch.I (3/3): Thung Lũng',
+        bossId: 'boss_ch1_f3_slime_king',
+        bossSprite: 'slime_king',
+        bossName: 'Vua Slime Hoàng Kim',
+        lore: 'Quảng trường thảo nguyên cổ nơi đặt Bệ Vương Miện — sào huyệt quyết chiến với Vua Slime Hoàng Kim.'
+      }
+    ]
   },
   {
     id: 2, isHub: false, chapter: 'CHƯƠNG II', name: 'Đầm Lầy Độc', icon: '🍄',
@@ -208,6 +262,31 @@ const MAPS = [
     mobTypes: ['slime_grass', 'goblin_club', 'goblin_archer', 'slime_toxic', 'swamp_crab', 'lizardman', 'scorpion', 'desert_assassin', 'desert_mage', 'scarab', 'bat', 'lich', 'skeleton', 'fire_golem', 'fire_lizard', 'ice_mage', 'ice_troll', 'voidknight']
   }
 ];
+
+/* ==================== MULTI-FLOOR CHAPTER HELPERS ==================== */
+const getChapterFloors = (mapId) => {
+  const m = MAPS.find(x => x.id === Number(mapId));
+  if (!m) return [];
+  if (Array.isArray(m.floors) && m.floors.length > 0) return m.floors;
+  if (m.isHub || m.isRift) return [];
+  return [{
+    floor: 1,
+    layout: 'STANDARD',
+    name: m.name,
+    shortName: m.name,
+    bannerTitle: `${m.chapter}: ${m.name}`,
+    mobileBanner: m.name,
+    bossSprite: m.bossSprite || null,
+    bossName: m.bossName || ''
+  }];
+};
+const getChapterFloorCount = (mapId) => Math.max(1, getChapterFloors(mapId).length);
+const getChapterFloorDef = (mapId, floorNum = 1) => {
+  const list = getChapterFloors(mapId);
+  if (!list.length) return null;
+  const idx = Math.max(0, Math.min(list.length - 1, (Math.floor(Number(floorNum) || 1) - 1)));
+  return list[idx];
+};
 
 /* ==================== EQUIPMENT SET BONUSES (2 / 4 / 6 PIECES) ==================== */
 const ITEM_SETS = {

@@ -640,6 +640,7 @@ const NetMgr = (() => {
 
     const curMapId = (typeof Game !== 'undefined' && Game.currentMap) ? Game.currentMap.id : 0;
     const curSeed = (typeof Game !== 'undefined' && Game.mapSeed) ? Game.mapSeed : 1;
+    const curFloor = (typeof Game !== 'undefined' && Game.currentFloor) ? Game.currentFloor : 1;
 
     let p = peers.get(pid);
     if (!p) {
@@ -667,7 +668,7 @@ const NetMgr = (() => {
       applyPeerProfileFields(p, msg);
       peers.set(pid, p);
       UI.toast(`🎉 ${p.name} (${getHeroDef(p.heroId).name}) đã vào phòng!`, 'text-sky-300');
-      hostSend({ t: 'W', rc: roomCode, st: started, m: curMapId, sd: curSeed }, pid);
+      hostSend({ t: 'W', rc: roomCode, st: started, m: curMapId, sd: curSeed, fl: curFloor }, pid);
       // Send Host & existing peers' 1-time cached avatars to new joiner
       const hostAv = getLocalAvatarCompressed();
       if (hostAv) hostSend({ t: 'AV', id: localId, av: hostAv }, pid);
@@ -677,7 +678,7 @@ const NetMgr = (() => {
       broadcastLobby();
       if (started && typeof Game !== 'undefined' && Game.p) {
         Game.spawnCoopClientHero(p);
-        hostSend({ t: 'S', m: curMapId, sd: curSeed }, pid);
+        hostSend({ t: 'S', m: curMapId, sd: curSeed, fl: curFloor }, pid);
       }
       if (UI.currentModal === 'coop') UI.renderCoopModal();
       return;
@@ -688,12 +689,12 @@ const NetMgr = (() => {
 
     if (msg.t === 'H') {
       applyPeerProfileFields(p, msg);
-      hostSend({ t: 'W', rc: roomCode, st: started, m: curMapId, sd: curSeed }, pid);
+      hostSend({ t: 'W', rc: roomCode, st: started, m: curMapId, sd: curSeed, fl: curFloor }, pid);
       broadcastLobby();
       if (started && typeof Game !== 'undefined' && Game.p) {
         if (!Game.coopPlayers.has(pid)) Game.spawnCoopClientHero(p);
         else if (Game.updateCoopClientHeroStats) Game.updateCoopClientHeroStats(p);
-        hostSend({ t: 'S', m: curMapId, sd: curSeed }, pid);
+        hostSend({ t: 'S', m: curMapId, sd: curSeed, fl: curFloor }, pid);
       }
       if (UI.currentModal === 'coop') UI.renderCoopModal();
     } else if (msg.t === 'U') {
@@ -777,7 +778,7 @@ const NetMgr = (() => {
       hostSend(SyncProtocol.encodeEvent('CHAT', { id: pid, n: p.name, msg: msg.msg }));
     } else if (msg.t === 'P') {
       if (typeof msg.ping === 'number') p.ping = msg.ping;
-      hostSend({ t: 'Q', ts: msg.ts, st: started, m: curMapId, sd: curSeed }, pid);
+      hostSend({ t: 'Q', ts: msg.ts, st: started, m: curMapId, sd: curSeed, fl: curFloor }, pid);
     }
   }
 
@@ -803,7 +804,8 @@ const NetMgr = (() => {
     NetInterpolator.applyRosterNames(lobbyRoster);
     const curMapId = (typeof Game !== 'undefined' && Game.currentMap) ? Game.currentMap.id : 0;
     const curSeed = (typeof Game !== 'undefined' && Game.mapSeed) ? Game.mapSeed : 1;
-    hostSend({ t: 'L', rc: roomCode, st: started, m: curMapId, sd: curSeed, p: lobbyRoster });
+    const curFloor = (typeof Game !== 'undefined' && Game.currentFloor) ? Game.currentFloor : 1;
+    hostSend({ t: 'L', rc: roomCode, st: started, m: curMapId, sd: curSeed, fl: curFloor, p: lobbyRoster });
   }
 
   function closeCoopModalSafely() {
@@ -826,7 +828,7 @@ const NetMgr = (() => {
     const wasPlaying = (typeof Game !== 'undefined') && (Game.state === 'PLAYING' || (Game.state === 'MODAL' && Game.prevStateBeforeModal === 'PLAYING'));
     closeCoopModalSafely();
 
-    let targetMap = 0, targetSeed = 1;
+    let targetMap = 0, targetSeed = 1, targetFloor = 1;
     if (typeof Game !== 'undefined') {
       if (!wasPlaying || !Game.p) {
         Account.currentMapId = Account.currentMapId || 0;
@@ -836,6 +838,7 @@ const NetMgr = (() => {
       }
       targetMap = Game.currentMap ? Game.currentMap.id : 0;
       targetSeed = Game.mapSeed || 1;
+      targetFloor = Game.currentFloor || 1;
       for (const p of peers.values()) {
         p.mapReady = false;
         p.mapWaitStart = Date.now();
@@ -845,7 +848,7 @@ const NetMgr = (() => {
       if (typeof UI !== 'undefined') UI.syncHeroHUD();
     }
     broadcastLobby();
-    hostSend({ t: 'S', m: targetMap, sd: targetSeed });
+    hostSend({ t: 'S', m: targetMap, sd: targetSeed, fl: targetFloor });
     UI.toast(`🚀 Đã bắt đầu trận đấu Co-op (${peers.size + 1}/4 người)! Mã phòng: ${roomCode}`, 'text-emerald-300');
   }
 
@@ -860,6 +863,7 @@ const NetMgr = (() => {
     }
     const targetMap = (typeof Game !== 'undefined' && Game.currentMap) ? Game.currentMap.id : 0;
     const targetSeed = (typeof Game !== 'undefined' && Game.mapSeed) ? Game.mapSeed : 1;
+    const targetFloor = (typeof Game !== 'undefined' && Game.currentFloor) ? Game.currentFloor : 1;
     if (typeof Game !== 'undefined' && Game.p) {
       for (const p of peers.values()) {
         if (!Game.coopPlayers.has(p.id)) Game.spawnCoopClientHero(p);
@@ -867,14 +871,15 @@ const NetMgr = (() => {
     }
     broadcastLobby();
     if (!wasStarted && peers.size > 0) {
-      hostSend({ t: 'S', m: targetMap, sd: targetSeed });
+      hostSend({ t: 'S', m: targetMap, sd: targetSeed, fl: targetFloor });
       UI.toast(`🚀 Đã tự động bắt đầu Co-op cùng ${peers.size} đồng đội trong phòng ${roomCode}!`, 'text-emerald-300');
     }
   }
 
-  function enterClientBattle(mapId, mapSeed = 1) {
+  function enterClientBattle(mapId, mapSeed = 1, floorNum = 1) {
     if (!isClient()) return;
     const tgtMap = typeof mapId === 'number' ? mapId : 0;
+    const tgtFloor = Math.max(1, Math.floor(Number(floorNum) || 1));
     started = true;
     awaitingMapReady = false;
     if (!coopCountedThisSession) {
@@ -887,9 +892,10 @@ const NetMgr = (() => {
       if (!Game.p || Game.state === 'TITLE' || Game.state === 'SELECT' || Game.state === 'MODAL') {
         Account.currentMapId = tgtMap;
         Game.pendingMapSeed = mapSeed || 1;
+        Game.pendingMapFloor = tgtFloor;
         Game.enterBattle(Account.activeHeroId, true);
-      } else if (Game.currentMap && Game.currentMap.id !== tgtMap && !Game.transitioning) {
-        Game.loadMapInstance(tgtMap, true, mapSeed || 1);
+      } else if (Game.currentMap && (Game.currentMap.id !== tgtMap || (Game.currentFloor || 1) !== tgtFloor) && !Game.transitioning) {
+        Game.loadMapInstance(tgtMap, true, mapSeed || 1, tgtFloor);
       } else {
         Game.state = 'PLAYING';
       }
@@ -902,7 +908,7 @@ const NetMgr = (() => {
     if (!isClient()) return;
     if (started) {
       const snap = typeof NetInterpolator !== 'undefined' ? NetInterpolator.getLastSnapshot() : null;
-      enterClientBattle(snap ? snap.m : (Account.currentMapId || 0));
+      enterClientBattle(snap ? snap.m : (Account.currentMapId || 0), snap ? (snap.sd || 1) : 1, snap ? (snap.fl || 1) : 1);
     } else {
       clientSend({ t: 'H', _dir: 'c2h', ...getMyProfile(false) });
       UI.toast('⏳ Đang chờ Chủ phòng bấm [🚀 BẮT ĐẦU TRẬN ĐẤU]...', 'text-amber-300');
@@ -1098,10 +1104,11 @@ const NetMgr = (() => {
       NetInterpolator.clearMapEntities();
       const mapId = d.m || 0;
       const seed = d.sd || 1;
+      const floorNum = d.fl || 1;
       if (!started || (typeof Game !== 'undefined' && !Game.p)) {
-        enterClientBattle(mapId, seed);
+        enterClientBattle(mapId, seed, floorNum);
       } else if (typeof Game !== 'undefined') {
-        Game.teleportToMap(mapId, true, seed);
+        Game.teleportToMap(mapId, true, seed, floorNum);
       }
     } else if (evName === 'ENTER_DOMAIN') {
       awaitingMapReady = true;
@@ -1432,19 +1439,19 @@ const NetMgr = (() => {
       if (msg.id && msg.av && msg.id !== localId) registerRemoteAvatar(msg.id, msg.av);
     } else if (msg.t === 'W') {
       roomCode = msg.rc || roomCode;
-      if (msg.st) enterClientBattle(msg.m || 0, msg.sd || 1);
+      if (msg.st) enterClientBattle(msg.m || 0, msg.sd || 1, msg.fl || 1);
       else if (UI.currentModal === 'coop') UI.renderCoopModal();
     } else if (msg.t === 'L') {
       roomCode = msg.rc || roomCode;
       lobbyRoster = msg.p || [];
       NetInterpolator.applyRosterNames(lobbyRoster);
       if (msg.st && (!started || (typeof Game !== 'undefined' && (Game.state === 'TITLE' || Game.state === 'SELECT')) || UI.currentModal === 'coop')) {
-        enterClientBattle(msg.m || 0, msg.sd || 1);
+        enterClientBattle(msg.m || 0, msg.sd || 1, msg.fl || 1);
       } else if (UI.currentModal === 'coop') {
         UI.renderCoopModal();
       }
     } else if (msg.t === 'S') {
-      enterClientBattle(msg.m || 0, msg.sd || 1);
+      enterClientBattle(msg.m || 0, msg.sd || 1, msg.fl || 1);
     } else if (msg.t === 'E') {
       handleReliableEvent(msg.ev, msg.d);
     } else if (msg.t === 'N') {
@@ -1452,15 +1459,15 @@ const NetMgr = (() => {
       NetInterpolator.applySnapshot(msg, localId);
       if (typeof Game !== 'undefined') {
         if (!started || !Game.p || Game.state === 'TITLE' || Game.state === 'SELECT' || (Game.state === 'MODAL' && UI.currentModal === 'coop')) {
-          enterClientBattle(msg.m || 0, msg.sd || 1);
-        } else if (Game.currentMap && Game.currentMap.id !== msg.m && !Game.transitioning) {
-          Game.loadMapInstance(msg.m, true, msg.sd || 1);
+          enterClientBattle(msg.m || 0, msg.sd || 1, msg.fl || 1);
+        } else if (Game.currentMap && (Game.currentMap.id !== msg.m || (Game.currentFloor || 1) !== (msg.fl || 1)) && !Game.transitioning) {
+          Game.loadMapInstance(msg.m, true, msg.sd || 1, msg.fl || 1);
           clientSend({ t: 'MRDY', _dir: 'c2h', m: msg.m });
         }
       }
     } else if (msg.t === 'Q') {
       pingMs = Math.max(1, Date.now() - msg.ts);
-      if (msg.st && !started) enterClientBattle(msg.m || 0, msg.sd || 1);
+      if (msg.st && !started) enterClientBattle(msg.m || 0, msg.sd || 1, msg.fl || 1);
     }
   }
 
@@ -1508,12 +1515,12 @@ const NetMgr = (() => {
   }
 
   /* ==================== RELIABLE INSTANT EVENT EMITTERS (HOST -> CLIENTS) ==================== */
-  function emitChangeMap(mapId, seed = 1) {
+  function emitChangeMap(mapId, seed = 1, floorNum = 1) {
     if (!isHost() || peers.size === 0) return;
     pendingHostMapId = mapId;
     const now = Date.now();
     for (const p of peers.values()) { p.mapReady = false; p.mapWaitStart = now; }
-    hostSend(SyncProtocol.encodeEvent('CHANGE_MAP', { m: mapId, sd: seed }));
+    hostSend(SyncProtocol.encodeEvent('CHANGE_MAP', { m: mapId, sd: seed, fl: Math.max(1, Math.floor(Number(floorNum) || 1)) }));
   }
 
   function emitEnterDomain(domainId, seed = 1, portalPos = null) {
@@ -1682,7 +1689,7 @@ const NetMgr = (() => {
   }
 
   // Legacy alias for callers
-  function emitMapChange(mapId, seed = 1) { emitChangeMap(mapId, seed); }
+  function emitMapChange(mapId, seed = 1, floorNum = 1) { emitChangeMap(mapId, seed, floorNum); }
 
   /* ==================== 1.5s HEARTBEAT & 8s STALE CLEANUP + HOST BG TICKER ==================== */
   function startPingLoop() {
@@ -1742,6 +1749,7 @@ const NetMgr = (() => {
           seq: snapSeqCounter,
           mapId: game.currentMap.id,
           seed: game.mapSeed || 1,
+          floor: game.currentFloor || 1,
           bossCooldown: game.getBossCooldownSec ? game.getBossCooldownSec(game.currentMap.id) : 0,
           miniBossCooldown: game.getMiniBossCooldownSec ? game.getMiniBossCooldownSec('goblin_warlord') : 0,
           hydraCooldown: game.getMiniBossCooldownSec ? game.getMiniBossCooldownSec('swamp_hydra') : 0,

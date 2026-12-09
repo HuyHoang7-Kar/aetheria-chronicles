@@ -13,6 +13,7 @@ const SpriteMgr = {
   customFlags: {},   // heroId -> true if user uploaded custom skin
   bossSprites: {},   // bossKey -> HTMLImageElement (native crisp pixel art)
   bossMeta: {},      // bossKey -> metadata from assets/bosses/bosses_sprites.json
+  _optionalBossTried: {}, // spriteId -> true once lazy auto-probe ran (supports dropping PNGs later without code edits)
   mobSprites: {},    // mobKey -> HTMLImageElement (native crisp pixel art)
   mobMeta: {},       // mobKey -> metadata from assets/mobs/monsters_sprites.json
   npcSprites: {},    // npcId -> HTMLImageElement (native crisp pixel art)
@@ -362,6 +363,26 @@ const SpriteMgr = {
     img.onload = () => onOk(img);
     img.onerror = () => {};
     img.src = src;
+  },
+
+  /**
+   * Auto-load optional Sub-Boss / Boss PNGs from assets/bosses/<spriteId>.png once on demand.
+   * Returns HTMLImageElement when ready, or null so renderer falls back to scaled elite sprite + pixel crown.
+   */
+  ensureBossSprite(spriteId) {
+    if (!spriteId) return null;
+    const loaded = this.bossSprites[spriteId];
+    if (loaded && loaded.complete && loaded.naturalWidth > 0) return loaded;
+    if (!this._optionalBossTried[spriteId]) {
+      this._optionalBossTried[spriteId] = true;
+      const bMeta = this.bossMeta && this.bossMeta[spriteId];
+      const url = (bMeta && bMeta.file) ? `${bMeta.file}?v=2` : `assets/bosses/${spriteId}.png?v=2`;
+      this.preloadImage(url, img => {
+        img._scaled = null;
+        this.bossSprites[spriteId] = img;
+      });
+    }
+    return null;
   },
 
   /** Return loaded VFX HTMLImageElement if ready, else null (enables safe Canvas fallback). */

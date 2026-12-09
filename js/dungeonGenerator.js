@@ -73,8 +73,691 @@ const DungeonGen = (() => {
     };
   }
 
-  function generate(mapId, seed) {
-    const cleanSeed = ((seed >>> 0) ^ Math.imul(mapId, 2654435761)) >>> 0 || 1;
+  /** Build merged wallBlocks & 2.5D auto-tiling wallRows for any rectangular gridW x gridH */
+  function buildGridWallGeometry(grid, gridW, gridH) {
+    const wallBlocks = [];
+    const visitedWall = new Uint8Array(gridW * gridH);
+    const padX = Math.min(3, Math.floor(gridW / 6));
+    const padY = Math.min(3, Math.floor(gridH / 6));
+    for (let gy = padY; gy < gridH - padY; gy++) {
+      for (let gx = padX; gx < gridW - padX; gx++) {
+        const idx = gy * gridW + gx;
+        if (grid[idx] !== TILE_WALL || visitedWall[idx]) continue;
+        let w = 1;
+        while (gx + w < gridW - padX && grid[gy * gridW + gx + w] === TILE_WALL && !visitedWall[gy * gridW + gx + w]) w++;
+        let h = 1;
+        outer: while (gy + h < gridH - padY) {
+          for (let dx = 0; dx < w; dx++) {
+            const cIdx = (gy + h) * gridW + (gx + dx);
+            if (grid[cIdx] !== TILE_WALL || visitedWall[cIdx]) break outer;
+          }
+          h++;
+        }
+        for (let dy = 0; dy < h; dy++) {
+          for (let dx = 0; dx < w; dx++) visitedWall[(gy + dy) * gridW + (gx + dx)] = 1;
+        }
+        wallBlocks.push({ x: gx * CELL, y: gy * CELL, w: w * CELL, h: h * CELL });
+      }
+    }
+
+    const wallRows = [];
+    for (let gy = 2; gy < gridH - 2; gy++) {
+      const topRuns = [];
+      const southFaces = [];
+      const northEdges = [];
+      const leftEdges = [];
+      const rightEdges = [];
+
+      let runStart = -1;
+      let sfStart = -1;
+      let neStart = -1;
+      for (let gx = 2; gx <= gridW - 2; gx++) {
+        const inBounds = gx < gridW - 2;
+        const isW = inBounds && grid[gy * gridW + gx] === TILE_WALL;
+        const nFloor = isW && gy > 0 && grid[(gy - 1) * gridW + gx] === TILE_FLOOR;
+        const sFloor = isW && gy + 1 < gridH && grid[(gy + 1) * gridW + gx] === TILE_FLOOR;
+
+        if (isW && runStart < 0) runStart = gx;
+        else if (!isW && runStart >= 0) {
+          topRuns.push({ x: runStart * CELL, y: gy * CELL, w: (gx - runStart) * CELL, h: CELL, gx: runStart, cells: gx - runStart });
+          runStart = -1;
+        }
+
+        if (sFloor && sfStart < 0) sfStart = gx;
+        else if (!sFloor && sfStart >= 0) {
+          southFaces.push({ x: sfStart * CELL, y: gy * CELL, w: (gx - sfStart) * CELL, gx: sfStart, cells: gx - sfStart });
+          sfStart = -1;
+        }
+
+        if (nFloor && neStart < 0) neStart = gx;
+        else if (!nFloor && neStart >= 0) {
+          northEdges.push({ x: neStart * CELL, y: gy * CELL, w: (gx - neStart) * CELL });
+          neStart = -1;
+        }
+
+        if (isW) {
+          if (gx > 0 && grid[gy * gridW + (gx - 1)] === TILE_FLOOR) leftEdges.push({ x: gx * CELL, y: gy * CELL, h: CELL });
+          if (gx + 1 < gridW && grid[gy * gridW + (gx + 1)] === TILE_FLOOR) rightEdges.push({ x: (gx + 1) * CELL, y: gy * CELL, h: CELL });
+        }
+      }
+
+      if (topRuns.length || southFaces.length || leftEdges.length || rightEdges.length) {
+        wallRows.push({ gy, y: gy * CELL, baseY: (gy + 1) * CELL, topRuns, southFaces, northEdges, leftEdges, rightEdges });
+      }
+    }
+    return { wallBlocks, wallRows };
+  }
+
+  /** Carve an organic elliptical clearing into a rectangular grid */
+  function carveOrganicEllipse(grid, gridW, gridH, cxPx, cyPx, rxPx, ryPx, jitterSeed = 0) {
+    const minGX = Math.max(4, Math.floor((cxPx - rxPx - CELL) / CELL));
+    const maxGX = Math.min(gridW - 5, Math.ceil((cxPx + rxPx + CELL) / CELL));
+    const minGY = Math.max(4, Math.floor((cyPx - ryPx - CELL) / CELL));
+    const maxGY = Math.min(gridH - 5, Math.ceil((cyPx + ryPx + CELL) / CELL));
+    for (let gy = minGY; gy <= maxGY; gy++) {
+      const py = (gy + 0.5) * CELL;
+      const dy = (py - cyPx) / ryPx;
+      for (let gx = minGX; gx <= maxGX; gx++) {
+        const px = (gx + 0.5) * CELL;
+        const dx = (px - cxPx) / rxPx;
+        const ang = Math.atan2(dy, dx);
+        const wobble = jitterSeed ? (Math.sin(ang * 3 + jitterSeed) * 0.065 + Math.cos(ang * 5 - jitterSeed * 1.7) * 0.04) : 0;
+        if (dx * dx + dy * dy <= (1 + wobble) * (1 + wobble)) {
+          grid[gy * gridW + gx] = TILE_FLOOR;
+        }
+      }
+    }
+  }
+
+  /** Carve a smooth thick polyline footpath into a rectangular grid */
+  function carveOrganicPath(grid, gridW, gridH, points, halfRadiusPx) {
+    const r2 = halfRadiusPx * halfRadiusPx;
+    for (let i = 0; i < points.length - 1; i++) {
+      const p1 = points[i], p2 = points[i + 1];
+      const segLen = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      const steps = Math.max(2, Math.ceil(segLen / 24));
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const px = p1.x + (p2.x - p1.x) * t;
+        const py = p1.y + (p2.y - p1.y) * t;
+        const minGX = Math.max(4, Math.floor((px - halfRadiusPx) / CELL));
+        const maxGX = Math.min(gridW - 5, Math.floor((px + halfRadiusPx) / CELL));
+        const minGY = Math.max(4, Math.floor((py - halfRadiusPx) / CELL));
+        const maxGY = Math.min(gridH - 5, Math.floor((py + halfRadiusPx) / CELL));
+        for (let gy = minGY; gy <= maxGY; gy++) {
+          const cy = (gy + 0.5) * CELL;
+          for (let gx = minGX; gx <= maxGX; gx++) {
+            const cx = (gx + 0.5) * CELL;
+            if ((cx - px) * (cx - px) + (cy - py) * (cy - py) <= r2) {
+              grid[gy * gridW + gx] = TILE_FLOOR;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /** Carve a rectangular block of cells into a rectangular grid */
+  function carveRectGrid(grid, gridW, gridH, gx0, gy0, gw, gh) {
+    const x1 = Math.max(4, gx0), y1 = Math.max(4, gy0);
+    const x2 = Math.min(gridW - 5, gx0 + gw - 1), y2 = Math.min(gridH - 5, gy0 + gh - 1);
+    for (let gy = y1; gy <= y2; gy++) {
+      for (let gx = x1; gx <= x2; gx++) grid[gy * gridW + gx] = TILE_FLOOR;
+    }
+  }
+
+  /** Stamp a solid wall pillar block inside a rectangular grid (used for ruined stone columns) */
+  function stampWallRectGrid(grid, gridW, gridH, gx0, gy0, gw, gh) {
+    for (let gy = Math.max(2, gy0); gy < Math.min(gridH - 2, gy0 + gh); gy++) {
+      for (let gx = Math.max(2, gx0); gx < Math.min(gridW - 2, gx0 + gw); gx++) {
+        grid[gy * gridW + gx] = TILE_WALL;
+      }
+    }
+  }
+
+  /* ==================== CHAPTER I — FLOOR 1/3: TRẠI RÀO GỖ NGOẠI Ô (OPEN_CLEARINGS) ==================== */
+  function generateCh1Floor1_OpenClearings(cleanSeed) {
+    const rng = mulberry32((cleanSeed ^ 0x11f1a3) >>> 0);
+    const gridW = 76, gridH = 56;
+    const worldW = gridW * CELL, worldH = gridH * CELL;
+    const border = 120;
+    const grid = new Uint8Array(gridW * gridH);
+    grid.fill(TILE_WALL);
+
+    // 4 wide organic meadow clearings + 1 central campfire crossroads
+    const clearings = [
+      { id: 0, key: 'f1_start', type: 'entrance', label: 'Bãi Tập Kết An Toàn', cx: 560, cy: 1120, rx: 330, ry: 310, seed: 1.2 },
+      { id: 1, key: 'f1_camp_n', type: 'combat', label: 'Trại Rào Gỗ Bắc', cx: 1440, cy: 620, rx: 380, ry: 300, seed: 2.7 },
+      { id: 2, key: 'f1_camp_s', type: 'combat', label: 'Trại Rào Gỗ Nam', cx: 1480, cy: 1620, rx: 380, ry: 300, seed: 4.1 },
+      { id: 3, key: 'f1_cross', type: 'campfire', label: 'Ngã Ba Lửa Trại', cx: 1800, cy: 1120, rx: 220, ry: 210, seed: 5.4 },
+      { id: 4, key: 'f1_warlord', type: 'boss', label: 'Bãi Trại Thủ Lĩnh', cx: 2460, cy: 1120, rx: 410, ry: 390, seed: 6.8 }
+    ];
+    for (const cl of clearings) {
+      carveOrganicEllipse(grid, gridW, gridH, cl.cx, cl.cy, cl.rx, cl.ry, cl.seed);
+    }
+
+    // Winding dirt/stone footpaths connecting all clearings organically
+    const meadowPaths = [
+      { width: 120, points: [{ x: 560, y: 1120 }, { x: 860, y: 940 }, { x: 1120, y: 740 }, { x: 1440, y: 620 }] },
+      { width: 120, points: [{ x: 560, y: 1120 }, { x: 880, y: 1320 }, { x: 1160, y: 1500 }, { x: 1480, y: 1620 }] },
+      { width: 116, points: [{ x: 1440, y: 620 }, { x: 1680, y: 860 }, { x: 1800, y: 1120 }] },
+      { width: 116, points: [{ x: 1480, y: 1620 }, { x: 1680, y: 1380 }, { x: 1800, y: 1120 }] },
+      { width: 136, points: [{ x: 1800, y: 1120 }, { x: 2100, y: 1120 }, { x: 2460, y: 1120 }] }
+    ];
+    for (const mp of meadowPaths) {
+      carveOrganicPath(grid, gridW, gridH, mp.points, mp.width * 0.85);
+    }
+
+    const { wallBlocks, wallRows } = buildGridWallGeometry(grid, gridW, gridH);
+
+    const rooms = clearings.map(cl => ({
+      id: cl.id,
+      key: cl.key,
+      c: cl.id, r: 0,
+      type: cl.type,
+      roomTag: cl.id === 4 ? 'SUBBOSS_F1' : (cl.id === 1 || cl.id === 2 ? 'WAR_DRUM_CAMP' : null),
+      x: Math.round(cl.cx - cl.rx),
+      y: Math.round(cl.cy - cl.ry),
+      w: Math.round(cl.rx * 2),
+      h: Math.round(cl.ry * 2),
+      cx: cl.cx, cy: cl.cy,
+      rx: cl.rx, ry: cl.ry,
+      secret: false,
+      discovered: cl.id === 0,
+      meta: ROOM_TYPE_META[cl.type] || ROOM_TYPE_META.combat,
+      sealIndex: -1,
+      gates: []
+    }));
+
+    // 2 Safe Campfires (110px passive HP/MP regen)
+    const campfires = [
+      { id: 'cf_f1_0', x: 640, y: 990, r: 110, roomId: 0, used: false },
+      { id: 'cf_f1_1', x: 1790, y: 1120, r: 110, roomId: 3, used: false }
+    ];
+
+    // 2 Destructible Goblin War Drums (buff Goblins +25% move/atk speed within 280px while intact!)
+    const warDrums = [
+      {
+        id: 'drum_f1_north',
+        x: 1470, y: 600, r: 28,
+        hp: 320, maxHp: 320,
+        buffR: 280,
+        destroyed: false,
+        roomId: 1,
+        label: 'Trống Chiến Goblin (Bắc)'
+      },
+      {
+        id: 'drum_f1_south',
+        x: 1500, y: 1630, r: 28,
+        hp: 320, maxHp: 320,
+        buffR: 280,
+        destroyed: false,
+        roomId: 2,
+        label: 'Trống Chiến Goblin (Nam)'
+      }
+    ];
+
+    // Rough pixel wooden palisades framing the Goblin camps (visual perimeter fences kept off main trails)
+    const woodenFences = [
+      { x1: 1170, y1: 420, x2: 1380, y2: 380 },
+      { x1: 1520, y1: 380, x2: 1740, y2: 440 },
+      { x1: 1210, y1: 1820, x2: 1440, y2: 1860 },
+      { x1: 1560, y1: 1850, x2: 1760, y2: 1790 },
+      { x1: 2180, y1: 820, x2: 2380, y2: 780 },
+      { x1: 2180, y1: 1420, x2: 2380, y2: 1460 }
+    ];
+
+    // Edge clusters of trees & rocks tucked near clearing borders (strictly clear of walkways & drums)
+    const floorProps = [];
+    const propCandidates = [
+      { kind: 'tree', x: 350, y: 920 }, { kind: 'tree', x: 430, y: 1350 }, { kind: 'rock', x: 750, y: 1260 },
+      { kind: 'tree', x: 1170, y: 500 }, { kind: 'rock', x: 1690, y: 520 }, { kind: 'tree', x: 1670, y: 740 },
+      { kind: 'tree', x: 1200, y: 1720 }, { kind: 'rock', x: 1730, y: 1560 }, { kind: 'tree', x: 1340, y: 1420 },
+      { kind: 'rock', x: 1850, y: 970 }, { kind: 'tree', x: 1860, y: 1270 },
+      { kind: 'tree', x: 2220, y: 880 }, { kind: 'rock', x: 2680, y: 900 }, { kind: 'tree', x: 2250, y: 1380 }, { kind: 'rock', x: 2690, y: 1340 }
+    ];
+    for (const pc of propCandidates) {
+      const gx = Math.floor(pc.x / CELL), gy = Math.floor(pc.y / CELL);
+      if (gx >= 4 && gx < gridW - 4 && gy >= 4 && gy < gridH - 4 && grid[gy * gridW + gx] === TILE_FLOOR) {
+        floorProps.push({ kind: pc.kind, x: pc.x, y: pc.y, scale: pc.kind === 'tree' ? 0.92 + rng() * 0.2 : 0.85 + rng() * 0.25 });
+      }
+    }
+
+    const chests = [
+      { id: 'ch1_f1_chest_1', x: 1650, y: 1720, roomId: 2, opened: false, isSecret: false },
+      { id: 'ch1_f1_chest_2', x: 2450, y: 840, roomId: 4, opened: false, isSecret: false }
+    ];
+
+    // Place Chapter I Artifact Domain Portals 1 & 2 cleanly on Floor 1 clearings (clear of trails & drums)
+    const mazeDomainPortals = [];
+    if (typeof getChapterDomains === 'function') {
+      const ch1Doms = getChapterDomains(1);
+      const f1Slots = [
+        { dom: ch1Doms[0], x: 520, y: 900, roomId: 0 },
+        { dom: ch1Doms[1], x: 1270, y: 1620, roomId: 2 }
+      ];
+      f1Slots.forEach((sl, idx) => {
+        if (!sl.dom) return;
+        mazeDomainPortals.push({
+          index: idx,
+          domainId: sl.dom.id,
+          setId: sl.dom.setId,
+          setName: sl.dom.setName,
+          name: sl.dom.name,
+          icon: sl.dom.icon,
+          color: sl.dom.color,
+          roomId: sl.roomId,
+          roomTag: 'DOMAIN_PORTAL',
+          isAlcove: false,
+          x: sl.x,
+          y: sl.y
+        });
+      });
+    }
+
+    const floorExitPortal = {
+      x: 2730, y: 1120,
+      targetFloor: 2,
+      label: 'Cổng Tầng 2/3: Phế Tích Đội Tuần Tra',
+      unlocked: false
+    };
+
+    return {
+      mapId: 1,
+      floor: 1,
+      totalFloors: 3,
+      layout: 'OPEN_CLEARINGS',
+      seed: cleanSeed,
+      cellSize: CELL,
+      gridN: Math.max(gridW, gridH),
+      gridW, gridH,
+      w: worldW, h: worldH,
+      border,
+      grid,
+      wallBlocks,
+      wallRows,
+      rooms,
+      corridors: [],
+      meadowPaths,
+      woodenFences,
+      floorProps,
+      entRoom: rooms[0],
+      vestRoom: rooms[3],
+      bossRoom: rooms[4],
+      spawn: { x: 520, y: 1120 },
+      returnPortal: { x: 360, y: 1120 },
+      bossPos: { x: 2460, y: 1120 },
+      subBossSpawn: { x: 2460, y: 1110 },
+      nextPortal: null,
+      floorExitPortal,
+      campfires,
+      campfire: campfires[0],
+      warDrums,
+      patrolShards: [],
+      sealPillars: [],
+      secretWalls: [],
+      lockdownGates: [],
+      shortcutGate: null,
+      shortcutLever: null,
+      bossDoor: null,
+      secretSteles: [],
+      chests,
+      hazards: [],
+      arenaPillars: [],
+      iceCrystals: [],
+      goblinCamp: null,
+      hydraDen: null,
+      scorpionDen: null,
+      boneGraveyard: null,
+      stalkerTotem: null,
+      ch1Puzzle: null,
+      mazeDomainPortals,
+      storyNpcSpawns: {
+        npc_woodcutter_ba: { x: 580, y: 1230 },
+        npc_refugee_hai: { x: 1270, y: 540 }
+      }
+    };
+  }
+
+  /* ==================== CHAPTER I — FLOOR 2/3: PHẾ TÍCH ĐỘI TUẦN TRA (RUINED_CHAMBERS) ==================== */
+  function generateCh1Floor2_RuinedChambers(cleanSeed) {
+    const rng = mulberry32((cleanSeed ^ 0x22f2b7) >>> 0);
+    const gridW = 80, gridH = 64;
+    const worldW = gridW * CELL, worldH = gridH * CELL;
+    const border = 120;
+    const grid = new Uint8Array(gridW * gridH);
+    grid.fill(TILE_WALL);
+
+    // 7 Ruined Stone Chambers (grid cell rectangles)
+    const chamberDefs = [
+      { id: 0, key: 'f2_start', type: 'entrance', label: 'Tiền Sảnh Đổ Nát', gx: 6, gy: 25, gw: 13, gh: 14 },
+      { id: 1, key: 'f2_cross', type: 'hazard', label: 'Ngã Tư Phế Tích', gx: 25, gy: 25, gw: 13, gh: 14 },
+      { id: 2, key: 'f2_nw', type: 'combat', label: 'Phế Tích Tây Bắc', gx: 16, gy: 7, gw: 15, gh: 12 },
+      { id: 3, key: 'f2_ne', type: 'combat', label: 'Đền Đá Đông Bắc', gx: 41, gy: 7, gw: 15, gh: 12 },
+      { id: 4, key: 'f2_south', type: 'combat', label: 'Hầm Tuần Tra Nam', gx: 26, gy: 45, gw: 18, gh: 12 },
+      { id: 5, key: 'f2_vest', type: 'vestibule', label: 'Hành Lang Kết Giới', gx: 44, gy: 26, gw: 9, gh: 12 },
+      { id: 6, key: 'f2_hall', type: 'boss', label: 'Đại Sảnh Phế Tích', gx: 57, gy: 21, gw: 17, gh: 22 }
+    ];
+    for (const ch of chamberDefs) {
+      carveRectGrid(grid, gridW, gridH, ch.gx, ch.gy, ch.gw, ch.gh);
+    }
+
+    // Main ruined corridors (4 tiles = 160px wide) + narrow collapsed-wall shortcuts (3 tiles = 120px wide!)
+    const corridorDefs = [
+      // Main West -> Crossroads -> Vestibule -> Grand Hall
+      { gx: 19, gy: 30, gw: 6, gh: 4, axis: 'x', kind: 'main' },
+      { gx: 38, gy: 30, gw: 6, gh: 4, axis: 'x', kind: 'main' },
+      { gx: 53, gy: 30, gw: 4, gh: 4, axis: 'x', kind: 'main' },
+      // Crossroads -> NW Wing, NE Wing, South Wing
+      { gx: 27, gy: 19, gw: 4, gh: 6, axis: 'y', kind: 'main' },
+      { gx: 46, gy: 19, gw: 4, gh: 7, axis: 'y', kind: 'main' },
+      { gx: 30, gy: 39, gw: 4, gh: 6, axis: 'y', kind: 'main' },
+      // Collapsed-wall narrow ruined shortcuts (interwoven loops!)
+      { gx: 11, gy: 12, gw: 3, gh: 13, axis: 'y', kind: 'breach' },  // Start North -> NW Wing breach
+      { gx: 11, gy: 12, gw: 5, gh: 3, axis: 'x', kind: 'breach' },
+      { gx: 31, gy: 11, gw: 10, gh: 3, axis: 'x', kind: 'breach' }, // NW Wing <-> NE Wing collapsed arch
+      { gx: 14, gy: 39, gw: 3, gh: 12, axis: 'y', kind: 'breach' }, // Start South -> South Wing breach
+      { gx: 14, gy: 48, gw: 12, gh: 3, axis: 'x', kind: 'breach' },
+      { gx: 44, gy: 38, gw: 3, gh: 11, axis: 'y', kind: 'breach' }  // South Wing -> Vestibule breach
+    ];
+    const corridors = [];
+    for (const cd of corridorDefs) {
+      carveRectGrid(grid, gridW, gridH, cd.gx, cd.gy, cd.gw, cd.gh);
+      corridors.push({
+        x: cd.gx * CELL, y: cd.gy * CELL, w: cd.gw * CELL, h: cd.gh * CELL,
+        axis: cd.axis, kind: cd.kind
+      });
+    }
+
+    // Crumbled ancient stone interior columns (2x2 tiles) inside Crossroads & Grand Hall for authentic ruined-chamber geometry
+    stampWallRectGrid(grid, gridW, gridH, 28, 27, 2, 2);
+    stampWallRectGrid(grid, gridW, gridH, 34, 35, 2, 2);
+    stampWallRectGrid(grid, gridW, gridH, 60, 24, 2, 2);
+    stampWallRectGrid(grid, gridW, gridH, 60, 38, 2, 2);
+    stampWallRectGrid(grid, gridW, gridH, 69, 24, 2, 2);
+    stampWallRectGrid(grid, gridW, gridH, 69, 38, 2, 2);
+
+    const { wallBlocks, wallRows } = buildGridWallGeometry(grid, gridW, gridH);
+
+    const rooms = chamberDefs.map(ch => ({
+      id: ch.id,
+      key: ch.key,
+      c: ch.id, r: 0,
+      type: ch.type,
+      roomTag: ch.id === 6 ? 'SUBBOSS_F2' : (ch.id >= 2 && ch.id <= 4 ? 'PATROL_SHARD_WING' : null),
+      x: ch.gx * CELL, y: ch.gy * CELL, w: ch.gw * CELL, h: ch.gh * CELL,
+      cx: Math.round((ch.gx + ch.gw * 0.5) * CELL),
+      cy: Math.round((ch.gy + ch.gh * 0.5) * CELL),
+      secret: false,
+      discovered: ch.id === 0,
+      meta: ROOM_TYPE_META[ch.type] || ROOM_TYPE_META.combat,
+      sealIndex: -1,
+      gates: []
+    }));
+
+    // 1 Safe Campfire beside Kỵ Sĩ Lạc Lối in Entrance Chamber
+    const campfires = [
+      { id: 'cf_f2_0', x: 560, y: 1140, r: 110, roomId: 0, used: false }
+    ];
+
+    // 3 Patrol Seal Shards (Mảnh Ấn Tuần Tra) at the 3 ruined wings
+    const patrolShards = [
+      { id: 'shard_nw', index: 0, x: 940, y: 520, roomId: 2, label: 'Mảnh Ấn Tây Bắc', collected: false, guardianSpawned: false, eliteId: null },
+      { id: 'shard_ne', index: 1, x: 1940, y: 520, roomId: 3, label: 'Mảnh Ấn Đông Bắc', collected: false, guardianSpawned: false, eliteId: null },
+      { id: 'shard_s',  index: 2, x: 1400, y: 2040, roomId: 4, label: 'Mảnh Ấn Phương Nam', collected: false, guardianSpawned: false, eliteId: null }
+    ];
+
+    // Corrosive Slime Puddles at ruined intersections (-25% move speed, lightweight distSq check!)
+    const hazards = [
+      { kind: 'corrosive_slime', x: 1260, y: 1280, r: 74, slow: 0.25, roomId: 1 },
+      { kind: 'corrosive_slime', x: 1080, y: 1400, r: 64, slow: 0.25, roomId: 1 },
+      { kind: 'corrosive_slime', x: 1420, y: 1140, r: 64, slow: 0.25, roomId: 1 },
+      { kind: 'corrosive_slime', x: 1140, y: 860,  r: 62, slow: 0.25, roomId: 2 },
+      { kind: 'corrosive_slime', x: 1440, y: 490,  r: 64, slow: 0.25, roomId: 2 },
+      { kind: 'corrosive_slime', x: 1900, y: 880,  r: 66, slow: 0.25, roomId: 3 },
+      { kind: 'corrosive_slime', x: 1260, y: 1680, r: 66, slow: 0.25, roomId: 4 },
+      { kind: 'corrosive_slime', x: 1940, y: 1280, r: 70, slow: 0.25, roomId: 5 },
+      { kind: 'corrosive_slime', x: 2440, y: 1280, r: 68, slow: 0.25, roomId: 6 }
+    ];
+
+    // Scattered ruined rocks & overgrown trees in chamber corners
+    const floorProps = [
+      { kind: 'rock', x: 320, y: 1080, scale: 0.9 }, { kind: 'tree', x: 700, y: 1480, scale: 0.95 },
+      { kind: 'rock', x: 1060, y: 1060, scale: 0.9 }, { kind: 'rock', x: 1470, y: 1490, scale: 0.85 },
+      { kind: 'tree', x: 710, y: 350, scale: 0.95 }, { kind: 'rock', x: 1170, y: 690, scale: 0.9 },
+      { kind: 'rock', x: 1700, y: 340, scale: 0.9 }, { kind: 'tree', x: 2170, y: 690, scale: 0.95 },
+      { kind: 'rock', x: 1110, y: 2210, scale: 0.9 }, { kind: 'tree', x: 1690, y: 1860, scale: 0.95 },
+      { kind: 'rock', x: 2340, y: 920, scale: 0.9 }, { kind: 'rock', x: 2340, y: 1640, scale: 0.9 }
+    ];
+
+    const chests = [
+      { id: 'ch1_f2_chest_1', x: 2140, y: 390, roomId: 3, opened: false, isSecret: false },
+      { id: 'ch1_f2_chest_2', x: 1660, y: 2140, roomId: 4, opened: false, isSecret: false },
+      { id: 'ch1_f2_chest_3', x: 2620, y: 960, roomId: 6, opened: false, isSecret: false }
+    ];
+
+    // Place Chapter I Artifact Domain Portals 3 & 4 cleanly in Floor 2 Ruined Wings (clear of shards & hazards)
+    const mazeDomainPortals = [];
+    if (typeof getChapterDomains === 'function') {
+      const ch1Doms = getChapterDomains(1);
+      const f2Slots = [
+        { dom: ch1Doms[2], x: 770, y: 420, roomId: 2 },
+        { dom: ch1Doms[3], x: 1210, y: 2110, roomId: 4 }
+      ];
+      f2Slots.forEach((sl, idx) => {
+        if (!sl.dom) return;
+        mazeDomainPortals.push({
+          index: idx + 2,
+          domainId: sl.dom.id,
+          setId: sl.dom.setId,
+          setName: sl.dom.setName,
+          name: sl.dom.name,
+          icon: sl.dom.icon,
+          color: sl.dom.color,
+          roomId: sl.roomId,
+          roomTag: 'DOMAIN_PORTAL',
+          isAlcove: false,
+          x: sl.x,
+          y: sl.y
+        });
+      });
+    }
+
+    const floorExitPortal = {
+      x: 2850, y: 1280,
+      targetFloor: 3,
+      label: 'Cổng Tầng 3/3: Thung Lũng Vương Miện',
+      unlocked: false
+    };
+
+    return {
+      mapId: 1,
+      floor: 2,
+      totalFloors: 3,
+      layout: 'RUINED_CHAMBERS',
+      seed: cleanSeed,
+      cellSize: CELL,
+      gridN: Math.max(gridW, gridH),
+      gridW, gridH,
+      w: worldW, h: worldH,
+      border,
+      grid,
+      wallBlocks,
+      wallRows,
+      rooms,
+      corridors,
+      meadowPaths: [],
+      woodenFences: [],
+      floorProps,
+      entRoom: rooms[0],
+      vestRoom: rooms[5],
+      bossRoom: rooms[6],
+      spawn: { x: 460, y: 1280 },
+      returnPortal: { x: 320, y: 1280 },
+      bossPos: { x: 2620, y: 1280 },
+      subBossSpawn: { x: 2620, y: 1280 },
+      nextPortal: null,
+      floorExitPortal,
+      campfires,
+      campfire: campfires[0],
+      warDrums: [],
+      patrolShards,
+      sealPillars: [],
+      secretWalls: [],
+      lockdownGates: [],
+      shortcutGate: null,
+      shortcutLever: null,
+      bossDoor: null,
+      secretSteles: [],
+      chests,
+      hazards,
+      arenaPillars: [],
+      iceCrystals: [],
+      goblinCamp: null,
+      hydraDen: null,
+      scorpionDen: null,
+      boneGraveyard: null,
+      stalkerTotem: null,
+      ch1Puzzle: null,
+      mazeDomainPortals,
+      storyNpcSpawns: {
+        npc_lost_knight_ch1: { x: 600, y: 1380 }
+      }
+    };
+  }
+
+  /* ==================== CHAPTER I — FLOOR 3/3: THUNG LŨNG VƯƠNG MIỆN (BOSS_ARENA) ==================== */
+  function generateCh1Floor3_BossArena(cleanSeed) {
+    const rng = mulberry32((cleanSeed ^ 0x33f3c9) >>> 0);
+    const gridW = 56, gridH = 52;
+    const worldW = gridW * CELL, worldH = gridH * CELL;
+    const border = 120;
+    const grid = new Uint8Array(gridW * gridH);
+    grid.fill(TILE_WALL);
+
+    // 1. Wide cornerless Oval Meadow Boss Arena
+    const arenaCx = 1120, arenaCy = 940, arenaRx = 720, arenaRy = 490;
+    carveOrganicEllipse(grid, gridW, gridH, arenaCx, arenaCy, arenaRx, arenaRy, 0);
+
+    // 2. Straight South Floral Promenade + South Entry Courtyard
+    carveRectGrid(grid, gridW, gridH, 24, 33, 8, 12); // Straight 320px-wide promenade (x: 960..1280, y: 1320..1800)
+    carveOrganicEllipse(grid, gridW, gridH, 1120, 1780, 290, 160, 0); // Entry courtyard
+
+    // 3. Small North Victory Alcove for Chapter II Portal
+    carveRectGrid(grid, gridW, gridH, 24, 6, 8, 8); // x: 960..1280, y: 240..560
+
+    const { wallBlocks, wallRows } = buildGridWallGeometry(grid, gridW, gridH);
+
+    const entRoom = {
+      id: 0, key: 'f3_entry', c: 0, r: 1, type: 'entrance', roomTag: null,
+      x: 840, y: 1620, w: 560, h: 320, cx: 1120, cy: 1780,
+      secret: false, discovered: true, meta: ROOM_TYPE_META.entrance, sealIndex: -1, gates: []
+    };
+    const bossRoom = {
+      id: 1, key: 'f3_arena', c: 0, r: 0, type: 'boss', roomTag: 'BOSS_ARENA',
+      x: arenaCx - arenaRx, y: arenaCy - arenaRy, w: arenaRx * 2, h: arenaRy * 2,
+      cx: arenaCx, cy: arenaCy, rx: arenaRx, ry: arenaRy,
+      secret: false, discovered: true, meta: ROOM_TYPE_META.boss, sealIndex: -1, gates: []
+    };
+    const rooms = [entRoom, bossRoom];
+
+    // Floral Meadow Promenade + Pixel Wildflowers along the straight South approach & oval border
+    const floralPath = {
+      x: 1030, y: 1240, w: 180, h: 520,
+      flowers: []
+    };
+    const flCols = ['#fde047', '#f472b6', '#ffffff', '#60a5fa', '#fb923c'];
+    for (let fy = 1280; fy <= 1740; fy += 34) {
+      floralPath.flowers.push({ x: 995 + ((fy * 13) % 24), y: fy, col: flCols[Math.floor(rng() * flCols.length)] });
+      floralPath.flowers.push({ x: 1225 + ((fy * 17) % 24), y: fy + 10, col: flCols[Math.floor(rng() * flCols.length)] });
+    }
+    for (let k = 0; k < 28; k++) {
+      const ang = (Math.PI * 2 / 28) * k;
+      const fx = Math.round(arenaCx + Math.cos(ang) * (arenaRx - 75));
+      const fy = Math.round(arenaCy + Math.sin(ang) * (arenaRy - 65));
+      floralPath.flowers.push({ x: fx, y: fy, col: flCols[k % flCols.length] });
+    }
+
+    const campfires = [
+      { id: 'cf_f3_0', x: 1270, y: 1790, r: 110, roomId: 0, used: false }
+    ];
+
+    const arenaPillars = [
+      { id: 0, x: arenaCx - 300, y: arenaCy - 210, r: 34, intact: true },
+      { id: 1, x: arenaCx + 300, y: arenaCy - 210, r: 34, intact: true },
+      { id: 2, x: arenaCx - 300, y: arenaCy + 210, r: 34, intact: true },
+      { id: 3, x: arenaCx + 300, y: arenaCy + 210, r: 34, intact: true }
+    ];
+
+    const floorProps = [
+      { kind: 'tree', x: 520, y: 740, scale: 1.05 }, { kind: 'tree', x: 1720, y: 740, scale: 1.05 },
+      { kind: 'tree', x: 520, y: 1140, scale: 1.0 }, { kind: 'tree', x: 1720, y: 1140, scale: 1.0 },
+      { kind: 'rock', x: 890, y: 1690, scale: 0.9 }, { kind: 'rock', x: 1350, y: 1690, scale: 0.9 }
+    ];
+
+    return {
+      mapId: 1,
+      floor: 3,
+      totalFloors: 3,
+      layout: 'BOSS_ARENA',
+      seed: cleanSeed,
+      cellSize: CELL,
+      gridN: Math.max(gridW, gridH),
+      gridW, gridH,
+      w: worldW, h: worldH,
+      border,
+      grid,
+      wallBlocks,
+      wallRows,
+      rooms,
+      corridors: [{ x: 960, y: 1320, w: 320, h: 480, axis: 'y', kind: 'main' }],
+      meadowPaths: [],
+      woodenFences: [],
+      floralPath,
+      floorProps,
+      entRoom,
+      vestRoom: entRoom,
+      bossRoom,
+      spawn: { x: 1120, y: 1770 },
+      returnPortal: { x: 960, y: 1790 },
+      bossPos: { x: arenaCx, y: arenaCy },
+      nextPortal: { x: 1120, y: 340, targetMapId: 2, label: 'Cổng Chương II: Đầm Lầy Độc' },
+      floorExitPortal: null,
+      campfires,
+      campfire: campfires[0],
+      warDrums: [],
+      patrolShards: [],
+      sealPillars: [],
+      secretWalls: [],
+      lockdownGates: [],
+      shortcutGate: null,
+      shortcutLever: null,
+      bossDoor: null,
+      secretSteles: [],
+      chests: [],
+      hazards: [],
+      arenaPillars,
+      iceCrystals: [],
+      goblinCamp: null,
+      hydraDen: null,
+      scorpionDen: null,
+      boneGraveyard: null,
+      stalkerTotem: null,
+      ch1Puzzle: null,
+      mazeDomainPortals: [],
+      storyNpcSpawns: {}
+    };
+  }
+
+  function generate(mapId, seed, floor = 1) {
+    const cleanSeed = ((seed >>> 0) ^ Math.imul(mapId, 2654435761) ^ Math.imul(floor || 1, 1597334677)) >>> 0 || 1;
+    // Chapter I Multi-Floor Engine (Floors 1/2/3 with distinct architectures)
+    if (Number(mapId) === 1) {
+      const f = Math.max(1, Math.min(3, Math.floor(Number(floor) || 1)));
+      if (f === 1) return generateCh1Floor1_OpenClearings(cleanSeed);
+      if (f === 2) return generateCh1Floor2_RuinedChambers(cleanSeed);
+      return generateCh1Floor3_BossArena(cleanSeed);
+    }
     const rng = mulberry32(cleanSeed);
     const rInt = (a, b) => a + Math.floor(rng() * (b - a + 1));
     const shuffle = arr => {
@@ -1026,9 +1709,14 @@ const DungeonGen = (() => {
 
     const dgBase = {
       mapId,
+      floor: 1,
+      totalFloors: 1,
+      layout: 'STANDARD',
       seed: cleanSeed,
       cellSize: CELL,
       gridN: GRID_N,
+      gridW: GRID_N,
+      gridH: GRID_N,
       w: WORLD_SIZE,
       h: WORLD_SIZE,
       border: BORDER,
@@ -1303,10 +1991,12 @@ const DungeonGen = (() => {
     return dgBase;
   }
 
-  /** Fast check if grid cell (gx, gy) is solid static maze wall */
+  /** Fast check if grid cell (gx, gy) is solid static maze wall (supports rectangular gridW x gridH) */
   function isSolidCell(dungeon, gx, gy) {
-    if (gx < 0 || gy < 0 || gx >= dungeon.gridN || gy >= dungeon.gridN) return true;
-    return dungeon.grid[gy * dungeon.gridN + gx] === TILE_WALL;
+    const gw = dungeon.gridW || dungeon.gridN;
+    const gh = dungeon.gridH || dungeon.gridN;
+    if (gx < 0 || gy < 0 || gx >= gw || gy >= gh) return true;
+    return dungeon.grid[gy * gw + gx] === TILE_WALL;
   }
 
   /** Push circle (x, y, r) out of an AABB (rx, ry, rw, rh) */
@@ -1391,10 +2081,12 @@ const DungeonGen = (() => {
     const centerGX = Math.floor(x / cs), centerGY = Math.floor(y / cs);
     if (isSolidCell(dungeon, centerGX, centerGY)) return false;
 
+    const gw = dungeon.gridW || dungeon.gridN;
+    const gh = dungeon.gridH || dungeon.gridN;
     const minGX = Math.max(0, Math.floor((x - minDist) / cs));
-    const maxGX = Math.min(dungeon.gridN - 1, Math.floor((x + minDist) / cs));
+    const maxGX = Math.min(gw - 1, Math.floor((x + minDist) / cs));
     const minGY = Math.max(0, Math.floor((y - minDist) / cs));
-    const maxGY = Math.min(dungeon.gridN - 1, Math.floor((y + minDist) / cs));
+    const maxGY = Math.min(gh - 1, Math.floor((y + minDist) / cs));
     const minDistSq = minDist * minDist;
 
     for (let gy = minGY; gy <= maxGY; gy++) {
@@ -1466,10 +2158,12 @@ const DungeonGen = (() => {
     if (typeof x !== 'number' || typeof y !== 'number' || isNaN(x) || isNaN(y)) return true;
     const cs = dungeon.cellSize;
     if (isSolidCell(dungeon, Math.floor(x / cs), Math.floor(y / cs))) return true;
+    const gw = dungeon.gridW || dungeon.gridN;
+    const gh = dungeon.gridH || dungeon.gridN;
     const minGX = Math.max(0, Math.floor((x - radius) / cs));
-    const maxGX = Math.min(dungeon.gridN - 1, Math.floor((x + radius) / cs));
+    const maxGX = Math.min(gw - 1, Math.floor((x + radius) / cs));
     const minGY = Math.max(0, Math.floor((y - radius) / cs));
-    const maxGY = Math.min(dungeon.gridN - 1, Math.floor((y + radius) / cs));
+    const maxGY = Math.min(gh - 1, Math.floor((y + radius) / cs));
     const r2 = radius * radius;
     for (let gy = minGY; gy <= maxGY; gy++) {
       for (let gx = minGX; gx <= maxGX; gx++) {
@@ -1614,11 +2308,13 @@ const DungeonGen = (() => {
     const cs = dungeon.cellSize;
     const barriers = getDynamicBarriers(dungeon, state);
 
+    const gw = dungeon.gridW || dungeon.gridN;
+    const gh = dungeon.gridH || dungeon.gridN;
     for (let pass = 0; pass < 2; pass++) {
       const minGX = Math.max(0, Math.floor((pos.x - r - 4) / cs));
-      const maxGX = Math.min(dungeon.gridN - 1, Math.floor((pos.x + r + 4) / cs));
+      const maxGX = Math.min(gw - 1, Math.floor((pos.x + r + 4) / cs));
       const minGY = Math.max(0, Math.floor((pos.y - r - 4) / cs));
-      const maxGY = Math.min(dungeon.gridN - 1, Math.floor((pos.y + r + 4) / cs));
+      const maxGY = Math.min(gh - 1, Math.floor((pos.y + r + 4) / cs));
       for (let gy = minGY; gy <= maxGY; gy++) {
         for (let gx = minGX; gx <= maxGX; gx++) {
           if (isSolidCell(dungeon, gx, gy)) {

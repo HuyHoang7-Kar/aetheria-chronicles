@@ -60,7 +60,8 @@ const SyncProtocol = (() => {
     { mType: 'toxic_flower_turret', bossSprite: '' },         // 35 (Ch.II Treant Turret)
     { mType: 'sand_sorcerer',   bossSprite: 'sand_sorcerer' },// 36 (Ch.III Main Boss)
     { mType: 'desert_stalker',  bossSprite: 'desert_stalker' },// 37 (Ch.III Mini-Boss 2)
-    { mType: 'bone_dragon',     bossSprite: 'bone_dragon' }   // 38 (Ch.III Mini-Boss 1)
+    { mType: 'bone_dragon',     bossSprite: 'bone_dragon' },   // 38 (Ch.III Mini-Boss 1)
+    { mType: 'slime_matriarch', bossSprite: 'slime_matriarch' } // 39 (Ch.I Floor 2 Sub-Boss)
   ];
 
   const PROJ_STYLES = [
@@ -363,7 +364,8 @@ const SyncProtocol = (() => {
       holy_sanctuary: 14, toxic_puddle: 15, frost_field: 16,
       goblin_fire_patch: 17, slime_puddle: 18, slime_shockwave: 19, slime_vortex: 20,
       acid_puddle: 21, hydra_beam: 22, treant_spore_mine: 23,
-      quicksand_zone: 24, sand_cyclone: 25, bone_fire_trail: 26
+      quicksand_zone: 24, sand_cyclone: 25, bone_fire_trail: 26,
+      corrosive_puddle: 27, seismic_ring: 28
     };
 
     const summons = (state.summons || []).map(s => {
@@ -387,7 +389,7 @@ const SyncProtocol = (() => {
 
     const telegraphs = (state.telegraphs || []).slice(0, 20).map(tg => {
       const shCode = tg.shape === 'cone' ? 1 : tg.shape === 'line' ? 2 : tg.shape === 'bomb' ? 3 : 0;
-      const flags = (tg.friendlyFire ? 1 : 0) | (tg.rootSand ? 2 : 0) | (tg.iceRing ? 4 : 0) | (tg.goldTint ? 8 : 0) | (shCode << 4);
+      const flags = (tg.friendlyFire ? 1 : 0) | (tg.rootSand ? 2 : 0) | (tg.iceRing ? 4 : 0) | (tg.goldTint ? 8 : 0) | (shCode << 4) | (tg.seismicWarn ? 64 : 0);
       const row = [
         Math.round(tg.x),
         Math.round(tg.y),
@@ -403,6 +405,7 @@ const SyncProtocol = (() => {
 
     const out = { t: 'N', sq: state.seq || 0, m: state.mapId, p: players };
     if (state.seed) out.sd = state.seed;
+    if (state.floor && state.floor > 1) out.fl = state.floor;
     if (enemies.length) out.e = enemies;
     if (projs.length) out.pr = projs;
     if (summons.length) out.sm = summons;
