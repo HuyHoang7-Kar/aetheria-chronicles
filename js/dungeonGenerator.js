@@ -215,6 +215,49 @@ const DungeonGen = (() => {
     }
   }
 
+  /**
+   * Build a strictly Orthogonal / Manhattan tile-grid path (horizontal X & vertical Y ONLY, crisp 90-degree L/Z turns!).
+   * Width is in whole tiles (2 or 3 tiles = 80px or 120px) aligned cleanly to the 40x40 tile grid.
+   */
+  function makeOrthogonalPath(style, widthTiles, rawGridPts) {
+    const wt = Math.max(2, Math.min(3, Math.round(widthTiles || 2)));
+    const gridPoints = [];
+    for (let i = 0; i < rawGridPts.length; i++) {
+      const cur = { gx: Math.round(rawGridPts[i].gx), gy: Math.round(rawGridPts[i].gy) };
+      if (gridPoints.length > 0) {
+        const prev = gridPoints[gridPoints.length - 1];
+        if (prev.gx === cur.gx && prev.gy === cur.gy) continue;
+        // Guarantee strictly orthogonal segments (auto-insert 90-degree L-corner if ever diagonal)
+        if (prev.gx !== cur.gx && prev.gy !== cur.gy) {
+          gridPoints.push({ gx: cur.gx, gy: prev.gy });
+        }
+      }
+      gridPoints.push(cur);
+    }
+    const halfOff = wt * CELL * 0.5;
+    const points = gridPoints.map(pt => ({
+      x: Math.round(pt.gx * CELL + halfOff),
+      y: Math.round(pt.gy * CELL + halfOff)
+    }));
+    return { style, orthogonal: true, widthTiles: wt, width: wt * CELL, gridPoints, points };
+  }
+
+  /** Carve walkable floor under an orthogonal tile path plus clean 1-tile grass shoulder so path NEVER cuts into wall_ch1 */
+  function carveOrthogonalTilePath(grid, gridW, gridH, pathSpec, shoulderTiles = 1) {
+    if (!pathSpec || !pathSpec.gridPoints || pathSpec.gridPoints.length < 2) return;
+    const wt = pathSpec.widthTiles || 2;
+    const pad = Math.max(0, Math.round(shoulderTiles || 0));
+    const pts = pathSpec.gridPoints;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const gx0 = Math.min(a.gx, b.gx) - pad;
+      const gy0 = Math.min(a.gy, b.gy) - pad;
+      const gx1 = Math.max(a.gx, b.gx) + wt - 1 + pad;
+      const gy1 = Math.max(a.gy, b.gy) + wt - 1 + pad;
+      carveRectGrid(grid, gridW, gridH, gx0, gy0, gx1 - gx0 + 1, gy1 - gy0 + 1);
+    }
+  }
+
   /* ==================== LAYER 1 & 3 HELPERS: GROUND DECALS, MINI-FOREST CLUSTERS & SWAMP TRAILS ==================== */
   function isFloorCellSafe(grid, gridW, gridH, px, py) {
     const gx = Math.floor(px / CELL), gy = Math.floor(py / CELL);
@@ -412,17 +455,23 @@ const DungeonGen = (() => {
       carveOrganicEllipse(grid, gridW, gridH, cl.cx, cl.cy, cl.rx, cl.ry, cl.seed);
     }
 
-    // Winding ragged-edge dirt footpaths connecting Spawn -> NPCs -> Goblin Camps -> Campfire -> Warlord -> Floor 2 Portal
+    // Strictly Orthogonal / Manhattan tile-aligned dirt paths (2-3 tiles wide, crisp 90° L/Z turns, ZERO diagonals!)
     const meadowPaths = [
-      { style: 'dirt', width: 108, points: [{ x: 380, y: 1120 }, { x: 520, y: 1120 }, { x: 580, y: 1200 }] },
-      { style: 'dirt', width: 108, points: [{ x: 560, y: 1120 }, { x: 860, y: 940 }, { x: 1120, y: 740 }, { x: 1270, y: 580 }, { x: 1440, y: 620 }] },
-      { style: 'dirt', width: 108, points: [{ x: 560, y: 1120 }, { x: 880, y: 1320 }, { x: 1160, y: 1500 }, { x: 1480, y: 1620 }] },
-      { style: 'dirt', width: 102, points: [{ x: 1440, y: 620 }, { x: 1680, y: 860 }, { x: 1800, y: 1120 }] },
-      { style: 'dirt', width: 102, points: [{ x: 1480, y: 1620 }, { x: 1680, y: 1380 }, { x: 1800, y: 1120 }] },
-      { style: 'dirt', width: 116, points: [{ x: 1800, y: 1120 }, { x: 2100, y: 1120 }, { x: 2460, y: 1120 }, { x: 2730, y: 1120 }] }
+      // 1. Main Horizontal Spine (3 tiles wide): Return Portal -> Spawn -> Crossroads Campfire -> Warlord Arena -> Floor 2 Portal
+      makeOrthogonalPath('dirt', 3, [{ gx: 8, gy: 27 }, { gx: 67, gy: 27 }]),
+      // 2. Short vertical spur to Bác Ba Tiều Phu NPC
+      makeOrthogonalPath('dirt', 2, [{ gx: 14, gy: 27 }, { gx: 14, gy: 30 }]),
+      // 3. West -> North Goblin Camp L-path (passes Thương Nhân Hải -> North War Drum)
+      makeOrthogonalPath('dirt', 2, [{ gx: 22, gy: 27 }, { gx: 22, gy: 14 }, { gx: 36, gy: 14 }]),
+      // 4. North Goblin Camp -> Campfire Crossroads L-path
+      makeOrthogonalPath('dirt', 2, [{ gx: 36, gy: 14 }, { gx: 44, gy: 14 }, { gx: 44, gy: 27 }]),
+      // 5. West -> South Goblin Camp L-path (straight into South War Drum)
+      makeOrthogonalPath('dirt', 2, [{ gx: 22, gy: 28 }, { gx: 22, gy: 40 }, { gx: 37, gy: 40 }]),
+      // 6. South Goblin Camp -> Campfire Crossroads L-path
+      makeOrthogonalPath('dirt', 2, [{ gx: 37, gy: 40 }, { gx: 44, gy: 40 }, { gx: 44, gy: 28 }])
     ];
     for (const mp of meadowPaths) {
-      carveOrganicPath(grid, gridW, gridH, mp.points, mp.width * 0.85);
+      carveOrthogonalTilePath(grid, gridW, gridH, mp, 1);
     }
 
     const { wallBlocks, wallRows } = buildGridWallGeometry(grid, gridW, gridH);
@@ -503,7 +552,7 @@ const DungeonGen = (() => {
       { x: 1190, y: 500 },
       { x: 1700, y: 730 },
       { x: 1220, y: 1735 },
-      { x: 1855, y: 1275 },
+      { x: 1935, y: 1295 },
       { x: 2235, y: 890 },
       { x: 2255, y: 1375 }
     ];
@@ -578,7 +627,8 @@ const DungeonGen = (() => {
       x: 2730, y: 1120,
       targetFloor: 2,
       label: 'Cổng Tầng 2/3: Phế Tích Đội Tuần Tra',
-      unlocked: false
+      unlocked: false,
+      locked: true
     };
 
     return {
@@ -676,7 +726,7 @@ const DungeonGen = (() => {
       // Collapsed-wall narrow ruined shortcuts (interwoven loops!)
       { gx: 11, gy: 12, gw: 3, gh: 13, axis: 'y', kind: 'breach' },  // Start North -> NW Wing breach
       { gx: 11, gy: 12, gw: 5, gh: 3, axis: 'x', kind: 'breach' },
-      { gx: 31, gy: 11, gw: 10, gh: 3, axis: 'x', kind: 'breach' }, // NW Wing <-> NE Wing collapsed arch
+      { gx: 31, gy: 11, gw: 10, gh: 4, axis: 'x', kind: 'breach' }, // NW Wing <-> NE Wing collapsed arch (4 tiles tall for clean 2-tile stone road!)
       { gx: 14, gy: 39, gw: 3, gh: 12, axis: 'y', kind: 'breach' }, // Start South -> South Wing breach
       { gx: 14, gy: 48, gw: 12, gh: 3, axis: 'x', kind: 'breach' },
       { gx: 44, gy: 38, gw: 3, gh: 11, axis: 'y', kind: 'breach' }  // South Wing -> Vestibule breach
@@ -690,9 +740,9 @@ const DungeonGen = (() => {
       });
     }
 
-    // Crumbled ancient stone interior columns (2x2 tiles) inside Crossroads & Grand Hall for authentic ruined-chamber geometry
-    stampWallRectGrid(grid, gridW, gridH, 28, 27, 2, 2);
-    stampWallRectGrid(grid, gridW, gridH, 34, 35, 2, 2);
+    // Crumbled ancient stone interior columns (2x2 tiles) inside Crossroads & Grand Hall (kept strictly off orthogonal stone roads!)
+    stampWallRectGrid(grid, gridW, gridH, 26, 26, 2, 2);
+    stampWallRectGrid(grid, gridW, gridH, 35, 35, 2, 2);
     stampWallRectGrid(grid, gridW, gridH, 60, 24, 2, 2);
     stampWallRectGrid(grid, gridW, gridH, 60, 38, 2, 2);
     stampWallRectGrid(grid, gridW, gridH, 69, 24, 2, 2);
@@ -741,13 +791,20 @@ const DungeonGen = (() => {
       { kind: 'corrosive_slime', x: 2440, y: 1280, r: 68, slow: 0.25, roomId: 6 }
     ];
 
-    // Layer 1: Weathered cracked stone-flagstone paths connecting Entrance + Knight -> Crossroads -> 3 Patrol Shards -> Grand Hall -> Floor 3 Portal
+    // Layer 1: Strictly Orthogonal tile-aligned weathered stone paths (2 tiles wide, crisp 90° junctions, ZERO diagonals / ZERO wall overlap!)
     const meadowPaths = [
-      { style: 'ruin_stone', width: 98, points: [{ x: 340, y: 1280 }, { x: 600, y: 1280 }, { x: 1260, y: 1280 }, { x: 1940, y: 1280 }, { x: 2620, y: 1280 }, { x: 2850, y: 1280 }] },
-      { style: 'ruin_stone', width: 88, points: [{ x: 1160, y: 1280 }, { x: 1160, y: 520 }, { x: 940, y: 520 }] },
-      { style: 'ruin_stone', width: 88, points: [{ x: 1920, y: 1280 }, { x: 1920, y: 520 }] },
-      { style: 'ruin_stone', width: 88, points: [{ x: 1280, y: 1280 }, { x: 1280, y: 2040 }, { x: 1400, y: 2040 }] },
-      { style: 'ruin_stone', width: 82, points: [{ x: 940, y: 520 }, { x: 1940, y: 520 }] }
+      // Main West -> East spine (Entrance + Knight -> Crossroads -> Vestibule -> Grand Hall -> Floor 3 Portal)
+      makeOrthogonalPath('ruin_stone', 2, [{ gx: 8, gy: 31 }, { gx: 71, gy: 31 }]),
+      // Short vertical spur to Kỵ Sĩ Lạc Lối NPC
+      makeOrthogonalPath('ruin_stone', 2, [{ gx: 14, gy: 31 }, { gx: 14, gy: 34 }]),
+      // Crossroads -> NW Wing Patrol Shard (L-turn 90°)
+      makeOrthogonalPath('ruin_stone', 2, [{ gx: 28, gy: 31 }, { gx: 28, gy: 12 }, { gx: 23, gy: 12 }]),
+      // Vestibule -> NE Wing Patrol Shard (straight vertical)
+      makeOrthogonalPath('ruin_stone', 2, [{ gx: 47, gy: 31 }, { gx: 47, gy: 12 }]),
+      // Crossroads -> South Vault Patrol Shard (L-turn 90°)
+      makeOrthogonalPath('ruin_stone', 2, [{ gx: 31, gy: 31 }, { gx: 31, gy: 50 }, { gx: 35, gy: 50 }]),
+      // NW Wing <-> NE Wing upper stone bridge
+      makeOrthogonalPath('ruin_stone', 2, [{ gx: 23, gy: 12 }, { gx: 47, gy: 12 }])
     ];
 
     // Layer 3: Ruin Set-Piece Clusters (collapsed stone walls + scattered rubble + cracked pillars + accented chest corners!)
@@ -837,7 +894,8 @@ const DungeonGen = (() => {
       x: 2850, y: 1280,
       targetFloor: 3,
       label: 'Cổng Tầng 3/3: Thung Lũng Vương Miện',
-      unlocked: false
+      unlocked: false,
+      locked: true
     };
 
     return {
@@ -932,9 +990,9 @@ const DungeonGen = (() => {
     };
     const rooms = [entRoom, bossRoom];
 
-    // Floral Meadow Promenade + Pixel Wildflowers along the straight South approach & oval border
+    // Floral Meadow Promenade + Pixel Wildflowers along the straight South approach & oval border (tile-aligned!)
     const floralPath = {
-      x: 1030, y: 1240, w: 180, h: 520,
+      x: 1040, y: 1240, w: 160, h: 520,
       flowers: []
     };
     const flCols = ['#fde047', '#f472b6', '#ffffff', '#60a5fa', '#fb923c'];
@@ -977,8 +1035,8 @@ const DungeonGen = (() => {
       { kind: 'rock', x: 1350, y: 1695, scale: 0.92 }
     );
     const meadowPaths = [
-      // Ceremonial stone path continuing north from Crown Pedestal -> Ch.II Victory Portal
-      { style: 'ruin_stone', width: 96, points: [{ x: arenaCx, y: arenaCy - 180 }, { x: 1120, y: 340 }] }
+      // Ceremonial orthogonal stone path continuing straight north from Crown Pedestal -> Ch.II Victory Portal
+      makeOrthogonalPath('ruin_stone', 2, [{ gx: 27, gy: 18 }, { gx: 27, gy: 8 }])
     ];
     const groundDecals = buildGroundDecals(grid, gridW, gridH, 'ch1_arena', cleanSeed, extraDecals, [
       { x: arenaCx, y: arenaCy, r: 190 }, { x: 1120, y: 1770, r: 75 }, { x: 1120, y: 340, r: 75 }

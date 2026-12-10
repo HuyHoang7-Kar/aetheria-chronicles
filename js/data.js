@@ -125,6 +125,7 @@ const MAPS = [
         shortName: 'Trại Ngoại Ô',
         bannerTitle: 'Chương I • Tầng 1/3: Trại Rào Gỗ Ngoại Ô',
         mobileBanner: 'Ch.I (1/3): Trại Ngoại Ô',
+        bossId: 'boss_ch1_f1_goblin_warlord',
         subBossId: 'boss_ch1_f1_goblin_warlord',
         subBossSprite: 'goblin_warlord',
         subBossName: 'Thủ Lĩnh Chiến Trống',
@@ -137,6 +138,7 @@ const MAPS = [
         shortName: 'Phế Tích Tuần Tra',
         bannerTitle: 'Chương I • Tầng 2/3: Phế Tích Đội Tuần Tra',
         mobileBanner: 'Ch.I (2/3): Phế Tích',
+        bossId: 'boss_ch1_f2_slime_matriarch',
         subBossId: 'boss_ch1_f2_slime_matriarch',
         subBossSprite: 'slime_matriarch',
         subBossName: 'Mẫu Thể Slime Tím',
@@ -276,6 +278,7 @@ const getChapterFloors = (mapId) => {
     shortName: m.name,
     bannerTitle: `${m.chapter}: ${m.name}`,
     mobileBanner: m.name,
+    bossId: `boss_ch${m.id}_f1_${m.bossSprite || m.bossType || 'boss'}`,
     bossSprite: m.bossSprite || null,
     bossName: m.bossName || ''
   }];

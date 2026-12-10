@@ -15,6 +15,9 @@ const Game = {
   lastTime: 0, time: 0, hitstop: 0, shake: 0, saveTimer: 0, eventTimer: 32,
   camX: 900, camY: 900, camZoom: 1.0, targetCamZoom: 1.0, transitioning: false,
   dpr: 1, fps: 60, _fpsFrames: 0, _fpsWinStart: 0, _fpsCapLastMs: 0,
+  _rafId: null, _loopRunning: false, _boundMasterLoop: null, _deadFrameRendered: false,
+  _managedTimeouts: new Set(), _bannerTimeoutId: null,
+  _resizeBound: false, _inputsBound: false, _dropZoneBound: false,
   lowPerfThrottle: false, _autoPerfFrames: 0, _autoPerfWinStart: 0, _lowFpsStreakSec: 0, _highFpsStreakSec: 0, perfFps1s: 60,
   _frameTick: 0, _eProjSeq: 0, MAX_EPROJS: 80, _projSeq: 0, MAX_PROJS: 65, _zoneSeq: 0, MAX_ZONES: 18,
   _activeActors: [], _coopHeroList: [], _renderList: [],
@@ -417,7 +420,10 @@ const Game = {
     this.resize();
     buildMapPatterns(this.ctx);
     this.initTitleMotes();
-    window.addEventListener('resize', () => this.resize());
+    if (!this._resizeBound) {
+      this._resizeBound = true;
+      window.addEventListener('resize', () => this.resize());
+    }
     this.bindInputs();
     this.bindDropZone();
 
@@ -435,14 +441,184 @@ const Game = {
     // Auto-detect ?room=AETH-XXXX Co-op invite link -> 1-click Quick-Join Popup!
     const urlRoom = NetMgr.getAutoJoinRoomFromURL();
     if (urlRoom) {
-      setTimeout(() => UI.openInviteQuickJoin(urlRoom), 220);
+      this._scheduleTimeout(() => UI.openInviteQuickJoin(urlRoom), 220);
     }
 
     this.lastTime = performance.now();
     this._fpsWinStart = this.lastTime;
     this._autoPerfWinStart = this.lastTime;
     this._fpsCapLastMs = this.lastTime;
-    requestAnimationFrame(t => this.masterLoop(t));
+    this.startGameLoop();
+  },
+
+  /** Strict singleton requestAnimationFrame launcher — guarantees ONLY ONE masterLoop ever runs! */
+  startGameLoop() {
+    if (this._loopRunning) return;
+    if (this._rafId != null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
+    if (!this._boundMasterLoop) {
+      this._boundMasterLoop = (t) => this.masterLoop(t);
+    }
+    this._loopRunning = true;
+    this._rafId = requestAnimationFrame(this._boundMasterLoop);
+  },
+
+  scheduleNextFrame() {
+    if (this._rafId != null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this._rafId);
+    }
+    if (!this._boundMasterLoop) {
+      this._boundMasterLoop = (t) => this.masterLoop(t);
+    }
+    this._loopRunning = true;
+    this._rafId = requestAnimationFrame(this._boundMasterLoop);
+  },
+
+  _scheduleTimeout(fn, delayMs) {
+    const id = setTimeout(() => {
+      this._managedTimeouts.delete(id);
+      fn();
+    }, delayMs);
+    this._managedTimeouts.add(id);
+    return id;
+  },
+
+  _clearManagedTimers() {
+    if (this._managedTimeouts && this._managedTimeouts.size > 0) {
+      for (const id of this._managedTimeouts) clearTimeout(id);
+      this._managedTimeouts.clear();
+    }
+    if (this._bannerTimeoutId != null) {
+      clearTimeout(this._bannerTimeoutId);
+      this._bannerTimeoutId = null;
+    }
+    if (typeof UI !== 'undefined') {
+      if (UI.typeTimer) { clearInterval(UI.typeTimer); UI.typeTimer = null; }
+      if (UI.activeCutscene && UI.activeCutscene.timer) {
+        clearInterval(UI.activeCutscene.timer);
+        UI.activeCutscene.timer = null;
+      }
+    }
+  },
+
+  _resetActorCombatStatuses(actor) {
+    if (!actor) return;
+    actor.vx = 0; actor.vy = 0;
+    actor.downed = false; actor.downedTimer = 0; actor.reviveProg = 0;
+    actor.rooted = 0; actor.slowed = 0; actor.stunned = 0;
+    actor.poisoned = 0; actor.poisonStacks = 0; actor.poisonDps = 0; actor.poisonTick = 0;
+    actor.fireSlow = 0; actor.slimeSlow = 0;
+    actor.acidSlow = 0; actor.acidSlowAmt = 0;
+    actor.corrosiveSlow = 0; actor.corrosiveSlowZoneT = 0;
+    actor.boneFireSlow = 0;
+    actor.playerBleed = 0; actor.playerBleedDmg = 0; actor.playerArmorBreak = 0;
+    actor.sandstormBlind = 0; actor.sandstormBurn = 0; actor.sandstormImmune = 0;
+    actor.quicksandSlow = 0; actor.quicksandAccum = 0;
+    actor.hazardSlow = false; actor.onIce = false;
+    actor.hitFlash = 0; actor.swing = 0; actor.swingTimer = 0; actor.isAttacking = false;
+    actor.dashT = 0;
+    if (Array.isArray(actor.ghosts)) actor.ghosts.length = 0;
+  },
+
+  /**
+   * Centralized Map & Boss State Cleanup — MUST be called on every respawn / map transition!
+   * Clears all pending timers, empties every temporary entity array in-place, hides Boss HUD,
+   * resets player debuffs, and clears dungeon chunk caches while PRESERVING Hub City caches!
+   */
+  cleanupCurrentMap(opts = {}) {
+    this._clearManagedTimers();
+    if (this.isAutoWalking && this.cancelAutoWalk) this.cancelAutoWalk();
+    if (Array.isArray(this.autoWalkPath)) this.autoWalkPath.length = 0;
+    this.isAutoWalking = false;
+
+    // Recycle projectiles safely (Pools.free* guards against double-free!)
+    if (Array.isArray(this.projs)) {
+      for (let i = 0; i < this.projs.length; i++) Pools.freeProj(this.projs[i]);
+      this.projs.length = 0;
+    } else {
+      this.projs = [];
+    }
+    if (Array.isArray(this.eProjs)) {
+      for (let i = 0; i < this.eProjs.length; i++) Pools.freeEProj(this.eProjs[i]);
+      this.eProjs.length = 0;
+    } else {
+      this.eProjs = [];
+    }
+
+    // Empty all transient entity/VFX arrays in-place (zero retained references from boss fight!)
+    const clearArr = (k) => { if (Array.isArray(this[k])) this[k].length = 0; else this[k] = []; };
+    clearArr('enemies');
+    clearArr('summons');
+    clearArr('telegraphs');
+    clearArr('zones');
+    clearArr('slashArcs');
+    clearArr('beams');
+    clearArr('loots');
+    clearArr('pickups');
+    clearArr('props');
+    clearArr('mapNpcs');
+    clearArr('villagers');
+    clearArr('roomPacks');
+
+    if (typeof Pools !== 'undefined' && Pools.clear) Pools.clear();
+    if (typeof SpatialGrid !== 'undefined' && SpatialGrid.rebuild) SpatialGrid.rebuild(null);
+
+    // Clear all Boss / Event / Camera FX state
+    this.activeBoss = null;
+    this.activeEvent = null;
+    this.bossForeshadow = null;
+    this.bossCutscene = null;
+    this.bossUlt = null;
+    this.monolith = null;
+    this.devilShrine = null;
+    this.rescueState = null;
+    this.stalkerDarknessActive = false;
+    this._stalkerPendingAmbush = null;
+    this._stalkerCheckAcc = 0;
+    this.nearbyInteract = null;
+    this.portalVote = null;
+    this.hitstop = 0;
+    this.shake = 0;
+    this._packCheckT = 0;
+    this._riftSpawnCd = 0;
+    this._deadFrameRendered = false;
+    if (!opts.keepTransitionFlag) this.transitioning = false;
+    if (!opts.keepCheckpoint) this.mazeCheckpoint = null;
+
+    // Reset Auto-FPS throttle streaks cleanly so Hub City always runs at full native FPS!
+    this._lowFpsStreakSec = 0;
+    this._highFpsStreakSec = 0;
+    if (this.lowPerfThrottle) this.setLowPerfThrottle(false);
+
+    // Clear dungeon-only offscreen caches (KEEP CityHousingRenderer Hub City caches intact for instant reuse!)
+    if (typeof MapChunkCache !== 'undefined' && MapChunkCache.clear) MapChunkCache.clear();
+    if (typeof WallRowCache !== 'undefined' && WallRowCache.clear) WallRowCache.clear();
+    if (NetMgr.isClient() && typeof NetInterpolator !== 'undefined' && NetInterpolator.clearMapEntities) {
+      NetInterpolator.clearMapEntities();
+    }
+
+    // Hide all Boss / Lockdown / Banner DOM elements cleanly
+    if (typeof document !== 'undefined' && document.getElementById) {
+      const hideIds = ['hudBoss', 'bossArenaWarning', 'bossThreatBanner', 'bossAwakenBanner', 'hudLockdownBanner', 'hudBossRespawn'];
+      for (let i = 0; i < hideIds.length; i++) {
+        const el = document.getElementById(hideIds[i]);
+        if (el) el.classList.add('hidden');
+      }
+      const fade = document.getElementById('mapFadeOverlay');
+      if (fade && !opts.keepTransitionFlag) fade.style.opacity = '0';
+    }
+    this.setLetterbox(false);
+    if (typeof UI !== 'undefined' && UI.resetHudCache) UI.resetHudCache();
+
+    // Reset player & teammate debuffs/hit-flash
+    if (opts.resetPlayers !== false) {
+      this._resetActorCombatStatuses(this.p);
+      if (this.coopPlayers && this.coopPlayers.size > 0) {
+        for (const cp of this.coopPlayers.values()) this._resetActorCombatStatuses(cp);
+      }
+    }
   },
 
   resize() {
@@ -461,6 +637,8 @@ const Game = {
   },
 
   bindInputs() {
+    if (this._inputsBound) return;
+    this._inputsBound = true;
     window.addEventListener('keydown', e => {
       const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
       if (tag === 'INPUT' || tag === 'TEXTAREA') {
@@ -586,8 +764,11 @@ const Game = {
   },
 
   bindDropZone() {
+    if (this._dropZoneBound) return;
     const dz = document.getElementById('spriteDropZone');
     const scr = document.getElementById('charSelectScreen');
+    if (!dz || !scr) return;
+    this._dropZoneBound = true;
     ['dragenter', 'dragover'].forEach(ev => scr.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('drop-active'); }));
     ['dragleave', 'drop'].forEach(ev => scr.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('drop-active'); }));
     scr.addEventListener('drop', e => { if (e.dataTransfer && e.dataTransfer.files.length) SpriteMgr.handleFiles(e.dataTransfer.files, null); });
@@ -633,16 +814,16 @@ const Game = {
     SFX.play('portal');
     const fade = document.getElementById('mapFadeOverlay');
     if (fade) fade.style.opacity = '1';
-    setTimeout(() => {
-      this.loadMapInstance(id, true, nextSeed, resolvedFloor);
+    this._scheduleTimeout(() => {
+      this.loadMapInstance(id, true, nextSeed, resolvedFloor, { keepTransitionFlag: true });
       if (fade) fade.style.opacity = '0';
-      setTimeout(() => { this.transitioning = false; }, 400);
+      this._scheduleTimeout(() => { this.transitioning = false; }, 400);
     }, 400);
     return true;
   },
 
-  loadMapInstance(mapId, showBanner = true, forcedSeed = null, targetFloor = 1) {
-    if (this.isAutoWalking) this.cancelAutoWalk();
+  loadMapInstance(mapId, showBanner = true, forcedSeed = null, targetFloor = 1, loadOpts = {}) {
+    this.cleanupCurrentMap({ keepTransitionFlag: !!loadOpts.keepTransitionFlag, resetPlayers: true });
     const baseMap = getMapDef(mapId);
     const maxFl = (typeof getChapterFloorCount === 'function') ? getChapterFloorCount(baseMap.id) : 1;
     const resolvedFloor = (!baseMap.isHub && !baseMap.isRift) ? clamp(Math.floor(Number(targetFloor) || 1), 1, maxFl) : 1;
@@ -661,6 +842,8 @@ const Game = {
         floor: dg.floor || 1,
         totalFloors: dg.totalFloors || 1,
         layout: dg.layout || 'STANDARD',
+        bossSpawned: false,
+        bossDefeated: false,
         floorCleared: false,
         floorSubBossSpawned: false,
         floorSubBossDefeated: false,
@@ -735,39 +918,13 @@ const Game = {
     Account.currentMapId = m.id;
     SFX.setTrack(m.id);
 
-    // Clear all previous map entities completely & recycle pooled bullets (zero memory leak across map changes!)
-    for (let i = 0; i < this.projs.length; i++) Pools.freeProj(this.projs[i]);
-    for (let i = 0; i < this.eProjs.length; i++) Pools.freeEProj(this.eProjs[i]);
-    this.enemies = []; this.summons = []; this.projs = []; this.eProjs = [];
-    this.telegraphs = []; this.zones = []; this.loots = []; this.pickups = [];
-    this.slashArcs = []; this.beams = [];
-    this.mazeCheckpoint = null;
-    this.bossForeshadow = null;
-    this.bossCutscene = null;
-    this.bossUlt = null;
+    // State & transient arrays already cleaned by cleanupCurrentMap() at top of loadMapInstance!
     const initZoom = m.isHub ? this.getDesiredHubZoom('city') : 1.0;
     this.camZoom = initZoom;
     this.targetCamZoom = initZoom;
     this._minimapLastTime = -1;
-    if (typeof MapChunkCache !== 'undefined') MapChunkCache.clear();
-    if (typeof WallRowCache !== 'undefined') WallRowCache.clear();
-    if (typeof SpatialGrid !== 'undefined') SpatialGrid.rebuild(null);
-    if (typeof UI !== 'undefined' && UI.resetHudCache) UI.resetHudCache();
-    this.setLetterbox(false);
-    if (NetMgr.isClient() && typeof NetInterpolator !== 'undefined' && NetInterpolator.clearMapEntities) {
-      NetInterpolator.clearMapEntities();
-    }
-    Pools.clear();
-    this.activeBoss = null; this.activeEvent = null;
-    this.monolith = null; this.devilShrine = null; this.rescueState = null;
-    this.roomPacks = [];
-    this._packCheckT = 0;
-    this._riftSpawnCd = 0;
     this.eventTimer = 28;
     this.mapElapsed = 0;
-    this._stalkerCheckAcc = 0;
-    this._stalkerPendingAmbush = null;
-    this.stalkerDarknessActive = false;
 
     // Endless Rift initialization (Map 7): Full-Clear All Monsters + Mandatory Surprise Event + Guardian!
     if (m.isRift && !NetMgr.isClient()) {
@@ -1030,10 +1187,82 @@ const Game = {
     }
   },
 
+  /** Single source of truth for current floor config (maps[id].floors[floor-1]) */
+  getCurrentFloorConfig() {
+    const m = this.currentMap;
+    if (!m || m.isHub || m.isRift || m.isDomain) return null;
+    const fl = (this.dungeon && this.dungeon.floor) || this.currentFloor || 1;
+    return (typeof getChapterFloorDef === 'function') ? getChapterFloorDef(m.id, fl) : null;
+  },
+
+  /** Single source of truth: returns true ONLY for the active Floor Boss (NEVER summoned minions/splits!) */
+  isEntityCurrentFloorBoss(e) {
+    if (!e || !e.isBoss || e.isEventBoss || e.isRiftGuardian || e.mType === 'mimic' || e.mType === 'bloodwolf') return false;
+    const dg = this.dungeon, m = this.currentMap;
+    if (!m || m.isHub || m.isRift || m.isDomain) return false;
+    const curCh = m.id;
+    const curFl = (dg && dg.floor) || this.currentFloor || 1;
+    if (e.isFloorBoss === true) {
+      if (e.bossChapter != null && e.bossChapter !== curCh) return false;
+      if (e.bossFloor != null && e.bossFloor !== curFl) return false;
+      return true;
+    }
+    const fCfg = this.getCurrentFloorConfig();
+    const expectedBossId = fCfg && (fCfg.bossId || fCfg.subBossId);
+    if (expectedBossId && e.bossId && e.bossId === expectedBossId) return true;
+    return false;
+  },
+
+  /** Unlock current floor's exit portal immediately when Floor Boss dies (also invoked by failsafe!) */
+  unlockFloorAfterBossDefeat(defeatedBoss = null) {
+    const dg = this.dungeon, ds = this.dungeonState, m = this.currentMap;
+    if (!dg || !ds || !m) return false;
+    const portalAlreadyOpen = dg.floorExitPortal ? (!!dg.floorExitPortal.unlocked && dg.floorExitPortal.locked !== true) : true;
+    if (ds.bossDefeated && portalAlreadyOpen) return false;
+
+    ds.bossDefeated = true;
+    ds.floorCleared = true;
+    if (defeatedBoss && this.activeBoss === defeatedBoss) this.activeBoss = null;
+    else if (!defeatedBoss && this.activeBoss && (this.activeBoss.hp <= 0 || this.isEntityCurrentFloorBoss(this.activeBoss))) this.activeBoss = null;
+
+    if (dg.floorExitPortal) {
+      ds.floorSubBossDefeated = true;
+      ds.floorExitUnlocked = true;
+      dg.floorExitPortal.unlocked = true;
+      dg.floorExitPortal.locked = false;
+      const nextFl = dg.floorExitPortal.targetFloor || ((dg.floor || 1) + 1);
+      if (Account.unlockChapterFloor) Account.unlockChapterFloor(dg.mapId || m.id || 1, nextFl);
+      const px = dg.floorExitPortal.x, py = dg.floorExitPortal.y;
+      for (let i = 0; i < 18; i++) {
+        const ang = (Math.PI * 2 / 18) * i;
+        Pools.spawnParticle(px, py, Math.cos(ang) * rand(70, 180), Math.sin(ang) * rand(70, 180), 0.65, '#38bdf8', 4.5);
+      }
+      this.slashArcs.push({ x: px, y: py, angle: 0, r: 120, life: 0.4, maxLife: 0.4, color: '#38bdf8', full: true });
+      SFX.play('lvl');
+      if (!defeatedBoss) {
+        UI.toast(`🔓 Boss tầng ${dg.floor} đã bị hạ — ${dg.floorExitPortal.label} đã mở khóa!`, 'text-emerald-300');
+      }
+      if (NetMgr.isHost() && this.getSerializableDungeonState) NetMgr.emitDungeonState(this.getSerializableDungeonState());
+    } else if (!dg.floorExitPortal) {
+      // Final Floor (e.g., Chapter I Floor 3 Slime King or single-floor Chapter Boss): mark boss ritual & next chapter unlock!
+      ds.bossRitualState = 'defeated';
+      if (dg.bossDoor) dg.bossDoor.arenaLocked = false;
+      if (typeof Account.recordBossDefeat === 'function') Account.recordBossDefeat(m.id);
+      else {
+        Account.defeatedBossMaps[m.id] = true;
+        if (m.nextPortal && m.nextPortal.targetMapId) Account.unlockedMaps[m.nextPortal.targetMapId] = true;
+      }
+      if (NetMgr.isHost() && this.getSerializableDungeonState) NetMgr.emitDungeonState(this.getSerializableDungeonState());
+    }
+    if (typeof UI !== 'undefined' && UI.updateHUD) UI.updateHUD();
+    return true;
+  },
+
   spawnCh1Floor1Warlord() {
     const dg = this.dungeon, ds = this.dungeonState, m = this.currentMap;
-    if (!dg || !ds || ds.floorSubBossSpawned) return null;
+    if (!dg || !ds || ds.floorSubBossSpawned || ds.bossSpawned) return null;
     ds.floorSubBossSpawned = true;
+    ds.bossSpawned = true;
     const wtM = Math.pow(1.48, Account.worldTier - 1);
     const coopScale = this.getCoopScaling();
     const lv = Math.max(m.lvMin + 5, 10 + (Account.worldTier - 1) * 16);
@@ -1055,7 +1284,10 @@ const Game = {
       room: dg.bossRoom,
       clearance: 24,
       isMiniBoss: true,
+      isFloorBoss: true,
       isFloorSubBoss: true,
+      bossChapter: 1,
+      bossFloor: 1,
       floorNum: 1,
       isEventBoss: false,
       ownerRoomId: dg.bossRoom ? dg.bossRoom.id : 4,
@@ -1070,14 +1302,15 @@ const Game = {
     SFX.play('boss');
     this.shake = Math.max(this.shake, 7);
     Pools.spawnFloat(boss.x, boss.y - 62, '🥁 THỦ LĨNH CHIẾN TRỐNG XUẤT TRẬN!', '#fb923c', 18, 1.4, true);
-    UI.toast('🔥 Cả 2 Trống Chiến đã vỡ! Boss Phụ [Thủ Lĩnh Chiến Trống] xuất hiện ở Bãi Trại phía Đông!', 'text-orange-300');
+    UI.toast('🔥 Cả 2 Trống Chiến đã vỡ! Boss Tầng 1 [Thủ Lĩnh Chiến Trống] xuất hiện ở Bãi Trại phía Đông!', 'text-orange-300');
     return boss;
   },
 
   spawnCh1Floor2SlimeMatriarch() {
     const dg = this.dungeon, ds = this.dungeonState, m = this.currentMap;
-    if (!dg || !ds || ds.floorSubBossSpawned) return null;
+    if (!dg || !ds || ds.floorSubBossSpawned || ds.bossSpawned) return null;
     ds.floorSubBossSpawned = true;
+    ds.bossSpawned = true;
     const wtM = Math.pow(1.48, Account.worldTier - 1);
     const coopScale = this.getCoopScaling();
     const lv = Math.max(m.lvMin + 9, 14 + (Account.worldTier - 1) * 16);
@@ -1099,7 +1332,10 @@ const Game = {
       room: dg.bossRoom,
       clearance: 24,
       isMiniBoss: true,
+      isFloorBoss: true,
       isFloorSubBoss: true,
+      bossChapter: 1,
+      bossFloor: 2,
       floorNum: 2,
       isEventBoss: false,
       ownerRoomId: dg.bossRoom ? dg.bossRoom.id : 6,
@@ -1114,7 +1350,7 @@ const Game = {
     SFX.play('boss');
     this.shake = Math.max(this.shake, 7);
     Pools.spawnFloat(boss.x, boss.y - 64, '🟣 MẪU THỂ SLIME TÍM THỨC TỈNH!', '#c084fc', 18, 1.4, true);
-    UI.toast('🟣 Đủ 3/3 Mảnh Ấn Tuần Tra! Kết giới vỡ — Boss Phụ [Mẫu Thể Slime Tím] xuất hiện tại Đại Sảnh!', 'text-purple-300');
+    UI.toast('🟣 Đủ 3/3 Mảnh Ấn Tuần Tra! Kết giới vỡ — Boss Tầng 2 [Mẫu Thể Slime Tím] xuất hiện tại Đại Sảnh!', 'text-purple-300');
     return boss;
   },
 
@@ -1212,13 +1448,13 @@ const Game = {
     SFX.play('portal');
     const fade = document.getElementById('mapFadeOverlay');
     if (fade) fade.style.opacity = '1';
-    setTimeout(() => {
+    this._scheduleTimeout(() => {
       if (this.dungeon && this.currentMap && !this.currentMap.isDomain) {
         this.freezeMazeState(resolvedPortalPos);
       }
-      this.loadDomainInstance(dom.id, nextSeed);
+      this.loadDomainInstance(dom.id, nextSeed, { keepTransitionFlag: true });
       if (fade) fade.style.opacity = '0';
-      setTimeout(() => { this.transitioning = false; }, 350);
+      this._scheduleTimeout(() => { this.transitioning = false; }, 350);
     }, 350);
     return true;
   },
@@ -1329,16 +1565,16 @@ const Game = {
     SFX.play('portal');
     const fade = document.getElementById('mapFadeOverlay');
     if (fade) fade.style.opacity = '1';
-    setTimeout(() => {
+    this._scheduleTimeout(() => {
       doRestore();
       if (fade) fade.style.opacity = '0';
-      setTimeout(() => { this.transitioning = false; }, 350);
+      this._scheduleTimeout(() => { this.transitioning = false; }, 350);
     }, 350);
     return true;
   },
 
-  loadDomainInstance(domainId, forcedSeed = null) {
-    if (this.isAutoWalking) this.cancelAutoWalk();
+  loadDomainInstance(domainId, forcedSeed = null, loadOpts = {}) {
+    this.cleanupCurrentMap({ keepTransitionFlag: !!loadOpts.keepTransitionFlag, keepCheckpoint: true, resetPlayers: true });
     const dom = getDomainDef(domainId);
     const baseMap = getMapDef(dom.chapter);
     this.mapSeed = forcedSeed || (((Date.now() & 0xfffff) ^ (dom.chapter * 7919)) >>> 0) || 1;
@@ -1951,10 +2187,10 @@ const Game = {
     SFX.play('portal');
     fade.style.transition = 'opacity 125ms ease';
     fade.style.opacity = '1';
-    setTimeout(() => {
+    this._scheduleTimeout(() => {
       applyZoneSwap();
       fade.style.opacity = '0';
-      setTimeout(() => {
+      this._scheduleTimeout(() => {
         this.transitioning = false;
         fade.style.transition = '';
       }, 125);
@@ -2082,7 +2318,11 @@ const Game = {
     el.classList.remove('hidden', 'chapter-banner-anim');
     void el.offsetWidth;
     el.classList.add('chapter-banner-anim');
-    setTimeout(() => el.classList.add('hidden'), 2850);
+    if (this._bannerTimeoutId != null) clearTimeout(this._bannerTimeoutId);
+    this._bannerTimeoutId = setTimeout(() => {
+      this._bannerTimeoutId = null;
+      el.classList.add('hidden');
+    }, 2850);
   },
 
   syncBackToAccount() {
@@ -2206,8 +2446,7 @@ const Game = {
     Input.keys = {}; Input.atk = false; Input.joyX = 0; Input.joyY = 0;
     if (this.p) this.syncBackToAccount();
     if (!NetMgr.isCoop()) {
-      this.enemies = []; this.summons = []; this.projs = []; this.eProjs = [];
-      this.telegraphs = []; this.zones = []; this.beams = []; this.activeBoss = null;
+      this.cleanupCurrentMap({ resetPlayers: false });
     }
     const ts = document.getElementById('titleScreen');
     if (ts) ts.classList.add('hidden');
@@ -2228,12 +2467,8 @@ const Game = {
     if (this.p) this.syncBackToAccount();
     else Account.save(false);
     if (NetMgr.isCoop()) NetMgr.disconnect(true);
-    this.enemies = []; this.summons = []; this.projs = []; this.eProjs = [];
-    this.telegraphs = []; this.zones = []; this.beams = []; this.slashArcs = [];
-    this.loots = []; this.pickups = []; this.activeBoss = null; this.activeEvent = null;
-    this.portalVote = null; this.transitioning = false;
+    this.cleanupCurrentMap({ resetPlayers: true });
     this.suspendedMazeState = null;
-    Pools.clear();
 
     document.getElementById('modalBackdrop').classList.add('hidden');
     document.getElementById('dialogueOverlay').classList.add('hidden');
@@ -2318,6 +2553,7 @@ const Game = {
         const e = this.enemies[i];
         if (!e) continue;
         const isChapterBossEnt = !!(e.isBoss && !e.isMiniBoss && !e.isEventBoss && !e.isRiftGuardian && e.mType !== 'mimic' && e.mType !== 'bloodwolf');
+        const isFloorBossEnt = !!(e.isFloorBoss || e.isFloorSubBoss);
         const isInsideActiveBossRoom = !!(bossWasActive && dg.bossRoom && typeof DungeonGen !== 'undefined' && DungeonGen.isPointInsideRect(e.x, e.y, dg.bossRoom, 16));
         const isMiniBossActive = !!(
           (e.mType === 'goblin_warlord' && ds.goblinCampState === 'active') ||
@@ -2329,7 +2565,7 @@ const Game = {
             (ds.hydraDenState === 'active' && dg.hydraDen && e.ownerRoomId === dg.hydraDen.roomId) ||
             (ds.scorpionDenState === 'active' && dg.scorpionDen && e.ownerRoomId === dg.scorpionDen.roomId)))
         );
-        if (isChapterBossEnt || isInsideActiveBossRoom || isMiniBossActive) {
+        if (isChapterBossEnt || isFloorBossEnt || isInsideActiveBossRoom || isMiniBossActive) {
           if (this.activeBoss === e) this.activeBoss = null;
           Pools.swapPop(this.enemies, i);
           dirty = true;
@@ -2338,6 +2574,18 @@ const Game = {
     }
     if (this.activeBoss && (!this.enemies || !this.enemies.includes(this.activeBoss) || this.activeBoss.hp <= 0)) {
       this.activeBoss = null;
+    }
+    if (ds.bossSpawned && !ds.bossDefeated) {
+      ds.bossSpawned = false;
+      ds.floorSubBossSpawned = false;
+      dirty = true;
+    }
+    if (typeof document !== 'undefined' && document.getElementById) {
+      const hideIds = ['hudBoss', 'bossArenaWarning', 'bossThreatBanner', 'bossAwakenBanner'];
+      for (let i = 0; i < hideIds.length; i++) {
+        const el = document.getElementById(hideIds[i]);
+        if (el) el.classList.add('hidden');
+      }
     }
 
     if (ds.goblinCampState === 'active') { ds.goblinCampState = 'idle'; dirty = true; }
@@ -2370,6 +2618,7 @@ const Game = {
   respawnAtHub() {
     if (!this.p) return;
     this.resetActiveBossEncounterOnWipe();
+    this.cleanupCurrentMap({ resetPlayers: true });
     const hd = Account.heroes[this.p.id];
     Account.computeHeroStats(this.p.id);
     this.p.hp = hd.stats.maxHp;
@@ -2379,15 +2628,20 @@ const Game = {
     this.p.combo = 0;
     this.p.downed = false;
     this.suspendedMazeState = null;
-    document.getElementById('deathOverlay').classList.add('hidden');
+    const dOv = document.getElementById('deathOverlay');
+    if (dOv) dOv.classList.add('hidden');
     this.state = 'PLAYING';
+    this._deadFrameRendered = false;
     this.loadMapInstance(0, true);
+    this.startGameLoop();
+    if (typeof UI !== 'undefined' && UI.updateHUD) UI.updateHUD();
     UI.toast('🏛️ Nữ Tu Sĩ Seraphina đã hồi sinh đầy HP & Mana tại Thánh Địa!', 'text-pink-300');
   },
 
   respawnAtCampfire() {
     if (!this.p) { this.respawnAtHub(); return; }
     this.resetActiveBossEncounterOnWipe();
+    this._resetActorCombatStatuses(this.p);
     if (this.currentMap && this.currentMap.isDomain && this.suspendedMazeState) {
       const hd = Account.heroes[this.p.id];
       Account.computeHeroStats(this.p.id);
@@ -2397,8 +2651,10 @@ const Game = {
       this.p.shieldTimer = 0;
       this.p.combo = 0;
       this.p.downed = false;
-      document.getElementById('deathOverlay').classList.add('hidden');
+      const dOv = document.getElementById('deathOverlay');
+      if (dOv) dOv.classList.add('hidden');
       this.state = 'PLAYING';
+      this._deadFrameRendered = false;
       this.exitDomainToMaze();
       return;
     }
@@ -2417,8 +2673,13 @@ const Game = {
     this.p.lastSafeX = sp.x; this.p.lastSafeY = sp.y;
     this.p.iFrame = 2.0;
     this.p.downed = false;
-    document.getElementById('deathOverlay').classList.add('hidden');
+    this.hitstop = 0;
+    this.shake = 0;
+    const dOv = document.getElementById('deathOverlay');
+    if (dOv) dOv.classList.add('hidden');
     this.state = 'PLAYING';
+    this._deadFrameRendered = false;
+    this.startGameLoop();
     SFX.play('lvl');
     UI.toast('🔥 Đã hồi sinh tại Lửa Trại trong mê cung!', 'text-emerald-300');
   },
@@ -2955,15 +3216,17 @@ const Game = {
       return null;
     };
 
-    // 1) Multi-Floor Chapter I Active Floor Wayfinding (F1 / F2 / F3 — synced with Ma Vương lore!)
+    // 1) Multi-Floor Chapter I Active Floor Wayfinding (F1 / F2 / F3 — synced with Floor Boss state!)
     if (m.id === 1 && !m.isDomain && this.dungeon && this.dungeon.totalFloors > 1) {
       const dg = this.dungeon, ds = this.dungeonState || {};
       const talkedMap = (Account.storyProgress && Account.storyProgress.talkedNpcs) || {};
-      // If Chapter I story is already at Step 6+ (Vua Slime defeated), guide back to Thành Phố Aetheria
-      if (ch1Step >= 6 && hasCh1) {
-        return portalToHub();
-      }
+      const fepOpen = !!(dg.floorExitPortal && ((dg.floorExitPortal.unlocked && dg.floorExitPortal.locked !== true) || ds.bossDefeated || ds.floorExitUnlocked));
       if (dg.floor === 1) {
+        if (fepOpen) {
+          return setT(dg.floorExitPortal.x, dg.floorExitPortal.y, dg.floorExitPortal.label, dg.floorExitPortal, 'portal', null, 80);
+        }
+        const wl = findLiveEnemy(e => this.isEntityCurrentFloorBoss(e) || e.bossId === 'boss_ch1_f1_goblin_warlord' || e.mType === 'goblin_warlord');
+        if (wl) return setT(wl.x, wl.y, 'Hạ Thủ Lĩnh Chiến Trống', wl, 'combat', null, 128);
         const ba = findNpc('npc_woodcutter_ba');
         if (ba && !talkedMap.npc_woodcutter_ba && !(Account.hasSeenScene && Account.hasSeenScene('ch1_forest_gate'))) {
           return setT(ba.x, ba.y, `Gặp ${ba.name}`, ba, 'npc', ba.id, 84);
@@ -2981,12 +3244,13 @@ const Game = {
             return setT(bestDrum.x, bestDrum.y, `Phá ${bestDrum.label} (còn ${rem})`, bestDrum, 'combat', null, 94);
           }
         }
-        const wl = findLiveEnemy(e => e.bossId === 'boss_ch1_f1_goblin_warlord' || e.mType === 'goblin_warlord');
-        if (wl) return setT(wl.x, wl.y, 'Hạ Thủ Lĩnh Chiến Trống', wl, 'combat', null, 128);
-        if (dg.floorExitPortal && dg.floorExitPortal.unlocked) {
+        if (dg.bossPos) return setT(dg.bossPos.x, dg.bossPos.y, 'Tiến vào Trận Địa Thủ Lĩnh Chiến Trống', dg.bossPos, 'point', null, 110);
+      } else if (dg.floor === 2) {
+        if (fepOpen) {
           return setT(dg.floorExitPortal.x, dg.floorExitPortal.y, dg.floorExitPortal.label, dg.floorExitPortal, 'portal', null, 80);
         }
-      } else if (dg.floor === 2) {
+        const sm = findLiveEnemy(e => this.isEntityCurrentFloorBoss(e) || e.bossId === 'boss_ch1_f2_slime_matriarch' || e.mType === 'slime_matriarch');
+        if (sm) return setT(sm.x, sm.y, 'Hạ Mẫu Thể Slime Tím', sm, 'combat', null, 128);
         const kn = findNpc('npc_lost_knight_ch1');
         if (kn && !talkedMap.npc_lost_knight_ch1) {
           return setT(kn.x, kn.y, `Gặp ${kn.name}`, kn, 'npc', kn.id, 84);
@@ -3003,16 +3267,18 @@ const Game = {
             return setT(bestSh.x, bestSh.y, `Thu hồi ${bestSh.label} (${got}/${dg.patrolShards.length})`, bestSh, 'object', null, 84);
           }
         }
-        const sm = findLiveEnemy(e => e.bossId === 'boss_ch1_f2_slime_matriarch' || e.mType === 'slime_matriarch');
-        if (sm) return setT(sm.x, sm.y, 'Hạ Mẫu Thể Slime Tím', sm, 'combat', null, 128);
-        if (dg.floorExitPortal && dg.floorExitPortal.unlocked) {
-          return setT(dg.floorExitPortal.x, dg.floorExitPortal.y, dg.floorExitPortal.label, dg.floorExitPortal, 'portal', null, 80);
-        }
-      } else if (dg.floor === 3) {
-        const sk = findLiveEnemy(e => e.isBoss && (e.bossSprite === 'slime_king' || e.mType === 'slime'));
+        if (dg.bossPos) return setT(dg.bossPos.x, dg.bossPos.y, 'Tiến vào Phòng Mẫu Thể Slime Tím', dg.bossPos, 'point', null, 110);
+      } else if (dg.floor >= 3) {
+        const sk = findLiveEnemy(e => this.isEntityCurrentFloorBoss(e) || (e.isBoss && (e.bossSprite === 'slime_king' || e.mType === 'slime')));
         if (sk) return setT(sk.x, sk.y, 'Hạ Vua Slime Hoàng Kim', sk, 'combat', null, 138);
-        if (ds.bossRitualState === 'idle' && dg.bossPos) {
+        if (!ds.bossDefeated && ds.bossRitualState !== 'defeated' && (!hasCh1 || ch1Step < 6) && dg.bossPos) {
           return setT(dg.bossPos.x, dg.bossPos.y, 'Bệ Vương Miện Cổ — Triệu Hồi Vua Slime', dg.bossPos, 'ritual', null, 102);
+        }
+        if (ds.bossDefeated && m.returnPortal) {
+          return portalToHub();
+        }
+        if (ch1Step >= 6 && hasCh1) {
+          return portalToHub();
         }
         return portalToHub();
       }
@@ -3736,7 +4002,8 @@ const Game = {
       }
       if (dg.floorExitPortal && dist(p.x, p.y, dg.floorExitPortal.x, dg.floorExitPortal.y) <= 98) {
         const fep = dg.floorExitPortal;
-        if (fep.unlocked) {
+        const isPortalOpen = !!((fep.unlocked && fep.locked !== true) || ds.bossDefeated || ds.floorExitUnlocked);
+        if (isPortalOpen) {
           this.nearbyInteract = { kind: 'floor_exit_portal', targetFloor: fep.targetFloor, label: `🌀 ${fep.label} [F]` };
         } else {
           const lockTxt = dg.floor === 1
@@ -6539,17 +6806,11 @@ const Game = {
       // Unlock Goblin Camp Palisades (or Multi-Floor F1 Exit Portal to Floor 2!)
       if (this.activeBoss === e) this.activeBoss = null;
       Account.progress.bossKills++;
-      if (e.isFloorSubBoss && this.dungeon && this.dungeonState) {
-        this.dungeonState.floorSubBossDefeated = true;
-        this.dungeonState.floorCleared = true;
-        this.dungeonState.floorExitUnlocked = true;
-        if (this.dungeon.floorExitPortal) this.dungeon.floorExitPortal.unlocked = true;
-        if (Account.unlockChapterFloor) Account.unlockChapterFloor(this.dungeon.mapId || 1, 2);
+      if ((this.isEntityCurrentFloorBoss(e) || e.isFloorSubBoss) && this.dungeon && this.dungeonState) {
+        this.unlockFloorAfterBossDefeat(e);
         Account.gold += 450;
         Account.addPotion('potion_hp', 2, 99);
-        SFX.play('lvl');
         UI.toast('🎉 Giải cứu thành công! +450🪙 +2 Bình Máu — Cổng sang Tầng 2/3: Phế Tích Đội Tuần Tra đã mở!', 'text-emerald-300');
-        if (NetMgr.isHost() && this.getSerializableDungeonState) NetMgr.emitDungeonState(this.getSerializableDungeonState());
       } else {
         if (this.dungeon && this.dungeonState) {
           this.dungeonState.goblinCampState = 'defeated';
@@ -6585,14 +6846,8 @@ const Game = {
       Account.progress.bossKills++;
       if (this.activeBoss === e) this.activeBoss = null;
       if (this.dungeon && this.dungeonState) {
-        this.dungeonState.floorSubBossDefeated = true;
-        this.dungeonState.floorCleared = true;
-        this.dungeonState.floorExitUnlocked = true;
-        if (this.dungeon.floorExitPortal) this.dungeon.floorExitPortal.unlocked = true;
-        if (Account.unlockChapterFloor) Account.unlockChapterFloor(this.dungeon.mapId || 1, 3);
-        if (NetMgr.isHost() && this.getSerializableDungeonState) NetMgr.emitDungeonState(this.getSerializableDungeonState());
+        this.unlockFloorAfterBossDefeat(e);
       }
-      SFX.play('lvl');
       UI.toast('🎉 Hạ Mẫu Thể Slime Tím! +550🪙 — Cổng sang Tầng 3/3: Thung Lũng Vương Miện đã mở!', 'text-purple-300');
       return;
     } else if (isMiniBoss && (e.mType === 'swamp_hydra' || e.mType === 'swamp_scorpion_boss')) {
@@ -6843,6 +7098,8 @@ const Game = {
       }
 
       if (this.dungeon && this.dungeonState) {
+        this.dungeonState.bossDefeated = true;
+        this.dungeonState.floorCleared = true;
         this.dungeonState.bossRitualState = 'defeated';
         if (this.dungeon.bossDoor) this.dungeon.bossDoor.arenaLocked = false;
         this.bossUlt = null;
@@ -7146,6 +7403,7 @@ const Game = {
         actor.hp = 0; Input.keys = {}; Input.atk = false;
         this.resetActiveBossEncounterOnWipe();
         this.state = 'DEAD';
+        this._deadFrameRendered = false;
         const cfBtn = document.getElementById('btnRespawnCampfire');
         if (cfBtn) {
           const canDomainGate = !!(this.currentMap && this.currentMap.isDomain && this.suspendedMazeState);
@@ -8183,7 +8441,7 @@ const Game = {
       r, level: lv, hp, maxHp: hp,
       atk: Math.max(4, Math.round(baseAtk)),
       def: baseDef, spd,
-      isElite, isBoss: false,
+      isElite, isBoss: false, isFloorBoss: false, isFloorSubBoss: false,
       roomGuard: !!opts.roomGuard,
       ownerRoomId: opts.ownerRoomId,
       packId: opts.packId || null,
@@ -8338,13 +8596,21 @@ const Game = {
     const bossAtkMult = typeof BOSS_QUALITY_ATK_MULT !== 'undefined' ? BOSS_QUALITY_ATK_MULT : 1.45;
     const hp = cfg.hp ?? Math.round((mType === 'bloodwolf' ? (1900 + lv * 180) : mType === 'mimic' ? (1300 + lv * 145) : (1850 + lv * 195)) * wtM * (isEventBoss ? 1 : coopScale.hpMult) * bossHpMult);
     const atk = cfg.atk ?? Math.round((mType === 'bloodwolf' ? (24 + lv * 3.5) : mType === 'mimic' ? (20 + lv * 3.1) : (22 + lv * 3.5)) * wtM * (isEventBoss ? 1 : coopScale.atkMult) * bossAtkMult);
+    const curFl = (this.dungeon && this.dungeon.floor) || this.currentFloor || 1;
+    const isFloorBoss = !!cfg.isFloorBoss;
     const boss = {
       id: Math.random(),
       netId: this.allocNetId(),
+      bossId: cfg.bossId || null,
       name,
       mType,
       bossSprite,
+      fallbackMobSprite: cfg.fallbackMobSprite || null,
+      fallbackScale: cfg.fallbackScale || null,
+      subBossAuraColor: cfg.subBossAuraColor || null,
+      subBossAuraFill: cfg.subBossAuraFill || null,
       mapId: cfg.mapId ?? m.id,
+      ownerRoomId: cfg.ownerRoomId ?? null,
       x: bx, y: by,
       lastSafeX: bx, lastSafeY: by,
       r: rBoss,
@@ -8354,8 +8620,14 @@ const Game = {
       def: cfg.def ?? Math.round(lv * 2.0),
       spd: cfg.spd ?? (mType === 'bloodwolf' ? 124 : mType === 'mimic' ? 112 : 96),
       isBoss: true,
+      isFloorBoss,
+      isFloorSubBoss: !!cfg.isFloorSubBoss,
+      bossChapter: cfg.bossChapter ?? (isFloorBoss ? (cfg.mapId ?? m.id) : null),
+      bossFloor: cfg.bossFloor ?? cfg.floorNum ?? (isFloorBoss ? curFl : null),
+      floorNum: cfg.floorNum ?? cfg.bossFloor ?? (isFloorBoss ? curFl : null),
       isEventBoss,
       isMiniBoss: !!cfg.isMiniBoss,
+      miniBossKey: cfg.miniBossKey || null,
       isRiftGuardian: !!cfg.isRiftGuardian,
       eventType: cfg.eventType || null,
       phase: 1,
@@ -8363,7 +8635,13 @@ const Game = {
       pat: 0,
       hitFlash: 0, stun: 0, freeze: 0, slow: 0, root: 0, heavySlow: 0, armorBreak: 0
     };
+    if (cfg.drumSummonCd !== undefined) boss.drumSummonCd = cfg.drumSummonCd;
+    if (cfg.splitTriggered !== undefined) boss.splitTriggered = !!cfg.splitTriggered;
     if (!isEventBoss && cfg.nextUltTimer !== undefined) boss.nextUltTimer = cfg.nextUltTimer;
+    if (isFloorBoss && this.dungeonState) {
+      this.dungeonState.bossSpawned = true;
+      if (boss.isFloorSubBoss) this.dungeonState.floorSubBossSpawned = true;
+    }
 
     this.enemies.push(boss);
     this.activeBoss = boss;
@@ -9392,6 +9670,8 @@ const Game = {
       mf: (this.dungeon && this.dungeon.totalFloors > 1) ? {
         fl: ds.floor || 1,
         fc: ds.floorCleared ? 1 : 0,
+        bs: ds.bossSpawned ? 1 : 0,
+        bd: ds.bossDefeated ? 1 : 0,
         fss: ds.floorSubBossSpawned ? 1 : 0,
         fsd: ds.floorSubBossDefeated ? 1 : 0,
         fe: ds.floorExitUnlocked ? 1 : 0,
@@ -9502,10 +9782,15 @@ const Game = {
     if (dState.mf) {
       const mf = dState.mf;
       ds.floorCleared = !!mf.fc;
+      ds.bossSpawned = !!(mf.bs || mf.fss);
+      ds.bossDefeated = !!(mf.bd || mf.fsd);
       ds.floorSubBossSpawned = !!mf.fss;
       ds.floorSubBossDefeated = !!mf.fsd;
-      ds.floorExitUnlocked = !!mf.fe;
-      if (dg.floorExitPortal) dg.floorExitPortal.unlocked = !!mf.fe;
+      ds.floorExitUnlocked = !!(mf.fe || ds.bossDefeated);
+      if (dg.floorExitPortal) {
+        dg.floorExitPortal.unlocked = !!ds.floorExitUnlocked;
+        dg.floorExitPortal.locked = !ds.floorExitUnlocked;
+      }
       if (Array.isArray(mf.wd) && dg.warDrums) {
         let broken = 0;
         dg.warDrums.forEach((wd, i) => {
@@ -9563,7 +9848,11 @@ const Game = {
           const bossHpMult = typeof BOSS_QUALITY_HP_MULT !== 'undefined' ? BOSS_QUALITY_HP_MULT : 2.15;
           const bossAtkMult = typeof BOSS_QUALITY_ATK_MULT !== 'undefined' ? BOSS_QUALITY_ATK_MULT : 1.45;
           const hp = Math.round((1850 + lv * 195) * wtM * coopScale.hpMult * (isTreantGatekeeper ? 1.38 : 1.0) * bossHpMult);
+          const fCfg = this.getCurrentFloorConfig();
+          const curFl = (dg && dg.floor) || this.currentFloor || 1;
+          const floorBossId = (fCfg && (fCfg.bossId || fCfg.subBossId)) || `boss_ch${m.id}_f${curFl}`;
           const boss = this.spawnBoss({
+            bossId: floorBossId,
             name: m.bossName,
             mType: m.bossType,
             bossSprite: m.bossSprite || null,
@@ -9572,6 +9861,10 @@ const Game = {
             spawnY: dg.bossPos.y,
             room: dg.bossRoom,
             clearance: 28,
+            isFloorBoss: true,
+            bossChapter: m.id,
+            bossFloor: curFl,
+            floorNum: curFl,
             isEventBoss: false,
             r: 52,
             level: lv,
@@ -9842,8 +10135,29 @@ const Game = {
           }
         }
       }
+      // Floor Boss Failsafe: nếu Boss tầng đã spawn mà không còn thực thể isFloorBoss nào đang sống (vd chết vì DOT/skill đặc biệt bị lọt onDeath) -> tự mở cổng ngay!
+      if ((ds.bossSpawned || ds.floorSubBossSpawned) && !ds.bossDefeated && !this.bossCutscene) {
+        let floorBossAlive = false;
+        for (let ei = 0; ei < this.enemies.length; ei++) {
+          const en = this.enemies[ei];
+          if (en && en.hp > 0 && this.isEntityCurrentFloorBoss(en)) {
+            floorBossAlive = true;
+            break;
+          }
+        }
+        if (!floorBossAlive) {
+          this.unlockFloorAfterBossDefeat(null);
+        }
+      }
+      if (ds.bossDefeated && dg.floorExitPortal && (!dg.floorExitPortal.unlocked || dg.floorExitPortal.locked === true)) {
+        dg.floorExitPortal.unlocked = true;
+        dg.floorExitPortal.locked = false;
+        ds.floorExitUnlocked = true;
+      }
+
       if (ds.floorPortalGrace > 0) ds.floorPortalGrace = Math.max(0, ds.floorPortalGrace - dt);
-      if (dg.floorExitPortal && dg.floorExitPortal.unlocked && (ds.floorPortalGrace || 0) <= 0 && !this.transitioning) {
+      const fepOpen = !!(dg.floorExitPortal && ((dg.floorExitPortal.unlocked && dg.floorExitPortal.locked !== true) || ds.bossDefeated || ds.floorExitUnlocked));
+      if (fepOpen && (ds.floorPortalGrace || 0) <= 0 && !this.transitioning) {
         if (distSq(p.x, p.y, dg.floorExitPortal.x, dg.floorExitPortal.y) <= 44 * 44) {
           this.advanceChapterFloor(dg.floorExitPortal.targetFloor);
           return;
@@ -9995,6 +10309,7 @@ const Game = {
             Pools.spawnFloat(tActor.x, tActor.y - 42, '🛡️ CỘT ĐÁ ĐỠ ĐÒN!', '#38bdf8', 18, 1.0, true);
           } else {
             this.damageActor(tActor, (tActor.maxHp || 200) * 0.48, true);
+            if (this.state !== 'PLAYING') return;
           }
         }
         if (hitPillars.size > 0) {
@@ -10088,13 +10403,19 @@ const Game = {
           const bossHpMult = typeof BOSS_QUALITY_HP_MULT !== 'undefined' ? BOSS_QUALITY_HP_MULT : 2.15;
           const bossAtkMult = typeof BOSS_QUALITY_ATK_MULT !== 'undefined' ? BOSS_QUALITY_ATK_MULT : 1.45;
           const hp = Math.round((1650 + lv * 185) * wtM * coopScale.hpMult * bossHpMult);
+          const fCfg = this.getCurrentFloorConfig();
           this.spawnBoss({
+            bossId: (fCfg && (fCfg.bossId || fCfg.subBossId)) || `boss_ch${m.id}_f1`,
             name: m.bossName,
             mType: m.bossType,
             bossSprite: m.bossSprite || null,
             mapId: m.id,
             spawnX: m.bossPos.x,
             spawnY: m.bossPos.y,
+            isFloorBoss: true,
+            bossChapter: m.id,
+            bossFloor: 1,
+            floorNum: 1,
             isEventBoss: false,
             r: 52,
             level: lv,
@@ -10118,6 +10439,7 @@ const Game = {
 
   /* ==================== MASTER LOOP ==================== */
   masterLoop(now) {
+    this._rafId = null;
     if (!this.lastTime) {
       this.lastTime = now;
       this._fpsCapLastMs = now;
@@ -10130,7 +10452,7 @@ const Game = {
       const targetMs = 1000 / 60;
       const elapsedCap = now - (this._fpsCapLastMs || 0);
       if (elapsedCap < targetMs - 1.2) {
-        requestAnimationFrame(t => this.masterLoop(t));
+        this.scheduleNextFrame();
         return;
       }
       this._fpsCapLastMs = elapsedCap > targetMs * 4 ? now : (now - (elapsedCap % targetMs));
@@ -10169,9 +10491,12 @@ const Game = {
       else this.updateCombat(dt);
       this.renderWorld();
     } else if (this.state === 'DEAD') {
-      this.renderWorld();
+      if (!this._deadFrameRendered) {
+        this._deadFrameRendered = true;
+        this.renderWorld();
+      }
     }
-    requestAnimationFrame(t => this.masterLoop(t));
+    this.scheduleNextFrame();
   },
 
   updateCombat(dt) {
@@ -10413,6 +10738,7 @@ const Game = {
 
     this.updateActorTimers(p, dt);
     this.updateDungeon(dt);
+    if (this.state !== 'PLAYING') return;
 
     // Pause action smoothly during 1.85s Boss Awakening Cutscene!
     if (this.bossCutscene) {
@@ -11097,7 +11423,10 @@ const Game = {
             const zrSq = z.r * z.r;
             for (let ai = 0; ai < activeActors.length; ai++) {
               const ta = activeActors[ai];
-              if (ta && !ta.downed && distSq(ta.x, ta.y, z.x, z.y) <= zrSq) this.damageActor(ta, (ta.maxHp || 200) * 0.085);
+              if (ta && !ta.downed && distSq(ta.x, ta.y, z.x, z.y) <= zrSq) {
+                this.damageActor(ta, (ta.maxHp || 200) * 0.085);
+                if (this.state !== 'PLAYING') return;
+              }
             }
           } else {
             let totalDmg = 0;
@@ -11209,6 +11538,7 @@ const Game = {
             if (distSq(ta.x, ta.y, z.x, z.y) <= hr * hr) {
               ta.slowed = Math.max(ta.slowed || 0, 0.75);
               this.damageActor(ta, z.dmg || 26);
+              if (this.state !== 'PLAYING') return;
             }
           }
         }
@@ -11258,6 +11588,7 @@ const Game = {
               } else {
                 this.damageActor(ta, z.dmg || Math.round((ta.maxHp || 200) * 0.05));
               }
+              if (this.state !== 'PLAYING') return;
             }
           }
         }
@@ -11303,6 +11634,7 @@ const Game = {
               const perp = -rx * sinA + ry * cosA;
               if (proj >= -10 && proj <= len + 18 && Math.abs(perp) <= halfW + (ta.r || 18) * 0.6) {
                 this.damageActor(ta, z.dmg || 26);
+                if (this.state !== 'PLAYING') return;
                 if (isBoneBreath) ta.boneFireSlow = Math.max(ta.boneFireSlow || 0, 0.65);
                 else this.applyPlayerPoison(ta, 1, 3.6, 0.020);
               }
@@ -11342,6 +11674,7 @@ const Game = {
             const hr = expR + (ta.r || 18);
             if (distSq(ta.x, ta.y, z.x, z.y) <= hr * hr) {
               this.damageActor(ta, z.dmg || 32);
+              if (this.state !== 'PLAYING') return;
               this.applyPlayerPoison(ta, 1, 3.8, 0.022);
             }
           }
@@ -11373,6 +11706,7 @@ const Game = {
             if ((ta.iFrame || 0) <= 0 && (ta.dashT || 0) <= 0) {
               z.hitIds.add(aid);
               this.damageActor(ta, z.dmg || 45);
+              if (this.state !== 'PLAYING') return;
             }
           }
         }
@@ -11473,7 +11807,10 @@ const Game = {
           if (z.isHazard) {
             for (let ai = 0; ai < activeActors.length; ai++) {
               const ta = activeActors[ai];
-              if (ta && !ta.downed && distSq(ta.x, ta.y, z.x, z.y) <= zrSq) this.damageActor(ta, (ta.maxHp || 200) * 0.09);
+              if (ta && !ta.downed && distSq(ta.x, ta.y, z.x, z.y) <= zrSq) {
+                this.damageActor(ta, (ta.maxHp || 200) * 0.09);
+                if (this.state !== 'PLAYING') return;
+              }
             }
           } else {
             const stType = z.status || (z.type === 'deathfield' ? 'poison' : z.type === 'blizzard' ? 'freeze' : z.type === 'orbital' ? 'burn' : null);
@@ -11719,7 +12056,9 @@ const Game = {
 
     // Enemy Projectiles & Telegraphs (blocked by Dungeon walls & Stone Pillars, capped at 80, pooled + swap-and-pop!)
     for (let i = this.eProjs.length - 1; i >= 0; i--) {
-      const ep = this.eProjs[i]; ep.x += ep.vx * dt; ep.y += ep.vy * dt; ep.life -= dt;
+      const ep = this.eProjs[i];
+      if (!ep) { Pools.swapPop(this.eProjs, i); continue; }
+      ep.x += ep.vx * dt; ep.y += ep.vy * dt; ep.life -= dt;
       if (ep.splitDist > 0 && distSq(ep.x, ep.y, ep.startX || ep.x, ep.startY || ep.y) >= ep.splitDist * ep.splitDist) {
         this.splitSlimeOrb(ep);
         Pools.freeEProj(ep); Pools.swapPop(this.eProjs, i); continue;
@@ -11745,6 +12084,7 @@ const Game = {
       const pHitR = ep.r + p.r - 3;
       if (pHitR > 0 && distSq(ep.x, ep.y, p.x, p.y) < pHitR * pHitR) {
         this.damageActor(p, ep.dmg, false, ep.armorPen || 0);
+        if (this.state !== 'PLAYING') return;
         if (ep.poisonStacks > 0) this.applyPlayerPoison(p, ep.poisonStacks, ep.poisonDur || 4.0, ep.poisonPct || 0.02);
         spawnMatriarchPuddle(ep);
         Pools.freeEProj(ep); Pools.swapPop(this.eProjs, i);
@@ -11756,6 +12096,7 @@ const Game = {
           const cpHitR = ep.r + cp.r - 3;
           if (cpHitR > 0 && distSq(ep.x, ep.y, cp.x, cp.y) < cpHitR * cpHitR) {
             this.damageActor(cp, ep.dmg, false, ep.armorPen || 0);
+            if (this.state !== 'PLAYING') return;
             if (ep.poisonStacks > 0) this.applyPlayerPoison(cp, ep.poisonStacks, ep.poisonDur || 4.0, ep.poisonPct || 0.02);
             Pools.freeEProj(ep); Pools.swapPop(this.eProjs, i);
             break;
@@ -11764,7 +12105,9 @@ const Game = {
       }
     }
     for (let i = this.telegraphs.length - 1; i >= 0; i--) {
-      const tg = this.telegraphs[i]; tg.t += dt;
+      const tg = this.telegraphs[i];
+      if (!tg) { Pools.swapPop(this.telegraphs, i); continue; }
+      tg.t += dt;
       if (tg.t >= tg.dur) {
         if (tg.visualOnly) {
           if (typeof tg.onComplete === 'function') tg.onComplete();
@@ -11829,10 +12172,16 @@ const Game = {
           const cr = tg.r + (act.r || 18);
           return distSq(act.x, act.y, tg.x, tg.y) < cr * cr;
         };
-        if (hitTestTg(p)) applyTgHit(p);
+        if (hitTestTg(p)) {
+          applyTgHit(p);
+          if (this.state !== 'PLAYING') return;
+        }
         if (NetMgr.isHost()) {
           for (const cp of this.coopPlayers.values()) {
-            if (!cp.downed && hitTestTg(cp)) applyTgHit(cp);
+            if (!cp.downed && hitTestTg(cp)) {
+              applyTgHit(cp);
+              if (this.state !== 'PLAYING') return;
+            }
           }
         }
         // Custom Boss / Mini-Boss Impact VFX & Post-Effects
@@ -12269,6 +12618,7 @@ const Game = {
       const eAtk = this.getEnemyEffAtk(e);
       if (tp === p && !e.airborne && !e.burrowed && d2 < meleeStopSq) {
         this.hitPlayer(eAtk * dt * 2.2);
+        if (this.state !== 'PLAYING') return;
         if (e.mType === 'scorpion') this.applyPlayerPoison(p, 1, 3.0, 0.018);
         else if (e.mType === 'slime_ice') p.slowed = Math.max(p.slowed || 0, 1.8);
       }

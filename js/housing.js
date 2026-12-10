@@ -1399,26 +1399,35 @@ const CityHousingRenderer = {
   _paintCityGround(c, W, H, chunkRect = null) {
     const P = 4; // Crisp 4px ground pixel grid matching chunky JRPG buildings & heroes
     c.imageSmoothingEnabled = false;
+    const inChunk = (rx, ry, rw, rh) => !chunkRect || !(rx + rw < chunkRect.left || rx > chunkRect.right || ry + rh < chunkRect.top || ry > chunkRect.bottom);
 
     // 1. Lush JRPG Pixel Meadow Grass Base + Stepped-Pixel Grass Patches, Blades & Wildflowers (ZERO ellipse/arc!)
     c.fillStyle = '#4f8442';
-    c.fillRect(0, 0, W, H);
+    if (chunkRect) {
+      const bx0 = Math.max(0, Math.floor(chunkRect.left)), by0 = Math.max(0, Math.floor(chunkRect.top));
+      const bx1 = Math.min(W, Math.ceil(chunkRect.right)), by1 = Math.min(H, Math.ceil(chunkRect.bottom));
+      c.fillRect(bx0, by0, Math.max(0, bx1 - bx0), Math.max(0, by1 - by0));
+    } else {
+      c.fillRect(0, 0, W, H);
+    }
 
-    // Deterministic stepped-pixel grass variation patches
+    // Deterministic stepped-pixel grass variation patches (culled strictly to chunkRect!)
     for (let i = 0; i < 420; i++) {
       const gx = (Math.floor(((i * 733 + 173) % (W - 360)) / P) * P) + 180;
       const gy = (Math.floor(((i * 991 + 139) % (H - 360)) / P) * P) + 180;
       const pw = (10 + (i % 9) * 3) * P;
       const ph = (6 + (i % 5) * 2) * P;
+      if (!inChunk(gx, gy, pw, ph)) continue;
       c.fillStyle = i % 3 === 0 ? '#5c944b' : i % 3 === 1 ? '#447539' : '#659e52';
       c.fillRect(gx + P, gy, pw - P * 2, ph);
       c.fillRect(gx, gy + P, pw, ph - P * 2);
     }
-    // Crisp 3-pixel JRPG grass tufts & tiny meadow blossoms
+    // Crisp 3-pixel JRPG grass tufts & tiny meadow blossoms (culled strictly to chunkRect!)
     const wildCols = ['#fde047', '#f472b6', '#ffffff', '#bae6fd'];
     for (let i = 0; i < 520; i++) {
       const tx = (Math.floor(((i * 619 + 211) % (W - 320)) / P) * P) + 160;
       const ty = (Math.floor(((i * 853 + 157) % (H - 320)) / P) * P) + 160;
+      if (!inChunk(tx - 4, ty - 8, 20, 20)) continue;
       c.fillStyle = '#38632f';
       c.fillRect(tx, ty, P, P * 2);
       c.fillRect(tx + P * 2, ty + P, P, P);
@@ -1430,22 +1439,25 @@ const CityHousingRenderer = {
       }
     }
 
-    // Helper: Crisp Pixel-Art Cobblestone Road with Stepped Stone Curbs & Brick Flagstones
+    // Helper: Crisp Pixel-Art Cobblestone Road with Stepped Stone Curbs & Brick Flagstones (chunkRect-culled!)
     const drawPixelCobbleRoad = (rx, ry, rw, rh, curbCol = '#c8bba4', baseCol = '#8e806d', brickCol = '#a69883', darkCol = '#6e6253') => {
       rx = Math.round(rx); ry = Math.round(ry); rw = Math.round(rw); rh = Math.round(rh);
+      if (!inChunk(rx - 8, ry - 8, rw + 16, rh + 16)) return;
       // Dark pixel outline border
       c.fillStyle = PIXEL_INK;
       c.fillRect(rx - 4, ry - 4, rw + 8, rh + 8);
       // Mortar base
       c.fillStyle = baseCol;
       c.fillRect(rx, ry, rw, rh);
-      // Curbstones along the road edges
+      // Curbstones along the road edges (clamped to chunkRect!)
       c.fillStyle = curbCol;
       if (rw >= rh) {
         c.fillRect(rx, ry, rw, 12);
         c.fillRect(rx, ry + rh - 12, rw, 12);
         c.fillStyle = darkCol;
-        for (let cx = rx; cx < rx + rw; cx += 36) {
+        const cx0 = chunkRect ? Math.max(rx, rx + Math.floor((chunkRect.left - rx) / 36) * 36) : rx;
+        const cx1 = chunkRect ? Math.min(rx + rw, chunkRect.right + 36) : (rx + rw);
+        for (let cx = cx0; cx < cx1; cx += 36) {
           c.fillRect(cx, ry, 4, 12);
           c.fillRect(cx, ry + rh - 12, 4, 12);
         }
@@ -1453,19 +1465,26 @@ const CityHousingRenderer = {
         c.fillRect(rx, ry, 12, rh);
         c.fillRect(rx + rw - 12, ry, 12, rh);
         c.fillStyle = darkCol;
-        for (let cy = ry; cy < ry + rh; cy += 36) {
+        const cy0 = chunkRect ? Math.max(ry, ry + Math.floor((chunkRect.top - ry) / 36) * 36) : ry;
+        const cy1 = chunkRect ? Math.min(ry + rh, chunkRect.bottom + 36) : (ry + rh);
+        for (let cy = cy0; cy < cy1; cy += 36) {
           c.fillRect(rx, cy, 12, 4);
           c.fillRect(rx + rw - 12, cy, 12, 4);
         }
       }
-      // Staggered pixel cobblestones (3-tone flat pixel tiles)
+      // Staggered pixel cobblestones (3-tone flat pixel tiles — clamped strictly to chunkRect!)
       const xStart = rw >= rh ? rx + 8 : rx + 16;
       const xEnd = rw >= rh ? rx + rw - 28 : rx + rw - 36;
       const yStart = rw >= rh ? ry + 16 : ry + 8;
       const yEnd = rw >= rh ? ry + rh - 28 : ry + rh - 20;
-      for (let py = yStart, row = 0; py < yEnd; py += 24, row++) {
+      const row0 = chunkRect ? Math.max(0, Math.floor((chunkRect.top - yStart) / 24)) : 0;
+      const pyEnd = chunkRect ? Math.min(yEnd, chunkRect.bottom + 24) : yEnd;
+      const pxEnd = chunkRect ? Math.min(xEnd, chunkRect.right + 36) : xEnd;
+      for (let row = row0, py = yStart + row0 * 24; py < pyEnd; py += 24, row++) {
         const off = (row % 2) * 18;
-        for (let px = xStart + off; px < xEnd; px += 36) {
+        const rowX0 = xStart + off;
+        const col0 = chunkRect ? Math.max(0, Math.floor((chunkRect.left - rowX0) / 36)) : 0;
+        for (let px = rowX0 + col0 * 36; px < pxEnd; px += 36) {
           const shade = ((px * 7 + py * 13) % 5 === 0) ? darkCol : brickCol;
           c.fillStyle = shade;
           c.fillRect(px, py, 28, 16);
@@ -1475,9 +1494,10 @@ const CityHousingRenderer = {
       }
     };
 
-    // Helper: Pixel-Art Flagstone Courtyard / Sidewalk Apron (stepped corners, ZERO roundRect!)
+    // Helper: Pixel-Art Flagstone Courtyard / Sidewalk Apron (stepped corners, chunkRect-culled!)
     const drawPixelPlaza = (rx, ry, rw, rh, base = '#cfc2ab', hi = '#dfd4be', seam = '#8c7e6a') => {
       rx = Math.round(rx); ry = Math.round(ry); rw = Math.round(rw); rh = Math.round(rh);
+      if (!inChunk(rx - 8, ry - 8, rw + 16, rh + 16)) return;
       c.fillStyle = PIXEL_INK;
       c.fillRect(rx + 4, ry - 4, rw - 8, rh + 8);
       c.fillRect(rx - 4, ry + 4, rw + 8, rh - 8);
@@ -1485,29 +1505,37 @@ const CityHousingRenderer = {
       c.fillRect(rx, ry, rw, rh);
       c.fillStyle = hi;
       c.fillRect(rx + 4, ry + 4, rw - 8, 8);
-      // Pixel flagstone grid
+      // Pixel flagstone grid (clamped to chunkRect!)
       c.fillStyle = seam;
-      for (let x = rx + 40; x < rx + rw - 8; x += 40) c.fillRect(x, ry + 4, 3, rh - 8);
-      for (let y = ry + 40; y < ry + rh - 8; y += 40) c.fillRect(rx + 4, y, rw - 8, 3);
+      const x0 = chunkRect ? Math.max(rx + 40, rx + Math.ceil((chunkRect.left - rx) / 40) * 40) : (rx + 40);
+      const x1 = chunkRect ? Math.min(rx + rw - 8, chunkRect.right + 40) : (rx + rw - 8);
+      const y0 = chunkRect ? Math.max(ry + 40, ry + Math.ceil((chunkRect.top - ry) / 40) * 40) : (ry + 40);
+      const y1 = chunkRect ? Math.min(ry + rh - 8, chunkRect.bottom + 40) : (ry + rh - 8);
+      for (let x = x0; x < x1; x += 40) c.fillRect(x, ry + 4, 3, rh - 8);
+      for (let y = y0; y < y1; y += 40) c.fillRect(rx + 4, y, rw - 8, 3);
       // Subtle pixel brick highlights
       c.fillStyle = hi;
-      for (let y = ry + 8; y < ry + rh - 36; y += 40) {
-        for (let x = rx + 8; x < rx + rw - 36; x += 40) {
+      const hy0 = chunkRect ? Math.max(ry + 8, ry + 8 + Math.max(0, Math.floor((chunkRect.top - (ry + 8)) / 40)) * 40) : (ry + 8);
+      const hx0 = chunkRect ? Math.max(rx + 8, rx + 8 + Math.max(0, Math.floor((chunkRect.left - (rx + 8)) / 40)) * 40) : (rx + 8);
+      for (let y = hy0; y < Math.min(ry + rh - 36, chunkRect ? chunkRect.bottom + 40 : ry + rh); y += 40) {
+        for (let x = hx0; x < Math.min(rx + rw - 36, chunkRect ? chunkRect.right + 40 : rx + rw); x += 40) {
           if (((x + y) / 40) % 2 === 0) c.fillRect(x, y, 28, 4);
         }
       }
     };
 
-    // Helper: Front-Door Pixel Stepping Stone Path
+    // Helper: Front-Door Pixel Stepping Stone Path (chunkRect-culled!)
     const drawPixelDoorPath = (cx, y1, y2, pw = 80) => {
       const top = Math.round(Math.min(y1, y2));
       const h = Math.round(Math.abs(y2 - y1));
       const left = Math.round(cx - pw / 2);
+      if (!inChunk(left - 8, top - 8, pw + 16, h + 16)) return;
       c.fillStyle = PIXEL_INK;
       c.fillRect(left - 4, top, pw + 8, h);
       c.fillStyle = '#b9ac96';
       c.fillRect(left, top, pw, h);
       for (let py = top + 8; py < top + h - 12; py += 24) {
+        if (chunkRect && (py + 20 < chunkRect.top || py > chunkRect.bottom)) continue;
         c.fillStyle = '#d6cab4';
         c.fillRect(left + 8, py, pw - 16, 14);
         c.fillStyle = '#e7dec9';
@@ -1515,10 +1543,11 @@ const CityHousingRenderer = {
       }
     };
 
-    // Helper: Pixel-Art Framed Flowerbed Strip (flat 3-tone leaves + square pixel blossoms!)
+    // Helper: Pixel-Art Framed Flowerbed Strip (flat 3-tone leaves + square pixel blossoms, chunkRect-culled!)
     const fCols = ['#f472b6', '#fde047', '#c084fc', '#fb7185', '#fef08a', '#38bdf8'];
     const drawPixelFlowerBed = (x, y, w, h) => {
       x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h);
+      if (!inChunk(x - 6, y - 6, w + 12, h + 12)) return;
       c.fillStyle = PIXEL_INK;
       c.fillRect(x - 3, y - 3, w + 6, h + 6);
       c.fillStyle = '#94a3b8';
@@ -1764,27 +1793,42 @@ const CityHousingRenderer = {
         }
       }
     }
-    // Chunky Pixel Battlement Crenels (leaving wide 360px South Battle Gate clear at x: 2620..2980!)
-    for (let x = 52; x < W - 80; x += 80) {
-      c.fillStyle = PIXEL_INK; c.fillRect(x - 3, b - 34, 46, 28);
-      c.fillStyle = '#94a3b8'; c.fillRect(x, b - 31, 40, 22);
-      c.fillStyle = '#cbd5e1'; c.fillRect(x, b - 31, 40, 6);
-      if (x < 2600 || x > 2960) {
-        c.fillStyle = PIXEL_INK; c.fillRect(x - 3, H - b + 6, 46, 28);
-        c.fillStyle = '#94a3b8'; c.fillRect(x, H - b + 9, 40, 22);
-        c.fillStyle = '#cbd5e1'; c.fillRect(x, H - b + 9, 40, 6);
+    // Chunky Pixel Battlement Crenels (chunkRect-culled, leaving wide 360px South Battle Gate clear at x: 2620..2980!)
+    if (inChunk(0, 0, W, b + 16) || inChunk(0, H - b - 16, W, b + 16)) {
+      const bx0 = chunkRect ? Math.max(52, 52 + Math.floor((chunkRect.left - 52) / 80) * 80) : 52;
+      const bx1 = chunkRect ? Math.min(W - 80, chunkRect.right + 80) : (W - 80);
+      for (let x = bx0; x < bx1; x += 80) {
+        if (inChunk(x - 3, b - 34, 46, 28)) {
+          c.fillStyle = PIXEL_INK; c.fillRect(x - 3, b - 34, 46, 28);
+          c.fillStyle = '#94a3b8'; c.fillRect(x, b - 31, 40, 22);
+          c.fillStyle = '#cbd5e1'; c.fillRect(x, b - 31, 40, 6);
+        }
+        if ((x < 2600 || x > 2960) && inChunk(x - 3, H - b + 6, 46, 28)) {
+          c.fillStyle = PIXEL_INK; c.fillRect(x - 3, H - b + 6, 46, 28);
+          c.fillStyle = '#94a3b8'; c.fillRect(x, H - b + 9, 40, 22);
+          c.fillStyle = '#cbd5e1'; c.fillRect(x, H - b + 9, 40, 6);
+        }
       }
     }
-    for (let y = 148; y < H - 148; y += 80) {
-      c.fillStyle = PIXEL_INK; c.fillRect(b - 34, y - 3, 28, 46);
-      c.fillStyle = '#94a3b8'; c.fillRect(b - 31, y, 22, 40);
-      c.fillStyle = '#cbd5e1'; c.fillRect(b - 31, y, 6, 40);
-      c.fillStyle = PIXEL_INK; c.fillRect(W - b + 6, y - 3, 28, 46);
-      c.fillStyle = '#94a3b8'; c.fillRect(W - b + 9, y, 22, 40);
-      c.fillStyle = '#cbd5e1'; c.fillRect(W - b + 9, y, 6, 40);
+    if (inChunk(0, 0, b + 16, H) || inChunk(W - b - 16, 0, b + 16, H)) {
+      const by0 = chunkRect ? Math.max(148, 148 + Math.floor((chunkRect.top - 148) / 80) * 80) : 148;
+      const by1 = chunkRect ? Math.min(H - 148, chunkRect.bottom + 80) : (H - 148);
+      for (let y = by0; y < by1; y += 80) {
+        if (inChunk(b - 34, y - 3, 28, 46)) {
+          c.fillStyle = PIXEL_INK; c.fillRect(b - 34, y - 3, 28, 46);
+          c.fillStyle = '#94a3b8'; c.fillRect(b - 31, y, 22, 40);
+          c.fillStyle = '#cbd5e1'; c.fillRect(b - 31, y, 6, 40);
+        }
+        if (inChunk(W - b + 6, y - 3, 28, 46)) {
+          c.fillStyle = PIXEL_INK; c.fillRect(W - b + 6, y - 3, 28, 46);
+          c.fillStyle = '#94a3b8'; c.fillRect(W - b + 9, y, 22, 40);
+          c.fillStyle = '#cbd5e1'; c.fillRect(W - b + 9, y, 6, 40);
+        }
+      }
     }
-    // 4 Pixel-Art Square Corner Bastion Turrets (ZERO arc()!)
+    // 4 Pixel-Art Square Corner Bastion Turrets (chunkRect-culled, ZERO arc()!)
     for (const [tx, ty] of [[70, 70], [W - 70, 70], [70, H - 70], [W - 70, H - 70]]) {
+      if (!inChunk(tx - 70, ty - 70, 140, 140)) continue;
       CityPixelKit.fillPixelOctagon(c, tx, ty, 58, 58, 16, '#475569', PIXEL_INK, 4, 4);
       CityPixelKit.fillPixelOctagon(c, tx, ty, 40, 40, 12, '#1e3a8a', PIXEL_INK, 4, 4);
       c.fillStyle = '#3b82f6'; c.fillRect(tx - 24, ty - 24, 16, 16);
@@ -1793,22 +1837,29 @@ const CityHousingRenderer = {
     }
     // South City Gate Grand Pixel Stone Pillars
     for (const gx of [2588, 2948]) {
+      if (!inChunk(gx - 8, H - b - 20, 80, b + 24)) continue;
       c.fillStyle = PIXEL_INK; c.fillRect(gx - 4, H - b - 16, 72, b + 16);
       c.fillStyle = '#64748b'; c.fillRect(gx, H - b - 12, 64, b + 12);
       c.fillStyle = '#94a3b8'; c.fillRect(gx + 6, H - b - 6, 52, 16);
     }
 
-    // 12. SUBTLE CARVED DISTRICT STONE FLOOR PLAQUES
+    // 12. SUBTLE CARVED DISTRICT STONE FLOOR PLAQUES (chunkRect-culled!)
+    const plaques = [
+      ['QUẢNG TRƯỜNG TRUNG TÂM AETHERIA', 2800, 2500],
+      ['ĐẠI LỘ THÁNH ĐIỆN & TƯỢNG ĐÀI ORACLE', 2800, 1138],
+      ['KHU LÒ RÈN BORIN & TƯ DINH KHU TÂY', 1360, 2205],
+      ['PHỐ CHỢ • QUÁN TRỌ • THƯ VIỆN PHÍA ĐÔNG', 4220, 2205],
+      ['QUẢNG TRƯỜNG MẠO HIỂM GIẢ & CỔNG CHIẾN ĐẤU NAM', 2800, 3055],
+      ['CÔNG VIÊN HỒ NƯỚC ĐÔNG NAM', 4360, 3365],
+      ['VƯỜN THỰC VẬT TÂY BẮC', 1220, 786]
+    ];
     c.font = '800 15px "Baloo 2", sans-serif';
     c.textAlign = 'center';
     c.fillStyle = 'rgba(43, 30, 46, 0.45)';
-    c.fillText('QUẢNG TRƯỜNG TRUNG TÂM AETHERIA', 2800, 2500);
-    c.fillText('ĐẠI LỘ THÁNH ĐIỆN & TƯỢNG ĐÀI ORACLE', 2800, 1138);
-    c.fillText('KHU LÒ RÈN BORIN & TƯ DINH KHU TÂY', 1360, 2205);
-    c.fillText('PHỐ CHỢ • QUÁN TRỌ • THƯ VIỆN PHÍA ĐÔNG', 4220, 2205);
-    c.fillText('QUẢNG TRƯỜNG MẠO HIỂM GIẢ & CỔNG CHIẾN ĐẤU NAM', 2800, 3055);
-    c.fillText('CÔNG VIÊN HỒ NƯỚC ĐÔNG NAM', 4360, 3365);
-    c.fillText('VƯỜN THỰC VẬT TÂY BẮC', 1220, 786);
+    for (let i = 0; i < plaques.length; i++) {
+      const [txt, px, py] = plaques[i];
+      if (inChunk(px - 260, py - 24, 520, 40)) c.fillText(txt, px, py);
+    }
   },
 
   /* ---------- 2. STATIC CACHED SANCTUARY INTERIOR (2x1 TILES 640x960 <= 1024px!) ---------- */

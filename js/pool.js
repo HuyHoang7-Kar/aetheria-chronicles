@@ -179,6 +179,7 @@ const Pools = {
 
   allocProj(opts) {
     const pr = this.projFree.pop() || { hits: new Set() };
+    pr._inFreePool = false;
     pr.hits.clear();
     pr.ownerId = opts.ownerId;
     pr.ownerActor = opts.ownerActor;
@@ -239,7 +240,8 @@ const Pools = {
   },
 
   freeProj(pr) {
-    if (!pr) return;
+    if (!pr || pr._inFreePool) return;
+    pr._inFreePool = true;
     pr.ownerActor = null;
     pr.homingTarget = null;
     pr.sharedOutHits = null;
@@ -262,6 +264,7 @@ const Pools = {
 
   allocEProj(x, y, vx, vy, r, life, dmg, color, vfxKey = null, opts = null) {
     const ep = this.eProjFree.pop() || {};
+    ep._inFreePool = false;
     ep.x = x; ep.y = y; ep.vx = vx; ep.vy = vy;
     ep.r = r; ep.life = life; ep.dmg = dmg; ep.color = color;
     ep.vfxKey = vfxKey || null;
@@ -276,12 +279,17 @@ const Pools = {
     ep.poisonStacks = (opts && opts.poisonStacks) || 0;
     ep.poisonDur = (opts && opts.poisonDur) || 0;
     ep.poisonPct = (opts && opts.poisonPct) || 0;
+    ep.spawnCorrosivePuddle = !!(opts && opts.spawnCorrosivePuddle);
+    ep.puddleR = (opts && opts.puddleR) || 0;
     return ep;
   },
 
   freeEProj(ep) {
-    if (!ep) return;
+    if (!ep || ep._inFreePool) return;
+    ep._inFreePool = true;
     ep.vfxKey = null;
+    ep.spawnCorrosivePuddle = false;
+    ep.puddleR = 0;
     ep.splitDist = 0;
     ep.vfxScale = 1.0;
     ep.additive = false;

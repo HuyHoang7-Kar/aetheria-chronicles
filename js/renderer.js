@@ -3777,6 +3777,178 @@ function drawRaggedPixelPath(ctx, mp, chunkRect, passMode = 'all') {
   ctx.restore();
 }
 
+/**
+ * Render strictly Orthogonal / Manhattan tile-aligned paths (horizontal X & vertical Y ONLY, crisp 90-degree L/Z turns!).
+ * Uses a cached dungeon tile mask so intersections & 90° corners merge with zero internal border seams and NEVER cut walls!
+ * Baked ONCE into 512x512 offscreen chunks (zero per-frame overhead, zero shadowBlur/gradients).
+ */
+function drawOrthogonalTilePaths(ctx, orthoPaths, chunkRect, dg) {
+  if (!orthoPaths || !orthoPaths.length || !dg || !dg.grid) return;
+  const CELL = dg.cellSize || 40;
+  const gw = dg.gridW || dg.gridN || 64;
+  const gh = dg.gridH || dg.gridN || 64;
+
+  // Build tile mask ONCE per dungeon (1 = dirt, 2 = ruin_stone)
+  if (!dg._orthoPathMask) {
+    const mask = new Uint8Array(gw * gh);
+    const markCell = (gx, gy, code) => {
+      if (gx < 1 || gy < 1 || gx >= gw - 1 || gy >= gh - 1) return;
+      if (dg.grid[gy * gw + gx] !== 1) return; // Strictly walkable floor only — NEVER overwrite wall_ch1!
+      if (mask[gy * gw + gx] === 0 || code === 2) mask[gy * gw + gx] = code;
+    };
+    for (let pi = 0; pi < orthoPaths.length; pi++) {
+      const mp = orthoPaths[pi];
+      if (!mp || !mp.gridPoints || mp.gridPoints.length < 2) continue;
+      const code = mp.style === 'ruin_stone' ? 2 : 1;
+      const wt = Math.max(2, Math.min(3, mp.widthTiles || 2));
+      const pts = mp.gridPoints;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i], b = pts[i + 1];
+        const x0 = Math.min(a.gx, b.gx), x1 = Math.max(a.gx, b.gx) + wt - 1;
+        const y0 = Math.min(a.gy, b.gy), y1 = Math.max(a.gy, b.gy) + wt - 1;
+        for (let gy = y0; gy <= y1; gy++) {
+          for (let gx = x0; gx <= x1; gx++) markCell(gx, gy, code);
+        }
+      }
+      // Crisp 1-tile inner-elbow fillet at 90-degree bends (strictly on open walkable floor, never protruding past outer straight rim!)
+      for (let i = 1; i < pts.length - 1; i++) {
+        const pPrev = pts[i - 1], pCur = pts[i], pNext = pts[i + 1];
+        const dx1 = Math.sign(pPrev.gx - pCur.gx), dy1 = Math.sign(pPrev.gy - pCur.gy);
+        const dx2 = Math.sign(pNext.gx - pCur.gx), dy2 = Math.sign(pNext.gy - pCur.gy);
+        const isTurn = (dx1 === 0) !== (dx2 === 0);
+        if (!isTurn) continue;
+        // Pick the single inner elbow tile between the two arms (e.g. West+South -> SW inner tile)
+        const dirX = dx1 !== 0 ? dx1 : dx2;
+        const dirY = dy1 !== 0 ? dy1 : dy2;
+        const fx = dirX < 0 ? (pCur.gx - 1) : (pCur.gx + wt);
+        const fy = dirY < 0 ? (pCur.gy - 1) : (pCur.gy + wt);
+        if (fx >= 2 && fy >= 2 && fx < gw - 2 && fy < gh - 2 &&
+            dg.grid[fy * gw + fx] === 1 &&
+            dg.grid[(fy - 1) * gw + fx] === 1 && dg.grid[(fy + 1) * gw + fx] === 1 &&
+            dg.grid[fy * gw + (fx - 1)] === 1 && dg.grid[fy * gw + (fx + 1)] === 1) {
+          markCell(fx, fy, code);
+        }
+      }
+    }
+    dg._orthoPathMask = mask;
+  }
+
+  const mask = dg._orthoPathMask;
+  const gxMin = chunkRect ? Math.max(0, Math.floor(chunkRect.left / CELL) - 1) : 0;
+  const gxMax = chunkRect ? Math.min(gw - 1, Math.ceil(chunkRect.right / CELL) + 1) : gw - 1;
+  const gyMin = chunkRect ? Math.max(0, Math.floor(chunkRect.top / CELL) - 1) : 0;
+  const gyMax = chunkRect ? Math.min(gh - 1, Math.ceil(chunkRect.bottom / CELL) + 1) : gh - 1;
+
+  const isRoad = (gx, gy) => (gx >= 0 && gy >= 0 && gx < gw && gy < gh) ? (mask[gy * gw + gx] !== 0) : false;
+  const hashCell = (gx, gy) => (((Math.imul(gx, 73856093) ^ Math.imul(gy, 19349663)) >>> 0) % 997);
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+
+  for (let gy = gyMin; gy <= gyMax; gy++) {
+    for (let gx = gxMin; gx <= gxMax; gx++) {
+      const code = mask[gy * gw + gx];
+      if (!code) continue;
+
+      const x = gx * CELL;
+      const y = gy * CELL;
+      const hasN = isRoad(gx, gy - 1);
+      const hasS = isRoad(gx, gy + 1);
+      const hasW = isRoad(gx - 1, gy);
+      const hasE = isRoad(gx + 1, gy);
+      const h = hashCell(gx, gy);
+
+      const isStone = code === 2;
+      const pal = isStone
+        ? { edge: '#334155', mid: '#64748b', hi: '#94a3b8', accent: '#475569', moss: '#4d7c0f' }
+        : { edge: '#8b6f47', mid: '#c9ae7a', hi: '#dfc99b', accent: '#a88c5c', moss: '#4d7c0f' };
+
+      // 1. Tile-aligned packed dirt / flagstone base fill
+      ctx.fillStyle = pal.mid;
+      ctx.fillRect(x, y, CELL, CELL);
+
+      // 2. Subtle lighter worn inner strip (only on interior / away from exposed outer curbs)
+      const inL = hasW ? 0 : 8;
+      const inR = hasE ? 0 : 8;
+      const inT = hasN ? 0 : 8;
+      const inB = hasS ? 0 : 8;
+      ctx.fillStyle = pal.hi;
+      if (CELL - inL - inR > 4 && CELL - inT - inB > 4) {
+        ctx.fillRect(x + inL, y + inT, CELL - inL - inR, CELL - inT - inB);
+      }
+
+      // 3. Crisp 4px straight outer curb border ONLY on exposed road-to-grass edges (zero seams at intersections!)
+      ctx.fillStyle = pal.edge;
+      if (!hasN) ctx.fillRect(x, y, CELL, 4);
+      if (!hasS) ctx.fillRect(x, y + CELL - 4, CELL, 4);
+      if (!hasW) ctx.fillRect(x, y, 4, CELL);
+      if (!hasE) ctx.fillRect(x + CELL - 4, y, 4, CELL);
+      // Clean 4px outer corner step on 90-degree outer vertices + inner 4px corner dot for concave turns
+      if (!hasN && !hasW) ctx.fillRect(x + 4, y + 4, 4, 4);
+      if (!hasN && !hasE) ctx.fillRect(x + CELL - 8, y + 4, 4, 4);
+      if (!hasS && !hasW) ctx.fillRect(x + 4, y + CELL - 8, 4, 4);
+      if (!hasS && !hasE) ctx.fillRect(x + CELL - 8, y + CELL - 8, 4, 4);
+      if (hasN && hasW && !isRoad(gx - 1, gy - 1)) ctx.fillRect(x, y, 4, 4);
+      if (hasN && hasE && !isRoad(gx + 1, gy - 1)) ctx.fillRect(x + CELL - 4, y, 4, 4);
+      if (hasS && hasW && !isRoad(gx - 1, gy + 1)) ctx.fillRect(x, y + CELL - 4, 4, 4);
+      if (hasS && hasE && !isRoad(gx + 1, gy + 1)) ctx.fillRect(x + CELL - 4, y + CELL - 4, 4, 4);
+
+      // 4. Crisp tile-aligned internal road texture (flagstone bricks for Ruins, subtle ruts/pebbles for Meadow)
+      if (isStone) {
+        // Neat alternating pixel flagstone joint lines inside the 40x40 tile
+        ctx.fillStyle = pal.accent;
+        ctx.fillRect(x + 4, y + 18, CELL - 8, 2);
+        const midX = (gy % 2 === 0) ? x + 20 : x + 12;
+        ctx.fillRect(midX, y + 4, 2, 14);
+        ctx.fillRect(x + CELL - (midX - x), y + 20, 2, 16);
+        if (h % 5 === 0) {
+          ctx.fillStyle = pal.edge;
+          ctx.fillRect(x + 8 + (h % 3) * 6, y + 8 + ((h >> 2) % 3) * 6, 8, 6);
+          ctx.fillStyle = pal.hi;
+          ctx.fillRect(x + 10 + (h % 3) * 6, y + 10 + ((h >> 2) % 3) * 6, 4, 2);
+        }
+        if (h % 7 === 0 && (!hasN || !hasS || !hasW || !hasE)) {
+          ctx.fillStyle = pal.moss;
+          ctx.fillRect(x + (hasW ? 12 : 4), y + (hasN ? 12 : 4), 6, 4);
+        }
+      } else {
+        // Meadow tamped-dirt texture: subtle horizontal/vertical wheel tracks & occasional flat pebbles
+        if (h % 3 === 0) {
+          ctx.fillStyle = pal.accent;
+          ctx.fillRect(x + 8 + (h % 4) * 4, y + 10 + ((h >> 3) % 4) * 4, 8, 4);
+        }
+        if (h % 5 === 1) {
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(x + 10 + (h % 5) * 4, y + 8 + ((h >> 2) % 5) * 4, 4, 4);
+        }
+      }
+
+      // 5. Light edge accents: tiny pixel pebbles / grass tufts tucked neatly along straight exposed edges!
+      if (!hasN && (h % 4 === 0)) {
+        ctx.fillStyle = isStone ? '#94a3b8' : '#3d7a36';
+        ctx.fillRect(x + 8 + (h % 5) * 4, y - 3, 4, 4);
+        ctx.fillStyle = isStone ? '#64748b' : '#65a30d';
+        ctx.fillRect(x + 10 + (h % 5) * 4, y - 5, 4, 3);
+      }
+      if (!hasS && (h % 4 === 1)) {
+        ctx.fillStyle = isStone ? '#94a3b8' : '#3d7a36';
+        ctx.fillRect(x + 6 + (h % 6) * 4, y + CELL - 1, 4, 4);
+        ctx.fillStyle = isStone ? '#64748b' : '#65a30d';
+        ctx.fillRect(x + 10 + (h % 6) * 4, y + CELL + 1, 4, 3);
+      }
+      if (!hasW && (h % 5 === 2)) {
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(x - 3, y + 10 + (h % 4) * 5, 4, 4);
+      }
+      if (!hasE && (h % 5 === 3)) {
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(x + CELL - 1, y + 8 + (h % 4) * 5, 4, 4);
+      }
+    }
+  }
+  ctx.restore();
+}
+
 /** Render a circular stepped-pixel tamped-dirt clearing pad for Goblin Camps (baked in 512px chunk!) */
 function drawCampDirtPad(ctx, padObj, chunkRect) {
   if (!padObj) return;
@@ -3813,13 +3985,21 @@ function drawDungeonStaticChunkLayer(ctx, game, chunkRect) {
   const dg = game.dungeon;
   if (!dg) return;
 
-  // 0A. Organic Ragged Pixel Footpaths (two-pass: outer curbs first, then inner cores so crossroads merge seamlessly!)
+  // 0A. Footpaths: Orthogonal tile-aligned roads (Ch.1) + organic ragged trails (Ch.2 Swamp)
   if (dg.meadowPaths && dg.meadowPaths.length > 0) {
+    const orthoList = [];
+    const raggedList = [];
     for (let i = 0; i < dg.meadowPaths.length; i++) {
-      drawRaggedPixelPath(ctx, dg.meadowPaths[i], chunkRect, 'edge');
+      const mp = dg.meadowPaths[i];
+      if (mp && mp.orthogonal) orthoList.push(mp);
+      else if (mp) raggedList.push(mp);
     }
-    for (let i = 0; i < dg.meadowPaths.length; i++) {
-      drawRaggedPixelPath(ctx, dg.meadowPaths[i], chunkRect, 'body');
+    if (orthoList.length > 0) {
+      drawOrthogonalTilePaths(ctx, orthoList, chunkRect, dg);
+    }
+    if (raggedList.length > 0) {
+      for (let i = 0; i < raggedList.length; i++) drawRaggedPixelPath(ctx, raggedList[i], chunkRect, 'edge');
+      for (let i = 0; i < raggedList.length; i++) drawRaggedPixelPath(ctx, raggedList[i], chunkRect, 'body');
     }
   }
 
@@ -4815,14 +4995,15 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
     }
   }
 
-  // 7F. Multi-Floor Exit Portal (portal_locked.png -> portal_open.png once Floor Event + Sub-Boss cleared!)
+  // 7F. Multi-Floor Exit Portal (portal_locked.png -> portal_open.png once Floor Boss defeated!)
   if (dg.floorExitPortal) {
     const fep = dg.floorExitPortal;
+    const isPortalOpen = !!((fep.unlocked && fep.locked !== true) || (ds && (ds.bossDefeated || ds.floorExitUnlocked)));
     if (!viewRect || !(fep.x + 140 < viewRect.left || fep.x - 140 > viewRect.right || fep.y + 140 < viewRect.top || fep.y - 140 > viewRect.bottom)) {
-      const lockMsg = fep.unlocked ? '' : (dg.floor === 1 ? 'Hạ Thủ Lĩnh Chiến Trống để mở!' : 'Hạ Mẫu Thể Slime Tím để mở!');
+      const lockMsg = isPortalOpen ? '' : (dg.floor === 1 ? 'Hạ Thủ Lĩnh Chiến Trống để mở!' : 'Hạ Mẫu Thể Slime Tím để mở!');
       renderList.push({
         y: fep.y + 16,
-        fn: () => drawPortal(ctx, fep.x, fep.y, fep.unlocked ? `🌀 ${fep.label} [F]` : `🔒 ${fep.label}`, !!fep.unlocked, '#38bdf8', time, lockMsg)
+        fn: () => drawPortal(ctx, fep.x, fep.y, isPortalOpen ? `🌀 ${fep.label} [F]` : `🔒 ${fep.label}`, isPortalOpen, '#38bdf8', time, lockMsg)
       });
     }
   }
