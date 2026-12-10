@@ -718,6 +718,7 @@ const Game = {
         spawn: dg.spawn,
         returnPortal: dg.returnPortal,
         bossPos: dg.bossPos,
+        groundDecals: dg.groundDecals || [],
         nextPortal: dg.nextPortal
           ? { ...dg.nextPortal }
           : (baseMap.nextPortal && dg.nextPortalPos ? { ...baseMap.nextPortal, x: dg.nextPortalPos.x, y: dg.nextPortalPos.y } : null)
@@ -725,7 +726,9 @@ const Game = {
     } else {
       this.dungeon = null;
       this.dungeonState = null;
-      this.currentMap = baseMap;
+      this.currentMap = baseMap.isHub
+        ? { ...baseMap, groundDecals: (typeof CITY_LAYOUT !== 'undefined' && CITY_LAYOUT.groundDecals) ? CITY_LAYOUT.groundDecals : [] }
+        : baseMap;
     }
 
     const m = this.currentMap;
@@ -866,7 +869,7 @@ const Game = {
     } else if (this.dungeon) {
       const dg = this.dungeon;
       this.dungeonVerified = DungeonGen.verifyDungeonSpawns(dg, this.dungeonState);
-      if (!(dg.totalFloors > 1)) {
+      if (!(dg.totalFloors > 1) && !(dg.floorProps && dg.floorProps.length > 0)) {
         for (const rm of dg.rooms) {
           if (rm.type === 'boss' || rm.type === 'hazard' || rm.type === 'goblin_camp' || rm.type === 'hydra_den' || rm.type === 'scorpion_den' || rm.type === 'domain_alcove' || rm.roomTag === 'DOMAIN_PORTAL') continue;
           for (let k = 0; k < 3; k++) {
@@ -13007,6 +13010,11 @@ const Game = {
     // ==================== PASS 2 ('lighter'): SINGLE BATCHED ADDITIVE VFX PASS ====================
     drawAdditiveBatchPass(ctx, zonesToDraw, this.beams, this.slashArcs, projsToDraw, eProjsToDraw, Pools.hitVfxList, this.time, cam);
     AdditiveBatch.end();
+
+    // Layer 4: Ultra-light Viewport-Local Ambient Micro-Life (max 20 static recycled objects, zero GC/blur!)
+    if (typeof AmbientMicroLife !== 'undefined') {
+      AmbientMicroLife.updateAndDraw(ctx, m, this.hubSubZone || 'city', viewRect, this.time, !!this.lowPerfThrottle);
+    }
 
     // Particles (frustum culled at 160px, zero save/restore, skips redundant fillStyle sets!)
     let lastPtCol = null;

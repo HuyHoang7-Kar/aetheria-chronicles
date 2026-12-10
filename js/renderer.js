@@ -439,10 +439,11 @@ const MapChunkCache = {
 };
 
 const WallRowCache = {
+  STRIP_W: 1024, // Strictly <= 1024px per offscreen canvas (avoids GPU/CPU fallback!)
   _rows: new Map(),
   _prefix: '',
   clear() { this._rows.clear(); },
-  drawRow(ctx, row, mapId, seed, time, wallTex) {
+  drawRow(ctx, row, mapId, seed, time, wallTex, viewRect = null) {
     const keyPrefix = `${mapId}:${seed}`;
     if (this._prefix !== keyPrefix) {
       this._rows.clear();
@@ -463,28 +464,479 @@ const WallRowCache = {
         }
         if (isFinite(minX) && maxX > minX) {
           const pad = 4;
-          const x0 = Math.floor(minX - pad), y0 = Math.floor(row.y - 10);
-          const cw = Math.ceil(maxX - minX + pad * 2), ch = Math.ceil((row.baseY - row.y) + 22);
-          const canvas = (typeof OffscreenCanvas !== 'undefined')
-            ? new OffscreenCanvas(cw, ch)
-            : Object.assign(document.createElement('canvas'), { width: cw, height: ch });
-          const g = canvas.getContext('2d');
-          if (g) {
-            g.imageSmoothingEnabled = false;
-            g.translate(-x0, -y0);
-            drawDungeonWallRow25D(g, row, mapId, 0, wallTex);
-            entry = { canvas, x0, y0, cw, ch };
+          const xStart = Math.floor(minX - pad), y0 = Math.floor(row.y - 10);
+          const xEnd = Math.ceil(maxX + pad);
+          const ch = Math.ceil((row.baseY - row.y) + 26);
+          const strips = [];
+          for (let sx = xStart; sx < xEnd; sx += this.STRIP_W) {
+            const sw = Math.min(this.STRIP_W, xEnd - sx);
+            const canvas = (typeof OffscreenCanvas !== 'undefined')
+              ? new OffscreenCanvas(sw, ch)
+              : Object.assign(document.createElement('canvas'), { width: sw, height: ch });
+            const g = canvas.getContext('2d');
+            if (g) {
+              g.imageSmoothingEnabled = false;
+              g.translate(-sx, -y0);
+              drawDungeonWallRow25D(g, row, mapId, 0, wallTex);
+              strips.push({ canvas, x0: sx, y0, cw: sw, ch });
+            }
+          }
+          if (strips.length > 0) {
+            entry = { strips };
             this._rows.set(rKey, entry);
           }
         }
       } catch (e) { entry = null; }
     }
-    if (entry) {
+    if (entry && entry.strips) {
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(entry.canvas, Math.round(entry.x0), Math.round(entry.y0), entry.cw, entry.ch);
+      for (let i = 0; i < entry.strips.length; i++) {
+        const st = entry.strips[i];
+        if (viewRect && (st.x0 + st.cw < viewRect.left || st.x0 > viewRect.right)) continue;
+        ctx.drawImage(st.canvas, Math.round(st.x0), Math.round(st.y0), st.cw, st.ch);
+      }
     } else {
       drawDungeonWallRow25D(ctx, row, mapId, time, wallTex);
     }
+  }
+};
+
+/* ==================== PRE-BAKED MICRO-SPRITE ENVIRONMENT DETAIL ATLAS (16x16..48x48, ZERO BLUR/GRADIENT) ==================== */
+const EnvDetailSprites = {
+  _atlas: null,
+
+  _make(w, h, paintFn) {
+    try {
+      const c = (typeof OffscreenCanvas !== 'undefined')
+        ? new OffscreenCanvas(w, h)
+        : (typeof document !== 'undefined' && document.createElement)
+          ? Object.assign(document.createElement('canvas'), { width: w, height: h })
+          : null;
+      if (!c) return null;
+      const g = c.getContext('2d');
+      if (!g) return null;
+      g.imageSmoothingEnabled = false;
+      paintFn(g, w, h);
+      return c;
+    } catch (e) { return null; }
+  },
+
+  _buildAll() {
+    const A = {};
+    const px = (g, col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+
+    // ---------- CHAPTER 1: MEADOW & RUINS MICRO-SPRITES (16x16..48x48, 2-3px pixel blocks) ----------
+    // White meadow wildflowers (24x20)
+    A.ch1_flower_w = this._make(24, 20, g => {
+      px(g, '#1e5629', 2, 12, 8, 6); px(g, '#1e5629', 12, 10, 10, 8);
+      px(g, '#2e7d32', 4, 10, 6, 6); px(g, '#2e7d32', 14, 8, 6, 8);
+      px(g, '#4caf50', 6, 8, 4, 4); px(g, '#4caf50', 14, 10, 4, 4);
+      // 3 crisp white pixel daisies + sunny yellow centers
+      const pts = [[4, 6], [14, 4], [10, 12]];
+      for (const [fx, fy] of pts) {
+        px(g, '#ffffff', fx, fy + 2, 6, 2);
+        px(g, '#ffffff', fx + 2, fy, 2, 6);
+        px(g, '#facc15', fx + 2, fy + 2, 2, 2);
+      }
+    });
+    // Yellow buttercup flower patch (24x20)
+    A.ch1_flower_y = this._make(24, 20, g => {
+      px(g, '#1b4d24', 2, 12, 10, 6); px(g, '#1b4d24', 12, 10, 10, 6);
+      px(g, '#2f7d32', 4, 10, 8, 6); px(g, '#4caf50', 14, 8, 6, 6);
+      const pts = [[4, 6], [14, 4], [11, 12]];
+      for (const [fx, fy] of pts) {
+        px(g, '#eab308', fx, fy + 2, 6, 2);
+        px(g, '#fde047', fx + 2, fy, 2, 6);
+        px(g, '#fef9c3', fx + 2, fy + 2, 2, 2);
+      }
+    });
+    // Tall 3-blade meadow grass tuft (20x20)
+    A.ch1_grass_tall = this._make(20, 20, g => {
+      px(g, 'rgba(18,22,32,0.18)', 2, 16, 16, 4);
+      px(g, '#1e5629', 4, 10, 3, 8); px(g, '#1e5629', 9, 6, 3, 12); px(g, '#1e5629', 14, 10, 3, 8);
+      px(g, '#2e7d32', 2, 8, 3, 6); px(g, '#43a047', 9, 4, 3, 8); px(g, '#2e7d32', 15, 8, 3, 6);
+      px(g, '#81c784', 9, 4, 3, 3); px(g, '#66bb6a', 3, 8, 2, 3);
+    });
+    // Lush meadow grass clump (28x20)
+    A.ch1_grass_clump = this._make(28, 20, g => {
+      px(g, 'rgba(18,22,32,0.16)', 3, 15, 22, 4);
+      px(g, '#1e5629', 4, 11, 20, 6);
+      px(g, '#2e7d32', 6, 7, 4, 9); px(g, '#2e7d32', 12, 5, 4, 11); px(g, '#2e7d32', 18, 8, 4, 8);
+      px(g, '#66bb6a', 6, 6, 3, 4); px(g, '#81c784', 12, 4, 3, 4); px(g, '#66bb6a', 19, 7, 3, 4);
+    });
+    // Small flat pebble cluster (24x16)
+    A.ch1_pebbles = this._make(24, 16, g => {
+      px(g, '#334155', 2, 6, 10, 8); px(g, '#94a3b8', 4, 8, 6, 4); px(g, '#cbd5e1', 4, 8, 4, 2);
+      px(g, '#334155', 14, 8, 8, 6); px(g, '#64748b', 16, 10, 4, 2);
+      px(g, '#475569', 11, 3, 6, 5); px(g, '#94a3b8', 13, 4, 2, 2);
+    });
+    // Worn earth / dirt patch breaking grass tile repetition (36x24)
+    A.ch1_dirt_worn = this._make(36, 24, g => {
+      px(g, 'rgba(120, 88, 52, 0.42)', 6, 2, 24, 20);
+      px(g, 'rgba(120, 88, 52, 0.42)', 2, 6, 32, 12);
+      px(g, 'rgba(162, 124, 78, 0.46)', 8, 5, 20, 14);
+      px(g, 'rgba(190, 152, 102, 0.44)', 12, 8, 12, 8);
+      px(g, 'rgba(92, 66, 38, 0.48)', 10, 12, 4, 3);
+      px(g, 'rgba(92, 66, 38, 0.48)', 22, 8, 3, 3);
+    });
+    // Fallen autumn/meadow leaves (24x20)
+    A.ch1_leaves = this._make(24, 20, g => {
+      px(g, '#b45309', 3, 5, 5, 3); px(g, '#f59e0b', 5, 4, 3, 2);
+      px(g, '#65a30d', 14, 3, 5, 3); px(g, '#a3e635', 16, 3, 2, 2);
+      px(g, '#d97706', 9, 13, 5, 3); px(g, '#fbbf24', 11, 12, 3, 2);
+      px(g, '#84cc16', 18, 12, 4, 3);
+    });
+    // Wall-base grass blades hugging wall-floor seam (24x16)
+    A.ch1_wall_grass = this._make(24, 16, g => {
+      px(g, '#174520', 2, 8, 20, 6);
+      px(g, '#2e7d32', 4, 4, 3, 10); px(g, '#2e7d32', 10, 2, 4, 12); px(g, '#2e7d32', 17, 5, 3, 9);
+      px(g, '#66bb6a', 4, 4, 3, 3); px(g, '#81c784', 11, 2, 3, 4); px(g, '#66bb6a', 17, 5, 2, 3);
+    });
+    // Ruin cracked stone flagstone decal (36x28)
+    A.ch1_ruin_crack = this._make(36, 28, g => {
+      px(g, 'rgba(51, 65, 85, 0.55)', 4, 4, 28, 20);
+      px(g, 'rgba(100, 116, 139, 0.52)', 6, 6, 12, 8);
+      px(g, 'rgba(148, 163, 184, 0.45)', 20, 6, 10, 8);
+      px(g, 'rgba(100, 116, 139, 0.50)', 8, 16, 16, 6);
+      px(g, '#1e293b', 18, 6, 2, 14);
+      px(g, '#1e293b', 6, 14, 22, 2);
+      px(g, '#3f6212', 24, 16, 6, 4);
+    });
+    // Ruin scattered rubble & broken bricks (32x24)
+    A.ch1_ruin_rubble = this._make(32, 24, g => {
+      px(g, 'rgba(18,22,32,0.28)', 2, 14, 14, 6);
+      px(g, '#1e293b', 3, 8, 12, 10); px(g, '#64748b', 5, 10, 8, 6); px(g, '#cbd5e1', 5, 10, 6, 2);
+      px(g, '#1e293b', 18, 12, 10, 8); px(g, '#475569', 20, 14, 6, 4); px(g, '#94a3b8', 20, 14, 4, 2);
+      px(g, '#334155', 14, 4, 8, 6); px(g, '#94a3b8', 16, 5, 4, 2);
+      px(g, '#4d7c0f', 12, 16, 6, 4);
+    });
+    // Creeping stone/ruin moss patch (32x24)
+    A.ch1_moss_patch = this._make(32, 24, g => {
+      px(g, 'rgba(22, 101, 52, 0.58)', 6, 4, 20, 16);
+      px(g, 'rgba(22, 101, 52, 0.58)', 2, 8, 28, 8);
+      px(g, 'rgba(77, 124, 15, 0.72)', 8, 6, 16, 12);
+      px(g, '#84cc16', 10, 8, 6, 4); px(g, '#65a30d', 18, 12, 5, 4);
+    });
+
+    // ---------- SET-PIECE PROPS (24x28..48x36) ----------
+    // Goblin Camp Wooden Crate (28x30)
+    A.prop_crate = this._make(28, 30, g => {
+      px(g, 'rgba(14,12,24,0.34)', 2, 24, 24, 6);
+      px(g, INK, 2, 2, 24, 24);
+      px(g, '#92400e', 4, 4, 20, 20);
+      px(g, '#b45309', 4, 4, 20, 6);
+      px(g, '#78350f', 6, 10, 16, 12);
+      // Cross planks + dark timber borders
+      px(g, '#451a03', 4, 10, 20, 2);
+      px(g, '#451a03', 4, 16, 20, 2);
+      px(g, '#b45309', 8, 12, 12, 4);
+      // Iron corner brackets
+      px(g, '#475569', 4, 4, 4, 4); px(g, '#475569', 20, 4, 4, 4);
+      px(g, '#475569', 4, 20, 4, 4); px(g, '#475569', 20, 20, 4, 4);
+      px(g, '#cbd5e1', 5, 5, 2, 2); px(g, '#cbd5e1', 21, 5, 2, 2);
+    });
+    // Goblin Camp Banded Oak Barrel (24x28)
+    A.prop_barrel = this._make(24, 28, g => {
+      px(g, 'rgba(14,12,24,0.34)', 2, 22, 20, 6);
+      px(g, INK, 4, 2, 16, 22);
+      px(g, INK, 2, 6, 20, 14);
+      px(g, '#92400e', 6, 4, 12, 18);
+      px(g, '#78350f', 4, 8, 16, 10);
+      px(g, '#b45309', 7, 4, 6, 5);
+      // Iron hoops
+      px(g, '#334155', 4, 8, 16, 3); px(g, '#94a3b8', 6, 8, 6, 2);
+      px(g, '#334155', 4, 16, 16, 3); px(g, '#94a3b8', 6, 16, 6, 2);
+    });
+    // Goblin Camp Sharpened Stakes Cluster (36x28)
+    A.prop_stakes = this._make(36, 28, g => {
+      px(g, 'rgba(14,12,24,0.30)', 2, 22, 32, 6);
+      const stakes = [[4, 6], [14, 2], [24, 7]];
+      for (const [sx, sy] of stakes) {
+        px(g, INK, sx, sy + 2, 8, 22 - sy);
+        px(g, '#78350f', sx + 2, sy + 4, 4, 18 - sy);
+        px(g, '#d97706', sx + 2, sy + 2, 4, 4);
+        px(g, '#fde68a', sx + 3, sy, 2, 3);
+      }
+      px(g, '#451a03', 4, 16, 28, 4);
+      px(g, '#92400e', 6, 17, 24, 2);
+    });
+    // Single Crisp Wooden Palisade Fence Post (16x36)
+    A.fence_post = this._make(16, 36, g => {
+      px(g, 'rgba(14,12,24,0.34)', 2, 30, 14, 5);
+      px(g, '#2e1204', 2, 4, 12, 28);
+      px(g, '#78350f', 4, 6, 8, 24);
+      px(g, '#b45309', 4, 6, 4, 22);
+      px(g, '#d97706', 5, 2, 6, 5);
+      px(g, '#fde68a', 6, 2, 2, 3);
+    });
+    // Collapsed Ruin Stone Wall Segment (48x36)
+    A.prop_ruin_wall = this._make(48, 36, g => {
+      px(g, 'rgba(18,22,32,0.32)', 2, 28, 44, 8);
+      px(g, INK, 4, 10, 40, 22);
+      px(g, INK, 8, 4, 22, 10);
+      px(g, '#475569', 6, 12, 36, 18);
+      px(g, '#64748b', 10, 6, 18, 8);
+      px(g, '#94a3b8', 10, 6, 16, 3);
+      px(g, '#94a3b8', 28, 12, 14, 3);
+      // Brick joints & cracks
+      px(g, '#1e293b', 6, 20, 36, 2);
+      px(g, '#1e293b', 18, 12, 2, 8); px(g, '#1e293b', 30, 20, 2, 10);
+      // Moss clinging to ruined cap & base
+      px(g, '#15803d', 8, 10, 10, 4); px(g, '#65a30d', 10, 10, 6, 2);
+      px(g, '#15803d', 28, 26, 12, 4); px(g, '#84cc16', 30, 26, 6, 2);
+    });
+
+    // ---------- CHAPTER 2: SWAMP MICRO-SPRITES (16x16..48x48) ----------
+    // Dark murky swamp mud patch (40x28)
+    A.ch2_mud = this._make(40, 28, g => {
+      px(g, 'rgba(24, 36, 28, 0.56)', 6, 3, 28, 22);
+      px(g, 'rgba(24, 36, 28, 0.56)', 2, 8, 36, 12);
+      px(g, 'rgba(42, 34, 26, 0.62)', 8, 6, 24, 16);
+      px(g, 'rgba(66, 52, 36, 0.52)', 12, 10, 14, 8);
+      px(g, 'rgba(20, 18, 16, 0.55)', 14, 14, 4, 3);
+      px(g, 'rgba(20, 18, 16, 0.55)', 24, 10, 4, 3);
+    });
+    // Shallow shimmering bog puddle (36x24, 2 static variants)
+    A.ch2_puddle_a = this._make(36, 24, g => {
+      px(g, 'rgba(16, 48, 52, 0.62)', 6, 3, 24, 18);
+      px(g, 'rgba(16, 48, 52, 0.62)', 2, 7, 32, 10);
+      px(g, 'rgba(30, 96, 102, 0.65)', 8, 6, 20, 12);
+      px(g, 'rgba(56, 189, 248, 0.42)', 10, 8, 10, 4);
+      px(g, '#bae6fd', 12, 8, 4, 2);
+      px(g, '#a3e635', 22, 14, 4, 2);
+    });
+    A.ch2_puddle_b = this._make(36, 24, g => {
+      px(g, 'rgba(18, 46, 48, 0.60)', 5, 4, 26, 16);
+      px(g, 'rgba(18, 46, 48, 0.60)', 2, 8, 32, 8);
+      px(g, 'rgba(40, 108, 98, 0.62)', 8, 7, 20, 10);
+      px(g, 'rgba(134, 239, 172, 0.42)', 14, 10, 10, 4);
+      px(g, '#dcfce7', 16, 10, 4, 2);
+    });
+    // Swamp cattail reeds cluster (24x32)
+    A.ch2_reeds = this._make(24, 32, g => {
+      px(g, 'rgba(14,22,20,0.30)', 2, 26, 20, 5);
+      px(g, '#14532d', 5, 10, 3, 18); px(g, '#166534', 11, 6, 3, 22); px(g, '#14532d', 17, 12, 3, 16);
+      px(g, '#4d7c0f', 3, 14, 3, 10); px(g, '#65a30d', 14, 14, 3, 12);
+      // Brown cattail heads
+      px(g, '#451a03', 10, 4, 5, 8); px(g, '#78350f', 11, 5, 3, 6);
+      px(g, '#451a03', 4, 9, 5, 6); px(g, '#78350f', 5, 10, 3, 4);
+    });
+    // Vibrant green swamp moss patch (32x22)
+    A.ch2_moss = this._make(32, 22, g => {
+      px(g, 'rgba(20, 83, 45, 0.62)', 4, 4, 24, 14);
+      px(g, 'rgba(20, 83, 45, 0.62)', 2, 8, 28, 6);
+      px(g, 'rgba(77, 124, 15, 0.72)', 6, 6, 20, 10);
+      px(g, '#a3e635', 10, 8, 6, 4); px(g, '#bef264', 18, 10, 4, 3);
+    });
+    // Rotting wooden marsh plank board (40x20)
+    A.ch2_plank = this._make(40, 20, g => {
+      px(g, 'rgba(14,18,16,0.36)', 2, 14, 36, 5);
+      px(g, '#1f1610', 2, 3, 36, 13);
+      px(g, '#5c4028', 4, 5, 32, 9);
+      px(g, '#785636', 4, 5, 28, 3);
+      px(g, '#362315', 16, 5, 2, 9); px(g, '#362315', 28, 9, 6, 2);
+      // Moss creeping over plank edge
+      px(g, '#4d7c0f', 6, 10, 8, 4); px(g, '#84cc16', 8, 11, 4, 2);
+      px(g, '#334155', 6, 7, 2, 2); px(g, '#334155', 32, 7, 2, 2);
+    });
+    // Swamp wall-base moss & root tuft (28x18)
+    A.ch2_wall_moss = this._make(28, 18, g => {
+      px(g, '#133822', 2, 8, 24, 8);
+      px(g, '#365314', 4, 4, 6, 10); px(g, '#4d7c0f', 12, 2, 6, 12); px(g, '#365314', 20, 6, 4, 8);
+      px(g, '#a3e635', 13, 3, 4, 3); px(g, '#84cc16', 5, 5, 3, 3);
+    });
+
+    // ---------- HUB CITY MICRO-SPRITES (16x16..48x48) ----------
+    // Subtle tone-shifted paving tile (light & dark, 32x24)
+    A.hub_tile_light = this._make(32, 24, g => {
+      px(g, 'rgba(248, 244, 232, 0.34)', 2, 2, 28, 20);
+      px(g, 'rgba(255, 255, 255, 0.28)', 4, 4, 24, 4);
+      px(g, 'rgba(130, 118, 98, 0.26)', 2, 20, 28, 2);
+    });
+    A.hub_tile_dark = this._make(32, 24, g => {
+      px(g, 'rgba(96, 86, 72, 0.26)', 2, 2, 28, 20);
+      px(g, 'rgba(72, 64, 54, 0.28)', 2, 2, 28, 3);
+      px(g, 'rgba(180, 168, 148, 0.22)', 4, 16, 22, 4);
+    });
+    A.hub_tile_moss = this._make(24, 20, g => {
+      px(g, '#3f6212', 4, 10, 6, 4); px(g, '#65a30d', 6, 8, 4, 4);
+      px(g, '#3f6212', 14, 12, 6, 4); px(g, '#84cc16', 15, 10, 3, 3);
+    });
+    // Stone-rimmed pixel flowerbed (44x28)
+    A.hub_flowerbed = this._make(44, 28, g => {
+      px(g, 'rgba(18,22,32,0.24)', 2, 22, 40, 6);
+      px(g, INK, 2, 2, 40, 22);
+      px(g, '#94a3b8', 4, 4, 36, 18);
+      px(g, '#cbd5e1', 4, 4, 36, 4);
+      px(g, '#523828', 8, 8, 28, 10);
+      px(g, '#15803d', 10, 8, 24, 8);
+      px(g, '#22c55e', 12, 7, 20, 6);
+      const bCols = ['#f472b6', '#fde047', '#38bdf8', '#fb7185'];
+      for (let i = 0; i < 4; i++) {
+        px(g, bCols[i], 11 + i * 6, 7 + (i % 2) * 3, 4, 4);
+        px(g, '#ffffff', 12 + i * 6, 8 + (i % 2) * 3, 2, 2);
+      }
+    });
+    // Cozy Wooden Park Bench (44x26)
+    A.hub_bench_wood = this._make(44, 26, g => {
+      px(g, 'rgba(18,22,32,0.28)', 3, 20, 38, 6);
+      // Wrought iron legs
+      px(g, INK, 6, 14, 5, 10); px(g, INK, 33, 14, 5, 10);
+      // Backrest & seat wooden planks
+      px(g, INK, 2, 2, 40, 16);
+      px(g, '#78350f', 4, 4, 36, 5); px(g, '#b45309', 4, 4, 36, 2);
+      px(g, '#451a03', 4, 9, 36, 2);
+      px(g, '#92400e', 4, 11, 36, 5); px(g, '#d97706', 4, 11, 36, 2);
+      // Armrest iron caps
+      px(g, '#334155', 3, 10, 4, 7); px(g, '#334155', 37, 10, 4, 7);
+    });
+    // Wall-base grass tuft for Hub City perimeter wall (24x16)
+    A.hub_wall_tuft = this._make(24, 16, g => {
+      px(g, '#2d5a27', 3, 8, 18, 6);
+      px(g, '#4a853c', 5, 4, 3, 10); px(g, '#4a853c', 11, 3, 4, 11); px(g, '#4a853c', 17, 5, 3, 9);
+      px(g, '#86efac', 11, 3, 3, 3);
+    });
+
+    this._atlas = A;
+    return A;
+  },
+
+  get(key) {
+    if (!this._atlas) this._buildAll();
+    return this._atlas ? this._atlas[key] || null : null;
+  }
+};
+
+/* ==================== LAYER 4: ULTRA-LIGHT AMBIENT MICRO-LIFE (STATIC 20-ITEM POOL, ZERO GC, VIEWPORT-LOCAL) ==================== */
+const AmbientMicroLife = {
+  POOL_SIZE: 20,
+  _pool: null,
+  _mode: '',
+  _lastTime: -1,
+
+  _ensurePool() {
+    if (this._pool) return this._pool;
+    const arr = new Array(this.POOL_SIZE);
+    for (let i = 0; i < this.POOL_SIZE; i++) {
+      arr[i] = { x: 0, y: 0, vx: 0, vy: 0, phase: i * 1.13, speed: 1, kind: 'pollen', col: '#fef08a', altCol: '#fde047', size: 2 };
+    }
+    this._pool = arr;
+    return arr;
+  },
+
+  _configure(mode, viewRect) {
+    const pool = this._ensurePool();
+    this._mode = mode;
+    const left = viewRect ? viewRect.left : 0;
+    const top = viewRect ? viewRect.top : 0;
+    const vw = viewRect ? Math.max(320, viewRect.right - viewRect.left) : 1280;
+    const vh = viewRect ? Math.max(240, viewRect.bottom - viewRect.top) : 720;
+    const bCols = ['#fef08a', '#e0f2fe', '#fbcfe8', '#fde68a'];
+    for (let i = 0; i < this.POOL_SIZE; i++) {
+      const p = pool[i];
+      p.x = left + ((i * 197 + 53) % 1000) / 1000 * vw;
+      p.y = top + ((i * 313 + 97) % 1000) / 1000 * vh;
+      p.phase = i * 1.37;
+      if (mode === 'swamp') {
+        p.kind = 'firefly';
+        p.vx = ((i % 2 === 0 ? 1 : -1) * (8 + (i % 5) * 3));
+        p.vy = ((i % 3 === 0 ? -1 : 1) * (5 + (i % 4) * 2.5));
+        p.speed = 1.8 + (i % 5) * 0.45;
+        const isViolet = (i % 5 === 0 || i % 5 === 3);
+        p.col = isViolet ? '#e9d5ff' : '#bef264';
+        p.altCol = isViolet ? 'rgba(192, 132, 252, 0.34)' : 'rgba(134, 239, 172, 0.34)';
+        p.size = 2;
+      } else if (i < 4) {
+        p.kind = 'butterfly';
+        p.vx = (i % 2 === 0 ? 1 : -1) * (18 + i * 3);
+        p.vy = (i % 2 === 0 ? -8 : 9);
+        p.speed = 6.2 + i * 0.7;
+        p.col = bCols[i % bCols.length];
+        p.altCol = '#14101f';
+        p.size = 3;
+      } else {
+        p.kind = 'pollen';
+        p.vx = 10 + (i % 6) * 2.5;
+        p.vy = -5 + (i % 5) * 2.2;
+        p.speed = 1.3 + (i % 4) * 0.35;
+        p.col = (i % 3 === 0) ? '#fef9c3' : '#fde047';
+        p.altCol = '#fef08a';
+        p.size = (i % 3 === 0) ? 3 : 2;
+      }
+    }
+  },
+
+  updateAndDraw(ctx, mapDef, hubSubZone, viewRect, time, lowPerfThrottle) {
+    if (!mapDef || !viewRect || lowPerfThrottle) return;
+    if (mapDef.isHub && hubSubZone && hubSubZone !== 'city') return;
+    const mode = (mapDef.isHub || mapDef.id === 1) ? 'meadow' : (mapDef.id === 2 ? 'swamp' : '');
+    if (!mode) return;
+
+    let dt = (this._lastTime >= 0) ? (time - this._lastTime) : 0.016;
+    if (dt < 0 || dt > 0.12) dt = 0.016;
+    this._lastTime = time;
+
+    if (this._mode !== mode || !this._pool) {
+      this._configure(mode, viewRect);
+    }
+    const pool = this._pool;
+    const left = viewRect.left + 16, right = viewRect.right - 16;
+    const top = viewRect.top + 16, bottom = viewRect.bottom - 16;
+    const vw = Math.max(120, right - left), vh = Math.max(120, bottom - top);
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    for (let i = 0; i < this.POOL_SIZE; i++) {
+      const p = pool[i];
+      p.phase += dt * p.speed;
+      if (p.kind === 'butterfly') {
+        p.x += (p.vx + Math.cos(p.phase * 0.35) * 14) * dt;
+        p.y += (p.vy + Math.sin(p.phase * 0.55) * 18) * dt;
+      } else if (p.kind === 'firefly') {
+        p.x += (p.vx + Math.sin(p.phase * 0.6) * 9) * dt;
+        p.y += (p.vy + Math.cos(p.phase * 0.7) * 9) * dt;
+      } else {
+        p.x += p.vx * dt;
+        p.y += (p.vy + Math.sin(p.phase) * 7) * dt;
+      }
+
+      // Wrap strictly within active camera viewport (never spawns outside viewRect!)
+      if (p.x < left) p.x += vw;
+      else if (p.x > right) p.x -= vw;
+      if (p.y < top) p.y += vh;
+      else if (p.y > bottom) p.y -= vh;
+
+      const rx = Math.round(p.x), ry = Math.round(p.y);
+      if (p.kind === 'butterfly') {
+        // Tiny crisp 3x3px pixel butterfly flapping wings
+        const flap = Math.sin(p.phase * 2.4) > 0;
+        ctx.globalAlpha = 0.92;
+        ctx.fillStyle = p.col;
+        if (flap) {
+          ctx.fillRect(rx - 2, ry - 1, 2, 2);
+          ctx.fillRect(rx + 1, ry - 1, 2, 2);
+        } else {
+          ctx.fillRect(rx - 1, ry - 2, 3, 2);
+        }
+        ctx.fillStyle = p.altCol;
+        ctx.fillRect(rx, ry - 1, 1, 3);
+      } else if (p.kind === 'firefly') {
+        // Softly pulsing swamp firefly (flat pixel halo + core, ZERO blur/gradient!)
+        const pulse = 0.22 + 0.72 * Math.abs(Math.sin(p.phase));
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = p.altCol;
+        ctx.fillRect(rx - 1, ry - 1, 4, 4);
+        ctx.fillStyle = p.col;
+        ctx.fillRect(rx, ry, 2, 2);
+      } else {
+        // Soft pale-yellow meadow/hub pollen mote
+        ctx.globalAlpha = 0.42 + 0.38 * Math.abs(Math.sin(p.phase));
+        ctx.fillStyle = p.col;
+        ctx.fillRect(rx, ry, p.size, p.size);
+      }
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
   }
 };
 
@@ -3187,81 +3639,261 @@ const CorrosivePuddleCache = {
   }
 };
 
-/** Draw static 2.5D Wall Drop Shadows & Static Hazards into 512x512 Offscreen Map Chunks */
+/**
+ * Render an organic ragged-edge pixel footpath (2-3 tiles wide, stepped 4px pixel edges, zero straight ruler lines!).
+ * Styles: 'dirt' (Ch.1 Meadow), 'ruin_stone' (Ch.1 F2 Ruins), 'swamp_trail' (Ch.2 Swamp + rotting planks), 'hub_cobble' (Hub side paths)
+ */
+function drawRaggedPixelPath(ctx, mp, chunkRect, passMode = 'all') {
+  if (!mp || !mp.points || mp.points.length < 2) return;
+  const style = mp.style || 'dirt';
+  const baseW = mp.width || 104;
+  const halfW = Math.round(baseW * 0.5);
+  const pad = halfW + 28;
+
+  // Quick bounding-box chunk cull for entire path
+  if (chunkRect) {
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let i = 0; i < mp.points.length; i++) {
+      const pt = mp.points[i];
+      if (pt.x < minX) minX = pt.x; if (pt.x > maxX) maxX = pt.x;
+      if (pt.y < minY) minY = pt.y; if (pt.y > maxY) maxY = pt.y;
+    }
+    if (maxX + pad < chunkRect.left || minX - pad > chunkRect.right || maxY + pad < chunkRect.top || minY - pad > chunkRect.bottom) return;
+  }
+
+  const pal = style === 'ruin_stone'
+    ? { edge: '#334155', mid: '#64748b', hi: '#94a3b8', accent: '#475569', moss: '#4d7c0f' }
+    : style === 'swamp_trail'
+      ? { edge: '#1c2b22', mid: '#3a4231', hi: '#555d45', accent: '#273124', moss: '#4d7c0f' }
+      : style === 'hub_cobble'
+        ? { edge: '#6e6253', mid: '#b5a790', hi: '#d6cab4', accent: '#8e806d', moss: '#65a30d' }
+        : { edge: '#8b6f47', mid: '#c9ae7a', hi: '#dfc99b', accent: '#a88c5c', moss: '#4d7c0f' };
+
+  const P = 4;
+  const hash2 = (x, y) => (((Math.imul(x | 0, 73856093) ^ Math.imul(y | 0, 19349663)) >>> 0) % 997);
+
+  // Sample points along polyline every 14px with subtle stepped-pixel organic meander (never ruler-straight!)
+  const samples = [];
+  for (let i = 0; i < mp.points.length - 1; i++) {
+    const a = mp.points[i], b = mp.points[i + 1];
+    const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+    const steps = Math.max(1, Math.ceil(segLen / 14));
+    const nx = segLen > 1 ? -(b.y - a.y) / segLen : 0;
+    const ny = segLen > 1 ? (b.x - a.x) / segLen : 0;
+    for (let s = 0; s <= steps; s++) {
+      if (i > 0 && s === 0) continue;
+      const t = s / steps;
+      const bx = a.x + (b.x - a.x) * t;
+      const by = a.y + (b.y - a.y) * t;
+      // Fade meander to 0 at endpoints so connected path junctions align seamlessly
+      const endFade = Math.sin(t * Math.PI);
+      const wave = Math.sin((bx + by) * 0.018) * 10 * endFade;
+      const sx = Math.round((bx + nx * wave) / P) * P;
+      const sy = Math.round((by + ny * wave) / P) * P;
+      if (chunkRect && (sx + pad < chunkRect.left || sx - pad > chunkRect.right || sy + pad < chunkRect.top || sy - pad > chunkRect.bottom)) continue;
+      samples.push({ x: sx, y: sy, h: hash2(sx, sy), ang: Math.atan2(b.y - a.y, b.x - a.x) });
+    }
+  }
+  if (samples.length === 0) return;
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+
+  // Pass 1: Ragged dark outer earth/curb edge (stepped pixel rectangles with deterministic edge jitter)
+  if (passMode === 'all' || passMode === 'edge') {
+    ctx.fillStyle = pal.edge;
+    for (let i = 0; i < samples.length; i++) {
+      const sp = samples[i];
+      const jx = ((sp.h % 5) - 2) * P;
+      const jy = (((sp.h >> 3) % 5) - 2) * P;
+      const rw = halfW + 8 + ((sp.h % 3) * P);
+      const rh = halfW + 6 + (((sp.h >> 2) % 3) * P);
+      ctx.fillRect(sp.x - rw + jx, sp.y - rh + jy + P, rw * 2, rh * 2 - P * 2);
+      ctx.fillRect(sp.x - rw + jx + P, sp.y - rh + jy, rw * 2 - P * 2, rh * 2);
+    }
+  }
+  if (passMode === 'edge') { ctx.restore(); return; }
+
+  // Pass 2: Main packed dirt / weathered cobble body
+  ctx.fillStyle = pal.mid;
+  for (let i = 0; i < samples.length; i++) {
+    const sp = samples[i];
+    const jx = ((sp.h % 3) - 1) * P;
+    const jy = (((sp.h >> 4) % 3) - 1) * P;
+    const rw = halfW - 2 + ((sp.h % 2) * P);
+    const rh = halfW - 4 + (((sp.h >> 2) % 2) * P);
+    ctx.fillRect(sp.x - rw + jx, sp.y - rh + jy + P, rw * 2, rh * 2 - P * 2);
+    ctx.fillRect(sp.x - rw + jx + P, sp.y - rh + jy, rw * 2 - P * 2, rh * 2);
+  }
+
+  // Pass 3: Worn lighter center track
+  ctx.fillStyle = pal.hi;
+  const inR = Math.max(12, Math.round(halfW * 0.52));
+  for (let i = 0; i < samples.length; i++) {
+    const sp = samples[i];
+    const jx = ((sp.h % 3) - 1) * P;
+    const jy = (((sp.h >> 5) % 3) - 1) * P;
+    ctx.fillRect(sp.x - inR + jx, sp.y - inR + jy + P, inR * 2, inR * 2 - P * 2);
+  }
+
+  // Pass 4: Crisp pixel path texture (stepping stones, cracked slabs, or rotting swamp planks!)
+  const plankImg = style === 'swamp_trail' ? EnvDetailSprites.get('ch2_plank') : null;
+  for (let i = 0; i < samples.length; i += 4) {
+    const sp = samples[i];
+    const ox = ((sp.h % 7) - 3) * P;
+    const oy = (((sp.h >> 3) % 7) - 3) * P;
+    if (style === 'ruin_stone' || style === 'hub_cobble') {
+      // Cracked pixel flagstone slabs
+      ctx.fillStyle = pal.edge;
+      ctx.fillRect(sp.x + ox - 12, sp.y + oy - 8, 24, 16);
+      ctx.fillStyle = pal.hi;
+      ctx.fillRect(sp.x + ox - 10, sp.y + oy - 6, 20, 12);
+      ctx.fillStyle = pal.accent;
+      ctx.fillRect(sp.x + ox - 10, sp.y + oy + 2, 20, 4);
+      if (sp.h % 3 === 0) {
+        ctx.fillStyle = pal.moss;
+        ctx.fillRect(sp.x + ox + 6, sp.y + oy + 2, 6, 4);
+      }
+    } else if (style === 'swamp_trail') {
+      if (plankImg && sp.h % 2 === 0) {
+        ctx.drawImage(plankImg, Math.round(sp.x + ox - 20), Math.round(sp.y + oy - 10));
+      } else {
+        ctx.fillStyle = pal.accent;
+        ctx.fillRect(sp.x + ox - 8, sp.y + oy - 4, 14, 8);
+        ctx.fillStyle = pal.moss;
+        ctx.fillRect(sp.x - ox - 4, sp.y - oy, 8, 4);
+      }
+    } else {
+      // Meadow dirt trail pebbles & ruts
+      ctx.fillStyle = pal.accent;
+      ctx.fillRect(sp.x + ox - 8, sp.y + oy - 4, 12, 8);
+      ctx.fillRect(sp.x - ox + 6, sp.y + oy + 4, 8, 4);
+      if (sp.h % 4 === 0) {
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(sp.x + ox + 10, sp.y - oy, 6, 4);
+      }
+    }
+  }
+  ctx.restore();
+}
+
+/** Render a circular stepped-pixel tamped-dirt clearing pad for Goblin Camps (baked in 512px chunk!) */
+function drawCampDirtPad(ctx, padObj, chunkRect) {
+  if (!padObj) return;
+  const cx = Math.round(padObj.x), cy = Math.round(padObj.y);
+  const rx = Math.round(padObj.rx || 170), ry = Math.round(padObj.ry || 140);
+  if (chunkRect && (cx + rx + 24 < chunkRect.left || cx - rx - 24 > chunkRect.right || cy + ry + 24 < chunkRect.top || cy - ry - 24 > chunkRect.bottom)) return;
+  const P = 8;
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  for (let dy = -ry; dy <= ry; dy += P) {
+    const ny = dy / ry;
+    const span = Math.sqrt(Math.max(0, 1 - ny * ny));
+    const jitter = Math.sin((dy + cx) * 0.09) * 10;
+    const hw = Math.round((rx * span + jitter) / P) * P;
+    if (hw < P) continue;
+    // Outer earth rim
+    ctx.fillStyle = '#8b6f47';
+    ctx.fillRect(cx - hw - P, cy + dy, (hw + P) * 2, P);
+    // Main tamped camp dirt
+    ctx.fillStyle = '#bfa06c';
+    ctx.fillRect(cx - hw, cy + dy, hw * 2, P);
+    // Lighter trampled core
+    if (Math.abs(ny) < 0.72) {
+      const iw = Math.round(hw * 0.68 / P) * P;
+      ctx.fillStyle = '#d4bc89';
+      ctx.fillRect(cx - iw, cy + dy, iw * 2, P);
+    }
+  }
+  ctx.restore();
+}
+
+/** Draw static 2.5D Wall Drop Shadows, Ragged Footpaths, Ground Decals & Static Hazards into 512x512 Offscreen Map Chunks */
 function drawDungeonStaticChunkLayer(ctx, game, chunkRect) {
   const dg = game.dungeon;
   if (!dg) return;
 
-  // 0A. Chapter I Floor 1 Organic Meadow Dirt/Stone Footpaths (flat fills, zero blur!)
+  // 0A. Organic Ragged Pixel Footpaths (two-pass: outer curbs first, then inner cores so crossroads merge seamlessly!)
   if (dg.meadowPaths && dg.meadowPaths.length > 0) {
+    for (let i = 0; i < dg.meadowPaths.length; i++) {
+      drawRaggedPixelPath(ctx, dg.meadowPaths[i], chunkRect, 'edge');
+    }
+    for (let i = 0; i < dg.meadowPaths.length; i++) {
+      drawRaggedPixelPath(ctx, dg.meadowPaths[i], chunkRect, 'body');
+    }
+  }
+
+  // 0A-2. Circular Tamped-Dirt Pads for Goblin Camp Set-Pieces (Ch.1 F1)
+  if (dg.campDirtPads && dg.campDirtPads.length > 0) {
+    for (let i = 0; i < dg.campDirtPads.length; i++) {
+      drawCampDirtPad(ctx, dg.campDirtPads[i], chunkRect);
+    }
+  }
+
+  // 0B. Chapter I Floor 3 Ragged Stone Meadow Promenade + Pre-Baked Pixel Wildflowers
+  if (dg.floralPath) {
+    const fp = dg.floralPath;
     ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    for (const mp of dg.meadowPaths) {
-      if (!mp.points || mp.points.length < 2) continue;
-      const w = mp.width || 116;
-      ctx.strokeStyle = '#9c7e52';
-      ctx.lineWidth = w + 14;
-      ctx.beginPath();
-      ctx.moveTo(mp.points[0].x, mp.points[0].y);
-      for (let i = 1; i < mp.points.length; i++) ctx.lineTo(mp.points[i].x, mp.points[i].y);
-      ctx.stroke();
-      ctx.strokeStyle = '#d4bc89';
-      ctx.lineWidth = w;
-      ctx.beginPath();
-      ctx.moveTo(mp.points[0].x, mp.points[0].y);
-      for (let i = 1; i < mp.points.length; i++) ctx.lineTo(mp.points[i].x, mp.points[i].y);
-      ctx.stroke();
-      ctx.strokeStyle = '#e5d3a7';
-      ctx.lineWidth = Math.round(w * 0.52);
-      ctx.beginPath();
-      ctx.moveTo(mp.points[0].x, mp.points[0].y);
-      for (let i = 1; i < mp.points.length; i++) ctx.lineTo(mp.points[i].x, mp.points[i].y);
-      ctx.stroke();
-      ctx.fillStyle = '#b69c6d';
-      for (let i = 0; i < mp.points.length - 1; i++) {
-        const a = mp.points[i], b = mp.points[i + 1];
-        const segs = Math.max(2, Math.floor(Math.hypot(b.x - a.x, b.y - a.y) / 95));
-        for (let s = 1; s < segs; s++) {
-          const t = s / segs;
-          const px = Math.round(a.x + (b.x - a.x) * t);
-          const py = Math.round(a.y + (b.y - a.y) * t);
-          if (chunkRect && (px + 30 < chunkRect.left || px - 30 > chunkRect.right || py + 30 < chunkRect.top || py - 30 > chunkRect.bottom)) continue;
-          ctx.fillRect(px - 10, py - 4, 12, 8);
-          ctx.fillRect(px + 8, py + 6, 8, 6);
+    ctx.imageSmoothingEnabled = false;
+    if (!chunkRect || !(fp.x + fp.w + 24 < chunkRect.left || fp.x - 24 > chunkRect.right || fp.y + fp.h + 24 < chunkRect.top || fp.y - 24 > chunkRect.bottom)) {
+      // Ragged stepped outer earth edge + central weathered stone slabs
+      for (let sy = fp.y; sy < fp.y + fp.h; sy += 12) {
+        const jL = (((sy * 13) % 3) - 1) * 4;
+        const jR = (((sy * 17) % 3) - 1) * 4;
+        ctx.fillStyle = '#8b6f47';
+        ctx.fillRect(fp.x - 12 + jL, sy, fp.w + 24 - jL + jR, 12);
+        ctx.fillStyle = '#cbb381';
+        ctx.fillRect(fp.x - 4 + jL, sy, fp.w + 8 - jL + jR, 12);
+        ctx.fillStyle = '#dfd0a8';
+        ctx.fillRect(fp.x + 12, sy, fp.w - 24, 12);
+      }
+      for (let sy = fp.y + 18; sy < fp.y + fp.h - 14; sy += 42) {
+        const off = ((sy / 42) % 2 === 0) ? 4 : -4;
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(fp.x + 22 + off, sy, fp.w - 44, 22);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(fp.x + 26 + off, sy + 2, fp.w - 52, 16);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(fp.x + 28 + off, sy + 4, fp.w - 56, 6);
+      }
+    }
+    if (fp.flowers && fp.flowers.length) {
+      const flW = EnvDetailSprites.get('ch1_flower_w');
+      const flY = EnvDetailSprites.get('ch1_flower_y');
+      for (let i = 0; i < fp.flowers.length; i++) {
+        const fl = fp.flowers[i];
+        if (chunkRect && (fl.x + 20 < chunkRect.left || fl.x - 20 > chunkRect.right || fl.y + 20 < chunkRect.top || fl.y - 20 > chunkRect.bottom)) continue;
+        const spr = (i % 2 === 0) ? flY : flW;
+        if (spr) {
+          ctx.drawImage(spr, Math.round(fl.x - spr.width * 0.5), Math.round(fl.y - spr.height * 0.5));
+        } else {
+          ctx.fillStyle = '#15803d'; ctx.fillRect(fl.x - 2, fl.y + 2, 4, 6);
+          ctx.fillStyle = fl.col || '#fde047'; ctx.fillRect(fl.x - 4, fl.y - 2, 8, 4); ctx.fillRect(fl.x - 2, fl.y - 4, 4, 8);
         }
       }
     }
     ctx.restore();
   }
 
-  // 0B. Chapter I Floor 3 Straight Floral Meadow Promenade + Pixel Wildflowers
-  if (dg.floralPath) {
-    const fp = dg.floralPath;
+  // 0C. Seeded Pre-Rendered Ground Decals Breaking Tile Repetition (Ch.1, Ch.2 — strictly chunk-culled!)
+  if (dg.groundDecals && dg.groundDecals.length > 0) {
     ctx.save();
-    if (!chunkRect || !(fp.x + fp.w < chunkRect.left || fp.x > chunkRect.right || fp.y + fp.h < chunkRect.top || fp.y > chunkRect.bottom)) {
-      ctx.fillStyle = '#a3895e';
-      ctx.fillRect(fp.x - 10, fp.y, fp.w + 20, fp.h);
-      ctx.fillStyle = '#d9c496';
-      ctx.fillRect(fp.x, fp.y, fp.w, fp.h);
-      ctx.fillStyle = '#cbb381';
-      for (let sy = fp.y + 18; sy < fp.y + fp.h - 14; sy += 44) {
-        ctx.fillRect(fp.x + 22, sy, fp.w - 44, 18);
-        ctx.fillStyle = '#e7d7b1';
-        ctx.fillRect(fp.x + 28, sy + 4, fp.w - 56, 10);
-        ctx.fillStyle = '#cbb381';
-      }
-    }
-    if (fp.flowers && fp.flowers.length) {
-      for (const fl of fp.flowers) {
-        if (chunkRect && (fl.x + 16 < chunkRect.left || fl.x - 16 > chunkRect.right || fl.y + 16 < chunkRect.top || fl.y - 16 > chunkRect.bottom)) continue;
-        ctx.fillStyle = '#15803d';
-        ctx.fillRect(fl.x - 2, fl.y + 2, 4, 6);
-        ctx.fillStyle = fl.col || '#fde047';
-        ctx.fillRect(fl.x - 4, fl.y - 2, 8, 4);
-        ctx.fillRect(fl.x - 2, fl.y - 4, 4, 8);
-        ctx.fillStyle = '#fef08a';
-        ctx.fillRect(fl.x - 1, fl.y - 1, 2, 2);
+    ctx.imageSmoothingEnabled = false;
+    for (let i = 0; i < dg.groundDecals.length; i++) {
+      const dc = dg.groundDecals[i];
+      if (chunkRect && (dc.x + 28 < chunkRect.left || dc.x - 28 > chunkRect.right || dc.y + 28 < chunkRect.top || dc.y - 28 > chunkRect.bottom)) continue;
+      const spr = EnvDetailSprites.get(dc.k);
+      if (!spr) continue;
+      const dx = Math.round(dc.x - spr.width * 0.5);
+      const dy = Math.round(dc.y - spr.height * 0.5);
+      if (dc.flip) {
+        ctx.save();
+        ctx.translate(Math.round(dc.x), dy);
+        ctx.scale(-1, 1);
+        ctx.drawImage(spr, Math.round(-spr.width * 0.5), 0);
+        ctx.restore();
+      } else {
+        ctx.drawImage(spr, dx, dy);
       }
     }
     ctx.restore();
@@ -3301,19 +3933,24 @@ function drawDungeonStaticChunkLayer(ctx, game, chunkRect) {
     }
   }
 
-  // 1. Soft 2.5D Wall Ground Drop Shadows on south & east floor contacts
+  // 1. Layer 2: Wall Base Depth — crisp flat 8px drop shadow hugging wall-to-floor south contacts (ZERO shadowBlur!)
   if (dg.wallRows) {
     ctx.save();
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.imageSmoothingEnabled = false;
     for (const row of dg.wallRows) {
       if (chunkRect && (row.baseY + 20 < chunkRect.top || row.y > chunkRect.bottom)) continue;
       for (const sf of row.southFaces) {
         if (chunkRect && (sf.x + sf.w < chunkRect.left || sf.x > chunkRect.right)) continue;
-        ctx.fillRect(sf.x, row.baseY, sf.w, 14);
+        // Flat 8px grounding shadow strip rgba(18, 22, 32, 0.22) + subtle 2px seam crease
+        ctx.fillStyle = 'rgba(18, 22, 32, 0.22)';
+        ctx.fillRect(sf.x, row.baseY, sf.w, 8);
+        ctx.fillStyle = 'rgba(18, 22, 32, 0.16)';
+        ctx.fillRect(sf.x, row.baseY, sf.w, 2);
       }
+      ctx.fillStyle = 'rgba(18, 22, 32, 0.22)';
       for (const re of row.rightEdges) {
-        if (chunkRect && (re.x + 12 < chunkRect.left || re.x > chunkRect.right)) continue;
-        ctx.fillRect(re.x, re.y + 4, 8, re.h);
+        if (chunkRect && (re.x + 10 < chunkRect.left || re.x > chunkRect.right)) continue;
+        ctx.fillRect(re.x, re.y + 4, 6, re.h);
       }
     }
     ctx.restore();
@@ -3384,6 +4021,24 @@ function drawDungeonFloorObjects(ctx, game, viewRect, time, skipStatic = false) 
 
   if (!skipStatic) {
     drawDungeonStaticChunkLayer(ctx, game, viewRect);
+  }
+
+  // Ch.II Swamp Shallow Puddle subtle 2px pixel shimmer (strictly viewport-culled, zero blur/gradient!)
+  if (dg.mapId === 2 && dg.groundDecals && dg.groundDecals.length > 0) {
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    const tick = Math.floor(time * 2.4);
+    for (let i = 0; i < dg.groundDecals.length; i++) {
+      const dc = dg.groundDecals[i];
+      if (dc.k !== 'ch2_puddle_a' && dc.k !== 'ch2_puddle_b') continue;
+      if (viewRect && (dc.x + 24 < viewRect.left || dc.x - 24 > viewRect.right || dc.y + 18 < viewRect.top || dc.y - 18 > viewRect.bottom)) continue;
+      const phase = (tick + i) % 4;
+      if (phase === 0 || phase === 2) {
+        ctx.fillStyle = phase === 0 ? '#e0f2fe' : '#bef264';
+        ctx.fillRect(Math.round(dc.x - 6 + phase * 4), Math.round(dc.y - 2 + (i % 2) * 3), 4, 2);
+      }
+    }
+    ctx.restore();
   }
 
   // Ch.IV Đảo Ma Cà Rồng: Animated Moving White Ocean Waves surrounding island & outer ocean voids!
@@ -3705,6 +4360,27 @@ function drawDungeonWallRow25D(ctx, row, mapId, time, wallTex) {
     ctx.beginPath();
     ctx.moveTo(sf.x, row.baseY); ctx.lineTo(sf.x + sf.w, row.baseY);
     ctx.stroke();
+
+    // Layer 2: Wall-Base Grass / Swamp Moss Micro-Sprites overlapping the wall-to-floor seam!
+    if (mapId === 1 || mapId === 2) {
+      const seamKey = mapId === 2 ? 'ch2_wall_moss' : 'ch1_wall_grass';
+      const seamSpr = EnvDetailSprites.get(seamKey);
+      const altSpr = mapId === 1 ? EnvDetailSprites.get('ch1_moss_patch') : EnvDetailSprites.get('ch2_moss');
+      if (seamSpr) {
+        for (let gx = sf.gx; gx < sf.gx + sf.cells; gx++) {
+          const h = ((gx * 73 + row.gy * 137) >>> 0);
+          if (h % 3 === 0) {
+            const sx = gx * CELL_W + ((h % 13) + 2);
+            const sy = row.baseY - seamSpr.height + 5;
+            ctx.drawImage(seamSpr, Math.round(sx), Math.round(sy));
+          } else if (altSpr && h % 7 === 1) {
+            const sx = gx * CELL_W + 4;
+            const sy = row.baseY - 8;
+            ctx.drawImage(altSpr, Math.round(sx), Math.round(sy), 22, 14);
+          }
+        }
+      }
+    }
   }
 
   // 3. Exposed North / Left / Right Floor-Contact 2.5px Ink Borders
@@ -3740,7 +4416,7 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
       if (viewRect && (row.baseY + 20 < viewRect.top || row.y - 16 > viewRect.bottom)) continue;
       renderList.push({
         y: row.baseY - 1,
-        fn: () => WallRowCache.drawRow(ctx, row, dg.mapId, dg.seed || 0, time, wallTex)
+        fn: () => WallRowCache.drawRow(ctx, row, dg.mapId, dg.seed || 0, time, wallTex, viewRect)
       });
     }
   } else if (dg.wallBlocks) {
@@ -3985,8 +4661,9 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
     });
   }
 
-  // 7B. Multi-Floor Wooden Palisade Fences (Ch.I F1 rough pixel wood fences!)
+  // 7B. Multi-Floor Wooden Palisade Fences (Ch.I F1 rough pixel wood fences using pre-baked fence_post micro-sprite!)
   if (dg.woodenFences && dg.woodenFences.length > 0) {
+    const postSpr = EnvDetailSprites.get('fence_post');
     for (const wf of dg.woodenFences) {
       const midX = (wf.x1 + wf.x2) * 0.5, midY = (wf.y1 + wf.y2) * 0.5;
       if (viewRect && (Math.max(wf.x1, wf.x2) + 40 < viewRect.left || Math.min(wf.x1, wf.x2) - 40 > viewRect.right || Math.max(wf.y1, wf.y2) + 40 < viewRect.top || Math.min(wf.y1, wf.y2) - 40 > viewRect.bottom)) continue;
@@ -3995,10 +4672,11 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
         fn: () => {
           const dx = wf.x2 - wf.x1, dy = wf.y2 - wf.y1;
           const dist = Math.hypot(dx, dy);
-          const posts = Math.max(3, Math.floor(dist / 24));
+          const posts = Math.max(3, Math.floor(dist / 22));
           ctx.save();
+          ctx.imageSmoothingEnabled = false;
           // Crossbar rails
-          ctx.strokeStyle = '#451a03'; ctx.lineWidth = 9;
+          ctx.strokeStyle = '#2e1204'; ctx.lineWidth = 9;
           ctx.beginPath(); ctx.moveTo(wf.x1, wf.y1 - 14); ctx.lineTo(wf.x2, wf.y2 - 14); ctx.stroke();
           ctx.strokeStyle = '#92400e'; ctx.lineWidth = 5;
           ctx.beginPath(); ctx.moveTo(wf.x1, wf.y1 - 14); ctx.lineTo(wf.x2, wf.y2 - 14); ctx.stroke();
@@ -4006,10 +4684,14 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
           for (let i = 0; i <= posts; i++) {
             const t = i / posts;
             const px = Math.round(wf.x1 + dx * t), py = Math.round(wf.y1 + dy * t);
-            ctx.fillStyle = 'rgba(10,7,20,0.34)'; ctx.fillRect(px - 6, py - 1, 14, 5);
-            ctx.fillStyle = '#451a03'; ctx.fillRect(px - 6, py - 30, 12, 32);
-            ctx.fillStyle = (i % 2 === 0) ? '#92400e' : '#78350f'; ctx.fillRect(px - 4, py - 28, 8, 28);
-            ctx.fillStyle = '#b45309'; ctx.fillRect(px - 3, py - 32, 6, 6);
+            if (postSpr) {
+              ctx.drawImage(postSpr, px - 8, py - 32);
+            } else {
+              ctx.fillStyle = 'rgba(10,7,20,0.34)'; ctx.fillRect(px - 6, py - 1, 14, 5);
+              ctx.fillStyle = '#451a03'; ctx.fillRect(px - 6, py - 30, 12, 32);
+              ctx.fillStyle = (i % 2 === 0) ? '#92400e' : '#78350f'; ctx.fillRect(px - 4, py - 28, 8, 28);
+              ctx.fillStyle = '#b45309'; ctx.fillRect(px - 3, py - 32, 6, 6);
+            }
           }
           ctx.restore();
         }
@@ -4017,18 +4699,33 @@ function collectDungeonRenderables(ctx, game, renderList, viewRect, time) {
     }
   }
 
-  // 7C. Multi-Floor Meadow & Ruin Props (tree, rock)
+  // 7C. Set-Piece Cluster Props (Mini-Forest trees/rocks, Goblin Camp crates/barrels/stakes, Ruin walls/pillars, Swamp mushrooms)
   if (dg.floorProps && dg.floorProps.length > 0) {
     for (const fp of dg.floorProps) {
-      if (viewRect && (fp.x + 80 < viewRect.left || fp.x - 80 > viewRect.right || fp.y + 80 < viewRect.top || fp.y - 80 > viewRect.bottom)) continue;
+      if (viewRect && (fp.x + 96 < viewRect.left || fp.x - 96 > viewRect.right || fp.y + 96 < viewRect.top || fp.y - 96 > viewRect.bottom)) continue;
       renderList.push({
         y: fp.y + 12,
         fn: () => {
           ctx.save(); ctx.translate(Math.round(fp.x), Math.round(fp.y));
-          const sz = Math.round((fp.kind === 'tree' ? 92 : 52) * (fp.scale || 1));
-          ctx.fillStyle = 'rgba(10,7,20,0.32)'; ctx.fillRect(Math.round(-sz * 0.28), 6, Math.round(sz * 0.56), 10);
+          ctx.imageSmoothingEnabled = false;
+          const micro = (fp.kind === 'prop_crate' || fp.kind === 'prop_barrel' || fp.kind === 'prop_stakes' || fp.kind === 'prop_ruin_wall')
+            ? EnvDetailSprites.get(fp.kind)
+            : null;
+          if (micro) {
+            const sc = fp.scale || 1;
+            const dw = Math.round(micro.width * sc), dh = Math.round(micro.height * sc);
+            ctx.drawImage(micro, Math.round(-dw * 0.5), Math.round(14 - dh), dw, dh);
+            ctx.restore();
+            return;
+          }
+          const baseSz = (fp.kind === 'tree' || fp.kind === 'pinetree') ? 94
+            : fp.kind === 'arena_pillar' ? 84
+            : fp.kind === 'mushroom' ? 58
+            : 52;
+          const sz = Math.round(baseSz * (fp.scale || 1));
+          ctx.fillStyle = 'rgba(18,22,32,0.28)'; ctx.fillRect(Math.round(-sz * 0.28), 6, Math.round(sz * 0.56), 10);
           if (!drawPropSpriteIfReady(ctx, fp.kind, sz, 18)) {
-            ctx.fillStyle = fp.kind === 'tree' ? '#166534' : '#64748b';
+            ctx.fillStyle = (fp.kind === 'tree' || fp.kind === 'pinetree') ? '#166534' : fp.kind === 'mushroom' ? '#7c3aed' : '#64748b';
             ctx.fillRect(-16, -28, 32, 34);
           }
           ctx.restore();

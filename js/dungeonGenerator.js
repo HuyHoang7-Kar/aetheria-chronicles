@@ -215,6 +215,182 @@ const DungeonGen = (() => {
     }
   }
 
+  /* ==================== LAYER 1 & 3 HELPERS: GROUND DECALS, MINI-FOREST CLUSTERS & SWAMP TRAILS ==================== */
+  function isFloorCellSafe(grid, gridW, gridH, px, py) {
+    const gx = Math.floor(px / CELL), gy = Math.floor(py / CELL);
+    if (gx < 4 || gy < 4 || gx >= gridW - 4 || gy >= gridH - 4) return false;
+    return grid[gy * gridW + gx] === TILE_FLOOR;
+  }
+
+  /** Place a cohesive Mini-Forest Cluster (2-4 Y-staggered trees + 1-2 rocks + root flower/grass decals) */
+  function addMiniForestCluster(grid, gridW, gridH, propsOut, decalsOut, cx, cy, rng, treeKind = 'tree', isSwamp = false) {
+    const offsets = [
+      { kind: treeKind, dx: -36, dy: -22, sc: 0.94 + rng() * 0.16 },
+      { kind: treeKind, dx: 26,  dy: -10, sc: 1.02 + rng() * 0.16 },
+      { kind: isSwamp ? 'mushroom' : (rng() < 0.35 ? 'pinetree' : treeKind), dx: -8, dy: 20, sc: 0.88 + rng() * 0.15 },
+      { kind: 'rock', dx: 46, dy: 24, sc: 0.82 + rng() * 0.22 },
+      { kind: 'rock', dx: -48, dy: 14, sc: 0.72 + rng() * 0.18 }
+    ];
+    let placed = 0;
+    for (let i = 0; i < offsets.length; i++) {
+      const o = offsets[i];
+      if (i === 4 && rng() < 0.45) continue; // 1-2 rocks naturally
+      const px = Math.round(cx + o.dx), py = Math.round(cy + o.dy);
+      if (!isFloorCellSafe(grid, gridW, gridH, px, py)) continue;
+      propsOut.push({ kind: o.kind, x: px, y: py, scale: o.sc });
+      placed++;
+    }
+    if (placed > 0 && decalsOut) {
+      const rootKeys = isSwamp
+        ? ['ch2_moss', 'ch2_reeds', 'ch2_mud', 'ch2_moss']
+        : ['ch1_flower_w', 'ch1_flower_y', 'ch1_grass_clump', 'ch1_leaves'];
+      for (let d = 0; d < 5; d++) {
+        const ang = (Math.PI * 2 / 5) * d + rng() * 0.5;
+        const rad = 28 + rng() * 44;
+        const dx = Math.round(cx + Math.cos(ang) * rad);
+        const dy = Math.round(cy + Math.sin(ang) * rad + 12);
+        if (isFloorCellSafe(grid, gridW, gridH, dx, dy)) {
+          decalsOut.push({ x: dx, y: dy, k: rootKeys[d % rootKeys.length], flip: rng() < 0.5 });
+        }
+      }
+    }
+  }
+
+  /** Deterministically scatter pre-rendered ground micro-sprite decals across walkable tiles (created ONCE per map load!) */
+  function buildGroundDecals(grid, gridW, gridH, biomeMode, cleanSeed, extraDecals = [], avoidPoints = []) {
+    const rng = mulberry32((cleanSeed ^ 0x51a7b9d3) >>> 0);
+    const out = Array.isArray(extraDecals) ? [...extraDecals] : [];
+    const table = biomeMode === 'ch1_ruins'
+      ? ['ch1_ruin_crack', 'ch1_ruin_rubble', 'ch1_moss_patch', 'ch1_pebbles', 'ch1_grass_tall', 'ch1_leaves', 'ch1_ruin_crack', 'ch1_moss_patch']
+      : biomeMode === 'ch2_swamp'
+        ? ['ch2_mud', 'ch2_puddle_a', 'ch2_puddle_b', 'ch2_reeds', 'ch2_moss', 'ch2_plank', 'ch2_mud', 'ch2_reeds', 'ch2_puddle_a', 'ch2_moss']
+        : ['ch1_flower_w', 'ch1_flower_y', 'ch1_grass_tall', 'ch1_grass_clump', 'ch1_pebbles', 'ch1_dirt_worn', 'ch1_leaves', 'ch1_grass_clump'];
+    const targetCount = biomeMode === 'ch1_arena' ? 165 : biomeMode === 'ch2_swamp' ? 580 : 310;
+    const minStep = biomeMode === 'ch2_swamp' ? 2 : 2;
+    let tries = 0;
+    while (out.length < targetCount + (extraDecals ? extraDecals.length : 0) && tries < targetCount * 8) {
+      tries++;
+      const gx = 4 + Math.floor(rng() * (gridW - 8));
+      const gy = 4 + Math.floor(rng() * (gridH - 8));
+      if (grid[gy * gridW + gx] !== TILE_FLOOR) continue;
+      // Keep 1-cell breathing margin from north/south walls so decals complement wall-base tufts cleanly
+      if (grid[(gy - 1) * gridW + gx] !== TILE_FLOOR) continue;
+      const px = Math.round(gx * CELL + 8 + rng() * (CELL - 16));
+      const py = Math.round(gy * CELL + 8 + rng() * (CELL - 16));
+      let blocked = false;
+      for (let a = 0; a < avoidPoints.length; a++) {
+        const av = avoidPoints[a];
+        const dx = px - av.x, dy = py - av.y;
+        const r = av.r || 64;
+        if (dx * dx + dy * dy < r * r) { blocked = true; break; }
+      }
+      if (blocked) continue;
+      const key = table[Math.floor(rng() * table.length)];
+      out.push({ x: px, y: py, k: key, flip: rng() < 0.5 });
+      // Occasionally spawn a cozy twin pair (e.g., flowers + grass or mud + reeds)
+      if (minStep && rng() < 0.24) {
+        const tx = px + Math.round((rng() - 0.5) * 34);
+        const ty = py + Math.round((rng() - 0.5) * 28);
+        if (isFloorCellSafe(grid, gridW, gridH, tx, ty)) {
+          const twinKey = biomeMode === 'ch2_swamp'
+            ? (key === 'ch2_mud' ? 'ch2_reeds' : 'ch2_moss')
+            : biomeMode === 'ch1_ruins'
+              ? 'ch1_pebbles'
+              : (key === 'ch1_flower_w' || key === 'ch1_flower_y' ? 'ch1_grass_tall' : 'ch1_pebbles');
+          out.push({ x: tx, y: ty, k: twinKey, flip: rng() < 0.5 });
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Trace actual BFS room-to-room corridor waypoints for Chapter 2 Swamp connecting footpaths (NEVER crosses solid walls!) */
+  function buildSwampRoomPaths(dg) {
+    if (!dg || !dg.rooms || !dg.corridors || !dg.entRoom) return [];
+    const roomById = new Map();
+    for (const rm of dg.rooms) roomById.set(rm.id, rm);
+    const adj = new Map();
+    const edgeCor = new Map();
+    const addEdge = (a, b, cor) => {
+      if (a === undefined || b === undefined || a === b) return;
+      if (!adj.has(a)) adj.set(a, []);
+      if (!adj.has(b)) adj.set(b, []);
+      adj.get(a).push(b);
+      adj.get(b).push(a);
+      edgeCor.set(`${Math.min(a, b)}:${Math.max(a, b)}`, cor);
+    };
+    for (const cor of dg.corridors) {
+      if (cor.kind === 'secret') continue;
+      addEdge(cor.roomA, cor.roomB, cor);
+    }
+
+    const bfsTo = (targetId) => {
+      if (targetId === undefined || targetId === null || !roomById.has(targetId)) return null;
+      const startId = dg.entRoom.id;
+      const q = [startId];
+      const prev = new Map([[startId, -1]]);
+      let head = 0;
+      while (head < q.length) {
+        const cur = q[head++];
+        if (cur === targetId) break;
+        for (const nxt of (adj.get(cur) || [])) {
+          if (!prev.has(nxt)) { prev.set(nxt, cur); q.push(nxt); }
+        }
+      }
+      if (!prev.has(targetId)) return null;
+      const chain = [];
+      let c = targetId;
+      while (c !== -1) { chain.push(c); c = prev.get(c); }
+      chain.reverse();
+      return chain;
+    };
+
+    const targets = [];
+    if (dg.bossRoom) targets.push({ id: dg.bossRoom.id, width: 102 });
+    if (dg.hydraDen) targets.push({ id: dg.hydraDen.roomId, width: 92 });
+    if (dg.scorpionDen) targets.push({ id: dg.scorpionDen.roomId, width: 92 });
+    if (dg.campfire) targets.push({ id: dg.campfire.roomId, width: 88 });
+    for (const sp of (dg.sealPillars || [])) targets.push({ id: sp.roomId, width: 88 });
+    if (dg.knightPos) {
+      const kRm = dg.rooms.find(r => dg.knightPos.x >= r.x && dg.knightPos.x <= r.x + r.w && dg.knightPos.y >= r.y && dg.knightPos.y <= r.y + r.h);
+      if (kRm) targets.push({ id: kRm.id, width: 88 });
+    }
+
+    const seenEdges = new Set();
+    const paths = [];
+    for (const tgt of targets) {
+      const chain = bfsTo(tgt.id);
+      if (!chain || chain.length < 2) continue;
+      for (let i = 0; i < chain.length - 1; i++) {
+        const aId = chain[i], bId = chain[i + 1];
+        const eKey = `${Math.min(aId, bId)}:${Math.max(aId, bId)}`;
+        if (seenEdges.has(eKey)) continue;
+        seenEdges.add(eKey);
+        const ra = roomById.get(aId), rb = roomById.get(bId);
+        const cor = edgeCor.get(eKey);
+        if (!ra || !rb || !cor) continue;
+        const ccx = Math.round(cor.x + cor.w * 0.5);
+        const ccy = Math.round(cor.y + cor.h * 0.5);
+        const pts = [{ x: ra.cx, y: ra.cy }];
+        if (cor.axis === 'x') {
+          pts.push({ x: Math.round(cor.x), y: ccy }, { x: Math.round(cor.x + cor.w), y: ccy });
+        } else {
+          pts.push({ x: ccx, y: Math.round(cor.y) }, { x: ccx, y: Math.round(cor.y + cor.h) });
+        }
+        pts.push({ x: rb.cx, y: rb.cy });
+        paths.push({ style: 'swamp_trail', width: tgt.width, points: pts });
+      }
+    }
+    if (dg.bossRoom && dg.nextPortalPos) {
+      paths.push({
+        style: 'swamp_trail',
+        width: 92,
+        points: [{ x: dg.bossRoom.cx, y: dg.bossRoom.cy }, { x: dg.nextPortalPos.x, y: dg.nextPortalPos.y }]
+      });
+    }
+    return paths;
+  }
+
   /* ==================== CHAPTER I — FLOOR 1/3: TRẠI RÀO GỖ NGOẠI Ô (OPEN_CLEARINGS) ==================== */
   function generateCh1Floor1_OpenClearings(cleanSeed) {
     const rng = mulberry32((cleanSeed ^ 0x11f1a3) >>> 0);
@@ -236,13 +412,14 @@ const DungeonGen = (() => {
       carveOrganicEllipse(grid, gridW, gridH, cl.cx, cl.cy, cl.rx, cl.ry, cl.seed);
     }
 
-    // Winding dirt/stone footpaths connecting all clearings organically
+    // Winding ragged-edge dirt footpaths connecting Spawn -> NPCs -> Goblin Camps -> Campfire -> Warlord -> Floor 2 Portal
     const meadowPaths = [
-      { width: 120, points: [{ x: 560, y: 1120 }, { x: 860, y: 940 }, { x: 1120, y: 740 }, { x: 1440, y: 620 }] },
-      { width: 120, points: [{ x: 560, y: 1120 }, { x: 880, y: 1320 }, { x: 1160, y: 1500 }, { x: 1480, y: 1620 }] },
-      { width: 116, points: [{ x: 1440, y: 620 }, { x: 1680, y: 860 }, { x: 1800, y: 1120 }] },
-      { width: 116, points: [{ x: 1480, y: 1620 }, { x: 1680, y: 1380 }, { x: 1800, y: 1120 }] },
-      { width: 136, points: [{ x: 1800, y: 1120 }, { x: 2100, y: 1120 }, { x: 2460, y: 1120 }] }
+      { style: 'dirt', width: 108, points: [{ x: 380, y: 1120 }, { x: 520, y: 1120 }, { x: 580, y: 1200 }] },
+      { style: 'dirt', width: 108, points: [{ x: 560, y: 1120 }, { x: 860, y: 940 }, { x: 1120, y: 740 }, { x: 1270, y: 580 }, { x: 1440, y: 620 }] },
+      { style: 'dirt', width: 108, points: [{ x: 560, y: 1120 }, { x: 880, y: 1320 }, { x: 1160, y: 1500 }, { x: 1480, y: 1620 }] },
+      { style: 'dirt', width: 102, points: [{ x: 1440, y: 620 }, { x: 1680, y: 860 }, { x: 1800, y: 1120 }] },
+      { style: 'dirt', width: 102, points: [{ x: 1480, y: 1620 }, { x: 1680, y: 1380 }, { x: 1800, y: 1120 }] },
+      { style: 'dirt', width: 116, points: [{ x: 1800, y: 1120 }, { x: 2100, y: 1120 }, { x: 2460, y: 1120 }, { x: 2730, y: 1120 }] }
     ];
     for (const mp of meadowPaths) {
       carveOrganicPath(grid, gridW, gridH, mp.points, mp.width * 0.85);
@@ -297,31 +474,73 @@ const DungeonGen = (() => {
       }
     ];
 
-    // Rough pixel wooden palisades framing the Goblin camps (visual perimeter fences kept off main trails)
+    // Layer 3: Goblin Camp Set-Pieces (circular tamped-dirt pads + semicircular palisades + crates/barrels/stakes!)
+    const campDirtPads = [
+      { x: 1470, y: 610, rx: 185, ry: 145 },
+      { x: 1500, y: 1625, rx: 185, ry: 145 },
+      { x: 2460, y: 1120, rx: 210, ry: 175 }
+    ];
     const woodenFences = [
-      { x1: 1170, y1: 420, x2: 1380, y2: 380 },
-      { x1: 1520, y1: 380, x2: 1740, y2: 440 },
-      { x1: 1210, y1: 1820, x2: 1440, y2: 1860 },
-      { x1: 1560, y1: 1850, x2: 1760, y2: 1790 },
-      { x1: 2180, y1: 820, x2: 2380, y2: 780 },
-      { x1: 2180, y1: 1420, x2: 2380, y2: 1460 }
+      // North Goblin Camp semicircular rear palisade
+      { x1: 1185, y1: 430, x2: 1385, y2: 380 },
+      { x1: 1385, y1: 380, x2: 1565, y2: 385 },
+      { x1: 1565, y1: 385, x2: 1745, y2: 455 },
+      // South Goblin Camp semicircular rear palisade
+      { x1: 1220, y1: 1810, x2: 1430, y2: 1855 },
+      { x1: 1430, y1: 1855, x2: 1605, y2: 1845 },
+      { x1: 1605, y1: 1845, x2: 1765, y2: 1780 },
+      // Warlord Arena flanking wooden palisades
+      { x1: 2180, y1: 830, x2: 2390, y2: 780 },
+      { x1: 2180, y1: 1410, x2: 2390, y2: 1460 }
     ];
 
-    // Edge clusters of trees & rocks tucked near clearing borders (strictly clear of walkways & drums)
+    // Layer 3: Cohesive Mini-Forest Clusters + Goblin Camp Crates/Barrels/Stakes (strictly off walkways & drums!)
     const floorProps = [];
-    const propCandidates = [
-      { kind: 'tree', x: 350, y: 920 }, { kind: 'tree', x: 430, y: 1350 }, { kind: 'rock', x: 750, y: 1260 },
-      { kind: 'tree', x: 1170, y: 500 }, { kind: 'rock', x: 1690, y: 520 }, { kind: 'tree', x: 1670, y: 740 },
-      { kind: 'tree', x: 1200, y: 1720 }, { kind: 'rock', x: 1730, y: 1560 }, { kind: 'tree', x: 1340, y: 1420 },
-      { kind: 'rock', x: 1850, y: 970 }, { kind: 'tree', x: 1860, y: 1270 },
-      { kind: 'tree', x: 2220, y: 880 }, { kind: 'rock', x: 2680, y: 900 }, { kind: 'tree', x: 2250, y: 1380 }, { kind: 'rock', x: 2690, y: 1340 }
+    const extraDecals = [];
+    const forestClustersF1 = [
+      { x: 380,  y: 920 },
+      { x: 430,  y: 1345 },
+      { x: 1190, y: 500 },
+      { x: 1700, y: 730 },
+      { x: 1220, y: 1735 },
+      { x: 1855, y: 1275 },
+      { x: 2235, y: 890 },
+      { x: 2255, y: 1375 }
     ];
-    for (const pc of propCandidates) {
-      const gx = Math.floor(pc.x / CELL), gy = Math.floor(pc.y / CELL);
-      if (gx >= 4 && gx < gridW - 4 && gy >= 4 && gy < gridH - 4 && grid[gy * gridW + gx] === TILE_FLOOR) {
-        floorProps.push({ kind: pc.kind, x: pc.x, y: pc.y, scale: pc.kind === 'tree' ? 0.92 + rng() * 0.2 : 0.85 + rng() * 0.25 });
+    for (const fc of forestClustersF1) {
+      addMiniForestCluster(grid, gridW, gridH, floorProps, extraDecals, fc.x, fc.y, rng, 'tree', false);
+    }
+
+    // Goblin Camp tactical storytelling props (crates, barrels, sharpened stakes framing each War Drum & palisade)
+    const campProps = [
+      // North Goblin Camp
+      { kind: 'prop_crate',  x: 1360, y: 465, scale: 1.05 },
+      { kind: 'prop_barrel', x: 1396, y: 472, scale: 1.0 },
+      { kind: 'prop_stakes', x: 1590, y: 465, scale: 1.0 },
+      { kind: 'prop_crate',  x: 1640, y: 545, scale: 0.95 },
+      // South Goblin Camp
+      { kind: 'prop_crate',  x: 1375, y: 1745, scale: 1.05 },
+      { kind: 'prop_barrel', x: 1412, y: 1758, scale: 1.0 },
+      { kind: 'prop_stakes', x: 1575, y: 1765, scale: 1.0 },
+      { kind: 'prop_barrel', x: 1690, y: 1580, scale: 0.95 },
+      // Warlord Clearing perimeter camp supplies
+      { kind: 'prop_stakes', x: 2340, y: 830, scale: 1.05 },
+      { kind: 'prop_crate',  x: 2635, y: 920, scale: 1.05 },
+      { kind: 'prop_barrel', x: 2670, y: 935, scale: 1.0 },
+      { kind: 'prop_stakes', x: 2350, y: 1410, scale: 1.05 },
+      { kind: 'prop_crate',  x: 2645, y: 1320, scale: 1.0 }
+    ];
+    for (const cp of campProps) {
+      if (isFloorCellSafe(grid, gridW, gridH, cp.x, cp.y)) {
+        floorProps.push(cp);
+        extraDecals.push({ x: cp.x + 12, y: cp.y + 12, k: 'ch1_dirt_worn', flip: false });
       }
     }
+
+    const groundDecals = buildGroundDecals(grid, gridW, gridH, 'ch1_meadow', cleanSeed, extraDecals, [
+      { x: 520, y: 1120, r: 70 }, { x: 360, y: 1120, r: 70 }, { x: 2730, y: 1120, r: 80 },
+      { x: 1470, y: 600, r: 65 }, { x: 1500, y: 1630, r: 65 }
+    ]);
 
     const chests = [
       { id: 'ch1_f1_chest_1', x: 1650, y: 1720, roomId: 2, opened: false, isSecret: false },
@@ -379,6 +598,8 @@ const DungeonGen = (() => {
       rooms,
       corridors: [],
       meadowPaths,
+      campDirtPads,
+      groundDecals,
       woodenFences,
       floorProps,
       entRoom: rooms[0],
@@ -520,21 +741,70 @@ const DungeonGen = (() => {
       { kind: 'corrosive_slime', x: 2440, y: 1280, r: 68, slow: 0.25, roomId: 6 }
     ];
 
-    // Scattered ruined rocks & overgrown trees in chamber corners
-    const floorProps = [
-      { kind: 'rock', x: 320, y: 1080, scale: 0.9 }, { kind: 'tree', x: 700, y: 1480, scale: 0.95 },
-      { kind: 'rock', x: 1060, y: 1060, scale: 0.9 }, { kind: 'rock', x: 1470, y: 1490, scale: 0.85 },
-      { kind: 'tree', x: 710, y: 350, scale: 0.95 }, { kind: 'rock', x: 1170, y: 690, scale: 0.9 },
-      { kind: 'rock', x: 1700, y: 340, scale: 0.9 }, { kind: 'tree', x: 2170, y: 690, scale: 0.95 },
-      { kind: 'rock', x: 1110, y: 2210, scale: 0.9 }, { kind: 'tree', x: 1690, y: 1860, scale: 0.95 },
-      { kind: 'rock', x: 2340, y: 920, scale: 0.9 }, { kind: 'rock', x: 2340, y: 1640, scale: 0.9 }
+    // Layer 1: Weathered cracked stone-flagstone paths connecting Entrance + Knight -> Crossroads -> 3 Patrol Shards -> Grand Hall -> Floor 3 Portal
+    const meadowPaths = [
+      { style: 'ruin_stone', width: 98, points: [{ x: 340, y: 1280 }, { x: 600, y: 1280 }, { x: 1260, y: 1280 }, { x: 1940, y: 1280 }, { x: 2620, y: 1280 }, { x: 2850, y: 1280 }] },
+      { style: 'ruin_stone', width: 88, points: [{ x: 1160, y: 1280 }, { x: 1160, y: 520 }, { x: 940, y: 520 }] },
+      { style: 'ruin_stone', width: 88, points: [{ x: 1920, y: 1280 }, { x: 1920, y: 520 }] },
+      { style: 'ruin_stone', width: 88, points: [{ x: 1280, y: 1280 }, { x: 1280, y: 2040 }, { x: 1400, y: 2040 }] },
+      { style: 'ruin_stone', width: 82, points: [{ x: 940, y: 520 }, { x: 1940, y: 520 }] }
     ];
+
+    // Layer 3: Ruin Set-Piece Clusters (collapsed stone walls + scattered rubble + cracked pillars + accented chest corners!)
+    const floorProps = [];
+    const extraDecals = [];
+    const ruinSetPieces = [
+      // Entrance Hall ruins
+      { kind: 'prop_ruin_wall', x: 340, y: 1090, scale: 1.05 },
+      { kind: 'rock', x: 385, y: 1110, scale: 0.85 },
+      { kind: 'tree', x: 690, y: 1470, scale: 0.96 },
+      // Crossroads crumbled arches
+      { kind: 'prop_ruin_wall', x: 1065, y: 1065, scale: 1.0 },
+      { kind: 'rock', x: 1110, y: 1085, scale: 0.82 },
+      { kind: 'prop_ruin_wall', x: 1455, y: 1485, scale: 1.0 },
+      { kind: 'arena_pillar', x: 1455, y: 1080, scale: 0.9 },
+      // NW Wing ruin corner & shard frame
+      { kind: 'prop_ruin_wall', x: 700, y: 345, scale: 1.0 },
+      { kind: 'arena_pillar', x: 1170, y: 345, scale: 0.88 },
+      { kind: 'rock', x: 1165, y: 690, scale: 0.9 },
+      // NE Wing accented Chest 1 corner (2140, 390) + crumbled wall
+      { kind: 'prop_ruin_wall', x: 1715, y: 345, scale: 1.05 },
+      { kind: 'arena_pillar', x: 2060, y: 345, scale: 0.9 },
+      { kind: 'rock', x: 2180, y: 455, scale: 0.82 },
+      { kind: 'tree', x: 2165, y: 685, scale: 0.95 },
+      // South Vault accented Chest 2 corner (1660, 2140) + ruin pillars
+      { kind: 'prop_ruin_wall', x: 1115, y: 2205, scale: 1.05 },
+      { kind: 'arena_pillar', x: 1585, y: 2190, scale: 0.9 },
+      { kind: 'rock', x: 1710, y: 2065, scale: 0.85 },
+      { kind: 'tree', x: 1690, y: 1865, scale: 0.95 },
+      // Grand Hall entrance pillars & accented Chest 3 corner (2620, 960)
+      { kind: 'prop_ruin_wall', x: 2345, y: 925, scale: 1.1 },
+      { kind: 'prop_ruin_wall', x: 2345, y: 1635, scale: 1.1 },
+      { kind: 'arena_pillar', x: 2545, y: 925, scale: 0.95 },
+      { kind: 'arena_pillar', x: 2695, y: 925, scale: 0.95 }
+    ];
+    for (const rp of ruinSetPieces) {
+      if (isFloorCellSafe(grid, gridW, gridH, rp.x, rp.y)) {
+        floorProps.push(rp);
+        if (rp.kind === 'prop_ruin_wall' || rp.kind === 'arena_pillar') {
+          extraDecals.push({ x: rp.x - 16, y: rp.y + 18, k: 'ch1_ruin_rubble', flip: false });
+          extraDecals.push({ x: rp.x + 22, y: rp.y + 12, k: 'ch1_moss_patch', flip: true });
+        }
+      }
+    }
 
     const chests = [
       { id: 'ch1_f2_chest_1', x: 2140, y: 390, roomId: 3, opened: false, isSecret: false },
       { id: 'ch1_f2_chest_2', x: 1660, y: 2140, roomId: 4, opened: false, isSecret: false },
       { id: 'ch1_f2_chest_3', x: 2620, y: 960, roomId: 6, opened: false, isSecret: false }
     ];
+    for (const ch of chests) {
+      extraDecals.push({ x: ch.x, y: ch.y + 6, k: 'ch1_ruin_crack', flip: false });
+      extraDecals.push({ x: ch.x - 24, y: ch.y + 14, k: 'ch1_ruin_rubble', flip: true });
+    }
+    const groundDecals = buildGroundDecals(grid, gridW, gridH, 'ch1_ruins', cleanSeed, extraDecals, [
+      { x: 460, y: 1280, r: 70 }, { x: 320, y: 1280, r: 70 }, { x: 2850, y: 1280, r: 80 }
+    ]);
 
     // Place Chapter I Artifact Domain Portals 3 & 4 cleanly in Floor 2 Ruined Wings (clear of shards & hazards)
     const mazeDomainPortals = [];
@@ -586,7 +856,8 @@ const DungeonGen = (() => {
       wallRows,
       rooms,
       corridors,
-      meadowPaths: [],
+      meadowPaths,
+      groundDecals,
       woodenFences: [],
       floorProps,
       entRoom: rooms[0],
@@ -689,11 +960,29 @@ const DungeonGen = (() => {
       { id: 3, x: arenaCx + 300, y: arenaCy + 210, r: 34, intact: true }
     ];
 
-    const floorProps = [
-      { kind: 'tree', x: 520, y: 740, scale: 1.05 }, { kind: 'tree', x: 1720, y: 740, scale: 1.05 },
-      { kind: 'tree', x: 520, y: 1140, scale: 1.0 }, { kind: 'tree', x: 1720, y: 1140, scale: 1.0 },
-      { kind: 'rock', x: 890, y: 1690, scale: 0.9 }, { kind: 'rock', x: 1350, y: 1690, scale: 0.9 }
+    // Layer 3: Perimeter Mini-Forest Clusters framing the open Boss Valley (strictly outside central combat zone!)
+    const floorProps = [];
+    const extraDecals = [];
+    const rimClustersF3 = [
+      { x: 525,  y: 745 },
+      { x: 1715, y: 745 },
+      { x: 525,  y: 1135 },
+      { x: 1715, y: 1135 }
     ];
+    for (const rc of rimClustersF3) {
+      addMiniForestCluster(grid, gridW, gridH, floorProps, extraDecals, rc.x, rc.y, rng, 'tree', false);
+    }
+    floorProps.push(
+      { kind: 'rock', x: 890, y: 1695, scale: 0.92 },
+      { kind: 'rock', x: 1350, y: 1695, scale: 0.92 }
+    );
+    const meadowPaths = [
+      // Ceremonial stone path continuing north from Crown Pedestal -> Ch.II Victory Portal
+      { style: 'ruin_stone', width: 96, points: [{ x: arenaCx, y: arenaCy - 180 }, { x: 1120, y: 340 }] }
+    ];
+    const groundDecals = buildGroundDecals(grid, gridW, gridH, 'ch1_arena', cleanSeed, extraDecals, [
+      { x: arenaCx, y: arenaCy, r: 190 }, { x: 1120, y: 1770, r: 75 }, { x: 1120, y: 340, r: 75 }
+    ]);
 
     return {
       mapId: 1,
@@ -711,7 +1000,8 @@ const DungeonGen = (() => {
       wallRows,
       rooms,
       corridors: [{ x: 960, y: 1320, w: 320, h: 480, axis: 'y', kind: 'main' }],
-      meadowPaths: [],
+      meadowPaths,
+      groundDecals,
       woodenFences: [],
       floralPath,
       floorProps,
@@ -1987,6 +2277,48 @@ const DungeonGen = (() => {
           { id: 'eclipse', label: 'Trụ Nhật Thực', symbol: '🌒', color: '#a855f7', x: eclipsePos.x, y: eclipsePos.y }
         ]
       };
+    }
+    if (mapId === 2) {
+      // Chapter II (Đầm Lầy Độc): Ragged marsh trails + Swamp Grove Set-Piece Clusters + seeded swamp groundDecals!
+      dgBase.meadowPaths = buildSwampRoomPaths(dgBase);
+      const swProps = [];
+      const swExtraDecals = [];
+      for (const rm of rooms) {
+        if (rm.type === 'boss' || rm.type === 'hazard' || rm.type === 'domain_alcove' || rm.roomTag === 'DOMAIN_PORTAL') continue;
+        // Place 1-2 composed Swamp Grove Clusters in safe room corners away from corridors & Domain Portals
+        const cornerOffs = [
+          { x: rm.x + 115, y: rm.y + 115 },
+          { x: rm.x + rm.w - 115, y: rm.y + rm.h - 115 },
+          { x: rm.x + rm.w - 115, y: rm.y + 115 },
+          { x: rm.x + 115, y: rm.y + rm.h - 115 }
+        ];
+        let clustersPlaced = 0;
+        const maxClusters = (rm.type === 'hydra_den' || rm.type === 'scorpion_den') ? 2 : 1;
+        for (let ci = 0; ci < cornerOffs.length && clustersPlaced < maxClusters; ci++) {
+          const idx = (ci + rm.id) % cornerOffs.length;
+          const pt = cornerOffs[idx];
+          if (isNearDomainPortal(earlyDomainPortals, pt.x, pt.y, 170)) continue;
+          if (Math.hypot(pt.x - rm.cx, pt.y - rm.cy) < 135) continue;
+          if (!isFloorCellSafe(grid, GRID_N, GRID_N, pt.x, pt.y)) continue;
+          addMiniForestCluster(grid, GRID_N, GRID_N, swProps, swExtraDecals, pt.x, pt.y, rng, 'tree', true);
+          clustersPlaced++;
+        }
+      }
+      // Accent Hydra & Scorpion Den perimeters with rotting planks & shallow puddles
+      for (const den of [dgBase.hydraDen, dgBase.scorpionDen]) {
+        if (!den || !den.nestPos) continue;
+        swExtraDecals.push(
+          { x: den.nestPos.x - 85, y: den.nestPos.y + 52, k: 'ch2_plank', flip: false },
+          { x: den.nestPos.x + 85, y: den.nestPos.y + 52, k: 'ch2_puddle_a', flip: false },
+          { x: den.nestPos.x - 95, y: den.nestPos.y - 45, k: 'ch2_reeds', flip: true }
+        );
+      }
+      dgBase.floorProps = swProps;
+      dgBase.groundDecals = buildGroundDecals(grid, GRID_N, GRID_N, 'ch2_swamp', cleanSeed, swExtraDecals, [
+        { x: dgBase.spawn.x, y: dgBase.spawn.y, r: 75 },
+        { x: dgBase.bossPos.x, y: dgBase.bossPos.y, r: 120 },
+        ...earlyDomainPortals.map(dp => ({ x: dp.x, y: dp.y, r: 95 }))
+      ]);
     }
     return dgBase;
   }

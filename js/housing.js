@@ -374,6 +374,47 @@ const CITY_LAYOUT = {
     { x: 2625, y: 2635, lines: ['← Hội Mạo Hiểm Giả', '↓ Bàn Dịch Chuyển & Cổng Nam'] }
   ],
 
+  // Layer 1: Secondary ragged garden footpaths connecting Hub parks & pocket groves to main avenues
+  sidePaths: [
+    // NW Botanical Garden scenic corner trails off octagonal gazebo
+    { style: 'hub_cobble', width: 76, points: [{ x: 1090, y: 780 }, { x: 860, y: 660 }, { x: 640, y: 580 }] },
+    { style: 'hub_cobble', width: 76, points: [{ x: 1350, y: 780 }, { x: 1580, y: 650 }, { x: 1840, y: 600 }] },
+    // NE Orchard scenic footpaths
+    { style: 'hub_cobble', width: 76, points: [{ x: 4270, y: 780 }, { x: 4040, y: 660 }, { x: 3820, y: 580 }] },
+    { style: 'hub_cobble', width: 76, points: [{ x: 4530, y: 780 }, { x: 4780, y: 660 }, { x: 5000, y: 600 }] },
+    // SW Residential Park stroll connecting pocket grove to Guild Hall Forecourt
+    { style: 'dirt', width: 82, points: [{ x: 640, y: 3155 }, { x: 840, y: 3440 }, { x: 1180, y: 3560 }, { x: 1580, y: 3600 }, { x: 1995, y: 3650 }] },
+    // SE Lake Park curved garden footpath
+    { style: 'dirt', width: 78, points: [{ x: 3760, y: 3160 }, { x: 3810, y: 3520 }, { x: 3840, y: 3920 }, { x: 4060, y: 4040 }] },
+    { style: 'dirt', width: 78, points: [{ x: 4920, y: 3160 }, { x: 4910, y: 3540 }, { x: 4860, y: 3920 }, { x: 4660, y: 4040 }] }
+  ],
+
+  // Layer 1 & 3: Cozy wooden park benches (pre-baked pixel micro-sprite) lining avenues & parks (strictly clear of NPCs!)
+  woodBenches: [
+    // West & East Main Boulevards
+    { x: 1090, y: 2305 }, { x: 1740, y: 2305 },
+    { x: 3820, y: 2305 }, { x: 4460, y: 2305 },
+    // South Grand Battle Avenue flanks
+    { x: 2610, y: 3260 }, { x: 2990, y: 3260 },
+    { x: 2610, y: 3660 }, { x: 2990, y: 3660 },
+    // SW Park & NW/NE Gardens
+    { x: 960,  y: 3520 }, { x: 1460, y: 3560 },
+    { x: 760,  y: 660 },  { x: 1680, y: 660 },
+    { x: 3940, y: 660 },  { x: 4860, y: 660 }
+  ],
+
+  // Layer 3: Accompanying decorative rocks tucked beside Hub park tree clusters
+  groveRocks: [
+    { x: 585,  y: 565,  s: 0.78 }, { x: 1875, y: 585,  s: 0.80 },
+    { x: 585,  y: 1045, s: 0.76 }, { x: 3785, y: 565,  s: 0.78 },
+    { x: 5035, y: 585,  s: 0.80 }, { x: 685,  y: 3585, s: 0.82 },
+    { x: 1535, y: 3605, s: 0.80 }, { x: 3805, y: 3465, s: 0.78 },
+    { x: 4915, y: 3465, s: 0.78 }, { x: 4915, y: 3945, s: 0.82 }
+  ],
+
+  // Layer 1: Deterministic seeded groundDecals[] (populated once below — tone-shifted paving tiles, moss joints, wildflowers, flowerbeds!)
+  groundDecals: [],
+
   // 6 Roaming Villagers patrolling strictly along wide paved boulevards & wooden bridge (0 overlaps with colliders!)
   villagerSpecs: [
     {
@@ -412,6 +453,65 @@ const CITY_LAYOUT = {
     }
   ]
 };
+
+// Build CITY_LAYOUT.groundDecals ONCE deterministically (subtle tone-shifted cobble tiles, stone-rimmed flowerbeds, park flowers & pebbles!)
+(() => {
+  const out = [];
+  let s = 0x7a1f49c3;
+  const rnd = () => {
+    s = (s + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  // 1. Subtle tone-shifted paving stone tiles along main boulevards & plazas (breaks road/plaza monotony!)
+  const roadZones = [
+    { x: 380,  y: 2130, w: 1940, h: 140, n: 48 }, // West Main Blvd
+    { x: 3260, y: 2130, w: 1940, h: 140, n: 48 }, // East Market Blvd
+    { x: 2680, y: 2640, w: 240,  h: 1500, n: 40 },// South Grand Battle Ave
+    { x: 2665, y: 1180, w: 270,  h: 600,  n: 20 },// North Marble Ave
+    { x: 2440, y: 1860, w: 720,  h: 660,  n: 36 },// Central Plaza
+    { x: 380,  y: 3040, w: 2260, h: 100,  n: 34 },// SW Residential Promenade
+    { x: 3280, y: 3040, w: 1920, h: 100,  n: 30 } // SE Market Promenade
+  ];
+  for (const rz of roadZones) {
+    for (let i = 0; i < rz.n; i++) {
+      const rx = Math.round((rz.x + rnd() * rz.w) / 4) * 4;
+      const ry = Math.round((rz.y + rnd() * rz.h) / 4) * 4;
+      // Keep the ceremonial red royal carpet on North Sanctuary Avenue clean (no grey cobble patches on fabric!)
+      if (rx >= 2705 && rx <= 2895 && ry >= 1060 && ry <= 1795) continue;
+      const r = rnd();
+      const k = r < 0.44 ? 'hub_tile_light' : r < 0.86 ? 'hub_tile_dark' : 'hub_tile_moss';
+      out.push({ x: rx, y: ry, k, flip: rnd() < 0.5 });
+    }
+  }
+  // 2. Extra stone-rimmed decorative pixel flowerbeds along side boulevards, plaza & park corners
+  const extraFlowerBeds = [
+    { x: 860,  y: 2098 }, { x: 1420, y: 2098 }, { x: 2040, y: 2098 },
+    { x: 3640, y: 2098 }, { x: 4280, y: 2098 }, { x: 4880, y: 2098 },
+    { x: 2455, y: 1790 }, { x: 3145, y: 1790 },
+    { x: 2610, y: 3440 }, { x: 2990, y: 3440 },
+    { x: 1060, y: 890 },  { x: 1380, y: 890 },
+    { x: 4250, y: 880 },  { x: 4550, y: 880 }
+  ];
+  for (const fb of extraFlowerBeds) out.push({ x: fb.x, y: fb.y, k: 'hub_flowerbed', flip: false });
+  // 3. Clustered wildflowers, grass tufts & pebbles tucked under Hub park tree groves
+  const rootKeys = ['ch1_flower_w', 'ch1_flower_y', 'ch1_grass_clump', 'ch1_pebbles', 'ch1_leaves'];
+  for (let i = 0; i < CITY_LAYOUT.trees.length; i++) {
+    const tr = CITY_LAYOUT.trees[i];
+    for (let d = 0; d < 2; d++) {
+      const ang = (i * 1.9 + d * 2.7);
+      const rad = 26 + (i % 3) * 10;
+      out.push({
+        x: Math.round(tr.x + Math.cos(ang) * rad),
+        y: Math.round(tr.y + Math.sin(ang) * (rad * 0.65) + 14),
+        k: rootKeys[(i + d) % rootKeys.length],
+        flip: ((i + d) % 2 === 0)
+      });
+    }
+  }
+  CITY_LAYOUT.groundDecals = out;
+})();
 
 const SANCTUARY_LAYOUT = {
   w: 1280, h: 960,
@@ -1241,7 +1341,8 @@ const CityPixelKit = {
 };
 
 const CityHousingRenderer = {
-  _cityBg: null,
+  CITY_CHUNK_SIZE: 512, // Strictly <= 512px per offscreen chunk (zero >1024px CPU fallback!)
+  _cityChunks: new Map(),
   _sanctuaryBg: null,
   _houseBgCache: {},
 
@@ -1261,32 +1362,41 @@ const CityHousingRenderer = {
     return pR > objLeft && pL < objRight && pB > objTop && pT < objBottom;
   },
 
-  /* ---------- 1. STATIC CACHED 3x2 TILED PIXEL-ART AETHERIA CITY GROUND (5600 x 4400, <= 2200px PER TILE!) ---------- */
-  _getCityBg() {
-    if (this._cityBg) return this._cityBg;
+  /* ---------- 1. LAZY 512x512 CHUNK-CACHED PIXEL-ART AETHERIA CITY GROUND (5600 x 4400, STRICTLY <= 512px!) ---------- */
+  _drawCityChunks(ctx, viewRect) {
     const W = CITY_LAYOUT.w, H = CITY_LAYOUT.h;
-    const cols = 3, rows = 2;
-    const tw = Math.ceil(W / cols), th = Math.ceil(H / rows); // 1867 x 2200 per tile (safe under 4096px GPU cap!)
-    const tiles = [];
-    for (let ry = 0; ry < rows; ry++) {
-      for (let rx = 0; rx < cols; rx++) {
-        const ox = rx * tw, oy = ry * th;
-        const cv = _makeOffscreen(tw, th);
-        if (!cv) return null;
-        const c = cv.getContext('2d');
-        c.imageSmoothingEnabled = false;
-        c.save();
-        c.translate(-ox, -oy);
-        this._paintCityGround(c, W, H);
-        c.restore();
-        tiles.push({ canvas: cv, x: ox, y: oy, w: tw, h: th });
+    const s = this.CITY_CHUNK_SIZE;
+    const cx0 = viewRect ? Math.max(0, Math.floor(viewRect.left / s)) : 0;
+    const cx1 = viewRect ? Math.min(Math.ceil(W / s) - 1, Math.floor(viewRect.right / s)) : Math.ceil(W / s) - 1;
+    const cy0 = viewRect ? Math.max(0, Math.floor(viewRect.top / s)) : 0;
+    const cy1 = viewRect ? Math.min(Math.ceil(H / s) - 1, Math.floor(viewRect.bottom / s)) : Math.ceil(H / s) - 1;
+    ctx.imageSmoothingEnabled = false;
+    for (let cy = cy0; cy <= cy1; cy++) {
+      for (let cx = cx0; cx <= cx1; cx++) {
+        const key = `${cx}:${cy}`;
+        let cv = this._cityChunks.get(key);
+        if (!cv) {
+          const ox = cx * s, oy = cy * s;
+          cv = _makeOffscreen(s, s);
+          if (cv) {
+            const g = cv.getContext('2d');
+            if (g) {
+              g.imageSmoothingEnabled = false;
+              g.save();
+              g.translate(-ox, -oy);
+              const chunkRect = { left: ox - 48, right: ox + s + 48, top: oy - 48, bottom: oy + s + 48 };
+              this._paintCityGround(g, W, H, chunkRect);
+              g.restore();
+            }
+            this._cityChunks.set(key, cv);
+          }
+        }
+        if (cv) ctx.drawImage(cv, cx * s, cy * s, s, s);
       }
     }
-    this._cityBg = tiles;
-    return tiles;
   },
 
-  _paintCityGround(c, W, H) {
+  _paintCityGround(c, W, H, chunkRect = null) {
     const P = 4; // Crisp 4px ground pixel grid matching chunky JRPG buildings & heroes
     c.imageSmoothingEnabled = false;
 
@@ -1602,6 +1712,25 @@ const CityHousingRenderer = {
     ];
     for (const fb of flowerBeds) drawPixelFlowerBed(fb.x, fb.y, fb.w, fb.h);
 
+    // 10B. LAYER 1: SECONDARY RAGGED GARDEN FOOTPATHS + SEEDED GROUND DECALS (PAVING VARIATION, FLOWERBEDS, WILDFLOWERS!)
+    if (typeof drawRaggedPixelPath === 'function' && CITY_LAYOUT.sidePaths) {
+      for (let i = 0; i < CITY_LAYOUT.sidePaths.length; i++) {
+        drawRaggedPixelPath(c, CITY_LAYOUT.sidePaths[i], chunkRect, 'edge');
+      }
+      for (let i = 0; i < CITY_LAYOUT.sidePaths.length; i++) {
+        drawRaggedPixelPath(c, CITY_LAYOUT.sidePaths[i], chunkRect, 'body');
+      }
+    }
+    if (typeof EnvDetailSprites !== 'undefined' && CITY_LAYOUT.groundDecals) {
+      for (let i = 0; i < CITY_LAYOUT.groundDecals.length; i++) {
+        const dc = CITY_LAYOUT.groundDecals[i];
+        if (chunkRect && (dc.x + 30 < chunkRect.left || dc.x - 30 > chunkRect.right || dc.y + 30 < chunkRect.top || dc.y - 30 > chunkRect.bottom)) continue;
+        const spr = EnvDetailSprites.get(dc.k);
+        if (!spr) continue;
+        c.drawImage(spr, Math.round(dc.x - spr.width * 0.5), Math.round(dc.y - spr.height * 0.5));
+      }
+    }
+
     // 11. CRISP PIXEL STONE PERIMETER CITY WALLS (140px THICK) + BATTLEMENTS + SQUARE PIXEL CORNER BASTIONS
     const b = CITY_LAYOUT.border;
     c.fillStyle = '#2d3748';
@@ -1619,6 +1748,22 @@ const CityHousingRenderer = {
     c.fillRect(b - 4, H - b, W - b * 2 + 8, 4);
     c.fillRect(b - 4, b - 4, 4, H - b * 2 + 8);
     c.fillRect(W - b, b - 4, 4, H - b * 2 + 8);
+    // Layer 2: Wall Base Depth along inner perimeter wall base (flat 8px shadow rgba(18,22,32,0.22) + grass tufts!)
+    c.fillStyle = 'rgba(18, 22, 32, 0.22)';
+    c.fillRect(b, b, W - b * 2, 8);
+    c.fillRect(b, b, 6, H - b * 2);
+    if (typeof EnvDetailSprites !== 'undefined') {
+      const tuftSpr = EnvDetailSprites.get('hub_wall_tuft');
+      if (tuftSpr) {
+        const x0 = chunkRect ? Math.max(b + 12, Math.floor(chunkRect.left / 96) * 96) : b + 12;
+        const x1 = chunkRect ? Math.min(W - b - 32, chunkRect.right + 32) : W - b - 32;
+        if (!chunkRect || (b + 24 >= chunkRect.top && b - 16 <= chunkRect.bottom)) {
+          for (let tx = x0; tx < x1; tx += 96) {
+            if ((tx * 7) % 3 !== 0) c.drawImage(tuftSpr, Math.round(tx), Math.round(b - 8));
+          }
+        }
+      }
+    }
     // Chunky Pixel Battlement Crenels (leaving wide 360px South Battle Gate clear at x: 2620..2980!)
     for (let x = 52; x < W - 80; x += 80) {
       c.fillStyle = PIXEL_INK; c.fillRect(x - 3, b - 34, 46, 28);
@@ -1666,13 +1811,28 @@ const CityHousingRenderer = {
     c.fillText('VƯỜN THỰC VẬT TÂY BẮC', 1220, 786);
   },
 
-  /* ---------- 2. STATIC CACHED SANCTUARY INTERIOR (1280 x 960) ---------- */
+  /* ---------- 2. STATIC CACHED SANCTUARY INTERIOR (2x1 TILES 640x960 <= 1024px!) ---------- */
   _getSanctuaryBg() {
     if (this._sanctuaryBg) return this._sanctuaryBg;
     const W = SANCTUARY_LAYOUT.w, H = SANCTUARY_LAYOUT.h;
-    const cv = _makeOffscreen(W, H);
-    if (!cv) return null;
-    const c = cv.getContext('2d');
+    const halfW = Math.ceil(W / 2); // 640 x 960 per tile (strictly <= 1024px!)
+    const tiles = [];
+    for (let ti = 0; ti < 2; ti++) {
+      const ox = ti * halfW;
+      const cv = _makeOffscreen(halfW, H);
+      if (!cv) return null;
+      const c = cv.getContext('2d');
+      c.save();
+      c.translate(-ox, 0);
+      this._paintSanctuaryGround(c, W, H);
+      c.restore();
+      tiles.push({ canvas: cv, x: ox, y: 0, w: halfW, h: H });
+    }
+    this._sanctuaryBg = tiles;
+    return tiles;
+  },
+
+  _paintSanctuaryGround(c, W, H) {
 
     // Deep cathedral stone shell
     c.fillStyle = '#1a1528';
@@ -1732,9 +1892,6 @@ const CityHousingRenderer = {
     c.fillStyle = '#fde68a';
     c.fillRect(560, H - 84, 160, 30);
     c.strokeRect(560, H - 84, 160, 30);
-
-    this._sanctuaryBg = cv;
-    return cv;
   },
 
   /* ---------- 3. STATIC CACHED PLAYER HOUSE INTERIOR (1024 x 720, BY FLOOR STYLE) ---------- */
@@ -1945,7 +2102,11 @@ const CityHousingRenderer = {
     const zone = game.hubSubZone || 'city';
     if (zone === 'sanctuary') {
       const bg = this._getSanctuaryBg();
-      if (bg) ctx.drawImage(bg, 0, 0);
+      if (Array.isArray(bg)) {
+        for (const tl of bg) ctx.drawImage(tl.canvas, tl.x, tl.y);
+      } else if (bg) {
+        ctx.drawImage(bg, 0, 0);
+      }
       this._drawSanctuaryAnimatedFloor(ctx, time);
       return;
     }
@@ -1959,18 +2120,10 @@ const CityHousingRenderer = {
       return;
     }
 
-    // Default: Aetheria City (3x2 frustum-culled pixel-art OffscreenCanvas tiles for locked 60 FPS!)
+    // Default: Aetheria City (lazy 512x512 frustum-culled pixel-art chunks, strictly <= 512px!)
     ctx.save();
     ctx.imageSmoothingEnabled = false;
-    const tiles = this._getCityBg();
-    if (Array.isArray(tiles)) {
-      for (const tl of tiles) {
-        if (viewRect && (tl.x + tl.w < viewRect.left - 32 || tl.x > viewRect.right + 32 || tl.y + tl.h < viewRect.top - 32 || tl.y > viewRect.bottom + 32)) continue;
-        ctx.drawImage(tl.canvas, Math.round(tl.x), Math.round(tl.y));
-      }
-    } else if (tiles) {
-      ctx.drawImage(tiles, 0, 0);
-    }
+    this._drawCityChunks(ctx, viewRect);
 
     // Crisp Pixel-Art Water Shimmer Bars & Stepped Ripples on SE Lake Park Pond (ZERO arc/ellipse!)
     const pd = CITY_LAYOUT.pond;
@@ -2111,6 +2264,39 @@ const CityHousingRenderer = {
     }
     for (const bn of CITY_LAYOUT.benches) {
       if (inView(bn.x, bn.y, 80)) renderList.push({ y: bn.y + 6, fn: () => this._drawStoneBench(ctx, bn.x, bn.y, bn.vert) });
+    }
+    if (typeof EnvDetailSprites !== 'undefined' && CITY_LAYOUT.woodBenches) {
+      const wbSpr = EnvDetailSprites.get('hub_bench_wood');
+      if (wbSpr) {
+        for (const wb of CITY_LAYOUT.woodBenches) {
+          if (!inView(wb.x, wb.y, 80)) continue;
+          renderList.push({
+            y: wb.y + 6,
+            fn: () => {
+              ctx.imageSmoothingEnabled = false;
+              ctx.drawImage(wbSpr, Math.round(wb.x - wbSpr.width * 0.5), Math.round(wb.y - wbSpr.height * 0.5));
+            }
+          });
+        }
+      }
+    }
+    if (CITY_LAYOUT.groveRocks) {
+      for (const rk of CITY_LAYOUT.groveRocks) {
+        if (!inView(rk.x, rk.y, 70)) continue;
+        renderList.push({
+          y: rk.y + 10,
+          fn: () => {
+            ctx.save(); ctx.translate(Math.round(rk.x), Math.round(rk.y));
+            ctx.imageSmoothingEnabled = false;
+            const sz = Math.round(48 * (rk.s || 0.8));
+            ctx.fillStyle = 'rgba(18,22,32,0.26)'; ctx.fillRect(Math.round(-sz * 0.28), 4, Math.round(sz * 0.56), 8);
+            if (typeof drawPropSpriteIfReady !== 'function' || !drawPropSpriteIfReady(ctx, 'rock', sz, 16)) {
+              ctx.fillStyle = '#64748b'; ctx.fillRect(-14, -14, 28, 22);
+            }
+            ctx.restore();
+          }
+        });
+      }
     }
     for (const sp of CITY_LAYOUT.signposts) {
       if (inView(sp.x, sp.y, 120)) renderList.push({ y: sp.y + 8, fn: () => this._drawSignpost(ctx, sp.x, sp.y, sp.lines) });
